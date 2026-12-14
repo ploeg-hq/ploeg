@@ -201,3 +201,9 @@ Any one of these reopens this record:
 * 2026-10-14: the Hermes Agent sweep ([Unfold record](https://forgejo.webgrip.dev/webgrip/unfold/src/branch/development/docs/research/2026-10-14-hermes-agent-fit.md))
   re-confirmed this bet. Hermes Kanban is a single-host ticket-to-PR loop with
   iteration caps and no money budget; nothing in it trips a trigger above.
+* 2026-12-14: the Agent Substrate half of the kagent trigger fired. Substrate
+  became a CNCF Sandbox project (cncf/sandbox#523, closed 2026-10-20) and
+  tagged v1.0.0 on 2026-11-05. The re-evaluation ([Unfold record](https://github.com/unfold-hq/unfold/blob/development/apps/unfold/docs/research/2026-12-14-agent-substrate-fit.md))
+  re-confirms this bet: Substrate has no lease, budget, tracker or forge and
+  leaves provenance to its caller, so it is at most an executor below the
+  dispatch plane. It is not adopted as one yet.
