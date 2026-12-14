@@ -222,3 +222,10 @@ Any one of these reopens this record:
   `409 credential_gateway_team`. Confirmed by
   `TestClaim_AGatewayTeamsClaimNeedsNoWorkerProxiesButAQualifiedHarness` and
   `TestAGatewayTeamsWorkIsNeverClaimedByAClient`.
+* 2026-12-14 — The Agent Substrate trigger fired. Since v1.0.0 (2026-11-05)
+  each actor has its own default-deny `EgressPolicy`, so two Runs can carry
+  different credentials to the same host, attached at an egress gateway from a
+  pluggable `CredentialProvider`, an actor JWT or an RFC 8693 exchange. It
+  does not enforce forge fences. The re-evaluation ([Unfold record](https://github.com/unfold-hq/unfold/blob/development/apps/unfold/docs/research/2026-12-14-agent-substrate-fit.md))
+  keeps this decision and Ploeg's own gateway (ADR-0197); Substrate would only
+  matter as a separate executor for paused Runs.
