@@ -9,7 +9,7 @@ FROM ${REGISTRY_GHCR}/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc8
 
 FROM ${REGISTRY_CHAINGUARD}/chainguard/wolfi-base:latest@sha256:cfff18f50a493b2187d38f35387a4ba2c906ecbc9fc80c3434fdb526837ed063 AS node
 RUN printf 'https://packages.wolfi.dev/os\n' > /etc/apk/repositories \
- && apk add --no-cache nodejs-24 npm
+ && apk add --no-cache nodejs-26 npm
 COPY ops/docker/agent-runner/tools/moon/package.json ops/docker/agent-runner/tools/moon/package-lock.json /opt/moon/
 COPY ops/docker/agent-runner/tools/openspec/package.json ops/docker/agent-runner/tools/openspec/package-lock.json /opt/openspec/
 COPY ops/docker/agent-runner/tools/qwen-code/package.json ops/docker/agent-runner/tools/qwen-code/package-lock.json /opt/qwen-code/
@@ -50,10 +50,10 @@ ENV PYTHONUNBUFFERED=1 \
 RUN printf 'https://packages.wolfi.dev/os\n' > /etc/apk/repositories \
  && sed -i 's/[<>=~].*//' /etc/apk/world \
  && apk upgrade --no-cache \
- && apk add --no-cache bash ca-certificates-bundle git nodejs-24 python-3.12 \
+ && apk add --no-cache bash ca-certificates-bundle git nodejs-26 python-3.12 \
  && install -d /usr/local/bin \
  && ln -sf /usr/bin/python3.12 /usr/local/bin/python3 \
- && python3 --version && node --version
+ && python3 --version && node --version | grep "^v26\."
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 COPY ops/docker/agent-runner/openhands-${OPENHANDS_VERSION}.constraints.txt /tmp/openhands.constraints.txt
