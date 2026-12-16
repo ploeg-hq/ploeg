@@ -2,7 +2,7 @@
 # Build image for Anthropic's OSS Scanner (https://github.com/anthropics/oss-scanner).
 # The scanner builds this with the repository as context and network access, then scans
 # the finished image offline, so every module, tool and test binary is fetched here.
-FROM docker.io/golang:1.27.4-trixie@sha256:b54b2639de8c1bfe538ec5ffc45f29b1932235ac5f6d63c059853646677112d9
+FROM docker.io/golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c
 
 ARG HELM_VERSION=4.3.0
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git curl python3 \

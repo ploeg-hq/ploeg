@@ -11,9 +11,9 @@ Each release publishes `ghcr.io/ploeg-hq/agent-runner:<version>` for `linux/amd6
 | Qwen Code (`qwen`) | 0.28.0 | npm, [tools/qwen-code](tools/qwen-code/package-lock.json) |
 | goose (`goose`) | 1.60.1 | the GitHub release's musl archive, checked against a pinned sha256 |
 | moon (`moon`, `moonx`) | 2.6.5 | npm, [tools/moon](tools/moon/package-lock.json) |
-| openspec (`openspec`) | 2.1.0 | npm, [tools/openspec](tools/openspec/package-lock.json) |
+| openspec (`openspec`) | 2.4.1 | npm, [tools/openspec](tools/openspec/package-lock.json); `skills` is overridden to 1.11.0, the first release on `tar` 8 |
 | Python, PyYAML | 3.12, 6.0.3 | Wolfi `python-3.12`, uv |
-| Node.js | 24 | Wolfi `nodejs-24` |
+| Node.js | 26 | Wolfi `nodejs-26` |
 | git, bash | Wolfi | apk |
 | uv | 0.13.9 | `ghcr.io/astral-sh/uv` |
 
