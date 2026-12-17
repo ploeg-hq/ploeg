@@ -1,0 +1,18 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "platform": "github",
+  "repositories": ["ploeg-hq/ploeg"],
+  "autodiscover": false,
+  "onboarding": false,
+  "requireConfig": "required",
+  "platformCommit": "enabled",
+  "timezone": "Europe/Amsterdam",
+  "allowedCommands": ["^./scripts/update-license-inventory\\.sh$"],
+  "hostRules": [
+    {
+      "matchHost": "api.github.com",
+      "concurrentRequestLimit": 2,
+      "maxRequestsPerSecond": 1
+    }
+  ]
+}
