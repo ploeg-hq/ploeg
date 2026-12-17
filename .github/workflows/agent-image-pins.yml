@@ -19,20 +19,20 @@ jobs:
       - name: Check that the agent image pins App is configured
         id: configured
         env:
-          APP_ID: ${{ secrets.AGENT_IMAGE_PINS_GITHUB_APP_ID }}
+          APP_ID: ${{ secrets.RENOVATE_APP_ID }}
         run: |
           if [ -n "$APP_ID" ]; then
             echo "app=true" >> "$GITHUB_OUTPUT"
           else
-            echo "AGENT_IMAGE_PINS_GITHUB_APP_ID is not set; nothing to do"
+            echo "RENOVATE_APP_ID is not set; nothing to do"
           fi
       - name: Mint an installation token that writes only this repository
         if: steps.configured.outputs.app == 'true'
         id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
-          app-id: ${{ secrets.AGENT_IMAGE_PINS_GITHUB_APP_ID }}
-          private-key: ${{ secrets.AGENT_IMAGE_PINS_GITHUB_APP_PRIVATE_KEY }}
+          app-id: ${{ secrets.RENOVATE_APP_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
           repositories: ploeg
           permission-contents: write
           permission-pull-requests: write
