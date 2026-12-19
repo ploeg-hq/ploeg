@@ -89,4 +89,13 @@ cosign verify-attestation --type https://github.com/ploeg-hq/ploeg/attestations/
 
 ## Current statements
 
-None. On 2026-10-24 each image built from `development` scanned at zero findings of any severity with Grype 0.121.0 ([evidence](../../docs/research/2026-10-24-hardened-image-bases.md)).
+On 2026-10-24 each image built from `development` scanned at zero findings of any severity with Grype 0.121.0 ([evidence](../../docs/research/2026-10-24-hardened-image-bases.md)). Since then these findings have no fixed release, and each statement says why it does not cross a boundary in that image:
+
+| Finding | Package | Images | Justification | Drop when |
+| --- | --- | --- | --- | --- |
+| GHSA-fc5q-39xc-vjpf | `picomatch` 4.0.7 under openspec | agent-runner | `inline_mitigations_already_exist`: a regex denial of service inside one Run's own container | picomatch publishes a fix |
+| CVE-2026-119586 | `sqlite` libraries | claude-runner, ploeg-worker | `vulnerable_code_not_present`: the flaw is in the `sqlite3` shell, which the images do not install | sqlite publishes a fixed release |
+| CVE-2026-146837 | `glibc-2.44` | agent-runner, claude-runner, ploeg-worker | `vulnerable_code_cannot_be_controlled_by_adversary`: only Ploeg and the agent set `LANG`, and the agent already runs code as the same user | Wolfi publishes a fixed glibc build |
+| CVE-2026-120506, CVE-2026-111182, CVE-2026-111186 | `orjson` 3.13.0 in the OpenHands environment | agent-runner | `inline_mitigations_already_exist`: the worst case is a crashed Run or code the agent can already run, in one Run's own container | orjson publishes a fixed release |
+
+The glibc statements name the package without a version, because Wolfi rebuilds `glibc-2.44` every few days and the reasoning does not depend on the build.
