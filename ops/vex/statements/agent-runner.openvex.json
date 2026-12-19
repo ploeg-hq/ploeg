@@ -2,8 +2,8 @@
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "https://github.com/ploeg-hq/ploeg/blob/development/ops/vex/statements/agent-runner.openvex.json",
   "author": "Ploeg maintainers",
-  "timestamp": "2026-11-18T00:00:00Z",
-  "version": 2,
+  "timestamp": "2026-12-19T00:00:00Z",
+  "version": 3,
   "statements": [
     {
       "vulnerability": {
@@ -22,6 +22,78 @@
       "status": "not_affected",
       "justification": "inline_mitigations_already_exist",
       "impact_statement": "GHSA-fc5q-39xc-vjpf is a regular-expression denial of service in picomatch up to 4.0.7, the newest release, when it compiles a crafted pattern with repeated single-branch extglobs. In this image picomatch is a dependency of the openspec CLI, directly and through tinyglobby; openspec 2.1.0, the newest, still requires picomatch ^4.0.4, so no release removes it. A pattern from a repository a Run works on could reach it. This statement bounds the impact rather than removing it: the worst case is the openspec process spinning on one CPU inside that Run's own harness container until the Run's deadline ends the container. The finding gives no read, write or code execution, and no path out of the container or to another Run. Drop this statement when picomatch publishes a fixed release (ADR-0200)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-146837"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/agent-runner?repository_url=ghcr.io%2Fploeg-hq%2Fagent-runner",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/wolfi/glibc-2.44"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "CVE-2026-146837 lets whoever sets LANG make glibc's catopen load a message catalog from an arbitrary path, per glibc's advisory GLIBC-SA-2026-0035; glibc ignores such entries for setuid and setgid programs (AT_SECURE). In this image the environment of every process is set by Ploeg, and the only other party that can set LANG is the agent, which already runs arbitrary code as the same unprivileged user inside the Run's sandbox. Loading a crafted catalog therefore gives it nothing it does not have, and crosses no privilege boundary. This is the reasoning that held for CVE-2026-84243, which the advisory calls similar in impact. The advisory names no fix commit and Wolfi publishes no fixed glibc build yet (read 2026-12-19); the subcomponent carries no version because Wolfi rebuilds glibc-2.44 every few days and the reasoning does not depend on the build. Drop this statement once a fixed build exists."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-120506"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/agent-runner?repository_url=ghcr.io%2Fploeg-hq%2Fagent-runner",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/orjson@3.13.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "inline_mitigations_already_exist",
+      "impact_statement": "CVE-2026-120506 is an out-of-bounds write in orjson's compact serializer when it closes arrays, per NVD (CVSS 9.8). orjson 3.13.0 is the newest release and no release fixes it (read 2026-12-19), so no rebuild or override removes the finding. In this image orjson is installed only in the OpenHands tool environment, where the tracing library lmnr requires it; it handles data from the model and from the repository a Run works on, so a hostile repository or model response could reach it. This statement bounds the impact rather than removing it: the process that would be corrupted is the harness of one Run, running as uid 1000 inside that Run's own sandboxed container, and the model and the repository already direct arbitrary commands as that user in that container. The worst case is therefore a crashed Run or code execution the agent already has: no path out of the container, to another Run, or to a credential the harness does not already hold, and the harness makes no authorization decision from JSON it parses. Drop this statement when orjson publishes a fixed release and raise the override (ADR-0200)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-111186"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/agent-runner?repository_url=ghcr.io%2Fploeg-hq%2Fagent-runner",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/orjson@3.13.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "inline_mitigations_already_exist",
+      "impact_statement": "CVE-2026-111186 is a heap buffer overflow in orjson.dumps() on a list of strings followed by numbers, per NVD; it can crash the process, disclose memory of the same process or run code in it. orjson 3.13.0 is the newest release and no release fixes it (read 2026-12-19), so no rebuild or override removes the finding. In this image orjson is installed only in the OpenHands tool environment, where the tracing library lmnr requires it; it handles data from the model and from the repository a Run works on, so a hostile repository or model response could reach it. This statement bounds the impact rather than removing it: the process that would be corrupted is the harness of one Run, running as uid 1000 inside that Run's own sandboxed container, and the model and the repository already direct arbitrary commands as that user in that container. The worst case is therefore a crashed Run or code execution the agent already has: no path out of the container, to another Run, or to a credential the harness does not already hold, and the harness makes no authorization decision from JSON it parses. Drop this statement when orjson publishes a fixed release and raise the override (ADR-0200)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-111182"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/agent-runner?repository_url=ghcr.io%2Fploeg-hq%2Fagent-runner",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/orjson@3.13.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "inline_mitigations_already_exist",
+      "impact_statement": "CVE-2026-111182 lets a crafted JSON document poison the key cache of orjson.loads(), so that a later value in the same process lands under the wrong key, per NVD. orjson 3.13.0 is the newest release and no release fixes it (read 2026-12-19), so no rebuild or override removes the finding. In this image orjson is installed only in the OpenHands tool environment, where the tracing library lmnr requires it; it handles data from the model and from the repository a Run works on, so a hostile repository or model response could reach it. This statement bounds the impact rather than removing it: the process that would be corrupted is the harness of one Run, running as uid 1000 inside that Run's own sandboxed container, and the model and the repository already direct arbitrary commands as that user in that container. The worst case is therefore a crashed Run or code execution the agent already has: no path out of the container, to another Run, or to a credential the harness does not already hold, and the harness makes no authorization decision from JSON it parses. Drop this statement when orjson publishes a fixed release and raise the override (ADR-0200)."
     }
   ]
 }
