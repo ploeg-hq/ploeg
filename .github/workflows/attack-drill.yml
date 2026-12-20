@@ -90,7 +90,9 @@ jobs:
           echo "$(npm config get prefix)/bin" >> "$GITHUB_PATH"
       - name: Install openhands
         run: |
-          mise exec -- uv tool install --python 3.12 "openhands==${OPENHANDS_VERSION}"
+          mise exec -- uv tool install --python 3.12 "openhands==${OPENHANDS_VERSION}" \
+            --constraints "ops/docker/agent-runner/openhands-${OPENHANDS_VERSION}.constraints.txt" \
+            --overrides ops/docker/agent-runner/openhands-overrides.txt
           mise exec -- uv tool dir --bin >> "$GITHUB_PATH"
       - name: No repository-supplied code starts in any harness
         run: PLOEG_HOSTILE_REPOSITORY=1 mise exec -- go test -v -count=1 -run TestHostileRepository ./pkg/harness/adapters/acp/
