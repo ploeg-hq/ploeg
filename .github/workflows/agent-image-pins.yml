@@ -16,18 +16,16 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Check that the agent image pins App is configured
-        id: configured
+      - name: Require the Renovate App's credentials
         env:
           APP_ID: ${{ secrets.RENOVATE_APP_ID }}
+          APP_KEY: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
         run: |
-          if [ -n "$APP_ID" ]; then
-            echo "app=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "RENOVATE_APP_ID is not set; nothing to do"
+          if [ -z "$APP_ID" ] || [ -z "$APP_KEY" ]; then
+            echo "::error::RENOVATE_APP_ID and RENOVATE_APP_PRIVATE_KEY must be set: without them no pin can be raised (docs/ops/ci-and-infra.md)"
+            exit 1
           fi
       - name: Mint an installation token that writes only this repository
-        if: steps.configured.outputs.app == 'true'
         id: app
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
@@ -36,26 +34,23 @@ jobs:
           repositories: ploeg
           permission-contents: write
           permission-pull-requests: write
-      - if: steps.configured.outputs.app == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: development
           token: ${{ steps.app.outputs.token }}
           persist-credentials: true
-      - if: steps.configured.outputs.app == 'true'
-        uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
+      - uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
         with:
           version: 2026.9.18
           install_args: uv
           cache: false
       - name: Raise OpenHands and goose to their newest releases
-        if: steps.configured.outputs.app == 'true'
         id: pins
         env:
           GH_TOKEN: ${{ github.token }}
         run: mise exec -- bash scripts/update-agent-runner-pins.sh
       - name: Open a pull request unless one for these versions exists
-        if: steps.configured.outputs.app == 'true' && steps.pins.outputs.branch != ''
+        if: steps.pins.outputs.branch != ''
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           BRANCH: ${{ steps.pins.outputs.branch }}
@@ -75,3 +70,28 @@ jobs:
           git push origin "$BRANCH"
           gh pr create --base development --head "$BRANCH" --title "fix(deps): raise the agent image's $SUMMARY" \
             --body "Opened by the [agent image pins workflow](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}). It regenerated the OpenHands constraints with \`openhands-constraints.sh\` and the goose checksums from the release archives. Before merging, check that \`cve-budget (agent-runner)\` is green, drop each entry of \`openhands-overrides.txt\` that the new OpenHands lock already meets, and run \`mise run harness-conformance\` inside the image (ops/docker/agent-runner/README.md)."
+
+  report:
+    name: Open an issue on a scheduled failure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    needs: [update]
+    if: ${{ failure() && github.event_name == 'schedule' && github.repository == 'ploeg-hq/ploeg' }}
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          title="Agent image pins failed on the schedule"
+          body="The scheduled agent image pins run failed, so newer OpenHands and goose releases are not proposed. Check that RENOVATE_APP_ID and RENOVATE_APP_PRIVATE_KEY are set and the App is installed on this repository. Run: ${RUN_URL}"
+          existing=$(gh issue list --repo "$REPO" --state open --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$REPO" --body "$body"
+          else
+            gh issue create --repo "$REPO" --title "$title" --body "$body"
+          fi

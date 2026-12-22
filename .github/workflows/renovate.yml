@@ -34,3 +34,26 @@ jobs:
           renovate-version: 44.176.2-full@sha256:d71868289bdaa0f46770ef2fd81dff6d6d296328a6f0895bcbdab42b38d0728f
         env:
           LOG_LEVEL: info
+
+  report:
+    name: Open an issue on a scheduled failure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    needs: [renovate]
+    if: ${{ failure() && github.event_name == 'schedule' && github.repository == 'ploeg-hq/ploeg' }}
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          title="Renovate failed on the schedule"
+          body="The scheduled Renovate run failed, so no dependency update is proposed until it runs again. Check that RENOVATE_APP_ID and RENOVATE_APP_PRIVATE_KEY are set and the App is installed on this repository. Run: ${RUN_URL}"
+          existing=$(gh issue list --repo "$REPO" --state open --search "in:title \"$title\"" --json number,title --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -z "$existing" ]; then
+            gh issue create --repo "$REPO" --title "$title" --body "$body"
+          fi
