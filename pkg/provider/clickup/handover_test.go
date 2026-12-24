@@ -127,6 +127,29 @@ func TestAnAssignmentToAConnectionsOwnAccountHandsOverOnlyOnAListBoundThroughIt(
 	}
 }
 
+func TestAConnectionsAccountAConfigurationAlsoNamesReadsTheTaskThroughTheConnection(t *testing.T) {
+	for name, named := range map[string]*Provider{
+		"as a Team's account": {TeamMap: map[string]string{"ploeg bot": "web"}},
+		"as an agent":         {TeamMap: map[string]string{"someone": "other"}, Agents: []string{"ploeg bot"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api, _ := connectionAPI(t, map[string]string{"t-bound": "901"})
+			p := named
+			p.Secret, p.DefaultTeam, p.Log = "s", "web", slog.New(slog.DiscardHandler)
+			p.Connections = fakeConnections{conn: Connection{ID: "cu-bot", Agent: "4242", Token: connToken, BaseURL: api.URL}, bound: map[string]bool{"901": true}}
+
+			events, err := p.ParseWebhook(assigneeDelivery(t, "t-bound", "assignee_add", "after", `{"id":4242,"username":"Ploeg Bot"}`))
+			if err != nil || len(events) != 1 || events[0].Kind != provider.TrackerAssigned || events[0].Team != "web" {
+				t.Fatalf("assignment = %+v, %v; want one assignment for Team web", events, err)
+			}
+			item, err := p.FetchItem(context.Background(), "t-bound")
+			if err != nil || item.ExternalScope != "901" {
+				t.Fatalf("first mirror = %+v, %v; want the List, read through the connection", item, err)
+			}
+		})
+	}
+}
+
 func TestAHeldTaskOnAStaticListKeepsTheStaticCredential(t *testing.T) {
 	var auth []string
 	static := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

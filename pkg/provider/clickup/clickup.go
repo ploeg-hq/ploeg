@@ -259,6 +259,8 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.TrackerEvent, error
 			kind = provider.TrackerClosed
 		}
 		return []provider.TrackerEvent{{Kind: kind, ExternalID: pl.TaskID, Team: team, Item: item, Actor: changer, At: at, SameTask: pl.leavesTaskAsItWas()}}, nil
+	case "taskDeleted":
+		return []provider.TrackerEvent{{Kind: provider.TrackerClosed, ExternalID: pl.TaskID, Team: team, Item: item}}, nil
 	default:
 		// Unhandled events are dropped, not errors: providers subscribe wider
 		// than the core consumes.
@@ -473,6 +475,9 @@ type task struct {
 		Username string `json:"username"`
 		Email    string `json:"email"`
 	} `json:"assignees"`
+	// Checklists and Attachments are read by task.text, leniently.
+	Checklists  json.RawMessage `json:"checklists"`
+	Attachments json.RawMessage `json:"attachments"`
 }
 
 func (t task) closed() bool {
@@ -535,7 +540,7 @@ func (p *Provider) FetchExecutionItem(ctx context.Context, externalID string) (p
 	}
 	// Only markdown_description keeps headings, lists, code and links; the
 	// other two are plain text and may each be empty where another is not.
-	desc := firstNonEmpty(t.MarkdownDescription, t.Description, t.TextContent)
+	desc := t.text()
 	link := t.URL
 	if link == "" {
 		link = p.TaskURL(t.ID)

@@ -361,7 +361,7 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 
 	// A person who closes the task wants no more of it. The Run that was working
 	// has finished; no further Run is paid for.
-	if _, _, closed := e.closedTask(ctx, si); closed {
+	if e.closedTask(ctx, si) != nil {
 		return e.close(ctx, si, store.CloseReasonWithdrawnClosed, "the task was closed in the tracker", false, reports)
 	}
 
