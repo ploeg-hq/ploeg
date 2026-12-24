@@ -61,7 +61,7 @@ func (s *Server) handleOperatorSettleFromEvidence(w http.ResponseWriter, r *http
 		operatorError(w, 409, "below_observation", "amountUsd is below the spend Ploeg observed for this Run; settle at or above it.")
 		return
 	case err != nil:
-		operatorError(w, 503, "unavailable", "Ploeg could not confirm the settlement.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not confirm the settlement.", err)
 		return
 	}
 	status := 201

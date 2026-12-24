@@ -92,7 +92,7 @@ func (s *Server) handleOperatorSourceLookup(w http.ResponseWriter, r *http.Reque
 		if errors.Is(err, store.ErrOperatorNotFound) {
 			operatorError(w, 404, "not_found", "Work Item not found.")
 		} else {
-			executionError(w, err)
+			s.executionError(w, err)
 		}
 		return
 	}

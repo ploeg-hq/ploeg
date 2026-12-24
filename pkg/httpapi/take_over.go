@@ -77,7 +77,7 @@ func (s *Server) handleOperatorTakeOver(w http.ResponseWriter, r *http.Request) 
 		operatorError(w, 409, "command_conflict", "This commandId was already used for a different take-over.")
 		return
 	case err != nil:
-		operatorError(w, 503, "unavailable", "Ploeg could not confirm the take-over.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not confirm the take-over.", err)
 		return
 	}
 	if !t.Replayed {

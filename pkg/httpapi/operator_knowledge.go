@@ -106,7 +106,7 @@ func (s *Server) handlePersonNote(w http.ResponseWriter, r *http.Request) {
 		operatorError(w, 400, "invalid_note", "The note is not valid for this Work Item.")
 		return
 	case err != nil:
-		operatorError(w, 503, "unavailable", "Ploeg could not keep the note.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not keep the note.", err)
 		return
 	}
 	status := 201
@@ -143,7 +143,7 @@ func (s *Server) handleNoteReviews(w http.ResponseWriter, r *http.Request) {
 	}
 	reviews, err := s.Store.NoteReviews(r.Context(), principal.Teams, state == "all", limit)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	for i := range reviews {
@@ -191,7 +191,7 @@ func (s *Server) handleNoteReviewDecision(w http.ResponseWriter, r *http.Request
 			"A promotion of a contested note, or to a level its Work Item has no Client or repository for, cannot be accepted.")
 		return
 	case err != nil:
-		operatorError(w, 503, "unavailable", "Ploeg could not record the decision.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not record the decision.", err)
 		return
 	}
 	s.Log.Info("note review decided", "review", id, "kind", review.Kind, "decision", review.Decision)

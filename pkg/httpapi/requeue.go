@@ -66,7 +66,7 @@ func (s *Server) handleOperatorRequeue(w http.ResponseWriter, r *http.Request) {
 	} else {
 		res, err = s.requeueWithoutShifts(r.Context(), id, p.Teams, auditActor, cmd, p.BudgetLimitUSD)
 	}
-	if requeueError(w, err) {
+	if s.requeueError(w, err) {
 		return
 	}
 	if !res.Replayed {
@@ -148,7 +148,7 @@ func (s *Server) requeueWithoutShifts(ctx context.Context, id int64, teams []str
 	return s.Store.RequeueWorkItem(ctx, req)
 }
 
-func requeueError(w http.ResponseWriter, err error) bool {
+func (s *Server) requeueError(w http.ResponseWriter, err error) bool {
 	switch {
 	case err == nil:
 		return false
@@ -175,7 +175,7 @@ func requeueError(w http.ResponseWriter, err error) bool {
 	case errors.Is(err, store.ErrNotTaker):
 		operatorError(w, 409, "taken_over_by_another", "Another person took this work item over; only they hand it back.")
 	default:
-		operatorError(w, 503, "unavailable", "Ploeg could not confirm the requeue.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not confirm the requeue.", err)
 	}
 	return true
 }

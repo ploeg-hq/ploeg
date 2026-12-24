@@ -20,7 +20,7 @@ func (s *Server) handleOperatorRunAccounting(w http.ResponseWriter, r *http.Requ
 	principal, _ := OperatorPrincipalFromContext(r.Context())
 	accounting, err := s.Store.OperatorRunAccounting(r.Context(), id, principal.Teams)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	operatorJSON(w, 200, map[string]any{"schemaVersion": "1.0", "generatedAt": time.Now().UTC().Truncate(time.Second), "accounting": accounting})

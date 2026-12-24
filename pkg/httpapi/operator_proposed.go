@@ -50,7 +50,7 @@ func (s *Server) handleProposedDecision(approve bool) http.HandlerFunc {
 			operatorError(w, 409, "not_proposed", "Only a proposed Work Item can be approved or rejected.")
 			return
 		case err != nil:
-			operatorError(w, 503, "unavailable", "Ploeg could not record the decision.")
+			s.operatorUnavailable(w, "unavailable", "Ploeg could not record the decision.", err)
 			return
 		}
 		s.Log.Info("proposed work item decided", "id", id, "approved", approve, "actor", actor, "team", item.Team)

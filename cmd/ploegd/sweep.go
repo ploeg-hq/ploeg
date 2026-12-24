@@ -299,7 +299,7 @@ func managedBlockSweep(ctx context.Context, log *slog.Logger, server *httpapi.Se
 	}
 	accounts, err := server.Store.PendingLLMBlocks(ctx, after, 100)
 	if err != nil {
-		log.Error("managed key block queue unavailable")
+		log.Error("managed key block queue unavailable", "err", err)
 		return after
 	}
 	if len(accounts) == 0 {
@@ -329,7 +329,7 @@ func managedSettlementSweep(ctx context.Context, log *slog.Logger, server *httpa
 	}
 	accounts, err := server.Store.UnsettledLLMAccounts(ctx, after, quietFor, 100)
 	if err != nil {
-		log.Error("managed settlement queue unavailable")
+		log.Error("managed settlement queue unavailable", "err", err)
 		return after
 	}
 	if len(accounts) == 0 {

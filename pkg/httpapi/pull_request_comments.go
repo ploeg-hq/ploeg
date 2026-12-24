@@ -151,12 +151,12 @@ func findKeyedComment(comments []provider.Comment, key string) (int64, bool) {
 	return 0, false
 }
 
-func commentRefError(w http.ResponseWriter, err error) {
+func (s *Server) commentRefError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNoPullRequest):
 		operatorError(w, 409, "no_pull_request", "The Work Item has no recorded pull request.")
 	default:
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 	}
 }
 
@@ -177,7 +177,7 @@ func (s *Server) handlePutPullRequestComment(w http.ResponseWriter, r *http.Requ
 	defer cancel()
 	ref, err := s.Store.CommentPullRequest(ctx, id, principal.Teams, req.Number)
 	if err != nil {
-		commentRefError(w, err)
+		s.commentRefError(w, err)
 		return
 	}
 	fp := s.Forges[ref.Forge]
@@ -187,7 +187,7 @@ func (s *Server) handlePutPullRequestComment(w http.ResponseWriter, r *http.Requ
 	}
 	unlock, held, err := s.Store.ClaimPullRequestComment(ctx, keyedCommentSlot(ref, key), pullRequestCommentLease)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	if !held {
@@ -259,7 +259,7 @@ func (s *Server) handlePutPullRequestComment(w http.ResponseWriter, r *http.Requ
 		rec.ImageURL = &imageURL
 	}
 	if err := s.Store.RecordPullRequestComment(ctx, id, rec, created); err != nil {
-		operatorError(w, 503, "unavailable", "Ploeg wrote the comment but could not record it; repeat the request.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg wrote the comment but could not record it; repeat the request.", err)
 		return
 	}
 	s.Log.Info("keyed comment written", "work_item", id, "key", key, "repo", ref.FullName(), "pr", ref.Number,
@@ -281,12 +281,12 @@ func (s *Server) handleDeletePullRequestComment(w http.ResponseWriter, r *http.R
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), pullRequestCommentTimeout)
 	defer cancel()
 	if _, err := s.Store.CommentPullRequest(ctx, id, principal.Teams, 0); err != nil && !errors.Is(err, store.ErrNoPullRequest) {
-		commentRefError(w, err)
+		s.commentRefError(w, err)
 		return
 	}
 	recorded, err := s.Store.PullRequestComments(ctx, id, key)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	deleted := []store.PullRequestRef{}
@@ -299,7 +299,7 @@ func (s *Server) handleDeletePullRequestComment(w http.ResponseWriter, r *http.R
 		}
 		unlock, held, err := s.Store.ClaimPullRequestComment(ctx, keyedCommentSlot(c.PullRequest, key), pullRequestCommentLease)
 		if err != nil {
-			operatorReadError(w, err)
+			s.operatorReadError(w, err)
 			return
 		}
 		if !held {

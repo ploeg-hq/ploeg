@@ -63,7 +63,7 @@ func (s *Server) handleAdmitWorkItem(w http.ResponseWriter, r *http.Request) {
 	}
 	admitted, err := s.Store.OperatorWorkAdmitted(r.Context(), p.Name, input.RequestID)
 	if err != nil {
-		operatorError(w, 503, "unavailable", "Ploeg could not confirm the admission.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not confirm the admission.", err)
 		return
 	}
 	var target work.Target
@@ -99,7 +99,7 @@ func (s *Server) handleAdmitWorkItem(w http.ResponseWriter, r *http.Request) {
 		refusePrepareInProgress(w, inProgress)
 		return
 	case err != nil:
-		operatorError(w, 503, "unavailable", "Ploeg could not confirm the admission.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not confirm the admission.", err)
 		return
 	}
 	status := http.StatusOK

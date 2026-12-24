@@ -258,6 +258,32 @@ func TestOperatorWorkAdmissionRefusals(t *testing.T) {
 	}
 }
 
+func TestOperatorAnswersLeaveTheDatabaseErrorToTheLog(t *testing.T) {
+	f := newAdmissionFixture(t)
+	logs := &bytes.Buffer{}
+	f.server.Log = slog.New(slog.NewTextHandler(logs, nil))
+	execSQL(t, `CREATE FUNCTION disk_full() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN RAISE EXCEPTION 'could not extend file "base/16384/16459": No space left on device' USING ERRCODE = '53100'; END $$`)
+	execSQL(t, `CREATE TRIGGER disk_full BEFORE INSERT ON work_items FOR EACH ROW EXECUTE FUNCTION disk_full()`)
+	t.Cleanup(func() { execSQL(t, `DROP FUNCTION IF EXISTS disk_full() CASCADE`) })
+
+	w := operatorExecutionRequest(f.server, "POST", admissionPath, f.token, "alice", admissionBody("disk-full"))
+	if w.Code != 503 || strings.Contains(w.Body.String(), "No space left") {
+		t.Fatalf("admission answered %d %s, want 503 without the database's words", w.Code, w.Body)
+	}
+	if !strings.Contains(logs.String(), "level=ERROR") || !strings.Contains(logs.String(), "No space left on device") {
+		t.Fatalf("ploegd's log does not say why the admission failed:\n%s", logs)
+	}
+
+	logs.Reset()
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	f.server.operatorReadError(httptest.NewRecorder(), gone.Err())
+	if logs.Len() > 0 {
+		t.Fatalf("a reader that went away is logged as a failure: %s", logs)
+	}
+}
+
 func TestOperatorWorkAdmissionConflictsOnAChangedReplay(t *testing.T) {
 	f := newAdmissionFixture(t)
 	_, id := f.admit(t, admissionBody("req-conflict"), http.StatusCreated)

@@ -52,7 +52,7 @@ func (s *Server) handleWorkItemFacts(w http.ResponseWriter, r *http.Request) {
 	principal, _ := OperatorPrincipalFromContext(r.Context())
 	facts, err := s.Store.WorkItemFacts(r.Context(), id, principal.Teams, s.factsOptions(r.Context()))
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	operatorJSON(w, http.StatusOK, map[string]any{"schemaVersion": "1.0", "facts": facts})
@@ -68,7 +68,7 @@ func (s *Server) handleFactsList(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := s.Store.WorkItemFactsList(r.Context(), filter, s.factsOptions(r.Context()))
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	var next *string

@@ -124,7 +124,7 @@ func (s *Server) handleOperatorTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	view, err := s.operatorTeamView(r, t)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	operatorJSON(w, 200, map[string]any{"schemaVersion": "1.0", "team": view})

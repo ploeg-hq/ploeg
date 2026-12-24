@@ -184,7 +184,7 @@ func (s *Server) handleCreateTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	out, created, preview, e, err := s.RuntimeTeams.Create(r.Context(), raw, dryRun, audit)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	if e != nil {
@@ -241,7 +241,7 @@ func (s *Server) handleReplaceTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	out, preview, e, err := s.RuntimeTeams.Replace(r.Context(), t.ID, rev, raw, dryRun, audit)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	if e != nil {
@@ -270,7 +270,7 @@ func (s *Server) patchRuntimeName(w http.ResponseWriter, r *http.Request, t team
 	}
 	out, e, err := s.RuntimeTeams.Rename(r.Context(), t.ID, rev, name, audit)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	if e != nil {
@@ -306,7 +306,7 @@ func (s *Server) handleRemoveTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	draining, e, err := s.RuntimeTeams.Remove(r.Context(), t, drain, audit)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	if e != nil {
@@ -332,7 +332,7 @@ func (s *Server) handleUndrainTeam(w http.ResponseWriter, r *http.Request) {
 	}
 	out, e, err := s.RuntimeTeams.Undrain(r.Context(), t.ID, audit)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	if e != nil {
@@ -353,7 +353,7 @@ func (s *Server) handleReleaseTeamAlias(w http.ResponseWriter, r *http.Request) 
 	}
 	out, e, err := s.RuntimeTeams.ReleaseAlias(r.Context(), t.ID, r.PathValue("alias"), audit)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	if e != nil {
