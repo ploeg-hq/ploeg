@@ -24,7 +24,7 @@ The scenario starts `ploegd` with an embedded PostgreSQL, runs the real worker w
 8. checks a person below Owner cannot connect the group;
 9. removes everything it connected, and checks no webhook is left and no token was shown in a log, an answer, a ticket or a merge request.
 
-In every Run it also checks that the agent holds only a placeholder, that the Run's token cannot read another project, and that it stops working once the Run settles.
+In every Run it also checks that the agent holds only a placeholder, that the Run's token is a Developer's, expires within two days and cannot read another project, and that it stops working once the Run settles.
 
 ## What you need
 

@@ -585,15 +585,7 @@ func (in *pairInstallation) deliverOneLine(ticket string) func(context.Context, 
 		if status := directly.call(http.MethodGet, "/projects/"+url.PathEscape(in.accounts.project), nil, nil); status < 400 {
 			in.t.Errorf("GitLab accepted what the harness holds as a token: %d", status)
 		}
-		for _, token := range in.mintedTokens()[len(in.mintedTokens())-1:] {
-			run := gitLabPerson{base: in.accounts.gitLabURL, token: token}
-			if status := run.call(http.MethodGet, "/projects/"+url.PathEscape(in.accounts.project), nil, nil); status != 200 {
-				in.t.Errorf("the Run's token cannot read its own project: %d", status)
-			}
-			if status := run.call(http.MethodGet, "/projects/"+url.PathEscape(in.accounts.outsideProject), nil, nil); status < 400 {
-				in.t.Errorf("the Run's token reads %s: %d", in.accounts.outsideProject, status)
-			}
-		}
+		in.checkRunToken()
 		var merge struct {
 			WebURL string `json:"web_url"`
 		}
@@ -602,6 +594,36 @@ func (in *pairInstallation) deliverOneLine(ticket string) func(context.Context, 
 			return harness.OutcomeReport{}, fmt.Errorf("opening the merge request answered %d", status)
 		}
 		return harness.OutcomeReport{Outcome: work.OutcomePROpened, Summary: "Added one line for " + ticket}, nil
+	}
+}
+
+func (in *pairInstallation) checkRunToken() {
+	in.t.Helper()
+	minted := in.mintedTokens()
+	if len(minted) == 0 {
+		in.t.Error("the Run started without a token of its own")
+		return
+	}
+	run := gitLabPerson{base: in.accounts.gitLabURL, token: minted[len(minted)-1]}
+	var project struct {
+		Permissions struct {
+			Project struct {
+				Level int `json:"access_level"`
+			} `json:"project_access"`
+		} `json:"permissions"`
+	}
+	if status := run.call(http.MethodGet, "/projects/"+url.PathEscape(in.accounts.project), nil, &project); status != 200 || project.Permissions.Project.Level != gitLabDeveloperLevel {
+		in.t.Errorf("the Run's token reads its own project with %d at access level %d, want Developer", status, project.Permissions.Project.Level)
+	}
+	var self struct {
+		Expires string `json:"expires_at"`
+	}
+	status := run.call(http.MethodGet, "/personal_access_tokens/self", nil, &self)
+	if expires, err := time.Parse(time.DateOnly, self.Expires); status != 200 || err != nil || time.Until(expires) > 48*time.Hour {
+		in.t.Errorf("the Run's token expires on %q (%d), want within two days", self.Expires, status)
+	}
+	if status := run.call(http.MethodGet, "/projects/"+url.PathEscape(in.accounts.outsideProject), nil, nil); status < 400 {
+		in.t.Errorf("the Run's token reads %s: %d", in.accounts.outsideProject, status)
 	}
 }
 

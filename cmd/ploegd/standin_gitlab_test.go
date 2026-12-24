@@ -450,7 +450,7 @@ func (g *standInGitLab) serveProjects(w http.ResponseWriter, r *http.Request, pa
 		out := []map[string]any{}
 		for _, p := range g.projects {
 			if level := g.projectLevel(access, p); level > 0 && level >= least {
-				out = append(out, p.json(level))
+				out = append(out, p.json(level, access.project == p.id))
 			}
 		}
 		answerJSON(w, 200, out)
@@ -466,7 +466,7 @@ func (g *standInGitLab) serveProjects(w http.ResponseWriter, r *http.Request, pa
 		return true
 	}
 	if len(parts) == 2 {
-		answerJSON(w, 200, p.json(level))
+		answerJSON(w, 200, p.json(level, access.project == p.id))
 		return true
 	}
 	switch parts[2] {
@@ -487,9 +487,15 @@ func (g *standInGitLab) serveProjects(w http.ResponseWriter, r *http.Request, pa
 	return false
 }
 
-func (p *gitLabProjectRecord) json(level int) map[string]any {
+func (p *gitLabProjectRecord) json(level int, ofProject bool) map[string]any {
+	through := map[string]any{"project_access": nil, "group_access": nil}
+	if ofProject {
+		through["project_access"] = map[string]int{"access_level": level}
+	} else {
+		through["group_access"] = map[string]int{"access_level": level}
+	}
 	return map[string]any{"id": p.id, "path_with_namespace": p.path, "default_branch": "main", "archived": false, "mirror": false, "visibility": "private",
-		"permissions": map[string]any{"project_access": nil, "group_access": map[string]int{"access_level": level}}}
+		"permissions": through}
 }
 
 func (g *standInGitLab) serveProjectHooks(w http.ResponseWriter, r *http.Request, rest []string, p *gitLabProjectRecord, body map[string]any) bool {

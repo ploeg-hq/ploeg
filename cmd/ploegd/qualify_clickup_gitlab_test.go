@@ -42,6 +42,15 @@ func TestQualificationAClickUpTicketBecomesAGitLabMergeRequest(t *testing.T) {
 	defer clickUp.mu.Unlock()
 	gitLab.mu.Lock()
 	defer gitLab.mu.Unlock()
+	services := 0
+	for _, account := range gitLab.accounts {
+		if account.service {
+			services++
+		}
+	}
+	if services != 2 {
+		t.Errorf("%d service accounts at GitLab, want one for each connected group", services)
+	}
 	if len(clickUp.unserved) > 0 || len(gitLab.unserved) > 0 {
 		t.Errorf("Ploeg called routes the stand-ins do not serve: %v %v", clickUp.unserved, gitLab.unserved)
 	}
@@ -138,7 +147,7 @@ func qualifyClickUpWithGitLab(t *testing.T, accounts pairAccounts) {
 		{"connects GitLab with a service account of the group", (*pairQualification).connectGitLab},
 		{"gives a second group whose name starts alike its own service account", (*pairQualification).connectTwinGroup},
 		{"refuses a project the service account cannot see", (*pairQualification).refuseUnseen},
-		{"registers the project, binds the List and refuses a List the member cannot see", (*pairQualification).registerAndBind},
+		{"registers the project and binds the List but no List the member cannot see", (*pairQualification).registerAndBind},
 		{"turns an assigned ticket into a merge request and a merge into a closed ticket", (*pairQualification).ticketToMerge},
 		{"takes no ticket while ClickUp refuses the token and continues after a reconnect", (*pairQualification).clickUpTokenRefused},
 		{"pushes nothing while GitLab refuses the token and continues after a reconnect", (*pairQualification).gitLabTokenRefused},

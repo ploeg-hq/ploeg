@@ -352,7 +352,7 @@ func (q *pairQualification) gitLabTokenRefused() {
 }
 
 func (q *pairQualification) refuseBelowOwner() {
-	refused := q.in.connectGitLab(q.in.accounts.gitLabReviewer, q.in.accounts.twinGroup, "")
+	refused := q.in.connectGitLab(q.in.accounts.gitLabReviewer, q.in.accounts.targetGroup(), "")
 	q.refusedWith(refused, 422, "probe_failed", "connecting with a token of a person who is no Owner")
 	q.tokenDies(q.in.accounts.gitLabReviewer, "the refused person's token")
 }
