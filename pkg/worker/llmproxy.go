@@ -78,12 +78,13 @@ func startLLMProxy(upstream, key, placeholder string, activity *harness.Activity
 	}
 	var handler http.Handler = proxy
 	if placeholder != "" {
-		handler = requireModelPlaceholder(placeholder, proxy, refusalLog{
+		refusals := refusalLog{
 			proxy:   modelProxyName,
 			run:     run.trace,
 			log:     run.log,
 			secrets: func() []string { return []string{key, placeholder} },
-		})
+		}
+		handler = requireModelPlaceholder(placeholder, requireInferenceRoute(gatewayRoot(target.Path), proxy, refusals), refusals)
 	}
 	p := &llmKeyProxy{
 		server: &http.Server{
@@ -121,6 +122,16 @@ func requireModelPlaceholder(placeholder string, next http.Handler, refusals ref
 		if !presentsModelPlaceholder(r.Header, placeholder) {
 			refusals.refuse(w, r, placeholderRefusal(carriesModelCredential(r.Header)),
 				"this Run's model proxy serves only requests that present the Run's placeholder")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func requireInferenceRoute(root string, next http.Handler, refusals refusalLog) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !InferenceRoute(r, root) {
+			refusals.refuse(w, r, refusalForbiddenRoute, "this Run's model proxy forwards inference requests only")
 			return
 		}
 		next.ServeHTTP(w, r)

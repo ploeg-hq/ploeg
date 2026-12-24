@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/ploeg-hq/ploeg/pkg/gatewaycontract"
 )
 
 type refusalReason string
@@ -15,6 +17,7 @@ const (
 	refusalUnsafePath            refusalReason = "unsafe_path"
 	refusalOutsideRepository     refusalReason = "outside_repository"
 	refusalForbiddenEndpoint     refusalReason = "forbidden_endpoint"
+	refusalForbiddenRoute        refusalReason = gatewaycontract.RefusedRoute
 	refusalOtherPullRequest      refusalReason = "not_the_runs_pull_request"
 	refusalUnverifiedPullRequest refusalReason = "unverified_pull_request"
 	refusalPushToOtherBranch     refusalReason = "push_to_other_branch"

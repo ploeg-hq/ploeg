@@ -962,7 +962,7 @@ func runWatchedAgent(ctx context.Context, log *slog.Logger, broker llmbroker.Bro
 // loopback proxies forward the path unchanged, so this holds for a proxied
 // base URL too.
 func gatewayMCPURL(baseURL string) string {
-	return strings.TrimSuffix(strings.TrimRight(baseURL, "/"), "/v1") + "/mcp"
+	return gatewayRoot(baseURL) + "/mcp"
 }
 
 func runBounded(ctx context.Context, adapter harness.Adapter, spec harness.TaskSpec, env harness.RunEnv, limit time.Duration) (harness.OutcomeReport, error) {

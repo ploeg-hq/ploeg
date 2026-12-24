@@ -108,7 +108,6 @@ On 2026-10-24 each image built from `development` scanned at zero findings of an
 
 | Finding | Package | Images | Justification | Drop when |
 | --- | --- | --- | --- | --- |
-| GHSA-fc5q-39xc-vjpf | `picomatch` 4.0.7 under openspec | agent-runner | `inline_mitigations_already_exist`: a regex denial of service inside one Run's own container | picomatch publishes a fix |
 | CVE-2026-120506 (GHSA-x24x-6cph-g679), CVE-2026-111182 (GHSA-8w9h-qcf8-jg86), CVE-2026-111186 (GHSA-gxwc-9pfr-x84p) | `orjson` 3.13.0 in the OpenHands environment | agent-runner | `inline_mitigations_already_exist`: the worst case is a crashed Run or code the agent can already run, in one Run's own container | orjson publishes a fixed release |
 | CVE-2026-154740, CVE-2026-154739 | `sqlite-libs` | claude-runner, ploeg-worker | `vulnerable_code_not_in_execute_path`: only the Kerberos library under git uses it, and that has no full-text index | Wolfi publishes a fixed sqlite build |
 | CVE-2026-154740, CVE-2026-154739 | `sqlite-libs` | agent-runner | `inline_mitigations_already_exist`: Python can reach the flaw, but the worst case is a crashed Run or code the agent can already run, in one Run's own container | Wolfi publishes a fixed sqlite build |
