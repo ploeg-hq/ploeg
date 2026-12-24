@@ -334,11 +334,15 @@ func TestGitWithoutACredentialIsChallenged(t *testing.T) {
 func pktLine(s string) string { return fmt.Sprintf("%04x%s", len(s)+4, s) }
 
 func pushBody(ref string, deletes bool) string {
+	return pushBodyWithCapabilities(ref, deletes, "report-status")
+}
+
+func pushBodyWithCapabilities(ref string, deletes bool, capabilities string) string {
 	newID := strings.Repeat("b", 40)
 	if deletes {
 		newID = strings.Repeat("0", 40)
 	}
-	return pktLine(strings.Repeat("a", 40)+" "+newID+" "+ref+"\x00report-status") + "0000PACK"
+	return pktLine(strings.Repeat("a", 40)+" "+newID+" "+ref+"\x00"+capabilities) + "0000PACK"
 }
 
 func TestPushesAreFencedToTheRunBranchThroughTheGateway(t *testing.T) {
@@ -352,6 +356,7 @@ func TestPushesAreFencedToTheRunBranchThroughTheGateway(t *testing.T) {
 		{"another branch", pushBody("refs/heads/main", false), http.StatusForbidden, "push_to_other_branch"},
 		{"a tag", pushBody("refs/tags/v1", false), http.StatusForbidden, "push_to_other_branch"},
 		{"deleting its branch", pushBody("refs/heads/agent/7", true), http.StatusForbidden, "branch_deletion"},
+		{"with push options", pushBodyWithCapabilities("refs/heads/agent/7", false, "report-status push-options"), http.StatusForbidden, "push_options"},
 		{"an unparseable command list", "zzzz", http.StatusForbidden, "uninspectable_push"},
 	}
 	for _, tc := range cases {

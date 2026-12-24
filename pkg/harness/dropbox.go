@@ -2,10 +2,14 @@ package harness
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
 // The drop box: how an agent returns a structured OutcomeReport (ADR-0018).
@@ -35,24 +39,72 @@ func DropBoxPath(scratchDir, traceID string) string {
 	return filepath.Join(scratchDir, "outcome-"+safeSuffix(traceID)+".json")
 }
 
+// MaxDropBoxBytes is the largest report the worker reads from the drop box.
+// ploegd accepts no larger outcome.
+const MaxDropBoxBytes = 8 << 20
+
+// ErrNotRegularFile means an agent left something other than a file where
+// the worker reads one.
+var ErrNotRegularFile = errors.New("not a regular file")
+
+// OpenAgentFile opens a file the agent can replace at any moment. It follows
+// no symlink, never waits on a named pipe, and returns ErrNotRegularFile for
+// anything that is not a regular file.
+func OpenAgentFile(path string) (*os.File, error) {
+	f, err := openWithoutFollowing(path)
+	if err != nil {
+		return nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		f.Close()
+		return nil, fmt.Errorf("open %s: %w", path, ErrNotRegularFile)
+	}
+	return f, nil
+}
+
 // ReadDropBox reads the report an agent wrote. An empty path or a missing
-// file is "no structured signal": the zero report, no error.
+// file is "no structured signal": the zero report, no error. A drop box that
+// is not a regular file, or holds more than MaxDropBoxBytes, is never read
+// into memory; the report is then stuck, so a person looks at the Run.
 func ReadDropBox(path string) (OutcomeReport, error) {
 	if path == "" {
 		return OutcomeReport{}, nil
 	}
-	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
+	f, err := OpenAgentFile(path)
+	switch {
+	case os.IsNotExist(err):
 		return OutcomeReport{}, nil
+	case errors.Is(err, ErrNotRegularFile):
+		return refusedDropBox("it is not a regular file"), nil
+	case err != nil:
+		return OutcomeReport{}, err
 	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, MaxDropBoxBytes+1))
 	if err != nil {
 		return OutcomeReport{}, err
+	}
+	if len(b) > MaxDropBoxBytes {
+		return refusedDropBox(fmt.Sprintf("it is larger than %d bytes", MaxDropBoxBytes)), nil
 	}
 	var report OutcomeReport
 	if err := json.Unmarshal(b, &report); err != nil {
 		return OutcomeReport{}, fmt.Errorf("decode %s: %w", path, err)
 	}
 	return report, nil
+}
+
+func refusedDropBox(reason string) OutcomeReport {
+	return OutcomeReport{
+		Outcome:     work.OutcomeStuck,
+		Summary:     "the agent's outcome report was refused",
+		StuckReason: "Ploeg did not read the outcome report the agent left, because " + reason + ". Look at what the Run did before you start it again.",
+	}
 }
 
 // MergeDropBox layers what an agent reported onto what the adapter concluded.

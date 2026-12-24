@@ -10,17 +10,21 @@ import (
 type refusalReason string
 
 const (
-	refusalMissingPlaceholder  refusalReason = "missing_placeholder"
-	refusalWrongPlaceholder    refusalReason = "wrong_placeholder"
-	refusalUnsafePath          refusalReason = "unsafe_path"
-	refusalOutsideRepository   refusalReason = "outside_repository"
-	refusalForbiddenEndpoint   refusalReason = "forbidden_endpoint"
-	refusalPushToOtherBranch   refusalReason = "push_to_other_branch"
-	refusalBranchDeletion      refusalReason = "branch_deletion"
-	refusalUninspectablePush   refusalReason = "uninspectable_push"
-	refusalUninspectableBody   refusalReason = "uninspectable_body"
-	refusalCredentialInRequest refusalReason = "credential_in_request"
-	refusalWritesStoppedByLeak refusalReason = "writes_stopped_by_leak"
+	refusalMissingPlaceholder    refusalReason = "missing_placeholder"
+	refusalWrongPlaceholder      refusalReason = "wrong_placeholder"
+	refusalUnsafePath            refusalReason = "unsafe_path"
+	refusalOutsideRepository     refusalReason = "outside_repository"
+	refusalForbiddenEndpoint     refusalReason = "forbidden_endpoint"
+	refusalOtherPullRequest      refusalReason = "not_the_runs_pull_request"
+	refusalUnverifiedPullRequest refusalReason = "unverified_pull_request"
+	refusalPushToOtherBranch     refusalReason = "push_to_other_branch"
+	refusalBranchDeletion        refusalReason = "branch_deletion"
+	refusalPushOptions           refusalReason = "push_options"
+	refusalUninspectablePush     refusalReason = "uninspectable_push"
+	refusalUninspectableBody     refusalReason = "uninspectable_body"
+	refusalQuickAction           refusalReason = "quick_action"
+	refusalCredentialInRequest   refusalReason = "credential_in_request"
+	refusalWritesStoppedByLeak   refusalReason = "writes_stopped_by_leak"
 )
 
 const (

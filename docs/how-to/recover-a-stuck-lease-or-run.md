@@ -124,11 +124,15 @@ A harness that loops on requests its credential proxies refuse shows it in the w
 | `outside_repository` | A path outside the Run's repository |
 | `forbidden_endpoint` | An endpoint or method in the repository that the Run's Role does not need, such as a merge |
 | `unsafe_path` | Dot segments, encoded separators or control characters in the path |
+| `not_the_runs_pull_request` | An edit of, or a comment on, a pull request whose head is not the Run's branch in the Run's repository, or an issue |
+| `unverified_pull_request` | The same, when the forge gave no usable answer about whose pull request it is; the agent can try again |
 | `push_to_other_branch` | A push to any ref other than the Run's branch |
 | `branch_deletion` | A push that deletes the Run's branch |
 | `repository_hooks` | A push from an OpenHands Run whose diff against the base branch changes `.openhands/hooks.json` or `.openhands` ([ADR-0148](../adrs/0148-every-acp-profile-asks-before-a-mutation-outside-allow-always-and-openhands-refuses-a-repository-that-ships-hooks.md)); the Run ends `stuck` with `repository_hooks` |
+| `push_options` | A push with push options (`git push -o`), which a forge acts on as the pusher |
 | `uninspectable_push` | A push whose ref update list cannot be read |
-| `uninspectable_body` | A forge API body that is compressed or larger than the proxy inspects |
+| `uninspectable_body` | A forge API body that is compressed or larger than the proxy inspects, or a GitLab write that is not one JSON document or URL-encoded form with its `Content-Type` |
+| `quick_action` | A GitLab write whose text holds a line GitLab would run as a [quick action](https://docs.gitlab.com/user/project/quick_actions/) |
 | `credential_in_request` | A forge API request that carries one of the Run's credentials |
 | `writes_stopped_by_leak` | A forge write after the Run leaked a credential |
 
