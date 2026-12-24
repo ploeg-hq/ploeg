@@ -411,6 +411,9 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	}
 	var baseline writerBaseline
 	if writes {
+		if err := trackWriterBranch(ctx, cloneDir, cloneURL, forgeToken, branch); err != nil {
+			return stuckReport("could not track the writer's branch in its clone", err.Error())
+		}
 		recorded, err := recordWriterBaseline(ctx, cloneDir, cloneURL, forgeToken, branch)
 		if err != nil {
 			return stuckReport("could not record the commit the writer starts from", err.Error())
@@ -773,12 +776,16 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	prURL := after.URL
 	final := resolveOutcome(w.Adapter.Name(), report, runErr, context.Cause(ctx), prURL, samePullRequest(prior, after),
 		item.Title, branch, redactedOutput(logTail.Bytes(), leaks.watch), w.Adapter.ExpectsLLM(), writes)
+	delivery := deliveryCheck{
+		writes: writes, dir: cloneDir, cloneURL: cloneURL, token: forgeToken, branch: branch, baseline: baseline, prErr: prErr,
+	}
+	if samePullRequest(prior, after) {
+		final = creditPushToOpenPullRequest(context.WithoutCancel(ctx), final, delivery, updatedPullRequest(w.Adapter.Name(), item.Title, branch, prURL))
+	}
 	final = withReviewedCommit(final, branch, prURL, reviewedCommit)
 	final = deliverable.checkDelivered(final, after.HeadSHA)
 	final = hooksFence.checkDelivered(final, after.HeadSHA)
-	final = guardUnpublishedWork(context.WithoutCancel(ctx), final, deliveryCheck{
-		writes: writes, dir: cloneDir, cloneURL: cloneURL, token: forgeToken, branch: branch, baseline: baseline, prErr: prErr,
-	})
+	final = guardUnpublishedWork(context.WithoutCancel(ctx), final, delivery)
 	if openSpec != nil && openSpecGateApplies(final, writes, onReviewBranch) {
 		gate := runOpenSpecGate(ctx, w.side(), *openSpec, cloneURL, forgeToken, branch, home)
 		w.Log.Info("OpenSpec gate", "change", openSpec.ID, "ran", gate.Ran, "passed", gate.Passed)
@@ -1143,12 +1150,7 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 	case runErr == nil && prURL != "":
 		// The PR predates this run and the harness exited cleanly: it pushed
 		// to an existing PR (a retry, a review round, or the next persona).
-		return resolved(harness.OutcomeReport{
-			Outcome:    work.OutcomePRUpdated,
-			Summary:    adapterName + " run updated the open PR for " + itemTitle,
-			Links:      []string{prURL},
-			Checkpoint: &work.Checkpoint{Phase: "pr_updated", Branch: branch, PRURL: prURL},
-		})
+		return resolved(updatedPullRequest(adapterName, itemTitle, branch, prURL))
 	case runErr == nil:
 		// nil Usage = no telemetry = UNKNOWN → keep no_change_needed (VIK-586).
 		if expectsLLM && noLLMTraffic(report.Usage) {
@@ -1208,6 +1210,15 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 		})
 		r.FailureReason = string(work.FailureAgentError)
 		return r
+	}
+}
+
+func updatedPullRequest(adapterName, itemTitle, branch, prURL string) harness.OutcomeReport {
+	return harness.OutcomeReport{
+		Outcome:    work.OutcomePRUpdated,
+		Summary:    adapterName + " run updated the open PR for " + itemTitle,
+		Links:      []string{prURL},
+		Checkpoint: &work.Checkpoint{Phase: "pr_updated", Branch: branch, PRURL: prURL},
 	}
 }
 
