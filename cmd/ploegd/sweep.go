@@ -210,6 +210,23 @@ func assignmentCatchUpLoop(ctx context.Context, srv *httpapi.Server, every time.
 	}
 }
 
+const readLaterEvery = 5 * time.Second
+
+// readLaterLoop repeats the tracker reads that failed while a webhook was
+// acted on.
+func readLaterLoop(ctx context.Context, srv *httpapi.Server, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			srv.ReadLater(ctx, now)
+		}
+	}
+}
+
 func reviewClaim(every time.Duration) time.Duration {
 	return every - every/10
 }

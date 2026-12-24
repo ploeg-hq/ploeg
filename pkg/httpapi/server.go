@@ -68,6 +68,8 @@ type Server struct {
 	// registry also pins a Scope one binding routes to that binding's Team,
 	// after ScopeTeams. Nil = no runtime bindings.
 	TrackerBindings *TrackerBindings
+
+	later laterReads
 	// WorkTargets serves and guards the runtime Work Targets of ADR-0193.
 	// Nil registers none, and the claim and mint treat every target as
 	// static.
@@ -431,16 +433,26 @@ func (s *Server) handleTrackerWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown tracker provider", http.StatusNotFound)
 		return
 	}
+	again := copyOfDelivery(r)
+	if err := s.actOnTrackerWebhook(w, r, name, tp); err != nil {
+		s.Log.Warn("webhook not acted on yet; Ploeg acts on it again soon, or when the tracker delivers it again", "provider", name, "err", err)
+		s.actLater(name, tp, again)
+	}
+}
+
+// actOnTrackerWebhook answers one delivery. Its error is
+// provider.ErrDeliverAgain when the tracker did not let Ploeg read what the
+// delivery is about; nothing is claimed then, so the delivery can come again.
+func (s *Server) actOnTrackerWebhook(w http.ResponseWriter, r *http.Request, name string, tp provider.TrackerProvider) error {
 	events, err := tp.ParseWebhook(r)
 	if errors.Is(err, provider.ErrDeliverAgain) {
-		s.Log.Warn("webhook not acted on; answered 503 so the tracker delivers it again", "provider", name, "err", err)
 		http.Error(w, "webhook not acted on; deliver it again", http.StatusServiceUnavailable)
-		return
+		return err
 	}
 	if err != nil {
 		s.Log.Warn("webhook rejected", "provider", name, "err", err)
 		refuseWebhook(w, err)
-		return
+		return nil
 	}
 	var delivery string
 	if identifier, ok := tp.(provider.DeliveryIdentifier); ok {
@@ -448,15 +460,16 @@ func (s *Server) handleTrackerWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	claim, proceed := s.claimDelivery(w, r, "tracker:"+name, delivery)
 	if !proceed {
-		return
+		return nil
 	}
 	r = outlivingSender(r)
 	if !s.applyTrackerEvents(w, r, name, tp, events) {
 		s.releaseDelivery(r, claim)
-		return
+		return nil
 	}
 	s.completeDelivery(r, claim)
 	w.WriteHeader(http.StatusAccepted)
+	return nil
 }
 
 func (s *Server) applyTrackerEvents(w http.ResponseWriter, r *http.Request, name string, tp provider.TrackerProvider, events []provider.TrackerEvent) bool {
@@ -605,14 +618,17 @@ func (s *Server) handleForgeWebhook(w http.ResponseWriter, r *http.Request) {
 func (s *Server) mirror(ctx context.Context, tp provider.TrackerProvider, ev provider.TrackerEvent) (work.WorkItem, bool) {
 	if item, err := tp.FetchItem(ctx, ev.ExternalID); err == nil {
 		if err := readPeopleComments(ctx, tp, &item); err != nil {
-			s.logger().Warn("comments on the tracker item not read; its Runs are briefed without them",
+			s.logger().Warn("comments on the tracker item not read; reading them again soon",
 				"provider", tp.Name(), "external_id", ev.ExternalID, "err", err)
+			s.followEditLater(tp.Name(), tp, ev)
 		}
 		item.Team = ev.Team
 		if item.ExternalScope == "" {
 			item.ExternalScope = ev.Scope.ID
 		}
 		return item, true
+	} else if !errors.Is(err, provider.ErrNotFound) && !errors.Is(err, provider.ErrNoCredentials) {
+		s.followEditLater(tp.Name(), tp, ev)
 	}
 	if ev.Item != nil {
 		return *ev.Item, false

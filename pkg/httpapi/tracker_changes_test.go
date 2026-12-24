@@ -66,6 +66,12 @@ func (c *clickupTicket) breakReads() {
 	c.taskMissing = true
 }
 
+func (c *clickupTicket) mendReads() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.taskMissing, c.commentsBroken = false, false
+}
+
 func (c *clickupTicket) breakComments() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -341,6 +347,42 @@ func TestAnEditPloegCannotReadLeavesTheWorkItem(t *testing.T) {
 	hook("taskUpdated", "content")
 	if item := trackedItem(t); item.Title != "Opening hours" || item.Description != "Open until 17:00." {
 		t.Fatalf("the Work Item reads %q / %q", item.Title, item.Description)
+	}
+}
+
+func TestAnEditPloegCouldNotReadIsReadAgain(t *testing.T) {
+	ctx := context.Background()
+	for name, breakTracker := range map[string]func(*clickupTicket){"task": (*clickupTicket).breakReads, "comments": (*clickupTicket).breakComments} {
+		t.Run(name, func(t *testing.T) {
+			f, ticket, hook := ticketFixture(t)
+			f.server.ReadLater(ctx, time.Now().Add(time.Hour))
+			ticket.edit("Opening hours in December", "Open until 21:00.")
+			breakTracker(ticket)
+			hook("taskUpdated", "content")
+
+			f.server.ReadLater(ctx, time.Now().Add(time.Minute))
+			if item := trackedItem(t); item.Title != "Opening hours" {
+				t.Fatalf("title = %q while the tracker is still down", item.Title)
+			}
+			ticket.mendReads()
+			f.server.ReadLater(ctx, time.Now().Add(10*time.Minute))
+			if item := trackedItem(t); item.Title != "Opening hours in December" || item.Description != "Open until 21:00." {
+				t.Fatalf("the edit is lost: the Work Item reads %q / %q", item.Title, item.Description)
+			}
+		})
+	}
+}
+
+func TestAHandOverThatCouldNotReadItsTaskIsFilledInLater(t *testing.T) {
+	ctx := context.Background()
+	f, ticket, hook := ticketFixture(t)
+	ticket.edit("Opening hours in December", "Open until 21:00.")
+	ticket.breakReads()
+	hook("taskAssigneeUpdated", "assignee_add")
+	ticket.mendReads()
+	f.server.ReadLater(ctx, time.Now().Add(time.Minute))
+	if item := trackedItem(t); item.Title != "Opening hours in December" || item.Description != "Open until 21:00." {
+		t.Fatalf("the Work Item still reads %q / %q", item.Title, item.Description)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -131,6 +132,8 @@ type Connections interface {
 type handedOver struct {
 	who     string
 	removed bool
+	// turnedBack is a change a person undid before Ploeg could act on it.
+	turnedBack bool
 }
 
 // handOver finds an assignee change of a connection's own hand-over account
@@ -147,6 +150,7 @@ func (p *Provider) handOver(ctx context.Context, pl hookPayload) (handedOver, bo
 		return handedOver{}, false, nil
 	}
 	var unread error
+	turned := false
 	for _, h := range pl.HistoryItems {
 		if h.Field != "assignee" && h.Field != "assignee_add" && h.Field != "assignee_rem" {
 			continue
@@ -175,12 +179,38 @@ func (p *Provider) handOver(ctx context.Context, pl hookPayload) (handedOver, bo
 				p.log().Debug("clickup hand-over assignment ignored: the List is not bound through the agent's connection", "task", pl.TaskID, "connection", c.ID, "list", t.List.ID)
 				continue
 			}
+			removed := h.Field == "assignee_rem"
+			if turnedBack(h.Date, removed, t, c.Agent) {
+				turned = true
+				continue
+			}
 			p.handed.Store(pl.TaskID, t.List.ID)
 			who := firstNonEmpty(member.Username, member.Email, member.ID)
-			return handedOver{who: who, removed: h.Field == "assignee_rem"}, true, nil
+			return handedOver{who: who, removed: removed}, true, nil
 		}
 	}
-	return handedOver{}, false, unread
+	return handedOver{turnedBack: turned}, turned && unread == nil, unread
+}
+
+// lateChange is how old an assignee change is before the task's present
+// assignees outweigh it. A fresh change does, because a read right after it
+// may still show the task as it was.
+const lateChange = 20 * time.Second
+
+// turnedBack reports whether a delivery that is acted on late says the
+// opposite of the task it is about: the account was added but is no longer
+// on the task, or was removed and is back.
+func turnedBack(changedAt string, removed bool, t task, agent string) bool {
+	at := unixMillis(changedAt)
+	if at.IsZero() || t.Assignees == nil || time.Since(at) < lateChange {
+		return false
+	}
+	for _, a := range t.Assignees {
+		if string(a.ID) == agent {
+			return removed
+		}
+	}
+	return !removed
 }
 
 // passing reports whether a failed read may succeed when it is repeated

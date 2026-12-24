@@ -13,34 +13,47 @@ import (
 // followEdit stores the priority, title and description a person changed on a
 // tracker item Ploeg already took in, and the comments people wrote on it.
 // The next Run is briefed with them and a running one reads on its board that
-// its task changed (ADR-0124). A failed read leaves the Work Item as it was;
-// the next change or assignment reads the item again.
+// its task changed (ADR-0124). A failed read leaves the Work Item as it was
+// and is tried again soon.
 func (s *Server) followEdit(ctx context.Context, name string, tp provider.TrackerProvider, ev provider.TrackerEvent) {
+	if err := s.readEdit(ctx, name, tp, ev); err != nil {
+		s.Log.Warn("tracker edit not followed yet; reading it again soon", "provider", name, "external_id", ev.ExternalID, "err", err)
+		s.followEditLater(name, tp, ev)
+	}
+}
+
+func (s *Server) followEditLater(name string, tp provider.TrackerProvider, ev provider.TrackerEvent) {
+	s.readLater("edit "+name+" "+ev.ExternalID, func(ctx context.Context) error { return s.readEdit(ctx, name, tp, ev) })
+}
+
+// readEdit returns an error only where reading again may succeed.
+func (s *Server) readEdit(ctx context.Context, name string, tp provider.TrackerProvider, ev provider.TrackerEvent) error {
 	follows, err := s.Store.FollowsTracker(ctx, name, ev.ExternalID)
 	if err != nil {
-		s.Log.Error("tracker edit not followed: work item read failed", "provider", name, "external_id", ev.ExternalID, "err", err)
-		return
+		return fmt.Errorf("work item read: %w", err)
 	}
 	if !follows {
-		return
+		return nil
 	}
 	item, err := tp.FetchItem(ctx, ev.ExternalID)
-	if err != nil {
+	if errors.Is(err, provider.ErrNotFound) || errors.Is(err, provider.ErrNoCredentials) {
 		s.Log.Warn("tracker edit not followed: tracker item read failed", "provider", name, "external_id", ev.ExternalID, "err", err)
-		return
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("tracker item read: %w", err)
 	}
 	if err := readPeopleComments(ctx, tp, &item); err != nil {
-		s.Log.Warn("tracker edit not followed: comments read failed", "provider", name, "external_id", ev.ExternalID, "err", err)
-		return
+		return fmt.Errorf("comments read: %w", err)
 	}
 	changed, err := s.Store.RefreshFromTracker(ctx, item)
 	if err != nil {
-		s.Log.Error("tracker edit not followed", "provider", name, "external_id", ev.ExternalID, "err", err)
-		return
+		return fmt.Errorf("work item write: %w", err)
 	}
 	if changed {
 		s.Log.Info("work item follows its edited tracker item", "provider", name, "external_id", ev.ExternalID, "actor", ev.Actor)
 	}
+	return nil
 }
 
 // answerFromTracker takes what people wrote on a tracker item since a Run
