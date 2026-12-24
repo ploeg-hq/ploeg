@@ -505,6 +505,30 @@ func (r *Registry) Bindings() []store.TrackerBinding {
 	return slices.Clone(r.bindings)
 }
 
+// RoutedScopes returns every Scope a static rule or a routed binding feeds
+// work from, by the kind of its tracker. A static rule that names no tracker
+// is left out, because its Scope could belong to any.
+func (r *Registry) RoutedScopes(ctx context.Context) map[string][]string {
+	out := map[string][]string{}
+	add := func(kind, scope string) {
+		if kind != "" && !slices.Contains(out[kind], scope) {
+			out[kind] = append(out[kind], scope)
+		}
+	}
+	for _, rule := range r.Static.Rules {
+		add(rule.Tracker, rule.Scope)
+	}
+	for _, b := range r.Bindings() {
+		if !Routed(b.State) {
+			continue
+		}
+		if c, ok := r.connection(ctx, b.Connection); ok {
+			add(c.Kind, b.ScopeID)
+		}
+	}
+	return out
+}
+
 // Counts returns how many live bindings are in each state, for
 // ploeg_tracker_bindings{state}.
 func (r *Registry) Counts() map[string]int {

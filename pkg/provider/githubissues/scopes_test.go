@@ -46,3 +46,25 @@ func TestListOpenItemsReadsOpenIssuesAndLeavesPullRequestsOut(t *testing.T) {
 		t.Fatalf("a repository outside the configuration was read: %v", err)
 	}
 }
+
+func TestListAssignedKeepsIssuesATeamHolds(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `[
+			{"number":3,"title":"By label","state":"open","labels":[{"name":"bug"},{"name":"ploeg:silver"}]},
+			{"number":4,"title":"A PR","state":"open","labels":[{"name":"ploeg:silver"}],"pull_request":{"url":"x"}},
+			{"number":5,"title":"By login","state":"open","assignees":[{"login":"a-person"},{"login":"Builder"}]},
+			{"number":6,"title":"A person's","state":"open","assignees":[{"login":"a-person"}]}]`)
+	}))
+	t.Cleanup(srv.Close)
+	p := &Provider{APIURL: srv.URL, Tokens: &fixedToken{token: "installation"}, Repositories: map[string]bool{"acme:web": true}, TeamMap: map[string]string{"builder": "gold"}}
+	events, err := p.ListAssigned(context.Background(), "acme:web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[0].ExternalID != "acme:web:3" || events[0].Team != "silver" || events[1].ExternalID != "acme:web:5" || events[1].Team != "gold" {
+		t.Fatalf("events = %+v", events)
+	}
+	if events[0].Kind != provider.TrackerAssigned || events[0].Item.ExternalScope != "acme:web" {
+		t.Fatalf("event = %+v", events[0])
+	}
+}

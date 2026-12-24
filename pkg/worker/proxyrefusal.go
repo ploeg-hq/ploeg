@@ -29,6 +29,7 @@ const (
 	refusalQuickAction           refusalReason = "quick_action"
 	refusalCredentialInRequest   refusalReason = "credential_in_request"
 	refusalWritesStoppedByLeak   refusalReason = "writes_stopped_by_leak"
+	refusalHarnessFinished       refusalReason = "harness_finished"
 )
 
 const (

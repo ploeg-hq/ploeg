@@ -2,15 +2,15 @@
 type: how-to
 audience: [operator]
 owner: ploeg
-last_verified: 2026-09-23
-verified_by: "Read apps/ploeg ops/helm/ploeg/{values.yaml,templates/deployment.yaml,templates/_helpers.tpl,templates/_worker_control.tpl}, pkg/httpapi/worker_auth.go (NewWorkerSecurity), cmd/ploegd/{main,sweep}.go, cmd/ploeg-worker/main.go and docs/ops/{managed-workers,ci-and-infra}.md"
+last_verified: 2026-12-24
+verified_by: "Read apps/ploeg ops/helm/ploeg/{values.yaml,templates/deployment.yaml,templates/_helpers.tpl,templates/_worker_control.tpl}, pkg/httpapi/worker_auth.go (NewWorkerSecurity), cmd/ploegd/{main,sweep}.go, cmd/ploeg-worker/main.go and docs/ops/{managed-workers,ci-and-infra}.md; the Vikunja and operator consumer sections run on a local cluster with Vikunja 2.9.1 on 2026-12-24"
 ---
 
 # Rotate Ploeg's credentials
 
 **Symptom:** a credential is due for rotation, may have leaked, or belongs to someone who left.
 
-**Goal:** replace the LiteLLM master key, the forge bot and admin tokens, the worker bootstrap tokens or the worker signing key without leaving a Run holding a dead credential, and prove the new one works. This page names where each credential lives and who reads it. It never shows a value.
+**Goal:** replace the LiteLLM master key, the forge bot and admin tokens, the worker bootstrap tokens, the worker signing key, the Vikunja webhook secret and token, or an operator consumer's token without leaving a Run holding a dead credential, and prove the new one works. This page names where each credential lives and who reads it. It never shows a value.
 
 Read [Before you start](index.md#before-you-start) for names and the database session.
 
@@ -28,6 +28,9 @@ Every original lives in OpenBao, the estate vault. An ExternalSecret copies it i
 | Worker bootstrap token | Same Secret, key `<team>--<role>` or `<team>--default` | The worker pods of that team and Role | Yes, through the registry |
 | Worker signing key | `executor.workerAuth.signingKeySecret` (`ploeg-worker-signing` / `key`) | `ploegd` only | No: one key, no overlapping generations |
 | Deploy token | `deploys.tokenSecret` (unset by default) | `ploegd` only, to authenticate `POST /api/v1/deploys`; every pipeline that sends deploys holds a copy ([how-to](send-deploys-from-a-pipeline.md)) | No: one token. Deploys sent with the old one answer 401 until each pipeline has the new one; the next deploy marks what they missed |
+| Vikunja webhook secret | `webhook.existingSecret` (unset by default) | `ploegd`; Vikunja keeps its own copy in each project's webhook | No: one secret, checked against the copy in Vikunja |
+| Vikunja token | `tracker.tokenSecret` | `ploegd` only | Yes: a Vikunja user can hold several tokens |
+| Operator consumer token | `operator.consumers[].tokenSecret` | `ploegd`, and the consumer's own copy | No: one token per consumer |
 
 A worker reads its credentials once, at pod start. `ploegd` reads its credentials once, at process start. A new value therefore reaches a process only when it restarts. The worker refuses to start when it sees administrative material such as the master key, the signing key, the registry or the admin token ([main.go](../../cmd/ploeg-worker/main.go)).
 
@@ -130,6 +133,35 @@ Verify: `ploegd` becomes ready, the next Run reaches `running` and finishes, and
 
 **Not implemented yet:** a signing-key rotation that keeps in-flight Runs alive. It would need `ploegd` to accept an old and a new key for a while.
 
+## Rotate the Vikunja webhook secret
+
+Vikunja signs each delivery with the copy of the secret it got when the webhook was made. ploegd does not replace a webhook that is already there, so after a change on Ploeg's side alone every delivery is refused while the connection reports nothing missing.
+
+1. Put the new secret in OpenBao and sync.
+2. In each routed Vikunja project, delete the webhook that points at Ploeg.
+3. Restart `ploegd`. With `PLOEG_VIKUNJA_WEBHOOK_REGISTER=true` it makes a new webhook with the new secret. Without it, make the webhook in Vikunja yourself.
+
+An assignment made in between is handed over at the next [read of the assigned items](../ops/board.md#assignments-whose-webhook-was-lost), at start or within 10 minutes.
+
+Verify: assign an item and see `work item queued` in the `ploegd` log, with no `invalid webhook signature` after the restart.
+
+## Rotate the Vikunja token
+
+1. In Vikunja, make a new API token for the same user with the [permissions Ploeg needs](../ops/board.md). Keep the old one.
+2. Store it in OpenBao, sync, and restart `ploegd`.
+3. Delete the old token in Vikunja.
+
+Verify: the next Run's comment appears on its Tracker Item. Vikunja answers `401 invalid token provided` for a token that lacks a permission too, so check the permissions before you make another token.
+
+## Rotate an operator consumer's token
+
+Both sides read the token once, at start, and Ploeg accepts one token per consumer. Between the two restarts the consumer is refused with HTTP 401. Runs that are already dispatched go on.
+
+1. Put a new random value of at least 32 bytes in OpenBao, for `ploegd` and for the consumer. Sync both.
+2. Restart `ploegd`, then the consumer.
+
+Verify: the consumer's next read answers, and `ploegd` no longer answers it with HTTP 401.
+
 ## Symptom, cause, fix
 
 | Symptom | Likely cause | Fix |
@@ -142,5 +174,7 @@ Verify: `ploegd` becomes ready, the next Run reaches `running` and finishes, and
 | `forge credential revoke failed` | Admin token invalid, or lacks rights over the bot user | Restore the previous token, fix the new token's scope |
 | `worker.request_rejected` rows after a rotation | Worker token not in the registry, or signing key changed under a live Run | Add the token to the registry; drain before changing the signing key |
 | Workers get `429 worker request rate limited` | More than 30 worker requests were rejected within one minute, counted across every `ploegd` replica in the database; past that limit a rejection is answered `429` and not recorded until the oldest counted one is a minute old ([worker_auth.go](../../pkg/httpapi/worker_auth.go)) | Find the first `worker.request_rejected` rows with the query above and fix their cause |
+| `invalid webhook signature` for every delivery after a change of the webhook secret | The webhook in Vikunja still holds the old secret | Delete the webhook in Vikunja and restart `ploegd` |
+| A consumer gets HTTP 401 on every operator request | Its token was replaced on one side only, or one side was not restarted | Give both sides the same value and restart both |
 | `ploegd` does not start: `invalid worker bootstrap scope` | A registry entry lacks a team or has a token under 32 bytes | Fix the entry in OpenBao |
 | `ploegd` does not start: `worker bootstrap credentials must be unique per scope` | The same token appears twice in the registry | Give each entry its own token |

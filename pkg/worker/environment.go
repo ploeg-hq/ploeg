@@ -24,11 +24,25 @@ func harnessEnvironment(source []string, home, scratch string, writes bool, forg
 			env = append(env, key+"="+value)
 		}
 	}
-	env = append(env, "HOME="+home, "TMPDIR="+scratch, "XDG_CONFIG_HOME="+filepath.Join(home, ".config"), "XDG_DATA_HOME="+filepath.Join(home, ".local", "share"), "XDG_CACHE_HOME="+filepath.Join(home, ".cache"), "LLM_BASE_URL="+baseURL, "LLM_MODEL="+model)
+	for _, v := range homeEnvironment(home, scratch) {
+		env = append(env, v.name+"="+v.value)
+	}
+	env = append(env, "LLM_BASE_URL="+baseURL, "LLM_MODEL="+model)
 	if writes && forgeToken != "" {
 		env = append(env, "AGENT_BUILDER_TOKEN="+forgeToken)
 	}
 	return env
+}
+
+type environmentVariable struct{ name, value string }
+
+func homeEnvironment(home, scratch string) []environmentVariable {
+	return []environmentVariable{
+		{"HOME", home}, {"TMPDIR", scratch},
+		{"XDG_CONFIG_HOME", filepath.Join(home, ".config")},
+		{"XDG_DATA_HOME", filepath.Join(home, ".local", "share")},
+		{"XDG_CACHE_HOME", filepath.Join(home, ".cache")},
+	}
 }
 
 func harnessModelName(cfg Config) string {

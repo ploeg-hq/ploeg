@@ -2,6 +2,7 @@ package harness
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -95,10 +96,96 @@ func TestReadDropBox_ReadsAReportUpToTheLimit(t *testing.T) {
 		t.Fatalf("a report of exactly the limit = verdict %q, %d bytes of findings, %v", report.Verdict, len(report.Findings), err)
 	}
 
-	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
+	for _, content := range []string{"not json", `["approve"]`, `"approve"`, " \n"} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadDropBox(path); err == nil {
+			t.Fatalf("a drop box holding %q was read as a report", content)
+		}
+	}
+}
+
+// ADR-0121: an agent's mistake costs one entry. A reviewer that writes a line
+// as a range still asked for changes.
+func TestReadDropBox_AMistypedValueCostsOnlyThatValue(t *testing.T) {
+	got := readWritten(t, `{"outcome":"no_change_needed","verdict":"request_changes","findings":"The total is wrong.",
+		"findingItems":[{"title":"Total is wrong","path":"src/cart.js","line":"14-20"}],"links":"none"}`)
+	if got.Verdict != VerdictRequestChanges || got.Findings != "The total is wrong." {
+		t.Fatalf("the review was lost with the mistyped line: %+v", got)
+	}
+	merged := MergeDropBox(OutcomeReport{}, got)
+	if len(merged.FindingItems) != 1 || merged.FindingItems[0].Title != "Total is wrong" || merged.FindingItems[0].Line != 0 {
+		t.Fatalf("finding items = %+v; want the finding without its line", merged.FindingItems)
+	}
+}
+
+func TestReadDropBox_AQuestionInAnotherShapeReachesAPerson(t *testing.T) {
+	got := readWritten(t, `{"problem":"No sourdough.","questions":[
+		"Is it new?",
+		{"question":"Is the VAT 9%?"},
+		{"to":"product owner","text":"Which price?"},
+		{"to":"reviewer","text":"Is the id right?"},
+		{"to":"person","text":" "},
+		{"to":"person","text":"`+strings.Repeat("é", MaxQuestionTextLen+1)+`"}]}`)
+	want := []Question{
+		{To: AskPerson, Text: "Is it new?"},
+		{To: AskPerson, Text: "Is the VAT 9%?"},
+		{To: AskPerson, Text: "Which price?"},
+		{To: AskReviewer, Text: "Is the id right?"},
+		{To: AskPerson, Text: strings.Repeat("é", MaxQuestionTextLen-1) + "…"},
+	}
+	if got.Problem != "No sourdough." || !slices.Equal(got.Questions, want) {
+		t.Fatalf("problem %q, questions = %+v", got.Problem, got.Questions)
+	}
+	if merged := MergeDropBox(OutcomeReport{}, got); len(merged.Questions) != len(want) || ValidateBlackboard(merged) != nil {
+		t.Fatalf("ploegd would refuse or lose a question: %+v", merged.Questions)
+	}
+}
+
+func readWritten(t *testing.T, content string) OutcomeReport {
+	t.Helper()
+	path := DropBoxPath(t.TempDir(), "ploeg-1")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ReadDropBox(path); err == nil {
-		t.Fatal("a drop box that is not JSON was read as a report")
+	report, err := ReadDropBox(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return report
+}
+
+func TestReadDropBox_LineBreaksInAStringAreRead(t *testing.T) {
+	got := readWritten(t, "{\"verdict\":\"request_changes\",\"findings\":\"The \\\"free\\\" text is wrong.\nSay\twhen it starts.\",\n\"findingItems\":[{\"title\":\"Wrong date\"}]}")
+	if got.Verdict != VerdictRequestChanges || got.Findings != "The \"free\" text is wrong.\nSay\twhen it starts." || len(got.FindingItems) != 1 {
+		t.Fatalf("report = %+v", got)
+	}
+}
+
+func TestReadDropBox_ACodeFenceAroundTheReportIsIgnored(t *testing.T) {
+	got := readWritten(t, "```json\n{\"verdict\":\"approve\",\"findings\":\"Good.\"}\n```\n")
+	if got.Verdict != VerdictApprove || got.Findings != "Good." {
+		t.Fatalf("report = %+v", got)
+	}
+}
+
+// A review that vanishes reads as a review with no remarks, so a report whose
+// JSON is broken keeps its words. A rejection in it counts, an approval does
+// not.
+func TestReadDropBox_ABrokenReportKeepsItsWords(t *testing.T) {
+	for name, tc := range map[string]struct{ written, verdict string }{
+		"rejection": {`{"verdict": "request_changes", "findings": "The text says "open" too early"}`, VerdictRequestChanges},
+		"approval":  {`{"verdict": "approve", "findings": "The text says "open" on time"}`, ""},
+		"cut off":   {`{"findings": "The text says`, ""},
+	} {
+		got := readWritten(t, tc.written)
+		if got.Verdict != tc.verdict || !strings.HasSuffix(got.Findings, tc.written) || got.Outcome != "" {
+			t.Errorf("%s: report = %+v", name, got)
+		}
+	}
+	long := readWritten(t, "{"+strings.Repeat("é", maxBrokenReport))
+	if n := len([]rune(long.Findings)); n > maxBrokenReport+200 || !strings.HasSuffix(long.Findings, "é…") {
+		t.Errorf("a long broken report keeps %d characters", n)
 	}
 }

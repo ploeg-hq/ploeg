@@ -241,6 +241,45 @@ func TestFailedReader_ReviewThatNeverCameClosesReviewFailed(t *testing.T) {
 	}
 }
 
+func TestNoVerdictMessage_SaysThatNobodyJudgedTheChange(t *testing.T) {
+	writer := store.RunReport{Role: "builder", Round: 1, Writes: true, Outcome: string(work.OutcomePROpened)}
+	reader := func(verdict, findings string) store.RunReport {
+		return store.RunReport{Role: "reviewer", Round: 2, Outcome: string(work.OutcomeNoChangeNeeded), Verdict: verdict, Findings: findings}
+	}
+	shadow := reader("approve", "")
+	shadow.Shadow = true
+	for name, tc := range map[string]struct {
+		reports []store.RunReport
+		want    string
+	}{
+		"findings, no verdict":     {[]store.RunReport{writer, reader("", "Sunday starts in January.")}, "reviewer gave no verdict on the change. Read its findings"},
+		"no review at all":         {[]store.RunReport{writer, reader("", " ")}, "reviewer finished without leaving a review"},
+		"a shadow does not count":  {[]store.RunReport{writer, reader("", ""), shadow}, "reviewer finished without leaving a review"},
+		"one of two gave one":      {[]store.RunReport{writer, reader("", ""), reader("approve", "")}, ""},
+		"the plan has no review":   {[]store.RunReport{writer}, ""},
+		"a finding before writing": {[]store.RunReport{{Role: "tests", Outcome: string(work.OutcomeNoChangeNeeded)}, writer}, ""},
+	} {
+		if got := noVerdictMessage(tc.reports); !strings.HasPrefix(got, tc.want) || (tc.want == "") != (got == "") {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func TestFailedReader_AReviewWithoutAVerdictIsNotAFinishedPlan(t *testing.T) {
+	resetTables(t)
+	e, tracker := trackedEngine(reviewPlan())
+	itemID, shiftID := openShift(t, e, "986")
+	writerOpensThePullRequest(t, e, itemID)
+	report(t, claim(t, "reviewer"), work.OutcomeNoChangeNeeded, "")
+	evaluate(t, e, itemID)
+	if _, closed, reason := shiftRow(t, shiftID); !closed || reason != reasonPlanExhausted {
+		t.Fatalf("closed=%v reason=%q", closed, reason)
+	}
+	if len(tracker.comments) != 1 || strings.Contains(tracker.comments[0], "plan complete") || !strings.Contains(tracker.comments[0], "reviewer ") {
+		t.Fatalf("the person reads %q", tracker.comments)
+	}
+}
+
 func TestFailedReader_ARetryThatSucceedsClearsTheMissingReview(t *testing.T) {
 	for _, tc := range []struct {
 		verdict, want string

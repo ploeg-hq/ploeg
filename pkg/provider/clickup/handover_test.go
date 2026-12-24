@@ -254,3 +254,33 @@ func TestAHandOverClickUpCouldNotAnswerForIsAskedForAgain(t *testing.T) {
 		})
 	}
 }
+
+func TestListAssignedReadsABoundListThroughItsConnectionAndForItsOwnAccount(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != connToken || !strings.HasPrefix(r.URL.Path, "/list/901/task") {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		task := func(id string, assignee map[string]any) map[string]any {
+			return map[string]any{"id": id, "name": id, "status": map[string]string{"status": "open", "type": "open"}, "assignees": []map[string]any{assignee}}
+		}
+		if r.URL.Query().Get("page") == "0" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"last_page": false, "tasks": []any{task("t-agent", map[string]any{"id": 4242, "username": "Ploeg Bot"}), task("t-person", map[string]any{"id": 7, "username": "a-person"})}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"last_page": true, "tasks": []any{task("t-second-page", map[string]any{"id": 4242, "username": "Ploeg Bot"})}})
+	}))
+	t.Cleanup(api.Close)
+	conns := fakeConnections{conn: Connection{ID: "cu-bot", Agent: "4242", Token: connToken, BaseURL: api.URL}, bound: map[string]bool{"901": true}, held: map[string]string{}}
+	p := &Provider{DefaultTeam: "default", Token: staticToken, BaseURL: "http://127.0.0.1:1", Connections: conns}
+	events, err := p.ListAssigned(context.Background(), "901")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[0].ExternalID != "t-agent" || events[1].ExternalID != "t-second-page" || events[0].Scope.ID != "901" || events[0].Team != "default" {
+		t.Fatalf("events = %+v, want the two tasks of the connection's account", events)
+	}
+	if list, ok := p.handed.Load("t-agent"); !ok || list != "901" {
+		t.Fatalf("the task's List was not remembered: %v; its first read would miss the connection", list)
+	}
+}

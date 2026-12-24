@@ -144,3 +144,4 @@ In the `go test ./...` CI step:
 * Owner decision, 2026-11-18: Ploeg owns every tracker and forge connection; an operator consumer holds no tracker credential.
 * Related: [ADR-0015](0015-routing-is-core-policy-over-provider-opaque-scopes.md) (opaque Scopes), ADR-0129, ADR-0170, ADR-0183, ADR-0184, ADR-0186, ADR-0195.
 * 2026-11-27: owner decision: accepted; the code on `development` matches the text: `pkg/httpapi/operator_tracker_reads_test.go`, `scopes.go` in `pkg/provider/clickup`, `pkg/provider/vikunja` and `pkg/provider/githubissues`, and `TestClickUpDeclaresItsTrackerCapabilities` in `pkg/provider/clickup/conformance_test.go`.
+* 2026-12-24: the Vikunja trigger above had fired unnoticed: Vikunja 1.0 replaced `/tasks/all` with `/tasks`, so the item preview failed on every later version. The adapter now reads `/projects/{id}/tasks`, which exists from 0.22 up to 2.9, checked against a running 2.9.1.

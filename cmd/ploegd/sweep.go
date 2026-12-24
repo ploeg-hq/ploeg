@@ -198,6 +198,24 @@ func reviewLoop(ctx context.Context, reviews *shiftengine.ReviewWatch, every tim
 	}
 }
 
+const assignmentCatchUpEvery = 10 * time.Minute
+
+// assignmentCatchUpLoop finds assignments whose webhook was lost, first when
+// ploegd starts, because the time it was away is when a tracker gives up.
+func assignmentCatchUpLoop(ctx context.Context, srv *httpapi.Server, every time.Duration) {
+	srv.CatchUpAssignments(ctx)
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			srv.CatchUpAssignments(ctx)
+		}
+	}
+}
+
 func reviewClaim(every time.Duration) time.Duration {
 	return every - every/10
 }

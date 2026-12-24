@@ -29,6 +29,9 @@ type forgeTokenProxy struct {
 	baseURL     string
 	upstream    string
 	placeholder string
+	// endHarnessAccess makes the proxy refuse every request from now on and
+	// aborts the ones it is still forwarding.
+	endHarnessAccess context.CancelFunc
 }
 
 func startForgeTokenProxy(repo harness.RepoRef, tokens forgeTokenSource, access forgeAccess, runBranch string, leaks leakScope, fences ...contentFence) (*forgeTokenProxy, error) {
@@ -74,15 +77,29 @@ func startForgeTokenProxy(repo harness.RepoRef, tokens forgeTokenSource, access 
 		}
 		return true
 	}
-	handler := fencedForgeHandler(repo, target, tokens, newForgeScope(repo, access), fence, leaks, refusals, presented)
+	harnessAccess, endHarnessAccess := context.WithCancel(context.Background())
+	handler := onlyDuringHarnessAccess(harnessAccess, refusals,
+		fencedForgeHandler(repo, target, tokens, newForgeScope(repo, access), fence, leaks, refusals, presented))
 	p := &forgeTokenProxy{
-		server:      &http.Server{Handler: handler, ReadHeaderTimeout: 30 * time.Second},
-		baseURL:     "http://" + ln.Addr().String(),
-		upstream:    target.Scheme + "://" + target.Host,
-		placeholder: placeholder,
+		server: &http.Server{Handler: handler, ReadHeaderTimeout: 30 * time.Second,
+			BaseContext: func(net.Listener) context.Context { return harnessAccess }},
+		baseURL:          "http://" + ln.Addr().String(),
+		upstream:         target.Scheme + "://" + target.Host,
+		placeholder:      placeholder,
+		endHarnessAccess: endHarnessAccess,
 	}
 	go func() { _ = p.server.Serve(ln) }()
 	return p, nil
+}
+
+func onlyDuringHarnessAccess(harnessAccess context.Context, refusals refusalLog, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if harnessAccess.Err() != nil {
+			refusals.refuse(w, r, refusalHarnessFinished, "this Run's forge proxy serves its harness only, and the harness has finished")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 type forgePresentation func(w http.ResponseWriter, r *http.Request, kind forgeRequestKind) bool
@@ -161,6 +178,7 @@ func fencedForgeHandler(repo harness.RepoRef, target *url.URL, tokens forgeToken
 }
 
 func (p *forgeTokenProxy) close() {
+	p.endHarnessAccess()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	_ = p.server.Shutdown(ctx)
