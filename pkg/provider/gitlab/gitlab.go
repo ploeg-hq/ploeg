@@ -568,6 +568,8 @@ type hook struct {
 		OldRev         string     `json:"oldrev"`
 		UpdatedAt      string     `json:"updated_at"`
 		FinishedAt     string     `json:"finished_at"`
+
+		Position *notePosition `json:"position"`
 	} `json:"object_attributes"`
 	// Note and pipeline events nest the merge request they belong to.
 	MergeRequest struct {
@@ -673,7 +675,7 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.ForgeEvent, error) 
 		return []provider.ForgeEvent{{
 			Kind: provider.ForgeReviewSubmitted, Repo: repo, PR: h.MergeRequest.IID,
 			Branch: h.MergeRequest.SourceBranch, Body: h.ObjectAttributes.Note,
-			Actor: h.actor(), Review: provider.ForgeReviewCommented, ReviewID: noteID(h.ObjectAttributes.ID),
+			Actor: h.actor(), Review: provider.ForgeReviewCommented, ReviewID: noteID(h.ObjectAttributes.ID), Place: h.ObjectAttributes.Position.place(),
 			PullRequest: provider.PullRequestFacts{HeadSHA: h.MergeRequest.LastCommit.ID},
 		}}, nil
 

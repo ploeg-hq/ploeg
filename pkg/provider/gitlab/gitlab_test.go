@@ -475,6 +475,41 @@ func TestOpenRequestsForChangesReadsEachReviewersNewestSinceTheLastPush(t *testi
 	}
 }
 
+func TestReviewCommentsBySayWhereEachOneStands(t *testing.T) {
+	const newestFirst = `[
+		{"id":17,"body":"requested changes","system":true,"author":{"username":"dana"}},
+		{"id":16,"body":"Someone else's remark","system":false,"author":{"username":"sam"}},
+		{"id":15,"body":"This whole block can go","system":false,"author":{"username":"dana"},"position":{"old_path":"a.js","new_path":"a.js","old_line":null,"new_line":14,"line_range":{"start":{"old_line":null,"new_line":10},"end":{"old_line":null,"new_line":14}}}},
+		{"id":14,"body":"Why did this go?","system":false,"author":{"username":"dana"},"position":{"old_path":"old.js","new_path":"new.js","old_line":3,"new_line":null,"line_range":null}},
+		{"id":13,"body":"An unchanged line","system":false,"author":{"username":"dana"},"position":{"old_path":"a.js","new_path":"a.js","old_line":7,"new_line":9}},
+		{"id":12,"body":"On the whole file","system":false,"author":{"username":"dana"},"position":{"old_path":"logo.png","new_path":"logo.png"}},
+		{"id":11,"body":"In general","system":false,"author":{"username":"dana"}},
+		{"id":10,"body":"added 1 commit\n\n* abc - x","system":true,"author":{"username":"bot"}},
+		{"id":9,"body":"Before the last push","system":false,"author":{"username":"dana"}}
+	]`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, newestFirst)
+	}))
+	defer srv.Close()
+
+	comments, err := (&Provider{BaseURL: srv.URL, HC: srv.Client()}).ReviewCommentsBy(context.Background(), "acme/app", 7, "dana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range comments {
+		place := "no place"
+		if c.Place != nil {
+			place = c.Place.String()
+		}
+		got = append(got, c.ID+" "+place)
+	}
+	want := []string{"11 no place", "12 logo.png", "13 a.js, line 9", "14 old.js, line 3 of the version before the change", "15 a.js, lines 10 to 14"}
+	if !slices.Equal(got, want) {
+		t.Errorf("comments = %q, want %q", got, want)
+	}
+}
+
 func TestPullRequestFacts(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"state":"merged","sha":"1111aaaa","merge_commit_sha":null,"squash_commit_sha":"3333cccc",

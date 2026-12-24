@@ -214,6 +214,7 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 		}
 		return
 	}
+	s.takeInRequestedChanges(ctx, providerName, owner.WorkItemID, ev)
 	action, err := s.Store.RecordChangesRequested(ctx, store.ChangesRequested{
 		WorkItemID: owner.WorkItemID, Provider: providerName, Repo: ev.Repo, PR: ev.PR,
 		Reviewer: ev.Actor, Body: ev.Body, HeadSHA: ev.PullRequest.HeadSHA, ReviewID: ev.ReviewID, MaxReworks: policy.ReworkCap(),
@@ -284,11 +285,39 @@ func (s *Server) keepPersonsComment(ctx context.Context, providerName string, ev
 			"pr", ev.PR, "author", ev.Actor, "reason", string(refusal))
 		return
 	}
+	s.recordComment(ctx, providerName, owner.WorkItemID, ev, provider.ReviewComment{ID: ev.ReviewID, Body: ev.Body, Place: ev.Place})
+}
+
+func (s *Server) recordComment(ctx context.Context, providerName string, workItemID int64, ev provider.ForgeEvent, c provider.ReviewComment) {
+	body := c.Body
+	if c.Place != nil {
+		body = fmt.Sprintf("On %s:\n\n%s", c.Place, body)
+	}
 	if err := s.Store.RecordReviewComment(ctx, store.ReviewComment{
-		WorkItemID: owner.WorkItemID, Provider: providerName, Repo: ev.Repo, PR: ev.PR,
-		Author: ev.Actor, Body: ev.Body, HeadSHA: ev.PullRequest.HeadSHA, CommentID: ev.ReviewID,
+		WorkItemID: workItemID, Provider: providerName, Repo: ev.Repo, PR: ev.PR,
+		Author: ev.Actor, Body: body, HeadSHA: ev.PullRequest.HeadSHA, CommentID: c.ID,
 	}); err != nil {
-		s.Log.Error("recording a comment failed; the next Run is not told about it", "work_item", owner.WorkItemID, "pr", ev.PR, "err", err)
+		s.Log.Error("recording a comment failed; the next Run is not told about it", "work_item", workItemID, "pr", ev.PR, "err", err)
+	}
+}
+
+// takeInRequestedChanges stores the comments a request for changes belongs
+// with before it starts an agent. Their own webhooks may still be on the way.
+func (s *Server) takeInRequestedChanges(ctx context.Context, providerName string, workItemID int64, ev provider.ForgeEvent) {
+	reader, can := s.Forges[providerName].(provider.ReviewCommentReader)
+	if !can {
+		return
+	}
+	comments, err := reader.ReviewCommentsBy(ctx, ev.Repo, ev.PR, ev.Actor)
+	if err != nil {
+		s.Log.Warn("comments of a request for changes not read; an agent that starts before their webhooks arrive misses them",
+			"work_item", workItemID, "pr", ev.PR, "reviewer", ev.Actor, "err", err)
+		return
+	}
+	for _, c := range comments {
+		if strings.TrimSpace(c.Body) != "" {
+			s.recordComment(ctx, providerName, workItemID, ev, c)
+		}
 	}
 }
 
@@ -330,12 +359,19 @@ func reviewBriefing(notes []store.ReviewNote) []harness.Finding {
 	out := make([]harness.Finding, 0, len(notes))
 	var comments []provider.BoardComment
 	var newest store.ReviewNote
+	commented := map[string]bool{}
+	for _, n := range notes {
+		commented[n.Reviewer] = commented[n.Reviewer] || n.Comment
+	}
 	for _, n := range notes {
 		if n.Comment {
 			comments, newest = append(comments, provider.BoardComment{Author: n.Reviewer, At: n.ReceivedAt, Text: transcript.WithoutKeys(n.Body)}), n
 			continue
 		}
 		body := "(the review requested changes without a summary; read the pull request's review comments)"
+		if commented[n.Reviewer] {
+			body = "(the review requested changes without a summary; the reviewer's comments on the pull request are among these findings)"
+		}
 		if text := strings.TrimSpace(transcript.WithoutKeys(n.Body)); text != "" {
 			body = untrusted.Frame(untrusted.SourceForgeReview, text)
 		}

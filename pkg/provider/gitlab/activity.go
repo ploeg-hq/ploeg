@@ -2,6 +2,7 @@ package gitlab
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"net/url"
@@ -154,30 +155,15 @@ notes:
 // GitLab keeps one state per reviewer and not when it was given again, and
 // without multiple reviewers a second person's request changes no reviewer.
 func (p *Provider) OpenRequestsForChanges(ctx context.Context, repo string, mr int) ([]provider.RequestForChanges, error) {
-	base, err := p.mergeRequestBase(repo, mr)
+	newestFirst, err := p.notesSinceLastPush(ctx, repo, mr)
 	if err != nil {
 		return nil, err
-	}
-	var newestFirst []struct {
-		ID        int64  `json:"id"`
-		Body      string `json:"body"`
-		CreatedAt string `json:"created_at"`
-		System    bool   `json:"system"`
-		Author    struct {
-			Username string `json:"username"`
-		} `json:"author"`
-	}
-	if err := p.getJSON(ctx, fmt.Sprintf("%s/notes?sort=desc&order_by=created_at&per_page=%d", base, activityPageSize), &newestFirst); err != nil {
-		return nil, fmt.Errorf("gitlab: newest notes of %s!%d: %w", repo, mr, err)
 	}
 	var open []provider.RequestForChanges
 	asked := map[string]bool{}
 	for _, n := range newestFirst {
 		if !n.System {
 			continue
-		}
-		if pushedNote.MatchString(n.Body) {
-			break
 		}
 		at := provider.ParseForgeTime(n.CreatedAt)
 		if _, verdict, _ := systemNote(n.Body); verdict != provider.ForgeReviewChangesRequested || at == nil || asked[n.Author.Username] {
@@ -188,6 +174,77 @@ func (p *Provider) OpenRequestsForChanges(ctx context.Context, repo string, mr i
 	}
 	slices.Reverse(open)
 	return open, nil
+}
+
+// ReviewCommentsBy reads what one person wrote on a merge request since its
+// last push. GitLab sends each comment and the request for changes in
+// deliveries of their own, in no fixed order.
+func (p *Provider) ReviewCommentsBy(ctx context.Context, repo string, mr int, login string) ([]provider.ReviewComment, error) {
+	newestFirst, err := p.notesSinceLastPush(ctx, repo, mr)
+	if err != nil {
+		return nil, err
+	}
+	var comments []provider.ReviewComment
+	for _, n := range newestFirst {
+		if !n.System && n.Author.Username == login {
+			comments = append(comments, provider.ReviewComment{ID: noteID(n.ID), Body: n.Body, Place: n.Position.place()})
+		}
+	}
+	slices.Reverse(comments)
+	return comments, nil
+}
+
+type mergeRequestNote struct {
+	ID        int64         `json:"id"`
+	Body      string        `json:"body"`
+	CreatedAt string        `json:"created_at"`
+	System    bool          `json:"system"`
+	Position  *notePosition `json:"position"`
+	Author    struct {
+		Username string `json:"username"`
+	} `json:"author"`
+}
+
+func (p *Provider) notesSinceLastPush(ctx context.Context, repo string, mr int) ([]mergeRequestNote, error) {
+	base, err := p.mergeRequestBase(repo, mr)
+	if err != nil {
+		return nil, err
+	}
+	var newestFirst []mergeRequestNote
+	if err := p.getJSON(ctx, fmt.Sprintf("%s/notes?sort=desc&order_by=created_at&per_page=%d", base, activityPageSize), &newestFirst); err != nil {
+		return nil, fmt.Errorf("gitlab: newest notes of %s!%d: %w", repo, mr, err)
+	}
+	for i, n := range newestFirst {
+		if n.System && pushedNote.MatchString(n.Body) {
+			return newestFirst[:i], nil
+		}
+	}
+	return newestFirst, nil
+}
+
+// notePosition is where on the diff a note stands. GitLab leaves out the line
+// number of the side the line is not on.
+type notePosition struct {
+	OldPath   string `json:"old_path"`
+	NewPath   string `json:"new_path"`
+	OldLine   int    `json:"old_line"`
+	NewLine   int    `json:"new_line"`
+	LineRange struct {
+		Start struct {
+			OldLine int `json:"old_line"`
+			NewLine int `json:"new_line"`
+		} `json:"start"`
+	} `json:"line_range"`
+}
+
+func (n *notePosition) place() *provider.CommentPlace {
+	if n == nil || n.NewPath == "" && n.OldPath == "" {
+		return nil
+	}
+	if n.NewLine == 0 && n.OldLine > 0 {
+		return &provider.CommentPlace{Path: cmp.Or(n.OldPath, n.NewPath), FirstLine: n.LineRange.Start.OldLine, LastLine: n.OldLine, Removed: true}
+	}
+	return &provider.CommentPlace{Path: cmp.Or(n.NewPath, n.OldPath), FirstLine: n.LineRange.Start.NewLine, LastLine: n.NewLine}
 }
 
 var pushedNote = regexp.MustCompile(`^added \d+ commits?\b`)
