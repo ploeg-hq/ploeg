@@ -238,7 +238,10 @@ func TestOperatorRequeueReRunsTheReviewWithABriefing(t *testing.T) {
 			brief = finding.Findings
 		}
 	}
-	for _, want := range []string{"check the migration order", "review_failed", "reviewer, round 2, failed: agent_error", "acp agent stopped responding"} {
+	if notes := operatorNotes(claim.Briefing); len(notes) != 1 || !strings.Contains(notes[0].Findings, "check the migration order") || !strings.Contains(notes[0].Findings, "operator:workbench:alice") {
+		t.Errorf("the note given with the restart is not briefed as an operator note: %+v", claim.Briefing)
+	}
+	for _, want := range []string{"review_failed", "reviewer, round 2, failed: agent_error", "acp agent stopped responding"} {
 		if !strings.Contains(brief, want) {
 			t.Errorf("briefing does not carry %q:\n%s", want, brief)
 		}

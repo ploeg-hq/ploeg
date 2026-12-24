@@ -182,6 +182,13 @@ Go/SQL agreement the split rests on.
 
 ## More Information
 
+* 2026-12-24 — a model that goes down while an agent works counts as
+  infrastructure too. The agent reports only an error of its own, so the
+  worker's model proxy remembers whether the Run's last model call failed at
+  the gateway or the provider, and `agent_error` then becomes `infra_llm`. A
+  Run whose own budget is spent stays `agent_error`
+  ([ADR-0111](0111-a-spent-litellm-budget-wider-than-the-runs-key-parks-the-work-item.md)).
+  `pkg/worker/modeloutage_test.go` covers both.
 * 2026-12-24 — the missing backoff landed. Since a forge or gateway outage at
   the start of a Run counts as infrastructure, ten attempts were gone within 41
   seconds on a cluster that polls every five seconds, and the ticket parked for

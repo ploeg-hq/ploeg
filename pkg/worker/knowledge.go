@@ -108,7 +108,7 @@ func (w *Worker) knowledgePack(cloneDir string, item work.WorkItem, dir string, 
 		w.Log.Warn("could not write the knowledge pack", "err", err)
 		return nil
 	}
-	brief := &harness.KnowledgeBrief{Index: index, Concepts: pack.Paths(), Bytes: pack.Bytes, Omitted: pack.Omitted}
+	brief := &harness.KnowledgeBrief{Index: index, Dir: dir, Concepts: pack.Paths(), Bytes: pack.Bytes, Omitted: pack.Omitted}
 	for _, s := range pack.Selected {
 		if note, ok := s.Concept.Extra["note"].(string); ok && s.Unreviewed && note != "" {
 			brief.Notes = append(brief.Notes, note)

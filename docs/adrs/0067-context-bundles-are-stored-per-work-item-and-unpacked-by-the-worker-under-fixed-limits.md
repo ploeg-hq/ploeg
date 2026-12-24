@@ -81,3 +81,4 @@ Chosen option: "Postgres rows per Work Item, references in the claim, download b
 * Evidence: [context bundles proof of concept](../research/2026-10-04-context-bundles-poc.md).
 * Unfold system ADR-0022 and the RFC "people give a Work Item context files" (Unfold `docs/research/2026-10-04-rfc-context-bundles-and-steering.md`).
 * OpenSpec change `add-knowledge-and-context-bundles`, which lands with the knowledge pack (ADR-0065, proposed) in a later pull request.
+* 2026-12-24 — the prompt and `index.md` list every attached file by its full path, and the prompt says the files are outside the clone. Until then they were listed relative to a directory that only an environment variable named. A file tool expands no variable, and an agent that looked for the listed path in its clone found nothing and went on without what the person attached.

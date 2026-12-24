@@ -17,7 +17,7 @@ Every column is written once and is `NULL` for a Run claimed before migration `0
 
 | Section | Budget | Holds |
 | --- | --- | --- |
-| `findings` | 8,000 bytes | Earlier Rounds' findings, reviews, a restart, people's notes and board changes left for the Round, newest Round first |
+| `findings` | 8,000 bytes | People's operator notes, the ones given with a restart included, newest first; then earlier Rounds' findings, reviews, a restart and board changes left for the Round, newest Round first |
 | `work-item` | 3/8 of the knowledge budget (9,000 of 24,000 bytes) | The Work Item's `work-item` notes, newest first, and concepts from its context |
 | `repository` | 3/8 | The repository's `repository` notes, its own bundle and the graph's repository concepts |
 | `client` | 1/8 | The graph's Client concepts |
@@ -30,7 +30,7 @@ Every column is written once and is `NULL` for a Run claimed before migration `0
 
 ## Catch-up per harness
 
-The worker keeps `PLOEG_BOARD_FILE` current every two minutes and the prompt tells the agent to read it before it pushes and before it gives its findings or verdict. When the agent's turn ends the worker asks once more (`before_finish`):
+The worker keeps `PLOEG_BOARD_FILE` current every two minutes and the prompt tells the agent to read it before it pushes and before it gives its findings or verdict. The file is read-only for the agent: a report written there would be lost at the next refresh. When the agent's turn ends the worker asks once more (`before_finish`):
 
 | Harness | Board file | Before finish |
 | --- | --- | --- |

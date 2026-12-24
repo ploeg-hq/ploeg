@@ -142,12 +142,7 @@ func (s *Store) OperatorNotesForRun(ctx context.Context, workItemID int64, runTo
 		WHERE work_item_id = $1 AND consumed_at IS NULL`, workItemID, runID); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `SELECT `+operatorNoteColumns+` FROM operator_notes
-		WHERE work_item_id = $1 ORDER BY id`, workItemID)
-	if err != nil {
-		return nil, err
-	}
-	notes, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (OperatorNote, error) { return scanOperatorNote(row) })
+	notes, err := personNotes(ctx, tx, workItemID, runID, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -160,4 +155,24 @@ func (s *Store) OperatorNotesForRun(ctx context.Context, workItemID int64, runTo
 		}
 	}
 	return notes, tx.Commit(ctx)
+}
+
+// personNotes reads what people asked for on a Work Item, oldest first: its
+// operator notes and the notes given with a restart. A restart's note counts
+// for every later attempt too, or the next one undoes what it asked. With
+// claimedAt it reads what the Run runID was briefed with.
+func personNotes(ctx context.Context, q querier, workItemID, runID int64, claimedAt *time.Time) ([]OperatorNote, error) {
+	rows, err := q.Query(ctx, `SELECT `+operatorNoteColumns+` FROM (
+			SELECT id, work_item_id, command_id, actor, text, shift_id, created_at, consumed_at, consumed_by_run
+			FROM operator_notes WHERE work_item_id = $1
+			UNION ALL
+			SELECT 0, work_item_id, COALESCE(command_id, ''), actor, note, shift_id, created_at, NULL, NULL
+			FROM work_item_requeues WHERE work_item_id = $1 AND note <> ''
+		) asked
+		WHERE $3::timestamptz IS NULL OR created_at <= $3 OR consumed_by_run = $2
+		ORDER BY created_at, id`, workItemID, runID, claimedAt)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (OperatorNote, error) { return scanOperatorNote(row) })
 }

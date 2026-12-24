@@ -108,8 +108,8 @@ type ReplayInputs struct {
 // BriefingReplayInputs reads the records rec's claim briefed it from: the
 // earlier Rounds' reports finished by the claim, the reviews received by it,
 // the Shift's restart, the pull requests merged or closed before the Shift,
-// the catch-ups left for the next Round by then, and the people's notes the
-// claim consumed. These records are append-only, so what is read now is what
+// the catch-ups left for the next Round by then, and the people's notes left
+// by then. These records are append-only, so what is read now is what
 // the claim read, except that a closed pull request someone reopened since is
 // left out.
 func (s *Store) BriefingReplayInputs(ctx context.Context, rec BriefingRecord) (ReplayInputs, error) {
@@ -146,11 +146,8 @@ func (s *Store) BriefingReplayInputs(ctx context.Context, rec BriefingRecord) (R
 			return in, err
 		}
 	}
-	rows, err := s.pool.Query(ctx, `SELECT `+operatorNoteColumns+` FROM operator_notes WHERE consumed_by_run = $1 ORDER BY id`, rec.RunID)
-	if err != nil {
-		return in, err
-	}
-	in.Operator, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (OperatorNote, error) { return scanOperatorNote(row) })
+	var err error
+	in.Operator, err = personNotes(ctx, s.pool, rec.WorkItemID, rec.RunID, rec.ClaimedAt)
 	return in, err
 }
 

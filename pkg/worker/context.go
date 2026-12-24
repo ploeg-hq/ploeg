@@ -57,7 +57,7 @@ func PrepareContext(ctx context.Context, api *APIClient, runToken string, refs [
 		}
 		items = append(items, harness.ContextItem{ID: ref.ID, Name: ref.Name, SHA256: ref.SHA256, Files: len(manifest.Files),
 			Bytes: ref.Bytes, AddedAt: ref.AddedAt, Phase: ref.Phase, Note: ref.Note})
-		sections = append(sections, contextIndexSection(sub, ref, manifest))
+		sections = append(sections, contextIndexSection(dir, sub, ref, manifest))
 	}
 	index := fmt.Sprintf("# Context from people\n\n%d item(s), oldest first. Each directory holds one item as the person attached it.\n\n%s",
 		len(refs), strings.Join(sections, "\n"))
@@ -67,7 +67,9 @@ func PrepareContext(ctx context.Context, api *APIClient, runToken string, refs [
 	return items, index, nil
 }
 
-func contextIndexSection(sub string, ref harness.ContextRef, m contextbundle.Manifest) string {
+// contextIndexSection lists an item's files by their full path: an agent
+// works in its clone and looks there for a relative one.
+func contextIndexSection(dir, sub string, ref harness.ContextRef, m contextbundle.Manifest) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## %s: %s\n\n", sub, ref.Name)
 	if ref.Phase == "while_steering" {
@@ -84,7 +86,7 @@ func contextIndexSection(sub string, ref harness.ContextRef, m contextbundle.Man
 			fmt.Fprintf(&b, "  - ... and %d more\n", len(m.Files)-maxIndexedPaths)
 			break
 		}
-		fmt.Fprintf(&b, "  - %s/%s\n", sub, f.Path)
+		fmt.Fprintf(&b, "  - %s\n", filepath.Join(dir, sub, f.Path))
 	}
 	return b.String()
 }

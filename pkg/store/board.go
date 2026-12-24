@@ -317,7 +317,7 @@ func (s *Store) boardOperatorNotes(ctx context.Context, run boardRun) ([]work.Bo
 		if err := rows.Scan(&id, &actor, &text, &at); err != nil {
 			return nil, err
 		}
-		out = append(out, work.BoardChange{Source: work.SourcePloeg, Kind: "operator_note", At: at.UTC(),
+		out = append(out, work.BoardChange{Source: work.SourcePloeg, Kind: work.BoardOperatorNote, At: at.UTC(),
 			Cite:      "operator note " + strconv.FormatInt(id, 10),
 			Summary:   "A person (" + actor + ") left an instruction for this Work Item after your briefing. Every later Run is given it too.",
 			Untrusted: clipRunes(text, boardTextLimit)})
