@@ -321,7 +321,7 @@ func (w *ReviewWatch) notifyCI(ctx context.Context, t reviewTarget, message stri
 	if t.link != "" {
 		fmt.Fprintf(&b, "**Pull request:** %s\n\n", t.link)
 	}
-	b.WriteString("This task now waits for a person. Assign it again to start a new attempt.\n")
+	b.WriteString("This task now waits for a person. To start a new attempt, take Ploeg's account off it and assign it again.\n")
 	if err := tp.Comment(ctx, t.item.ExternalID, b.String()); err != nil {
 		w.log().Error("tracker comment failed", "work_item", t.item.WorkItemID, "external_id", t.item.ExternalID, "err", err)
 	}
@@ -426,7 +426,7 @@ func reviewMessage(next work.State, link string, markDone bool) string {
 	}
 	switch {
 	case next != work.StateDone:
-		b.WriteString("This task now waits for a person. Assign it again to start a new attempt.\n")
+		b.WriteString("This task now waits for a person. To start a new attempt, take Ploeg's account off it and assign it again.\n")
 	case markDone:
 		b.WriteString("Ploeg marked the item done.\n")
 	default:
