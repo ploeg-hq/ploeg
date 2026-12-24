@@ -27,6 +27,9 @@ func harnessEnvironment(source []string, home, scratch string, writes bool, forg
 	for _, v := range homeEnvironment(home, scratch) {
 		env = append(env, v.name+"="+v.value)
 	}
+	for _, v := range unattendedTerminal() {
+		env = append(env, v.name+"="+v.value)
+	}
 	env = append(env, "LLM_BASE_URL="+baseURL, "LLM_MODEL="+model)
 	if writes && forgeToken != "" {
 		env = append(env, "AGENT_BUILDER_TOKEN="+forgeToken)
@@ -42,6 +45,18 @@ func homeEnvironment(home, scratch string) []environmentVariable {
 		{"XDG_CONFIG_HOME", filepath.Join(home, ".config")},
 		{"XDG_DATA_HOME", filepath.Join(home, ".local", "share")},
 		{"XDG_CACHE_HOME", filepath.Join(home, ".cache")},
+	}
+}
+
+// unattendedTerminal keeps git from waiting for a key press in an agent's
+// terminal: a pager on a diff longer than one screen, an editor for the message
+// of `git rebase --continue`, and a prompt for a forge password. The agent's
+// next command would be typed into that program instead of the shell.
+func unattendedTerminal() []environmentVariable {
+	return []environmentVariable{
+		{"PAGER", "cat"}, {"GIT_PAGER", "cat"},
+		{"GIT_EDITOR", "true"},
+		{"GIT_TERMINAL_PROMPT", "0"},
 	}
 }
 
