@@ -289,6 +289,8 @@ func eventSummary(action string) string {
 		return "A person closed or deleted the task in the tracker. Start nothing new, push nothing more and report what you have."
 	case "review.changes_requested":
 		return "A reviewer requested changes on the pull request. Read the review before you push or judge."
+	case AuditReviewCommented:
+		return "A person commented on the pull request. Read the comment before you push or judge."
 	case "pull_request.conflicted":
 		return "The pull request now conflicts with its base branch."
 	case "pull_request.reverted":

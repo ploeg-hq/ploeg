@@ -418,7 +418,7 @@ func TestARunningAgentHearsThatItsTaskWasClosed(t *testing.T) {
 func TestCommentsThatDoNotFitLeaveTheOldestOut(t *testing.T) {
 	_, ticket, hook := ticketFixture(t)
 	ticket.say(personClickUpUser, "robin", "The very first remark.")
-	ticket.say(personClickUpUser, "robin", strings.Repeat("a", maxTaskCommentsRunes-100))
+	ticket.say(personClickUpUser, "robin", strings.Repeat("a", maxCommentsRunes-100))
 	ticket.say(personClickUpUser, "robin", "This is what counts now. "+strings.Repeat("b", 80))
 	hook("taskAssigneeUpdated", "assignee_add")
 	read := trackedItem(t).Description
@@ -426,7 +426,7 @@ func TestCommentsThatDoNotFitLeaveTheOldestOut(t *testing.T) {
 		t.Fatalf("the comments read:\n%.400s", read)
 	}
 
-	ticket.say(personClickUpUser, "robin", "Longer than all room: "+strings.Repeat("c", maxTaskCommentsRunes))
+	ticket.say(personClickUpUser, "robin", "Longer than all room: "+strings.Repeat("c", maxCommentsRunes))
 	hook("taskAssigneeUpdated", "assignee_add")
 	if read := trackedItem(t).Description; !strings.Contains(read, "Longer than all room:") || !strings.Contains(read, "ccc…") {
 		t.Fatalf("one long comment is not cut to fit:\n%.400s", read)

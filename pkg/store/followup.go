@@ -360,6 +360,51 @@ func (cr ChangesRequested) reviewKey() string {
 	return "digest:" + hex.EncodeToString(sum[:])
 }
 
+// ReviewComment is what a person who may send work back wrote on a Ploeg
+// pull request without requesting changes.
+type ReviewComment struct {
+	WorkItemID int64
+	Provider   string
+	Repo       string
+	PR         int
+	Author     string
+	Body       string
+	// HeadSHA is the pull request head the comment was written on, empty when
+	// the forge did not say.
+	HeadSHA string
+	// CommentID is the forge's own id for the comment, empty when the forge
+	// sends none. It keeps a comment from being stored twice.
+	CommentID string
+}
+
+// AuditReviewCommented is the audit action of a stored comment.
+const AuditReviewCommented = "review.commented"
+
+// RecordReviewComment stores a person's comment for the next writing
+// Round of its Work Item. It queues nothing: a comment alone starts no Run.
+func (s *Store) RecordReviewComment(ctx context.Context, c ReviewComment) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	key := ChangesRequested{Reviewer: c.Author, Body: c.Body, HeadSHA: c.HeadSHA, ReviewID: c.CommentID}.reviewKey()
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO work_item_reviews (work_item_id, provider, repo, pr, reviewer, body, state, head_sha, review_key)
+		VALUES ($1, $2, $3, $4, $5, $6, 'commented', NULLIF(left($7, 128), ''), $8)
+		ON CONFLICT (work_item_id, provider, repo, pr, review_key) WHERE review_key IS NOT NULL DO NOTHING`,
+		c.WorkItemID, c.Provider, c.Repo, c.PR, c.Author, c.Body, c.HeadSHA, key)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	if err := audit(ctx, tx, "webhook:"+c.Provider, AuditReviewCommented, &c.WorkItemID, map[string]any{
+		"repo": c.Repo, "pr": c.PR, "author": c.Author,
+	}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 // ReworkCaps returns a Team's cap on re-queues by requests for changes per
 // Work Item. A result of zero or less means work.DefaultMaxReworks.
 type ReworkCaps func(team string) int
@@ -378,7 +423,8 @@ func (s *Store) RequeueForPendingReview(ctx context.Context, workItemID int64, c
 	var pending bool
 	var team string
 	if err := tx.QueryRow(ctx, `
-		SELECT EXISTS (SELECT 1 FROM work_item_reviews WHERE work_item_id = $1 AND shift_id IS NULL), team
+		SELECT EXISTS (SELECT 1 FROM work_item_reviews
+			WHERE work_item_id = $1 AND shift_id IS NULL AND state = 'changes_requested'), team
 		FROM work_items WHERE id = $1 FOR UPDATE`, workItemID).Scan(&pending, &team); err != nil {
 		return false, err
 	}
@@ -456,19 +502,24 @@ func requeueAwaitingReview(ctx context.Context, tx pgx.Tx, workItemID int64, lim
 func (s *Store) PendingReviews(ctx context.Context, workItemID int64) (int, error) {
 	var n int
 	err := s.pool.QueryRow(ctx,
-		`SELECT count(*) FROM work_item_reviews WHERE work_item_id = $1 AND shift_id IS NULL`, workItemID).Scan(&n)
+		`SELECT count(*) FROM work_item_reviews
+		 WHERE work_item_id = $1 AND shift_id IS NULL AND state = 'changes_requested'`, workItemID).Scan(&n)
 	return n, err
 }
 
-// ReviewNote is one person's request for changes as a Run receives it.
+// ReviewNote is one person's request for changes, or their comment, as a Run
+// receives it.
 type ReviewNote struct {
 	Reviewer string
 	PR       int
 	Round    int
 	Body     string
+	// Comment is set when the person did not request changes.
+	Comment    bool
+	ReceivedAt time.Time
 }
 
-// reviewsBriefedToRun selects the requests for changes a Run of Shift $1 at
+// reviewsBriefedToRun selects what people wrote that a Run of Shift $1 at
 // round $2 is briefed with, oldest first: those received by $3, or by now
 // without it. A request an earlier Shift received stays open until a writing
 // Run finished on it: one that ended stuck, failed or yielded left it for the
@@ -479,7 +530,7 @@ const reviewsBriefedToRun = `
 	       CASE WHEN rv.shift_id < sh.id THEN 1
 	            WHEN rv.shift_id = sh.id THEN LEAST(rv.round, $2::int)
 	            ELSE $2::int END,
-	       rv.body
+	       rv.body, rv.state = 'commented', rv.received_at
 	FROM shifts sh
 	JOIN work_item_reviews rv ON rv.work_item_id = sh.work_item_id
 	WHERE sh.id = $1 AND rv.received_at <= COALESCE($3, now())
@@ -491,8 +542,9 @@ const reviewsBriefedToRun = `
 	        AND (r.shift_id > rv.shift_id OR (r.shift_id = rv.shift_id AND r.round >= rv.round)))
 	ORDER BY rv.id`
 
-// ShiftReviews returns the requests for changes people made that a Run of
-// the Shift at round is briefed with now, oldest first.
+// ShiftReviews returns the requests for changes and the comments people made
+// on the pull request that a Run of the Shift at round is briefed with now,
+// oldest first.
 func (s *Store) ShiftReviews(ctx context.Context, shiftID int64, round int) ([]ReviewNote, error) {
 	return s.reviewsBriefedToRun(ctx, shiftID, round, nil)
 }
@@ -504,7 +556,7 @@ func (s *Store) reviewsBriefedToRun(ctx context.Context, shiftID int64, round in
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ReviewNote, error) {
 		var n ReviewNote
-		err := row.Scan(&n.Reviewer, &n.PR, &n.Round, &n.Body)
+		err := row.Scan(&n.Reviewer, &n.PR, &n.Round, &n.Body, &n.Comment, &n.ReceivedAt)
 		return n, err
 	})
 }

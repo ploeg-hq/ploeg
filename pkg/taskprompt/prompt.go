@@ -397,8 +397,9 @@ func openChangeRequestInstruction(repo harness.RepoRef, base, ref string) string
 // are. A forge sends Ploeg at most the review's summary; what the reviewer
 // wrote on single lines is only on the forge.
 func readReviewCommentsInstruction(repo harness.RepoRef, number string) string {
-	const lead = `- When a finding above is a person's review, read that person's comments on the
-  %s first, the ones on single lines included, and handle each one:
+	const lead = `- When a finding above is a person's review or comment, first
+  read that person's comments on the %s, the ones on single lines
+  included, and handle each one:
 `
 	switch repo.Dialect() {
 	case harness.ForgeGitLab:
