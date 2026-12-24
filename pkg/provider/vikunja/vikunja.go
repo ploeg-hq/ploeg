@@ -354,8 +354,21 @@ func (p *Provider) SetStatus(ctx context.Context, externalID string, state work.
 	if state != work.StateDone {
 		return nil
 	}
-	return p.do(ctx, http.MethodPost, "/tasks/"+externalID,
-		map[string]any{"id": externalID, "done": true}, nil)
+	return p.markDone(ctx, externalID)
+}
+
+// markDone writes the whole task back, because Vikunja's update empties every
+// field the request leaves out: the description, the priority and the dates.
+func (p *Provider) markDone(ctx context.Context, externalID string) error {
+	var task map[string]json.RawMessage
+	if err := p.do(ctx, http.MethodGet, "/tasks/"+externalID, nil, &task); err != nil {
+		return err
+	}
+	if string(task["done"]) == "true" {
+		return nil
+	}
+	task["done"] = json.RawMessage("true")
+	return p.do(ctx, http.MethodPost, "/tasks/"+externalID, task, nil)
 }
 
 func (p *Provider) log() *slog.Logger {
