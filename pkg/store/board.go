@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -205,11 +206,16 @@ func (s *Store) BoardChanges(ctx context.Context, runToken string, req work.Boar
 	}
 	now := time.Now().UTC()
 	resp.Current.TrackerRevision = run.revision
-	if run.revision != run.since.TrackerRevision {
-		changes = append(changes, work.BoardChange{Source: work.SourceTracker, Kind: "work_item_changed", At: now,
-			Cite:      "tracker revision " + run.revision,
-			Summary:   fmt.Sprintf("The tracker task changed since your briefing (revision %q, now %q). Its title and description now read as quoted below; check whether your work still matches it.", run.since.TrackerRevision, run.revision),
-			Untrusted: clipRunes("Title: "+run.title+"\n\n"+run.description, boardTextLimit)})
+	reread := slices.IndexFunc(changes, isTaskReread)
+	if run.revision != run.since.TrackerRevision || reread >= 0 {
+		cite := "tracker revision " + run.revision
+		if run.revision == run.since.TrackerRevision {
+			cite = changes[reread].Cite
+		}
+		changes = append(slices.DeleteFunc(changes, isTaskReread), work.BoardChange{Source: work.SourceTracker, Kind: "work_item_changed", At: now,
+			Cite:      cite,
+			Summary:   trackerChangeSummary(run.since.TrackerRevision, run.revision),
+			Untrusted: clipMiddle("Title: "+run.title+"\n\n"+run.description, boardTextLimit)})
 	}
 	if conceptsCommit != "" {
 		resp.Current.ConceptsCommit = conceptsCommit
@@ -261,6 +267,20 @@ func (s *Store) boardEvents(ctx context.Context, run boardRun) ([]work.BoardChan
 	return out, rows.Err()
 }
 
+// isTaskReread reports whether c is Ploeg storing a changed title, description or comment of the
+// tracker task. The tracker's own change quotes that text, so this event adds
+// nothing for the agent.
+func isTaskReread(c work.BoardChange) bool {
+	return c.Source == work.SourcePloeg && c.Kind == "work_item.refreshed"
+}
+
+func trackerChangeSummary(briefed, now string) string {
+	if briefed == now {
+		return "People commented on the tracker task since your briefing. It now reads as quoted below, newest comment last; check whether your work still matches it."
+	}
+	return fmt.Sprintf("The tracker task changed since your briefing (revision %q, now %q). Its title, description and comments now read as quoted below; check whether your work still matches it.", briefed, now)
+}
+
 func eventSummary(action string) string {
 	switch action {
 	case "work_item.withdrawn":
@@ -271,8 +291,6 @@ func eventSummary(action string) string {
 		return "The pull request now conflicts with its base branch."
 	case "pull_request.reverted":
 		return "The pull request was reverted."
-	case "work_item.refreshed":
-		return "Ploeg re-read the tracker task."
 	case "work_item.requeued":
 		return "A person restarted the Work Item."
 	}
@@ -421,6 +439,19 @@ func clipRunes(s string, n int) string {
 		return s
 	}
 	return string(r[:n-1]) + "…"
+}
+
+// clipMiddle keeps the start and the end of a text that is too long: a task's
+// newest comment stands at its end.
+func clipMiddle(s string, n int) string {
+	r := []rune(strings.TrimSpace(s))
+	if len(r) <= n {
+		return string(r)
+	}
+	const gap = "\n[…]\n"
+	room := n - len([]rune(gap))
+	head := room / 3
+	return string(r[:head]) + gap + string(r[len(r)-(room-head):])
 }
 
 func changesDigest(changes []work.BoardChange) string {

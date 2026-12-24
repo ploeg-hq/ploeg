@@ -364,6 +364,35 @@ func TestACommentOnTheTaskReachesTheRunsThatWorkOnIt(t *testing.T) {
 	}
 }
 
+func TestARunningAgentReadsACommentMadeWhileItWorks(t *testing.T) {
+	f, ticket, hook := ticketFixture(t)
+	ticket.edit("Opening hours", strings.Repeat("The shop is open on every weekday. ", 80))
+	hook("taskUpdated", "content")
+	_, claim := postClaim(t, f.server.Handler(), `{"team":"bronze","role":"builder","harness":"openhands","forgeTokenIsolation":"proxy","llmKeyIsolation":"proxy"}`)
+	catchUp := func() []work.BoardChange {
+		t.Helper()
+		code, resp := postBoard(t, f.server.Handler(), claim.RunToken, work.BoardChangesRequest{Checkpoint: work.CatchUpRefresh, Delivery: work.DeliveryFile})
+		if code != http.StatusOK {
+			t.Fatalf("board: %d", code)
+		}
+		return resp.Changes
+	}
+
+	ticket.say(personClickUpUser, "robin", "Not on public holidays.")
+	hook("taskCommentPosted", "comment")
+	first := catchUp()
+	if len(first) != 1 || first[0].Kind != "work_item_changed" || !strings.Contains(first[0].Untrusted, "Title: Opening hours") ||
+		!strings.HasSuffix(first[0].Untrusted, "> Not on public holidays.") {
+		t.Fatalf("the agent is told %+v", first)
+	}
+
+	ticket.say(personClickUpUser, "robin", "Nor on Mondays.")
+	hook("taskCommentPosted", "comment")
+	if second := catchUp(); len(second) != 1 || second[0].Cite == first[0].Cite || !strings.HasSuffix(second[0].Untrusted, "> Nor on Mondays.") {
+		t.Fatalf("after a second comment the agent is told %+v", second)
+	}
+}
+
 func TestCommentsThatDoNotFitLeaveTheOldestOut(t *testing.T) {
 	_, ticket, hook := ticketFixture(t)
 	ticket.say(personClickUpUser, "robin", "The very first remark.")
