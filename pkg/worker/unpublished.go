@@ -79,6 +79,9 @@ type deliveryCheck struct {
 	branch   string
 	baseline writerBaseline
 	prErr    error
+	// otherBase says which open pull request of the branch targets another
+	// branch than the Work Item's base; empty when none does.
+	otherBase string
 }
 
 type checkoutChanges struct {
@@ -154,6 +157,10 @@ func guardUnpublishedWork(ctx context.Context, report harness.OutcomeReport, c d
 	moved := after.commit != c.baseline.branch.commit
 	if moved && report.Outcome == work.OutcomePRUpdated {
 		return report
+	}
+	if moved && c.otherBase != "" {
+		return stuck(otherBaseSummary, fmt.Sprintf("the writer pushed %s (%s to %s), and %s. Point it at the right branch, or finish it yourself",
+			c.branch, c.baseline.branch, after, c.otherBase))
 	}
 	if moved {
 		return stuck("the writer pushed its branch but opened no pull request",

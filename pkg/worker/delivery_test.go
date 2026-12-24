@@ -232,6 +232,46 @@ func TestAWriterThatPushedToItsPullRequestReportsTheMovedHead(t *testing.T) {
 	}
 }
 
+func TestNoAgentStartsOnABranchWhosePullRequestTargetsAnotherBase(t *testing.T) {
+	forge := newWriterForge(t, true, pullsForPushedBranch)
+	forge.pullBase.Store("release/1.4")
+	before := forge.branchHead()
+	ran := false
+	adapter := &editingAdapter{edit: func(string) { ran = true }, run: func(context.Context) error { return nil }}
+
+	report := runWriterAgainst(t, forge, adapter)
+
+	if ran || forge.branchHead() != before {
+		t.Fatal("the harness ran from development on a pull request a person pointed at release/1.4")
+	}
+	if report.Outcome != work.OutcomeStuck {
+		t.Fatalf("report = %+v, want stuck", report)
+	}
+	for _, said := range []string{"/webgrip/example/pulls/3", "into release/1.4", "for development", "assign the task again"} {
+		if !strings.Contains(report.StuckReason, said) {
+			t.Errorf("stuck reason = %q, want it to name %q", report.StuckReason, said)
+		}
+	}
+}
+
+func TestAWriterWhosePullRequestTargetsAnotherBaseIsNotSaidToHaveNone(t *testing.T) {
+	forge := newWriterForge(t, false, pullsForPushedBranch)
+	forge.pullBase.Store("release/1.4")
+
+	report := runWriterAgainst(t, forge, acpAgentDuringPrompt(t, editToolCall+`
+      printf 'func main() {}\n' >> main.go
+      git checkout -q -b `+writerBranch+` >&2 && git commit -qam 'add main' >&2 && git push -q origin `+writerBranch+` >&2`))
+
+	if report.Outcome != work.OutcomeStuck || strings.Contains(report.Summary+report.StuckReason, "no pull request") {
+		t.Fatalf("report = %+v, want stuck without the claim that there is no pull request", report)
+	}
+	for _, said := range []string{"/webgrip/example/pulls/3", "into release/1.4", "for development"} {
+		if !strings.Contains(report.StuckReason, said) {
+			t.Errorf("stuck reason = %q, want it to name %q", report.StuckReason, said)
+		}
+	}
+}
+
 func TestAWriterWhoseForgeCannotBeReadBeforeTheRunNeverStarts(t *testing.T) {
 	forge := newWriterForge(t, false, pullsFailAlways)
 	adapter := &editingAdapter{edit: func(string) {}, run: func(context.Context) error { return nil }}
