@@ -132,6 +132,10 @@ type ForgeEventKind string
 
 const (
 	ForgeReviewSubmitted ForgeEventKind = "review_submitted"
+	// ForgeReviewerUpdated reports that a reviewer whose last verdict asks for
+	// changes did something the forge does not name: asked again, or for
+	// example resolved a thread. LastRequestForChanges tells the two apart.
+	ForgeReviewerUpdated ForgeEventKind = "reviewer_updated"
 	ForgeCheckFailed     ForgeEventKind = "check_failed"
 	ForgeMergeStateDirty ForgeEventKind = "merge_state_dirty"
 	// ForgePRMerged reports that a pull request was merged.
@@ -322,6 +326,21 @@ func HasWriteAccess(ctx context.Context, fp ForgeProvider, repo, login string) (
 		return false, ErrNoWriteAccessRead
 	}
 	return reader.HasWriteAccess(ctx, repo, strings.TrimSpace(login))
+}
+
+// RequestForChanges is one time a reviewer asked for changes. ID is the
+// forge's own and differs for every request.
+type RequestForChanges struct {
+	ID string
+	At time.Time
+}
+
+// ChangesRequestReader is implemented by a ForgeProvider whose webhooks send
+// ForgeReviewerUpdated events.
+type ChangesRequestReader interface {
+	// LastRequestForChanges is reviewer's newest request for changes on a pull
+	// request, or nil when there is none.
+	LastRequestForChanges(ctx context.Context, repo string, pr int, reviewer string) (*RequestForChanges, error)
 }
 
 // AncestryReader is implemented by a ForgeProvider that can tell, through

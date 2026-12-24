@@ -575,6 +575,13 @@ func (s *Server) handleForgeWebhook(w http.ResponseWriter, r *http.Request) {
 			s.handleGrant(r, name, *ev.Grant)
 			continue
 		}
+		if ev.Kind == provider.ForgeReviewerUpdated {
+			again, asked := s.repeatedRequestForChanges(r.Context(), fp, ev)
+			if !asked {
+				continue
+			}
+			ev = again
+		}
 		if err := s.Store.AuditForgeEvent(r.Context(), name, store.ForgeEventAudit{
 			Kind: string(ev.Kind), Repo: ev.Repo, Branch: ev.Branch, PR: ev.PR,
 			Actor: ev.Actor, Review: string(ev.Review), HeadSHA: ev.PullRequest.HeadSHA,

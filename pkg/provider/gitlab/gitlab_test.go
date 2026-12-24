@@ -399,6 +399,75 @@ func TestAReviewersRequestForChangesIsAChangesRequestedReview(t *testing.T) {
 	}
 }
 
+func TestASecondRequestForChangesIsToldApartFromOtherUpdates(t *testing.T) {
+	const sam = "sam"
+	delivered := func(user, state, oldRev string, changes map[string]any) []provider.ForgeEvent {
+		t.Helper()
+		evs, err := post(t, &Provider{Secret: "s3cret"}, "", map[string]any{
+			"object_kind": "merge_request",
+			"project":     map[string]any{"path_with_namespace": "g/p"},
+			"user":        map[string]any{"username": user},
+			"object_attributes": map[string]any{
+				"iid": 9, "action": "update", "oldrev": oldRev, "source_branch": "agent/vik-1", "last_commit": map[string]any{"id": "1111aaaa"},
+			},
+			"changes":   changes,
+			"reviewers": []map[string]any{{"username": sam, "state": state}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return evs
+	}
+	for name, changes := range map[string]map[string]any{
+		"nothing named":       {},
+		"only the time moved": {"updated_at": map[string]any{"previous": "a", "current": "b"}},
+	} {
+		evs := delivered(sam, "requested_changes", "", changes)
+		if len(evs) != 1 || evs[0].Kind != provider.ForgeReviewerUpdated || evs[0].Review != "" || evs[0].Actor != sam ||
+			evs[0].PR != 9 || evs[0].Branch != "agent/vik-1" || evs[0].PullRequest.HeadSHA != "1111aaaa" {
+			t.Errorf("%s: events = %+v, want one reviewer_updated by sam", name, evs)
+		}
+	}
+	for name, evs := range map[string][]provider.ForgeEvent{
+		"a label":                delivered(sam, "requested_changes", "", map[string]any{"labels": map[string]any{}}),
+		"someone else":           delivered("anna", "requested_changes", "", nil),
+		"no request stands":      delivered(sam, "reviewed", "", nil),
+		"their push, not review": delivered(sam, "requested_changes", "0000bbbb", nil),
+	} {
+		for _, ev := range evs {
+			if ev.Kind == provider.ForgeReviewerUpdated {
+				t.Errorf("%s: events = %+v, want no reviewer_updated", name, evs)
+			}
+		}
+	}
+}
+
+func TestLastRequestForChangesReadsTheReviewersNewestNote(t *testing.T) {
+	var asked string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.URL.String()
+		_, _ = w.Write([]byte(`[
+			{"id":5,"system":true,"body":"resolved all threads","created_at":"2026-12-24T10:05:00.000Z","author":{"username":"sam"}},
+			{"id":4,"system":false,"body":"requested changes","created_at":"2026-12-24T10:04:00.000Z","author":{"username":"sam"}},
+			{"id":3,"system":true,"body":"requested changes","created_at":"2026-12-24T10:03:00.000Z","author":{"username":"anna"}},
+			{"id":2,"system":true,"body":"requested changes","created_at":"2026-12-24T10:02:00.000Z","author":{"username":"sam"}},
+			{"id":1,"system":true,"body":"requested changes","created_at":"2026-12-24T10:01:00.000Z","author":{"username":"sam"}}]`))
+	}))
+	defer srv.Close()
+	p := &Provider{BaseURL: srv.URL, Token: "tok", HC: srv.Client()}
+
+	got, err := p.LastRequestForChanges(context.Background(), "group/sub/proj", 7, "sam")
+	if err != nil || got == nil || got.ID != "2" || got.At.Format("15:04") != "10:02" {
+		t.Fatalf("last request = %+v, %v; want sam's own newest system note", got, err)
+	}
+	if !strings.HasPrefix(asked, "/api/v4/projects/group%2Fsub%2Fproj/merge_requests/7/notes?sort=desc&order_by=created_at") {
+		t.Errorf("asked %s, want the newest notes first", asked)
+	}
+	if none, err := p.LastRequestForChanges(context.Background(), "group/sub/proj", 7, "bert"); err != nil || none != nil {
+		t.Errorf("last request of someone who never asked = %+v, %v", none, err)
+	}
+}
+
 func TestPullRequestFacts(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"state":"merged","sha":"1111aaaa","merge_commit_sha":null,"squash_commit_sha":"3333cccc",

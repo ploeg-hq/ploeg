@@ -171,6 +171,32 @@ func (s *Store) RecordPullRequestFacts(ctx context.Context, f PullRequestFacts) 
 	return true, tx.Commit(ctx)
 }
 
+// LastChangesRequested is when Ploeg last recorded that reviewer asked for
+// changes on a pull request, the zero time when it never did. It reports
+// false for a pull request no Work Item owns.
+func (s *Store) LastChangesRequested(ctx context.Context, forge, repo string, number int, reviewer string) (time.Time, bool, error) {
+	owner, name, ok := splitRepo(repo)
+	if !ok {
+		return time.Time{}, false, nil
+	}
+	var last *time.Time
+	err := s.pool.QueryRow(ctx, `
+		SELECT (SELECT max(v.received_at) FROM pull_request_reviews v
+			WHERE v.pull_request_id = p.id AND v.reviewer = left($5, 256) AND v.state = 'changes_requested')
+		FROM pull_requests p
+		WHERE p.forge = $1 AND p.repo_owner = $2 AND p.repo_name = $3 AND p.number = $4`,
+		forge, owner, name, number, reviewer).Scan(&last)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return time.Time{}, false, nil
+	case err != nil:
+		return time.Time{}, false, err
+	case last == nil:
+		return time.Time{}, true, nil
+	}
+	return *last, true, nil
+}
+
 // PullRequestsSettled reports whether a Work Item has pull requests and the
 // forge reported every one of them merged or closed, so none is left to
 // review.

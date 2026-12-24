@@ -147,6 +147,36 @@ notes:
 	return out, nil
 }
 
+// LastRequestForChanges reads reviewer's newest request for changes from the
+// system notes on a merge request, newest first. GitLab keeps the state of a
+// reviewer but not when it was given again, and only the note says that.
+func (p *Provider) LastRequestForChanges(ctx context.Context, repo string, mr int, reviewer string) (*provider.RequestForChanges, error) {
+	base, err := p.mergeRequestBase(repo, mr)
+	if err != nil {
+		return nil, err
+	}
+	var notes []struct {
+		ID        int64  `json:"id"`
+		Body      string `json:"body"`
+		CreatedAt string `json:"created_at"`
+		System    bool   `json:"system"`
+		Author    struct {
+			Username string `json:"username"`
+		} `json:"author"`
+	}
+	if err := p.getJSON(ctx, fmt.Sprintf("%s/notes?sort=desc&order_by=created_at&per_page=%d", base, activityPageSize), &notes); err != nil {
+		return nil, fmt.Errorf("gitlab: newest notes of %s!%d: %w", repo, mr, err)
+	}
+	for _, n := range notes {
+		_, verdict, known := systemNote(n.Body)
+		at := provider.ParseForgeTime(n.CreatedAt)
+		if n.System && known && verdict == provider.ForgeReviewChangesRequested && n.Author.Username == reviewer && at != nil {
+			return &provider.RequestForChanges{ID: noteID(n.ID), At: *at}, nil
+		}
+	}
+	return nil, nil
+}
+
 func systemNote(body string) (provider.ActivityKind, provider.ForgeReviewState, bool) {
 	text := strings.ToLower(strings.TrimSpace(body))
 	switch {
