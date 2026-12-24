@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 const (
@@ -28,18 +29,34 @@ var (
 // an agent that fetches before "git push --force-with-lease" passes git's
 // own check without having looked at what it fetched. Commits the Run or an
 // earlier Run made may be rewritten freely, and a person's commit counts as
-// kept when a rebase or cherry-pick carried it along.
+// kept when a rebase or cherry-pick carried it along. A Run's commit that a
+// person amended while this Run worked still has the Run as its author, so it
+// is told apart by who pushed it: neither on the branch at start, nor in a
+// push of this Run. It counts as kept only when the same change is still there.
 type overwriteFence struct {
-	dir, cloneURL, base string
-	token               func(context.Context) string
-	identity            commitIdentity
+	dir, cloneURL, base, start string
+	token                      func(context.Context) string
+	identity                   commitIdentity
+
+	mu     sync.Mutex
+	pushed []string
 }
 
 type branchCommit struct {
-	id, author, email, authored, subject, message string
+	id, author, email, authored, committer, subject, message string
 }
 
 func (f *overwriteFence) admit(u refUpdate) (refusalReason, error) {
+	reason, err := f.admitUpdate(u)
+	if err == nil {
+		f.mu.Lock()
+		f.pushed = append(f.pushed, u.newID)
+		f.mu.Unlock()
+	}
+	return reason, err
+}
+
+func (f *overwriteFence) admitUpdate(u refUpdate) (refusalReason, error) {
 	if u.creates() {
 		return "", nil
 	}
@@ -110,6 +127,10 @@ func (f *overwriteFence) droppedIn(ctx context.Context, repo *workerRepository, 
 	if err != nil {
 		return nil, err
 	}
+	amended, err := f.amendedByAPerson(ctx, repo, u)
+	if err != nil {
+		return nil, err
+	}
 	carried := map[string]int{}
 	for _, c := range added {
 		carried[c.authorship()]++
@@ -117,6 +138,10 @@ func (f *overwriteFence) droppedIn(ctx context.Context, repo *workerRepository, 
 	var dropped []branchCommit
 	for _, c := range removed {
 		if f.madeByARun(c) {
+			if amended[c.id] {
+				c.author = c.committer
+				dropped = append(dropped, c)
+			}
 			continue
 		}
 		if carried[c.authorship()] > 0 {
@@ -126,6 +151,43 @@ func (f *overwriteFence) droppedIn(ctx context.Context, repo *workerRepository, 
 		dropped = append(dropped, c)
 	}
 	return dropped, nil
+}
+
+// amendedByAPerson is the ids of the commits somebody else than this Run put
+// on the branch while it worked and whose change u no longer has. It is empty
+// when the checkout lacks the commit the Run started from.
+func (f *overwriteFence) amendedByAPerson(ctx context.Context, repo *workerRepository, u refUpdate) (map[string]bool, error) {
+	known := []string{}
+	if f.start != "" {
+		if !repo.commitIsLocal(ctx, f.start) {
+			return nil, nil
+		}
+		known = append(known, f.start)
+	}
+	f.mu.Lock()
+	for _, id := range f.pushed {
+		if repo.commitIsLocal(ctx, id) {
+			known = append(known, id)
+		}
+	}
+	f.mu.Unlock()
+	lost, err := repo.commits(ctx, "--no-merges", "--cherry-pick", "--right-only", u.newID+"..."+u.oldID)
+	if err != nil {
+		return nil, err
+	}
+	putByOthers, err := repo.commits(ctx, append([]string{"--no-merges", u.oldID, "--not"}, known...)...)
+	if err != nil {
+		return nil, err
+	}
+	isLost := map[string]bool{}
+	for _, c := range lost {
+		isLost[c.id] = true
+	}
+	amended := map[string]bool{}
+	for _, c := range putByOthers {
+		amended[c.id] = isLost[c.id]
+	}
+	return amended, nil
 }
 
 func (f *overwriteFence) madeByARun(c branchCommit) bool {
@@ -140,19 +202,19 @@ func (c branchCommit) authorship() string {
 }
 
 func (r *workerRepository) commits(ctx context.Context, revisions ...string) ([]branchCommit, error) {
-	format := strings.Join([]string{"%H", "%an", "%ae", "%at", "%s", "%B"}, "%x1f") + "%x1e"
+	format := strings.Join([]string{"%H", "%an", "%ae", "%at", "%cn", "%s", "%B"}, "%x1f") + "%x1e"
 	out, err := r.local(ctx, "", append([]string{"log", "--format=" + format}, revisions...)...).CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("git log: %v: %s", err, tail(out, 400))
 	}
 	var commits []branchCommit
 	for _, record := range strings.Split(string(out), commitRecordSeparator) {
-		fields := strings.SplitN(strings.TrimLeft(record, "\n"), commitFieldSeparator, 6)
-		if len(fields) != 6 {
+		fields := strings.SplitN(strings.TrimLeft(record, "\n"), commitFieldSeparator, 7)
+		if len(fields) != 7 {
 			continue
 		}
 		commits = append(commits, branchCommit{id: fields[0], author: fields[1], email: fields[2],
-			authored: fields[3], subject: fields[4], message: fields[5]})
+			authored: fields[3], committer: fields[4], subject: fields[5], message: fields[6]})
 	}
 	return commits, nil
 }
