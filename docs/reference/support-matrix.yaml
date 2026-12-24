@@ -375,7 +375,7 @@ rows:
       - doc:
           path: docs/security/threat-model.md#profile-p1-unattended-workers-without-docker-credential-proxies-on
           label: threat model, P1 Harness row
-          contains: ["One in `ploeg.isolationQualifiedHarnesses` (`openhands`, `acp/openhands`, `exec`)"]
+          contains: ["One in `ploeg.isolationQualifiedHarnesses` (`openhands`, `acp/openhands`, `acp/opencode`, `exec`)"]
       - doc:
           path: docs/research/2026-10-04-isolation-qualification.md
           label: isolation qualification 2026-10-04
@@ -411,21 +411,37 @@ rows:
           contains: ["| `claude-code` | no | No Run with both proxies on yet. |"]
     limits: Not qualified with both proxies on; `claude-environment` runs outside the pod on a person's login. Since 2026-11-18 the chart refuses to render `claude-code` and a worker-dispatched `claude-environment`, and ploegd refuses their claim (`credential_isolation_required`, ADR-0034); a client-carried Run (ADR-0112) stays allowed.
 
+  - id: harness-acp-opencode
+    axis: harness
+    item: "`acp/opencode` (the `acp` default)"
+    cells: {0.2.0-rc: tested-in-ci, 0.2.0: tested-in-ci}
+    evidence:
+      - ci:
+          workflow: ci.yml
+          job: hostile-repository
+          contains: ["install-agent-harnesses.sh", "PLOEG_HOSTILE_REPOSITORY=1", '"PLOEG_HARNESS_DELIVERY": "1"', "openhands opencode goose qwen-code"]
+          test: {package: pkg/worker, name: TestHarnessDelivery_AWriterOpensItsPullRequestThroughBothProxies}
+      - doc:
+          path: docs/research/2026-10-04-isolation-qualification.md#2026-12-24-acpopencode
+          label: isolation qualification 2026-12-24
+          contains: ["outcome `pr_opened`"]
+    limits: Qualified by a live opt-in test outside a cluster, with a self-hosted 9B model and one small Work Item. No Run in a cluster or under Kata has used it, and a reviewer Role was exercised only in CI, with a scripted model.
+
   - id: harness-acp-other
     axis: harness
-    item: "`acp/opencode` (the `acp` default), `acp/goose`, `acp/qwen-code`, `acp/custom`"
+    item: "`acp/goose`, `acp/qwen-code`, `acp/custom`"
     cells: {0.2.0-rc: unsupported, 0.2.0: unsupported}
     evidence:
       - doc:
           path: docs/security/threat-model.md#what-the-profile-excludes
           label: threat model, excluded
-          contains: ["`claude-code`, `acp/opencode`, `acp/qwen-code`, `acp/goose`, `acp/custom`"]
+          contains: ["`claude-code`, `acp/qwen-code`, `acp/goose`, `acp/custom`"]
       - ci:
           workflow: ci.yml
           job: hostile-repository
           contains: ["install-agent-harnesses.sh", '"PLOEG_HARNESS_DELIVERY": "1"', "openhands opencode goose qwen-code"]
           test: {package: pkg/worker, name: TestHarnessDelivery_AWriterOpensItsPullRequestThroughBothProxies}
-    limits: CI runs opencode, goose and qwen-code through a writer and a reviewer Run with both proxies on and a scripted model; no Run with a real model has qualified them. Since 2026-11-18 the chart refuses to render them and ploegd refuses their claim (`credential_isolation_required`, ADR-0034).
+    limits: CI runs goose and qwen-code through a writer and a reviewer Run with both proxies on and a scripted model; no Run with a real model has qualified them. Since 2026-11-18 the chart refuses to render them and ploegd refuses their claim (`credential_isolation_required`, ADR-0034).
 
   - id: harness-dind
     axis: harness

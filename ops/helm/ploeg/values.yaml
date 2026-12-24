@@ -667,10 +667,11 @@ executor:
   # API reach only the Run's own repository through a loopback proxy that adds
   # the token, and the harness sees a placeholder. Required: every Role runs
   # with it on, on a qualified harness without DinD (openhands, acp profile
-  # openhands, exec; docs/research/2026-10-04-isolation-qualification.md), and
-  # the render fails with credential_isolation_required otherwise (ADR-0034,
-  # amended 2026-11-18). A team's or Role's harness.credentialIsolation
-  # overrides both proxies explicitly.
+  # openhands or opencode, exec;
+  # docs/research/2026-10-04-isolation-qualification.md), and the render fails
+  # with credential_isolation_required otherwise (ADR-0034, amended
+  # 2026-11-18). A team's or Role's harness.credentialIsolation overrides both
+  # proxies explicitly.
   forgeTokenIsolation: proxy
   # A writing Run pushes with a credential ploegd mints for it alone. ploegd
   # ends a Run it cannot mint for stuck: one on a forge that cannot mint, or

@@ -44,7 +44,7 @@ env = { PLOEG_UPGRADE_DRILL_BASES = "previous v0.2.0-rc.1" }
 description = "Restore an older release's backup, migrate it to head, interrupt the migration three ways, and prove ploegd reconciles and fences the older release's workers; prints the measured RTO and RPO"
 
 [tasks.harness-conformance]
-run = "go test -count=1 -v -timeout 60m -run 'TestLive(Canaries|ClaudeCode|HarnessDelivery)' ./pkg/harness/harnesstest/ ./pkg/worker/"
+run = "go test -p 1 -count=1 -v -timeout 60m -run 'TestLive(Canaries|ClaudeCode|HarnessDelivery)' ./pkg/harness/harnesstest/ ./pkg/worker/"
 env = { PLOEG_HARNESS_CONFORMANCE = "1" }
 description = "Run the harnesses on PATH against a real model gateway; makes model calls and needs PLOEG_CONFORMANCE_LLM_BASE_URL, _API_KEY and _MODEL"
 

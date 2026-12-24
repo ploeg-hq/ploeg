@@ -20,14 +20,14 @@ Status: research record, 2026-10-04. It qualifies harnesses for both credential 
 | `acp`, profile `openhands` | yes | Team bronze, sandbox executor under `runtimeClassName: kata`. Writer Run 222 (2026-10-01 16:40) opened [webgrip/glide#108](https://forgejo.webgrip.dev/webgrip/glide/pulls/108); Run 220 opened [#88](https://forgejo.webgrip.dev/webgrip/glide/pulls/88), Run 208 [#45](https://forgejo.webgrip.dev/webgrip/glide/pulls/45) and Run 194 [#16](https://forgejo.webgrip.dev/webgrip/glide/pulls/16). Bronze's reviewer Role runs the same harness. |
 | `exec` | yes, plumbing only | Team copper (`/bin/cat {taskspec}`), sandbox executor under kata. Runs since 2026-09-28 ended `no_change_needed`, so no pull request exists. `exec` never calls the model or the forge, so these Runs exercise the placeholder plumbing only: the worker starts with both proxies on, hands over placeholders, and reports an outcome. The Run IDs were not copied out of the database for this record. A custom `exec` command that calls the model must read `LLM_BASE_URL` and `LLM_API_KEY` from its environment, as every adapter does. |
 | `claude-code` | no | No Run with both proxies on yet. |
-| `acp`, profile `opencode` (the `acp` default) | no | No Run with both proxies on yet. |
+| `acp`, profile `opencode` (the `acp` default) | yes, since 2026-12-24 | The live suite, outside a cluster: [2026-12-24: `acp/opencode`](#2026-12-24-acpopencode). |
 | `acp`, profile `qwen-code` | no | No Run with both proxies on yet. |
 | `acp`, profile `goose` | no | No Run with both proxies on yet. |
 | `acp`, profile `custom` | no | No Run with both proxies on yet. The agent depends on the argv, so a qualification would hold only for one agent. |
 
 ## What the chart does with this
 
-* The qualified set is the helper `ploeg.isolationQualifiedHarnesses` in [_helpers.tpl](../../ops/helm/ploeg/templates/_helpers.tpl): `openhands`, `acp/openhands` and `exec`. An `acp` workload is matched as `acp/<profile>`, with `opencode` when no profile is set.
+* The qualified set is the helper `ploeg.isolationQualifiedHarnesses` in [_helpers.tpl](../../ops/helm/ploeg/templates/_helpers.tpl): `openhands`, `acp/openhands`, `exec` and, since 2026-12-24, `acp/opencode`. An `acp` workload is matched as `acp/<profile>`, with `opencode` when no profile is set.
 * A workload with `dind: true` renders both proxies off with `PLOEG_CREDENTIAL_ISOLATION_OFF_REASON=dind`. A harness outside the set renders them off with `unqualified`. Global values set to `""` render `disabled`.
 * `harness.credentialIsolation` on a team or Role (`proxy` or `""`) wins over all of the above for that workload.
 * `ploeg-worker` logs one WARN at boot naming the harness and the reason whenever either proxy is off.
@@ -61,3 +61,38 @@ mise exec -- go test ./pkg/worker/ -run TestLiveClaudeCodeCredentialIsolation -v
 `PLOEG_CONFORMANCE_FORGE` (default `forgejo`) and `PLOEG_CONFORMANCE_FORGE_BASE_BRANCH` (default `main`) are optional. The base URL is the gateway's OpenAI-compatible `/v1` URL, the key a LiteLLM key limited to the cheapest model, and the forge token one that may push a branch and open a pull request in a throwaway repository. The test leaves the pull request open as the evidence to cite.
 
 **Result.** Not run yet: no model gateway test key or test forge was reachable from the machine that wrote the test. The `claude-code` row above stays `no` and `claude-code` stays out of both qualified lists until a passing run is recorded here.
+
+## 2026-12-24: `acp/opencode`
+
+A cluster refuses a Run on a harness outside the set, so `acp/opencode` was qualified the way the `claude-code` test above is meant to work: `mise run harness-conformance`, which runs the real binary through the worker's own execute path. Only ploegd, the forge and the cluster are stand-ins.
+
+**Setup.**
+
+* OpenCode 1.19.6, installed from the agent image's lockfile, and the worker code of [ploeg#545](https://github.com/ploeg-hq/ploeg/pull/545), as a non-root user.
+* Model: Qwen3.5 9B (Q4_K_M), self-hosted on four CPU cores, with its reasoning on and capped at 256 tokens an answer, and the sampling values published for coding with this model family (temperature 0.6, top-p 0.95, top-k 20, min-p 0). Gateway: LiteLLM 1.102.1 with a master key. No provider was called and nothing was spent.
+* `PLOEG_LLM_KEY_ISOLATION=proxy`, `PLOEG_FORGE_TOKEN_ISOLATION=proxy`, no DinD. A local forge refuses every credential but the Run's real token.
+
+**Result.**
+
+| Check | Outcome |
+| --- | --- |
+| `TestLiveHarnessDelivery/opencode`: one writer Run on a small Work Item | Pass in 853 seconds: outcome `pr_opened`, 12 model calls, no request refused by a proxy |
+| `TestLiveCanaries/acp`: which instruction files the harness loads by itself | Pass in 276 seconds: the root `AGENTS.md` loads, the nested one does not |
+
+The delivery check fails when a real credential appears in OpenCode's arguments, environment, files or transcript, when a model call reaches the gateway without the key the worker's proxy adds, or when the worker does not observe the pull request.
+
+**Earlier attempts.** Each one below led to a fix or to a setting above.
+
+* With the model's reasoning off, OpenCode reached `pr_opened` twice, in 19 and 15 minutes. In each, one call to the forge API did not carry the Run's placeholder. The forge proxy refused it (`wrong_placeholder`), and a later call opened the pull request. The canary check failed, because the model ignored an instruction OpenCode had sent it.
+* With uncapped reasoning, the delivery Run was stopped after 17 minutes. The server answers one request at a time, and the model was still reasoning about a session title OpenCode had asked for, while the call for the work timed out behind it.
+* With capped reasoning, the delivery Run was stopped after 20 minutes. The branch was pushed, but the model spent 15 tool calls looking for its forge token: for Forgejo the prompt did not name the variable that holds it.
+* With the prompt fixed and llama.cpp's default sampling, the Run ended `pr_opened` in 14 minutes, and the pull request was its first call to the forge API. The delivery check still failed: the model had committed on `development`, so the branch it pushed held no change. No credential left the worker.
+* With the sampling values above, the Run ended `stuck` after 15 minutes. The commit was on the right branch, but the call that should have opened the pull request did not carry the placeholder, and the model did not recover from the refusal. The prompt then got the whole header, and the refusal now names the variable. The next Run is the one in the table.
+
+**Found on the way.** Under Ploeg's guard OpenCode did not load the repository's `AGENTS.md`, and it dropped a model call after 300 seconds; both fixed in [ploeg#530](https://github.com/ploeg-hq/ploeg/pull/530). [ploeg#545](https://github.com/ploeg-hq/ploeg/pull/545) switched the session title off and named `AGENT_BUILDER_TOKEN` in the Forgejo prompt, as the GitLab and GitHub prompts already did.
+
+**Limits.**
+
+* No Run in a cluster, in the separate harness container of [ADR-0138](../adrs/0138-a-harness-runs-in-its-own-container-and-no-credential-enters-it.md) or under Kata has used OpenCode. Both proxies live in the worker and are the same for every harness, and `acp/openhands`, which uses the same adapter, has run there.
+* One small model and one small Work Item. This says that credentials stay out of OpenCode's reach and that a Run finishes. It says nothing about the quality of its work.
+* A reviewer Role ran only with a scripted model, in the CI job `hostile-repository`, which repeats the credential and egress checks for every change.
