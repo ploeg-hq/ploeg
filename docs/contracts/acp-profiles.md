@@ -12,7 +12,7 @@ Config files and agent home directories are written to the scratch directory wit
 
 ## Profiles
 
-The upstream facts below come from reading each project's source at the named tag on 27 September 2026. No live Run has measured them yet. The agent image ships newer versions than were read (the row after it); nobody has re-read the upstream source at those versions, so the facts below are as of the checked versions. `mise run harness-conformance` does that for the versions an image ships ([live_test.go](../../pkg/harness/harnesstest/live_test.go), harness names `acp`, `acp-qwen-code` and `acp-goose`).
+The upstream facts below come from reading each project's source at the named tag on 27 September 2026. The agent image ships newer versions than were read (the row after it); nobody has re-read the upstream source at those versions, so the facts below are as of the checked versions. What CI measures on every pull request at the shipped versions is in [what CI proves about each profile](#what-ci-proves-about-each-profile). `mise run harness-conformance` measures the rest with a real model ([live_test.go](../../pkg/harness/harnesstest/live_test.go), harness names `acp`, `acp-qwen-code` and `acp-goose`).
 
 | | `opencode` (default) | `qwen-code` | `goose` |
 | --- | --- | --- | --- |
@@ -24,12 +24,27 @@ The upstream facts below come from reading each project's source at the named ta
 | Config file | `opencode-<trace>.json`; `configJson` replaces it | `qwen-code-<trace>.json`, passed as `QWEN_CODE_SYSTEM_SETTINGS_PATH` (the settings scope that ranks above the repository's `.qwen/settings.json`); `configJson` replaces it. `QWEN_HOME` is a per-Run directory | None. Configured by environment only, and `configJson` is refused. `GOOSE_PATH_ROOT` is a per-Run directory, and `GOOSE_DISABLE_KEYRING=1` keeps it off the system keyring |
 | Instructions | `AGENTS.md`, walking up from the working directory | `context.fileName: ["AGENTS.md"]` (upstream default is `QWEN.md` then `AGENTS.md`) | `CONTEXT_FILE_NAMES=["AGENTS.md"]` (upstream default is `.goosehints` and `AGENTS.md`), from the git root down to the working directory |
 | Approval under `allow_always` / otherwise | OpenCode's defaults / a `permission` block whose first rule is `"*": "ask"`; under `allow_read_only` it then grants `read`, `grep` and `glob` and sets `experimental.continue_loop_on_deny` (see below) | `tools.approvalMode` `yolo` / `default` | `GOOSE_MODE` `auto` / `approve` |
-| Calls outside the gateway, switched off | — | Usage statistics to Alibaba RUM (`QWEN_USAGE_STATISTICS_ENABLED=false`, `privacy.usageStatisticsEnabled: false`); auto-update (`general.enableAutoUpdate: false`); web search (`tools.webSearch.enabled: false`). `QWEN_CODE_NO_RELAUNCH=true` keeps the signalled process the agent itself | Telemetry (`GOOSE_TELEMETRY_OFF=1`); the extra session-naming call (`GOOSE_DISABLE_SESSION_NAMING=true`; `1` does not work in v1.52.0 because goose parses it as a number). Goose also calls `GET /model/info` on the gateway |
+| Calls outside the gateway, switched off | The model list from `models.opencode.ai` (`OPENCODE_DISABLE_MODELS_FETCH=true`), updates (`OPENCODE_DISABLE_AUTOUPDATE=true`), language server downloads (`OPENCODE_DISABLE_LSP_DOWNLOAD=true`), every provider but the gateway (`enabled_providers`), and the npm install of `@opencode-ai/plugin` (see below) | Usage statistics to Alibaba RUM (`QWEN_USAGE_STATISTICS_ENABLED=false`, `privacy.usageStatisticsEnabled: false`); auto-update (`general.enableAutoUpdate: false`); web search (`tools.webSearch.enabled: false`). `QWEN_CODE_NO_RELAUNCH=true` keeps the signalled process the agent itself | Telemetry (`GOOSE_TELEMETRY_OFF=1`); the extra session-naming call (`GOOSE_DISABLE_SESSION_NAMING=true`; `1` does not work in v1.52.0 because goose parses it as a number). Goose also calls `GET /model/info` on the gateway |
 | Stop reasons | — | `end_turn`, `cancelled`, `max_tokens`; gateway errors arrive as JSON-RPC errors | `end_turn`, `cancelled`, `max_tokens`; a gateway authentication failure is a JSON-RPC `auth_required` error |
 | ACP `authenticate` | Not needed | Not needed once the auth type resolves from the flag. Calling it would write to the user settings file | Not needed (the handler accepts and does nothing) |
 | Shutdown | — | Exits 0 on stdin EOF and handles SIGTERM | Exits when stdin closes; has no SIGTERM handler, so SIGTERM kills it at once |
 
 The adapter never calls `authenticate`, and no profile needs it. OpenHands advertises only an OpenHands Cloud login; its profile writes an agent settings file instead (see below).
+
+## What CI proves about each profile
+
+The required CI job `hostile-repository` installs `openhands`, `opencode`, `goose` and `qwen-code` at the versions the agent image pins ([install-agent-harnesses.sh](../../scripts/install-agent-harnesses.sh)) and drives each through the worker's own execute path with both credential proxies on (`TestHarnessDelivery`, [harness_delivery_test.go](../../pkg/worker/harness_delivery_test.go)). A scripted model answers in place of a real one, and a local forge that refuses every credential but the real token stands in for Forgejo.
+
+- A writer commits, pushes its branch through the forge proxy, opens its pull request and reports the problem and solution. The worker observes the pull request.
+- A reviewer returns its verdict and findings and never holds `AGENT_BUILDER_TOKEN`.
+- The real model key and forge token appear in no argument, environment variable, file or transcript of the agent, and every model call reaches the gateway with the real key.
+- The agent looks up no host name. The job runs without a route to the internet and with a resolver that records every question, so a version that starts calling home fails the job.
+
+All four pass at OpenHands 1.16.0, OpenCode 1.19.6, goose 1.60.1 and Qwen Code 0.28.0. A scripted model shows that the wiring holds. It does not show how a real model behaves on a harness, so this does not qualify a profile.
+
+## OpenCode and the npm registry
+
+OpenCode 1.19.6 installs `@opencode-ai/plugin` from the npm registry into its global configuration directory at every start, although no plugin is configured, and has no setting to stop it. That put a package no image pins into every Run. It skips the install when it cannot write the directory, so the profile creates `$XDG_CONFIG_HOME/opencode`, which is new and empty for each Run, with mode `0500`. Before this change CI's resolver saw `models.opencode.ai` and `registry.npmjs.org` on each Run; after it, nothing.
 
 ## OpenCode and the permission mode
 
@@ -41,13 +56,23 @@ OpenCode 1.18.30's default ruleset is `"*": "allow"`; it asks only for paths out
 
 Checked against the `opencode` 1.18.30 binary through the adapter with a gateway that asks for a `bash` and a `write` call: both ran under `allow_always` and neither ran under the other two modes (`TestHostileRepository_OpenCodeAsksBeforeAMutationOutsideAllowAlways`).
 
-## Before a team uses `qwen-code` or `goose`
+## Before a team uses `opencode`, `qwen-code` or `goose`
 
-Neither profile is qualified yet. The chart keeps the qualified Harnesses in `ploeg.qualifiedHarnesses` (`openhands`, `acp/openhands` and `exec`, the Harnesses whose Runs reached their normal outcome in the [isolation qualification record](../research/2026-10-04-isolation-qualification.md)), and adds one when the live conformance suite passes for it. A Team may still list an unqualified profile in its `harnesses`: the Teams read shows it as `unqualified`, and an operator admission may choose it only when it is a Role's default or the Team sets `allowUnqualifiedHarnesses` ([ADR-0098](../adrs/0098-an-operator-admission-may-choose-each-runs-harness-from-its-teams-allowlist.md)). Before a team switches, run the live conformance suite in the team's agent image and check these points:
+None of these profiles is qualified yet. The chart keeps the qualified Harnesses in `ploeg.qualifiedHarnesses` (`openhands`, `acp/openhands` and `exec`, the Harnesses whose Runs reached their normal outcome in the [isolation qualification record](../research/2026-10-04-isolation-qualification.md)), and adds one when the live conformance suite passes for it. A Team may still list an unqualified profile in its `harnesses`: the Teams read shows it as `unqualified`, and an operator admission may choose it only when it is a Role's default or the Team sets `allowUnqualifiedHarnesses` ([ADR-0098](../adrs/0098-an-operator-admission-may-choose-each-runs-harness-from-its-teams-allowlist.md)). The one step left for each is a Run with a real model. It needs a key for a model gateway and nothing else, because the test brings its own forge:
+
+```sh
+scripts/install-agent-harnesses.sh /tmp/agents opencode
+export PATH="/tmp/agents/bin:$PATH" PLOEG_CONFORMANCE_HARNESSES=acp PLOEG_HARNESS_DELIVERY_PROFILES=opencode
+export PLOEG_CONFORMANCE_LLM_BASE_URL=https://litellm.example/v1 PLOEG_CONFORMANCE_LLM_MODEL=<model>
+read -rs PLOEG_CONFORMANCE_LLM_API_KEY && export PLOEG_CONFORMANCE_LLM_API_KEY
+mise run harness-conformance
+```
+
+`TestLiveHarnessDelivery` then asks the model to add one file, and passes when the pull request exists and neither real credential reached the agent. Before a team switches, also check these points:
 
 - **Repository-supplied configuration.** Goose v1.52.0 enables every plugin it finds in `<working directory>/.agents/plugins/` the first time it sees it, starting the plugin's MCP servers when the session is created and its hook commands on agent events; `GOOSE_PATH_ROOT` does not cover that path, and no setting turns it off. The profile therefore lists each plugin the clone ships as `enabled: false` in the Run's own `$GOOSE_PATH_ROOT/config/config.yaml`, under both the clone path and its resolved path, because Goose checks that map before the repository's plugin settings. Checked against the `goose` binary in `agent-runner` 1.3.1: a repository plugin's MCP server started at `session/new` without the config and did not start with it. Qwen Code 0.24.6 trusts every folder unless folder trust is on, and in a trusted folder it loads the repository's `.env` (or `.qwen/.env`) into its own environment for variables not already set, so every shell command the agent runs inherits them; it also loads the repository's hooks, and merges its `.qwen/settings.json` below Ploeg's system settings (upstream strips the risky keys). The profile therefore switches folder trust on in the system settings, also over a `configJson` override, and points `QWEN_CODE_TRUSTED_FOLDERS_PATH` at an empty per-Run list, so the repository is an untrusted workspace and none of it loads. Qwen Code then forces approval mode `default`: every edit and shell call asks over ACP and the adapter answers from the Run's permission mode, so watch the permission limits below. Checked against `qwen` in `agent-runner` 1.4.0: `session/new` succeeds in the untrusted workspace with mode `default`.
 - **Permission storms.** Under `allow_read_only` and `deny_all`, both agents ask once per tool call, as OpenCode does for everything but its read tools. The adapter stops a Run after 200 requests, or after 60 in one minute ([permission.go](../../pkg/harness/adapters/acp/permission.go)).
-- **The loopback proxy.** Both agents make their model calls from inside the worker container, so `PLOEG_LLM_KEY_ISOLATION=proxy` should hold. That is not yet measured.
+- **The loopback proxy.** Both agents make their model calls from inside the worker container, so `PLOEG_LLM_KEY_ISOLATION=proxy` holds. CI measures it, with the forge proxy, at the shipped versions ([above](#what-ci-proves-about-each-profile)).
 
 ## `openhands`
 

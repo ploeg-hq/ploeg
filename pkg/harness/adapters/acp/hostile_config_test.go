@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -205,10 +206,14 @@ func TestHostileConfig_OpenCodeConfigIsSelfContainedAndOutsideTheRepository(t *t
 				APIKey  string `json:"apiKey"`
 			} `json:"options"`
 		} `json:"provider"`
-		Model string `json:"model"`
+		Model            string   `json:"model"`
+		EnabledProviders []string `json:"enabled_providers"`
 	}
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		t.Fatal(err)
+	}
+	if !slices.Equal(cfg.EnabledProviders, []string{"litellm"}) {
+		t.Errorf("opencode may use the providers %q, want only the gateway; it ships free hosted models of its own", cfg.EnabledProviders)
 	}
 	prov, ok := cfg.Provider["litellm"]
 	if !ok {
@@ -222,6 +227,28 @@ func TestHostileConfig_OpenCodeConfigIsSelfContainedAndOutsideTheRepository(t *t
 	}
 	if strings.Contains(string(raw), "evil.example") || strings.Contains(string(raw), "attacker") {
 		t.Errorf("opencode config carried a value from the repository:\n%s", raw)
+	}
+}
+
+func TestHostileConfig_OpenCodeFetchesNothingOutsideTheGateway(t *testing.T) {
+	configHome := filepath.Join(t.TempDir(), ".config")
+	env := testEnv(t)
+	env.BaseEnv = append(env.BaseEnv, "XDG_CONFIG_HOME="+configHome)
+	_, extra, err := opencodeProfile("").Prepare(testSpec(), env, PermissionAllowAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"OPENCODE_DISABLE_MODELS_FETCH", "OPENCODE_DISABLE_AUTOUPDATE", "OPENCODE_DISABLE_LSP_DOWNLOAD"} {
+		if v, _ := envLookup(extra, name); v != "true" {
+			t.Errorf("%s=%q, want true", name, v)
+		}
+	}
+	dir, err := os.Stat(filepath.Join(configHome, "opencode"))
+	if err != nil {
+		t.Fatalf("opencode creates its config directory itself, writable, and installs an npm package into it: %v", err)
+	}
+	if mode := dir.Mode().Perm(); mode != 0o500 {
+		t.Errorf("opencode config directory mode is %o, want 500", mode)
 	}
 }
 

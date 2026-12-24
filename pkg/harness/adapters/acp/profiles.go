@@ -142,6 +142,9 @@ func opencodeProfile(configJSON string) Profile {
 			if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
 				return nil, fmt.Errorf("write opencode config: %w", err)
 			}
+			if err := withholdOpencodePluginInstall(env.BaseEnv); err != nil {
+				return nil, err
+			}
 			// OPENCODE_DISABLE_PROJECT_CONFIG stops opencode from loading the
 			// repository's own opencode.json and .opencode/ — which otherwise
 			// start the repository's plugins and MCP servers inside the Run at
@@ -151,9 +154,32 @@ func opencodeProfile(configJSON string) Profile {
 			// succeeds. The gateway wiring comes from OPENCODE_CONFIG above, not
 			// the project config, so it is unaffected; the root AGENTS.md still
 			// resolves. ADR-0126.
-			return []string{"OPENCODE_CONFIG=" + path, "OPENCODE_DISABLE_PROJECT_CONFIG=true"}, nil
+			return append([]string{"OPENCODE_CONFIG=" + path, "OPENCODE_DISABLE_PROJECT_CONFIG=true"}, opencodeStaysOnTheGateway...), nil
 		},
 	}
+}
+
+var opencodeStaysOnTheGateway = []string{
+	"OPENCODE_DISABLE_MODELS_FETCH=true",
+	"OPENCODE_DISABLE_AUTOUPDATE=true",
+	"OPENCODE_DISABLE_LSP_DOWNLOAD=true",
+}
+
+func withholdOpencodePluginInstall(baseEnv []string) error {
+	for _, kv := range baseEnv {
+		configHome, ok := strings.CutPrefix(kv, "XDG_CONFIG_HOME=")
+		if !ok || configHome == "" {
+			continue
+		}
+		dir := filepath.Join(configHome, "opencode")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("create opencode config directory: %w", err)
+		}
+		if err := os.Chmod(dir, 0o500); err != nil {
+			return fmt.Errorf("make opencode config directory read-only: %w", err)
+		}
+	}
+	return nil
 }
 
 func opencodeConfigDoc(l harness.LLMEnv) (string, error) {
@@ -173,7 +199,8 @@ func opencodeConfigDoc(l harness.LLMEnv) (string, error) {
 				"models": map[string]any{model: map[string]any{}},
 			},
 		},
-		"model": "litellm/" + model,
+		"model":             "litellm/" + model,
+		"enabled_providers": []string{"litellm"},
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	return string(b), err
