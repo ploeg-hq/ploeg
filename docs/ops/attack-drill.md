@@ -37,7 +37,7 @@ mise exec -- go test -c -o /tmp/worker.test ./pkg/worker/
 PLOEG_REQUIRE_PID_NAMESPACE=1 mise exec -- go test -run 'TestHarnessContainer|TestLauncherAsFirstProcess' ./pkg/worker/
 ```
 
-[install-agent-harnesses.sh](../../scripts/install-agent-harnesses.sh) reads every version, checksum and lockfile from `ops/docker/agent-runner/`, so the drill always runs what the agent image ships. [without-internet.sh](../../scripts/without-internet.sh) runs a command in a network namespace with only a loopback interface, where the delivery test answers DNS itself and records what an agent asks for. It needs unprivileged user namespaces, which Linux has and macOS does not; leave out `PLOEG_HARNESS_DELIVERY_OFFLINE` and the script to run the check without that part.
+[install-agent-harnesses.sh](../../scripts/install-agent-harnesses.sh) reads every version, checksum and lockfile from `ops/docker/agent-runner/`, so the drill always runs what the agent image ships. [without-internet.sh](../../scripts/without-internet.sh) runs a command in a network namespace with only a loopback interface and a machine name that `/etc/hosts` knows, where the delivery test answers DNS itself and records what an agent asks for. It needs unprivileged user namespaces, which Linux has and macOS does not; leave out `PLOEG_HARNESS_DELIVERY_OFFLINE` and the script to run the check without that part.
 
 `TestHostileRepository` skips a harness whose binary is not on `PATH`, and fails loudly if an agent never answers `session/new` (a check that never created a session proves nothing). `TestHarnessDelivery` fails when a named agent is missing.
 
