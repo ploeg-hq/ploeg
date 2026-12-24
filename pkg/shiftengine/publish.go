@@ -431,6 +431,32 @@ func (e *Engine) deliveredPullRequest(item work.WorkItem, reports []store.RunRep
 	return link, link == ""
 }
 
+// takenBack reports whether the pull request of an earlier Shift changes
+// nothing any more, as after a person asked for all of it to go. A pull
+// request this Shift opened is not asked: a forge lists its files some time
+// after it opens, so an empty list proves nothing then.
+func (e *Engine) takenBack(ctx context.Context, si store.ShiftInfo, reports []store.RunReport) bool {
+	fp, repo, pr, skip := e.pullRequestThread(ctx, si, reports)
+	reader, can := fp.(provider.ChangedPathsReader)
+	if skip != "" || !can {
+		return false
+	}
+	earlier, err := e.Store.LastDelivery(ctx, si.WorkItemID, si.ID)
+	if err != nil {
+		e.Log.Error("tracker write-back: earlier delivery read failed", "shift", si.ID, "err", err)
+		return false
+	}
+	if _, before := pullRequest(earlier, repo); before != pr {
+		return false
+	}
+	changed, err := reader.ChangedPaths(ctx, repo, pr)
+	if err != nil {
+		e.Log.Warn("tracker write-back: changed files read failed", "shift", si.ID, "pr", pr, "err", err)
+		return false
+	}
+	return len(changed.Paths) == 0
+}
+
 func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled work.State, closeReason, reason string, budget *store.ShiftLedger) {
 	if len(e.Trackers) == 0 {
 		return
@@ -462,6 +488,7 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	notice := trackerNotice{settled: settled, reason: reason, link: link, runs: len(reports), rounds: si.Round, budget: budget,
 		reviewMissing: closeReason == reasonReviewFailed, stuck: stuckRun(reports), doneOnMerge: e.TrackerDoneOnMerge,
 		notReady: stoppedBeforeReady(closeReason), answer: answeringRun(closeReason, reports)}
+	notice.takenBack = settled == work.StateAwaitingReview && link != "" && e.takenBack(ctx, si, reports)
 	if lastReviewRequestsChanges(reports) {
 		notice.notReady, notice.rejection = true, lastReview(reports)
 	}
@@ -528,6 +555,8 @@ type trackerNotice struct {
 	questions   []harness.BriefedQuestion
 	answerHere  bool
 	doneOnMerge bool
+	// takenBack is a pull request whose changes were all undone again.
+	takenBack bool
 	// answer is the Run that changed nothing and says why.
 	answer *store.RunReport
 }
@@ -544,6 +573,8 @@ func trackerMessage(n trackerNotice) string {
 		writeQuestions(&b, n)
 	case n.settled == work.StateStale:
 		b.WriteString("Ploeg gave up on this item after repeated failures.\n\n")
+	case n.takenBack:
+		b.WriteString("Ploeg took back everything its pull request changed. Nothing is left to merge.\n\n")
 	case n.settled == work.StateAwaitingReview && n.reviewMissing:
 		b.WriteString("Ploeg finished this item, but an agent review of its pull request is missing. Please review it yourself.\n\n")
 	case n.settled == work.StateAwaitingReview:
@@ -591,6 +622,9 @@ func trackerMessage(n trackerNotice) string {
 	case n.link != "" && n.notReady:
 		fmt.Fprintf(&b, "**Pull request (not ready):** %s\n", n.link)
 		b.WriteString("\nDo not merge it as it is. Read what is still open on the pull request, then take over its branch, or make this task clearer and assign it again.\n")
+	case n.takenBack:
+		fmt.Fprintf(&b, "**Pull request (empty):** %s\n", n.link)
+		b.WriteString("\nClose the pull request, and this task if you need nothing else. Otherwise say in a comment what you want and assign the task again.\n")
 	case n.link != "":
 		fmt.Fprintf(&b, "**Pull request:** %s\n", n.link)
 		b.WriteString("\nPlease review and merge — the agents never merge their own work.\n")
@@ -602,7 +636,7 @@ func trackerMessage(n trackerNotice) string {
 	// Ploeg's part ends at the pull request; the item's does not. See the
 	// SetStatus comment above.
 	switch {
-	case n.stuck != nil || len(n.questions) > 0 || n.link == "" && n.settled != work.StateDone:
+	case n.stuck != nil || n.takenBack || len(n.questions) > 0 || n.link == "" && n.settled != work.StateDone:
 	case n.doneOnMerge && n.link != "":
 		b.WriteString("\nPloeg marks this task done when the pull request is merged.\n")
 	default:
