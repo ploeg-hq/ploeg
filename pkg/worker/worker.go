@@ -422,6 +422,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	}
 	var reviewedCommit string
 	var writerInstructions *harness.Finding
+	reader := readerCheckout{dir: cloneDir, cloneURL: cloneURL}
 	if !writes && branch != "" {
 		baseCommit := headCommit(ctx, cloneDir)
 		if baseCommit == "" {
@@ -437,6 +438,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 			if err != nil {
 				return stuckReport("could not give the reviewer the base branch's agent instruction files", err.Error())
 			}
+			reader.pinned = pinned
 			writerInstructions = instructionFilesBriefing(pinned, cmp.Or(ref.BaseBranch, shortCommit(baseCommit)), claimed.Round)
 			w.Log.Info("reviewer reads the base branch's agent instruction files", "changed_by_writer", pinned)
 		}
@@ -444,6 +446,9 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 			"pre_author", claimed.PreAuthor, "branch", branch, "base", ref.BaseBranch)
 	}
 	onReviewBranch := reviewedCommit != ""
+	if !writes {
+		reader.start = headCommit(ctx, cloneDir)
+	}
 
 	instructions, scanErr := scanInstructionFiles(cloneDir)
 	w.Log.Info("scanned agent instruction files", "files", len(instructions.Files), "hidden_characters", instructions.Hidden.Total)
@@ -804,6 +809,13 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	final = deliverable.checkDelivered(final, after.HeadSHA)
 	final = hooksFence.checkDelivered(final, after.HeadSHA)
 	final = guardUnpublishedWork(context.WithoutCancel(ctx), final, delivery)
+	if !writes {
+		disowned, err := disownReaderChanges(context.WithoutCancel(ctx), final, reader)
+		if err != nil {
+			w.Log.Warn("could not compare the reader's clone with the commit it read", "err", err)
+		}
+		final = disowned
+	}
 	if openSpec != nil && openSpecGateApplies(final, writes, onReviewBranch) {
 		gate := runOpenSpecGate(ctx, w.side(), *openSpec, cloneURL, forgeToken, branch)
 		w.Log.Info("OpenSpec gate", "change", openSpec.ID, "ran", gate.Ran, "passed", gate.Passed)
