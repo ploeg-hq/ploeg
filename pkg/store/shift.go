@@ -356,31 +356,56 @@ func (s *Store) ClaimRoleWithin(ctx context.Context, team, role string, ttl time
 // ClaimRoleFor is ClaimRoleWithin for a worker that names its Harness key:
 // it takes only a pending Run that stores that key or none (ADR-0099). An
 // empty key claims as ClaimRoleWithin does.
+//
+// A Shift whose pool cannot fund its Run is passed over for the next one:
+// its pool may only be held until earlier Runs settle (ADR-0048), and a
+// funded Shift behind it must not wait for that. ErrBudgetExhausted means no
+// pending Run could be funded.
 func (s *Store) ClaimRoleFor(ctx context.Context, team, role, harness string, ttl time.Duration, cap float64, maxRunning int) (*ClaimedRun, error) {
+	unfundedShifts := []int64{}
+	for {
+		claimed, shiftID, err := s.claimOldestRunOutside(ctx, unfundedShifts, team, role, harness, ttl, cap, maxRunning)
+		switch {
+		case errors.Is(err, ErrBudgetExhausted):
+			unfundedShifts = append(unfundedShifts, shiftID)
+		case errors.Is(err, ErrNoWork) && len(unfundedShifts) > 0:
+			return nil, ErrBudgetExhausted
+		default:
+			return claimed, err
+		}
+	}
+}
+
+// claimOldestRunOutside claims the oldest pending Run of any Shift not in
+// passedOver, in a transaction of its own. A claim that held one Shift's row
+// lock while it waited for the next could deadlock with another claim. It
+// returns the Shift of the Run it tried.
+func (s *Store) claimOldestRunOutside(ctx context.Context, passedOver []int64, team, role, harness string, ttl time.Duration, cap float64, maxRunning int) (*ClaimedRun, int64, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
 	if full, err := teamAtCapacity(ctx, tx, team, maxRunning); err != nil {
-		return nil, err
+		return nil, 0, err
 	} else if full {
-		return nil, ErrNoWork
+		return nil, 0, ErrNoWork
 	}
 
 	var p pendingRun
 	err = tx.QueryRow(ctx, `
 		SELECT id, shift_id, work_item_id, run_token, round, writes, COALESCE(model_selected, '') FROM agent_runs
 		WHERE team = $1 AND role = $2 AND state = 'pending' AND `+harnessPredicate+` AND `+teamSourcePredicate(ctx)+`
+		  AND NOT (shift_id = ANY($4))
 		ORDER BY id
 		FOR UPDATE SKIP LOCKED
-		LIMIT 1`, team, role, harness).Scan(&p.runID, &p.shiftID, &p.workItemID, &p.token, &p.round, &p.writes, &p.model)
+		LIMIT 1`, team, role, harness, passedOver).Scan(&p.runID, &p.shiftID, &p.workItemID, &p.token, &p.round, &p.writes, &p.model)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNoWork
+		return nil, 0, ErrNoWork
 	}
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	p.team, p.role = team, role
 	p.spendCap, p.now = s.TeamSpendCap(team), s.spendNow()
@@ -390,12 +415,12 @@ func (s *Store) ClaimRoleFor(ctx context.Context, team, role, harness string, tt
 	claimed, err := startPendingRun(ctx, tx, p, ttl, cap, "team:"+team, nil)
 	if err != nil {
 		_ = tx.Rollback(ctx)
-		return nil, s.refuseOverCap(ctx, "team:"+team, err)
+		return nil, p.shiftID, s.refuseOverCap(ctx, "team:"+team, err)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return claimed, nil
+	return claimed, p.shiftID, nil
 }
 
 // pendingRun is a pending Run a claim locked.

@@ -232,35 +232,32 @@ func TestClaim_ExhaustedBudgetIs204(t *testing.T) {
 }
 
 // A dry Shift's pending Run sits at the head of its (team, role) queue and
-// blocks the funded Shifts behind it, because ClaimRole takes the OLDEST
-// pending Run and refuses it on budget rather than skipping to the next.
+// must not block the funded Shifts behind it. The claim once stopped there on
+// purpose, because the sweeper closed a below-floor Shift within one tick.
+// Since ADR-0048 a pool that is only held stays open until its Runs settle,
+// for up to 24 hours, so the claim passes over it.
 //
-// Deliberate, and bounded: teaching the claim to skip dry Shifts would grow
-// its predicate a clause PendingRuns lacks, and that divergence is the bug
-// the whole design is arranged to avoid. The sweeper closes a below-floor
-// Shift within one tick, cancelling its pending Runs and unblocking the
-// queue — so the stall is one sweep interval, not forever. This test exists
-// so the behaviour is known rather than discovered.
-func TestClaim_DryShiftBlocksTheQueueUntilSwept(t *testing.T) {
+// PendingRuns still counts the dry Shift's Run. That is overshoot: a pod that
+// finds nothing to fund exits 0.
+func TestClaim_DryShiftDoesNotBlockTheFundedShiftBehindIt(t *testing.T) {
 	reset(t)
-	dry := shiftFixture(t, "808", 0.01, []store.Role{{Name: "analyst", Cap: 1}})
+	shiftFixture(t, "808", 0.01, []store.Role{{Name: "analyst", Cap: 1}})
 	shiftFixture(t, "809", 10, []store.Role{{Name: "analyst", Cap: 1}})
 	h := apiServer(t, nil)
+	const claim = `{"team":"bronze","role":"analyst","harness":"openhands","forgeTokenIsolation":"proxy","llmKeyIsolation":"proxy"}`
 
-	if code, _ := postClaim(t, h, `{"team":"bronze","role":"analyst","harness":"openhands","forgeTokenIsolation":"proxy","llmKeyIsolation":"proxy"}`); code != http.StatusNoContent {
-		t.Fatalf("claim behind a dry shift returned %d, want 204", code)
-	}
-
-	// The sweeper's park: closing the dry Shift cancels its pending Runs.
-	if _, err := testStore.CloseShift(context.Background(), dry, "budget exhausted"); err != nil {
-		t.Fatal(err)
-	}
-	code, resp := postClaim(t, h, `{"team":"bronze","role":"analyst","harness":"openhands","forgeTokenIsolation":"proxy","llmKeyIsolation":"proxy"}`)
+	code, resp := postClaim(t, h, claim)
 	if code != http.StatusOK {
-		t.Fatalf("claim after the sweep returned %d, want 200 — the queue must unblock", code)
+		t.Fatalf("claim behind a dry shift returned %d, want 200", code)
 	}
 	if resp.Branch != "agent/vik-809" {
 		t.Errorf("claimed %q, want the funded shift's run", resp.Branch)
+	}
+	if code, _ := postClaim(t, h, claim); code != http.StatusNoContent {
+		t.Errorf("claim with only the dry shift left returned %d, want 204", code)
+	}
+	if n, err := testStore.PendingRuns(context.Background(), "bronze", "analyst"); err != nil || n != 1 {
+		t.Errorf("pending = %d, %v; want the dry shift's run still counted", n, err)
 	}
 }
 
