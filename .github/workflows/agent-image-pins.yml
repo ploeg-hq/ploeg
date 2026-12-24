@@ -69,7 +69,7 @@ jobs:
           git commit -s -m "fix(deps): raise the agent image's $SUMMARY"
           git push origin "$BRANCH"
           gh pr create --base development --head "$BRANCH" --title "fix(deps): raise the agent image's $SUMMARY" \
-            --body "Opened by the [agent image pins workflow](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}). It regenerated the OpenHands constraints with \`openhands-constraints.sh\` and the goose checksums from the release archives. Before merging, check that \`cve-budget (agent-runner)\` is green, drop each entry of \`openhands-overrides.txt\` that the new OpenHands lock already meets, and run \`mise run harness-conformance\` inside the image (ops/docker/agent-runner/README.md)."
+            --body "Opened by the [agent image pins workflow](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}). It regenerated the OpenHands constraints with \`openhands-constraints.sh\` and the goose checksums from the release archives. Before merging, check that \`cve-budget (agent-runner)\` is green, drop each entry of \`openhands-overrides.txt\` that the new OpenHands lock already meets, and run \`mise run harness-conformance\` with the new versions (ops/docker/agent-runner/README.md)."
 
   report:
     name: Open an issue on a scheduled failure

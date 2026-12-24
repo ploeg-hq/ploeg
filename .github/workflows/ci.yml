@@ -111,9 +111,6 @@ jobs:
   hostile-repository:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    env:
-      GOOSE_VERSION: 1.52.0
-      GOOSE_SHA256: fdc86653285a89f7dcad6e76736af1688ab2cde44661b089328b2fc40bb79f9f
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,15 +119,27 @@ jobs:
         with:
           version: 2026.9.18
           cache: false
-      - name: Install goose
+      - name: Install the agents at the versions the agent image ships
         run: |
-          curl -fsSL -o goose.tar.gz "https://github.com/aaif-goose/goose/releases/download/v${GOOSE_VERSION}/goose-x86_64-unknown-linux-musl.tar.gz"
-          echo "${GOOSE_SHA256}  goose.tar.gz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/bin"
-          tar -xzf goose.tar.gz -C "$RUNNER_TEMP/bin" ./goose
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          mise exec -- scripts/install-agent-harnesses.sh "$RUNNER_TEMP/agents" goose opencode openhands qwen-code
+          echo "$RUNNER_TEMP/agents/bin" >> "$GITHUB_PATH"
       - name: A repository's plugins never start inside a Run
         run: PLOEG_HOSTILE_REPOSITORY=1 mise exec -- go test -run TestHostileRepository -v ./pkg/harness/adapters/acp/
+      - name: Allow the unprivileged user and network namespace the delivery check runs in
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      - name: Each agent delivers a Run through both credential proxies and looks up no host on the internet
+        working-directory: pkg/worker
+        env:
+          PLOEG_HARNESS_DELIVERY: "1"
+          PLOEG_HARNESS_DELIVERY_OFFLINE: "1"
+          PLOEG_HARNESS_DELIVERY_PROFILES: openhands opencode goose qwen-code
+          LITELLM_LOCAL_MODEL_COST_MAP: "True"
+        run: |
+          mise exec -- go test -c -o "$RUNNER_TEMP/worker.test" .
+          mise exec -- ../../scripts/without-internet.sh "$RUNNER_TEMP/worker.test" -test.v -test.run TestHarnessDelivery
   ci-gate:
     needs: [verify, dco, contract-bundle-reproducible, worker-admission, hostile-repository]
     if: always()

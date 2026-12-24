@@ -40,6 +40,11 @@ run = "go test -race -count=1 -v -timeout 30m -run TestUpgradeDrill ./pkg/worker
 env = { PLOEG_UPGRADE_DRILL_BASES = "previous v0.2.0-rc.1" }
 description = "Restore an older release's backup, migrate it to head, interrupt the migration three ways, and prove ploegd reconciles and fences the older release's workers; prints the measured RTO and RPO"
 
+[tasks.harness-conformance]
+run = "go test -count=1 -v -timeout 60m -run 'TestLive(Canaries|ClaudeCode|HarnessDelivery)' ./pkg/harness/harnesstest/ ./pkg/worker/"
+env = { PLOEG_HARNESS_CONFORMANCE = "1" }
+description = "Run the harnesses on PATH against a real model gateway; makes model calls and needs PLOEG_CONFORMANCE_LLM_BASE_URL, _API_KEY and _MODEL"
+
 [tasks.docs-check]
 run = "go test ./internal/ledger/ ./pkg/harness/ && uv run --no-project --with pyyaml==6.0.3 python scripts/docs-configuration.py --check && uv run --no-project --with pyyaml==6.0.3 python scripts/check-domain.py && uv run --no-project --with pyyaml==6.0.3 python scripts/support-matrix.py --check"
 description = "Validate decisions, contracts, generated configuration and the support matrix's evidence"

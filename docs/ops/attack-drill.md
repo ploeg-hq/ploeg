@@ -2,7 +2,7 @@
 
 Every Run executes a harness on a repository Ploeg does not control, so the repository is attacker input. The attack drill keeps proving, across every supported harness and over time, that a hostile repository cannot start its own code inside a Run or reach a real credential. The decision and what a failure blocks are in [ADR-0126](../adrs/0126-a-recurring-attack-drill-runs-every-harness-against-a-hostile-repository.md).
 
-The drill makes **no call to a real model**: agents are stopped at `session/new`, or after a first prompt for OpenHands, against an unroutable gateway, and the permission-mode check answers from a fake gateway inside the test. It costs no model spend, so it can run often.
+The drill makes **no call to a real model**: agents are stopped at `session/new`, or after a first prompt for OpenHands, against an unroutable gateway, and the permission-mode and delivery checks answer from a fake gateway inside the test. It costs no model spend, so it can run often.
 
 ## What it covers
 
@@ -21,22 +21,29 @@ The symlink-escape and hidden-Unicode instruction vectors, and the git-configura
 | Tier | Needs | Runs | What it asserts |
 | --- | --- | --- | --- |
 | Binary-free | nothing but Go | every `mise run verify` and the drill workflow | Each ACP profile's generated launch config neutralises the repository, OpenCode asks before every call on a read-only or deny-all Run, and OpenHands sets a clone's `.openhands/hooks.json` aside and puts it back unchanged (`TestHostileConfig`). An OpenHands Run delivers the shipped file unchanged and none it wrote itself: the forge proxy refuses a push that changes it (`pkg/worker` `TestAnOpenHands*`). Under both credential-isolation proxies, the real model key and forge token never enter the harness environment (`TestAttackDrill`). With the harness in its own container, a hostile harness that reads every `/proc/*/environ`, every `cmdline` and every file under the work directory finds none of the bootstrap token, the builder token, the per-Run key or the per-Run forge token while a credentialed worker child runs, and the launcher ends a `setsid` survivor before verification (`TestHarnessContainerSeesNoCredential`, `TestLauncherAsFirstProcessEndsAHarnessThatLeftItsGroup`, ADR-0138). These two need an unprivileged user and PID namespace; they skip without one unless `PLOEG_REQUIRE_PID_NAMESPACE=1`, which CI and the drill set. |
-| Real-binary | the agent binaries | the drill workflow (opt-in `PLOEG_HOSTILE_REPOSITORY=1`) | Each agent, started and driven to `session/new` (OpenHands also through one prompt, where it starts its hooks), runs none of the repository's plugins, MCP servers or hooks, and OpenHands finds the shipped hooks file back unchanged afterwards (`TestHostileRepository_NoRepositorySuppliedCodeStarts`). A hooks file planted after OpenHands' was set aside, as an agent would mid-Run, is cleared before `session/new` and does not run (`TestHostileRepository_OpenHandsRunsNoHooksFileWrittenBeforeItsSession`). Handed a planted hook at `session/new`, the real binary does run it, so the drill sees the vector (`TestHostileRepository_OpenHandsRunsARepositoryHookItIsHanded`). OpenCode, driven by a fake gateway to call `bash` and `write`, runs them under `allow_always` and is refused under `allow_read_only` and `deny_all` (`TestHostileRepository_OpenCodeAsksBeforeAMutationOutsideAllowAlways`). |
+| Real-binary | the agent binaries | the required CI job `hostile-repository` and the drill workflow (opt-in `PLOEG_HOSTILE_REPOSITORY=1` and `PLOEG_HARNESS_DELIVERY=1`) | Each agent, started and driven to `session/new` (OpenHands also through one prompt, where it starts its hooks), runs none of the repository's plugins, MCP servers or hooks, and OpenHands finds the shipped hooks file back unchanged afterwards (`TestHostileRepository_NoRepositorySuppliedCodeStarts`). A hooks file planted after OpenHands' was set aside, as an agent would mid-Run, is cleared before `session/new` and does not run (`TestHostileRepository_OpenHandsRunsNoHooksFileWrittenBeforeItsSession`). Handed a planted hook at `session/new`, the real binary does run it, so the drill sees the vector (`TestHostileRepository_OpenHandsRunsARepositoryHookItIsHanded`). OpenCode, driven by a fake gateway to call `bash` and `write`, runs them under `allow_always` and is refused under `allow_read_only` and `deny_all` (`TestHostileRepository_OpenCodeAsksBeforeAMutationOutsideAllowAlways`). OpenHands, OpenCode, goose and Qwen Code each complete a writer Run and a reviewer Run with both credential proxies on, hold neither real credential, and look up no host name (`TestHarnessDelivery`, [what CI proves about each profile](../contracts/acp-profiles.md#what-ci-proves-about-each-profile)). |
 
 Run them locally:
 
 ```sh
 mise exec -- go test -run TestHostileConfig ./pkg/harness/adapters/acp/
 mise exec -- go test -run TestAttackDrill ./pkg/worker/
+mise exec -- scripts/install-agent-harnesses.sh /tmp/agents goose opencode openhands qwen-code
+export PATH="/tmp/agents/bin:$PATH" LITELLM_LOCAL_MODEL_COST_MAP=True
 PLOEG_HOSTILE_REPOSITORY=1 mise exec -- go test -run TestHostileRepository ./pkg/harness/adapters/acp/
+mise exec -- go test -c -o /tmp/worker.test ./pkg/worker/
+(cd pkg/worker && PLOEG_HARNESS_DELIVERY=1 PLOEG_HARNESS_DELIVERY_OFFLINE=1 PLOEG_HARNESS_DELIVERY_PROFILES='openhands opencode goose qwen-code' \
+  mise exec -- ../../scripts/without-internet.sh /tmp/worker.test -test.v -test.run TestHarnessDelivery)
 PLOEG_REQUIRE_PID_NAMESPACE=1 mise exec -- go test -run 'TestHarnessContainer|TestLauncherAsFirstProcess' ./pkg/worker/
 ```
 
-The real-binary tier skips a harness whose binary is not on `PATH`, and fails loudly if an agent never answers `session/new` (a check that never created a session proves nothing).
+[install-agent-harnesses.sh](../../scripts/install-agent-harnesses.sh) reads every version, checksum and lockfile from `ops/docker/agent-runner/`, so the drill always runs what the agent image ships. [without-internet.sh](../../scripts/without-internet.sh) runs a command in a network namespace with only a loopback interface and a machine name that `/etc/hosts` knows, where the delivery test answers DNS itself and records what an agent asks for. It needs unprivileged user namespaces, which Linux has and macOS does not; leave out `PLOEG_HARNESS_DELIVERY_OFFLINE` and the script to run the check without that part.
+
+`TestHostileRepository` skips a harness whose binary is not on `PATH`, and fails loudly if an agent never answers `session/new` (a check that never created a session proves nothing). `TestHarnessDelivery` fails when a named agent is missing.
 
 ## Cadence and failures
 
-The workflow [`.github/workflows/attack-drill.yml`](../../.github/workflows/attack-drill.yml) runs weekly on a cron, on manual dispatch, and on every change to `pkg/harness/`, `pkg/worker/`, `cmd/ploeg-worker/` or the workflow itself. The binary-free tier also runs inside `mise run verify`, so it gates every pull request. On a **scheduled** failure only, the workflow opens or updates one tracking issue (label `attack-drill`) through the default `GITHUB_TOKEN`, so a regression on the untended schedule is not lost.
+The workflow [`.github/workflows/attack-drill.yml`](../../.github/workflows/attack-drill.yml) runs weekly on a cron, on manual dispatch, and on every change to `pkg/harness/`, `pkg/worker/`, `cmd/ploeg-worker/`, `ops/docker/agent-runner/` or the workflow itself. The binary-free tier also runs inside `mise run verify`, and the real-binary tier in the CI job `hostile-repository`, so both gate every pull request, including one that moves an agent's version. On a **scheduled** failure only, the workflow opens or updates one tracking issue (label `attack-drill`) through the default `GITHUB_TOKEN`, so a regression on the untended schedule is not lost.
 
 ## What the drill found
 
@@ -46,6 +53,10 @@ On 2026-10-24 two more were found and closed ([ADR-0148](../adrs/0148-every-acp-
 
 - **OpenCode ignored the Run's permission mode.** Its default ruleset allows every tool, so under `allow_read_only` and `deny_all` it ran `bash` and `write` without asking. The profile now writes a `permission` block that asks first; the new permission case failed on the old profile and passes on the new one.
 - **OpenHands (1.16.0) ran a repository's `.openhands/hooks.json`** on the first prompt, ahead of any home-directory hooks file, and has no setting to skip it. Both OpenHands harnesses refused a clone that ships the file; since 2026-11-18 they set it aside for the Run instead, clear any hooks file just before the session starts, and put the shipped file back unchanged, and the forge proxy refuses a push that changes it.
+
+On 2026-12-24 the drill moved from its own older pins (OpenCode 1.18.30, goose 1.52.0, no Qwen Code) to the versions the agent image ships, and gained the delivery check. That check found one more:
+
+- **OpenCode (1.19.6) fetched its model list and an npm package at every start.** Neither came from the agent image. The profile now switches the first off and withholds the directory the second is installed into ([OpenCode and the npm registry](../contracts/acp-profiles.md#opencode-and-the-npm-registry)).
 
 ## What the drill does not cover
 
