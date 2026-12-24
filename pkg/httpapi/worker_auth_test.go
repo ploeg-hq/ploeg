@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -101,7 +102,8 @@ func TestWorkerControlRejectsWrongScopesAndExpiredLeases(t *testing.T) {
 func TestManagedMintUsesControllerPolicyAndDoesNotRetryUnknownEffects(t *testing.T) {
 	b := &managedBrokerFixture{fail: true}
 	s, bootstrap := secureWorkerFixture(t, b)
-	s.Log = slog.New(slog.DiscardHandler)
+	var logs bytes.Buffer
+	s.Log = slog.New(slog.NewTextHandler(&logs, nil))
 	w := workerRequest(s, "POST", "/api/v1/claim", bootstrap, "pod", `{"team":"bronze","role":"reviewer","harness":"openhands","forgeTokenIsolation":"proxy","llmKeyIsolation":"proxy"}`)
 	var claim struct {
 		RunToken     string `json:"runToken"`
@@ -122,6 +124,13 @@ func TestManagedMintUsesControllerPolicyAndDoesNotRetryUnknownEffects(t *testing
 	a, err := testStore.LLMAccount(context.Background(), claim.RunToken)
 	if err != nil || a.State != "unknown" {
 		t.Fatalf("account=%+v %v", a, err)
+	}
+	logged := logs.String()
+	if !strings.Contains(logged, "no model key issued for the run") || !strings.Contains(logged, "gateway lost response") || !strings.Contains(logged, a.Alias) {
+		t.Errorf("ploegd's log does not say why the mint failed:\n%s", logged)
+	}
+	if strings.Contains(logged, claim.RunToken) || strings.Contains(logged, claim.ControlToken) {
+		t.Error("ploegd's log holds the Run's token")
 	}
 }
 

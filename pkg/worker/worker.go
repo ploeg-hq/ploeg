@@ -389,7 +389,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		return stuckReport("invalid forge URL", err.Error())
 	}
 	if out, err := runGit(ctx, "", cloneURL, forgeToken, cloneArgs(ref.BaseBranch, cloneURL, cloneDir)...); err != nil {
-		return stuckReport("git clone failed", tail(out, 2000))
+		return cloneFailedReport(out)
 	}
 	identity := claimedCommitIdentity(claimed, w.Log)
 	trailers := attributionTrailers(claimed.Attribution, item)
@@ -757,7 +757,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	board.Close()
 	board.finish(context.WithoutCancel(ctx))
 	if mintErr != nil {
-		return stuckReport("failed to mint per-run LiteLLM key", mintErr.Error())
+		return mintFailedReport(mintErr)
 	}
 
 	forgeToken = forgeCred.current(context.WithoutCancel(ctx))
