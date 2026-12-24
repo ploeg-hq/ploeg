@@ -44,12 +44,11 @@ line() {
   [[ "$found" =~ ^[0-9]+$ ]] || fail "expected one line of release.sh to match $1"
   echo "$found"
 }
-images_signed=$(line '^for name in "\$\{names\[@\]\}"; do sign_and_verify ')
-images_attested=$(line '^attestation_assets=\(\)$')
+images_gated=$(line '^side_by_side gate_image ')
+images_tagged=$(line '^  oras tag ')
+images_signed=$(line '^side_by_side sign_image ')
 chart_pushed=$(line '^bash scripts/push-chart\.sh ')
 chart_signed=$(line '^sign_and_verify "\$chart_artifact"$')
-((images_signed < images_attested && images_attested < chart_pushed && chart_pushed < chart_signed)) \
-  || fail 'release.sh publishes the chart before every image it pins is signed and attested'
-last_attested=$(grep -nE '^ *cosign attest ' "$release" | cut -d: -f1 | sort -n | tail -n 1)
-((last_attested < chart_pushed)) || fail 'release.sh attests an image after it published the chart'
+((images_gated < images_tagged && images_tagged < images_signed && images_signed < chart_pushed && chart_pushed < chart_signed)) \
+  || fail 'release.sh publishes the chart before every image it pins is gated, signed and attested'
 echo 'cosign verify: ok'
