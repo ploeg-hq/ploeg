@@ -7424,7 +7424,7 @@
       }
     },
     "connectionsResponse": {
-      "description": "GET /api/v1/operator/connections (ADR-0129): every tracker board Ploeg's configuration routes and every repository a board or a repo/<key> label can reach, with whether each is wired. It takes no query parameters. checkedAt is when the tracker check last finished, null before the first one.",
+      "description": "GET /api/v1/operator/connections (ADR-0129): every tracker board Ploeg's configuration routes and every repository a board or a repo/<key> label can reach, Work Targets registered at runtime included, with whether each is wired. It takes no query parameters. checkedAt is when the tracker check last finished, null before the first one.",
       "type": "object",
       "additionalProperties": false,
       "required": [

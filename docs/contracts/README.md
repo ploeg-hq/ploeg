@@ -113,7 +113,9 @@ The check does not compare enum values: a consumer must treat an unknown value a
   every configured board with its rule, its tracker webhook state and
   whether each in-scope Team's tracker users can see it, and every
   repository a board or label can reach with its readiness and when its
-  forge last sent an event. An older Ploeg answers 404.
+  forge last sent an event. An older Ploeg answers 404. Every active Work
+  Target registered at runtime that the consumer may read is listed too;
+  releases up to `v0.2.0-rc.187` left those out.
 - `GET /api/v1/operator/tracker-connections/{connection}/scopes`,
   `.../scopes/{scope}/items` and `.../items/{item}` are new responses,
   `trackerScopesResponse`, `trackerScopeItemsResponse` and
