@@ -1,0 +1,38 @@
+name: OpenVEX review
+on:
+  schedule:
+    - cron: '37 6 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vex-review
+  cancel-in-progress: false
+jobs:
+  due:
+    if: github.repository == 'ploeg-hq/ploeg'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
+        with:
+          version: 2026.9.18
+          install_args: go
+          cache: false
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PAGE: ${{ github.server_url }}/${{ github.repository }}/blob/development/ops/vex/README.md#reviewing-a-statement-again
+        run: |
+          set -o pipefail
+          mise exec -- go run ./internal/cvegate/cmd/cve-gate statements-due "$(date -u -d '+14 days' +%F)" \
+            | bash scripts/keep-issue.sh "OpenVEX statements are due for review" \
+              "A reviewer last checked these statements about 90 days ago. [Review each one again](${PAGE}): remove it, or confirm it and set its timestamp." \
+              "Every statement was reviewed in the last 90 days."

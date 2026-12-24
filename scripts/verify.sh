@@ -22,6 +22,7 @@ bash scripts/test-release-consumers.sh
 bash scripts/test-dco-check.sh
 bash scripts/test-check-migration-order.sh
 bash scripts/test-check-credentials.sh
+bash scripts/test-keep-issue.sh
 bash scripts/check-credentials.sh listed
 bash scripts/test-claude-code-install.sh
 bash scripts/test-check-go-toolchain.sh

@@ -1,13 +1,16 @@
 package cvegate
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func notAffected() VEXStatement {
 	return VEXStatement{
 		Vulnerability:   VEXVulnerability{Name: "CVE-2024-45492"},
+		Timestamp:       "2026-10-24T00:00:00Z",
 		Products:        []VEXProduct{{ID: ProductID(testImage), Subcomponents: []VEXComponent{{ID: "pkg:deb/debian/libexpat1@2.5.0-1"}}}},
 		Status:          "not_affected",
 		Justification:   "vulnerable_code_not_in_execute_path",
@@ -44,6 +47,9 @@ func TestStatementsThatWouldSuppressBlindlyAreRefused(t *testing.T) {
 		"a subcomponent that is no purl": func(s *VEXStatement) { s.Products[0].Subcomponents[0].ID = "libexpat1" },
 		"no vulnerability":               func(s *VEXStatement) { s.Vulnerability.Name = "" },
 		"an unknown status":              func(s *VEXStatement) { s.Status = "ignored" },
+		"no day of review":               func(s *VEXStatement) { s.Timestamp = "" },
+		"a day of review that is none":   func(s *VEXStatement) { s.Timestamp = "last week" },
+		"a review after the document":    func(s *VEXStatement) { s.Timestamp = "2027-10-24T00:00:00Z" },
 		"affected without an action":     func(s *VEXStatement) { s.Status = "affected"; s.Justification = "" },
 	}
 	for name, mutate := range cases {
@@ -67,6 +73,33 @@ func TestStatementsThatWouldSuppressBlindlyAreRefused(t *testing.T) {
 	}
 }
 
+func TestAStatementIsDueForReviewNinetyDaysAfterItsLastReview(t *testing.T) {
+	reviewed := func(name, day string) VEXStatement {
+		s := notAffected()
+		s.Vulnerability.Name = name
+		s.Timestamp = day
+		return s
+	}
+	d := document(reviewed("CVE-OLD", "2026-09-01T00:00:00Z"), reviewed("CVE-NEW", "2026-10-01T00:00:00Z"), reviewed("CVE-UNDATED", ""))
+	for day, want := range map[string][]string{
+		"2026-11-29": {"CVE-UNDATED"},
+		"2026-11-30": {"CVE-OLD", "CVE-UNDATED"},
+		"2026-12-30": {"CVE-OLD", "CVE-NEW", "CVE-UNDATED"},
+	} {
+		by, err := time.Parse(time.DateOnly, day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, s := range d.DueForReview(by) {
+			got = append(got, s.Vulnerability.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("due on %s: %v, want %v", day, got, want)
+		}
+	}
+}
+
 func TestTheReleaseDocumentNamesThePublishedDigest(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("b", 64)
 	statement := notAffected()
@@ -82,6 +115,9 @@ func TestTheReleaseDocumentNamesThePublishedDigest(t *testing.T) {
 	}
 	if product.Subcomponents[0].ID != "pkg:deb/debian/libexpat1@2.5.0-1" {
 		t.Fatalf("subcomponents changed: %+v", product.Subcomponents)
+	}
+	if release.Statements[0].Timestamp != "2026-10-24T00:00:00Z" {
+		t.Fatalf("the release document lost the day of review: %+v", release.Statements[0])
 	}
 	if aliases := release.Statements[0].Vulnerability.Aliases; len(aliases) != 1 || aliases[0] != "GHSA-fixture" {
 		t.Fatalf("the release document dropped the aliases: %v", aliases)

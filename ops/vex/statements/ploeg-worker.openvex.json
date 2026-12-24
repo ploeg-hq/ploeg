@@ -3,48 +3,13 @@
   "@id": "https://github.com/ploeg-hq/ploeg/blob/development/ops/vex/statements/ploeg-worker.openvex.json",
   "author": "Ploeg maintainers",
   "timestamp": "2026-12-24T00:00:00Z",
-  "version": 6,
+  "version": 7,
   "statements": [
-    {
-      "vulnerability": {
-        "name": "CVE-2026-119586"
-      },
-      "products": [
-        {
-          "@id": "pkg:oci/ploeg-worker?repository_url=ghcr.io%2Fploeg-hq%2Fploeg-worker",
-          "subcomponents": [
-            {
-              "@id": "pkg:apk/wolfi/sqlite-libs@3.54.1-r0?arch=x86_64&distro=wolfi-20230201"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_present",
-      "impact_statement": "CVE-2026-119586 is a command injection in the SQLite command-line shell's .recover command (sqlite3), per NVD. This image installs only sqlite-libs, which holds libsqlite3.so and no sqlite3 shell, as a library dependency of the packages the image installs; nothing in the image runs the shell or its .recover command."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2026-146837"
-      },
-      "products": [
-        {
-          "@id": "pkg:oci/ploeg-worker?repository_url=ghcr.io%2Fploeg-hq%2Fploeg-worker",
-          "subcomponents": [
-            {
-              "@id": "pkg:apk/wolfi/glibc-2.44"
-            }
-          ]
-        }
-      ],
-      "status": "not_affected",
-      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
-      "impact_statement": "CVE-2026-146837 lets whoever sets LANG make glibc's catopen load a message catalog from an arbitrary path, per glibc's advisory GLIBC-SA-2026-0035; glibc ignores such entries for setuid and setgid programs (AT_SECURE). In this image the environment of every process is set by Ploeg, and the only other party that can set LANG is the agent, which already runs arbitrary code as the same unprivileged user inside the Run's sandbox. Loading a crafted catalog therefore gives it nothing it does not have, and crosses no privilege boundary. This is the reasoning that held for CVE-2026-84243, which the advisory calls similar in impact. The advisory names no fix commit and Wolfi publishes no fixed glibc build yet (read 2026-12-19); the subcomponent carries no version because Wolfi rebuilds glibc-2.44 every few days and the reasoning does not depend on the build. Drop this statement once a fixed build exists."
-    },
     {
       "vulnerability": {
         "name": "CVE-2026-154740"
       },
+      "timestamp": "2026-12-24T00:00:00Z",
       "products": [
         {
           "@id": "pkg:oci/ploeg-worker?repository_url=ghcr.io%2Fploeg-hq%2Fploeg-worker",
@@ -63,6 +28,7 @@
       "vulnerability": {
         "name": "CVE-2026-154739"
       },
+      "timestamp": "2026-12-24T00:00:00Z",
       "products": [
         {
           "@id": "pkg:oci/ploeg-worker?repository_url=ghcr.io%2Fploeg-hq%2Fploeg-worker",
