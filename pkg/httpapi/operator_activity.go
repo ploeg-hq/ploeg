@@ -42,7 +42,7 @@ func (s *Server) handleOperatorSummary(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC().Truncate(time.Second)
 	teams, err := s.Store.OperatorSummary(r.Context(), principal.Teams, s.OperatorConfig.Teams, now.Add(-span))
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	operatorJSON(w, 200, map[string]any{
@@ -63,7 +63,7 @@ func (s *Server) handleOperatorUnsettledAccounts(w http.ResponseWriter, r *http.
 	now := time.Now().UTC().Truncate(time.Second)
 	page, err := s.Store.UnsettledFinishedAccounts(r.Context(), principal.Teams, 200)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	operatorJSON(w, 200, map[string]any{
@@ -131,7 +131,7 @@ func (s *Server) handleOperatorRuns(w http.ResponseWriter, r *http.Request) {
 	}
 	runs, more, err := s.Store.OperatorRuns(r.Context(), f)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	var next *string

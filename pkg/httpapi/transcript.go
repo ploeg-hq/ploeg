@@ -133,7 +133,7 @@ func (s *Server) handleOperatorRunTranscript(w http.ResponseWriter, r *http.Requ
 	}
 	page, err := s.Store.OperatorTranscript(r.Context(), id, principal.Teams, after, limit)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	next := after

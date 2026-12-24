@@ -195,7 +195,7 @@ func (s *Server) handleListClaudeRoutines(w http.ResponseWriter, r *http.Request
 	}
 	routines, err := s.Store.ClaudeRoutinesOf(r.Context(), person.ID)
 	if err != nil {
-		operatorError(w, 503, "unavailable", "Ploeg could not read the routines.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not read the routines.", err)
 		return
 	}
 	out := claudeRoutinesResponse{SchemaVersion: "1.0", Routines: []claudeRoutineView{}}
@@ -223,7 +223,7 @@ func (s *Server) handleDeleteClaudeRoutine(w http.ResponseWriter, r *http.Reques
 		operatorError(w, 404, "routine_not_registered", "You registered no routine for this Team.")
 		return
 	case err != nil:
-		operatorError(w, 503, "unavailable", "Ploeg could not read the routine.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not read the routine.", err)
 		return
 	}
 	if err := s.SecretStore.Delete(r.Context(), routine.SecretPath); err != nil {
@@ -232,7 +232,7 @@ func (s *Server) handleDeleteClaudeRoutine(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if _, err := s.Store.DeleteClaudeRoutine(r.Context(), person.ID, team); err != nil && !errors.Is(err, store.ErrNoClaudeRoutine) {
-		operatorError(w, 503, "unavailable", "Ploeg deleted the routine's trigger token but could not remove the routine; retry the removal.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg deleted the routine's trigger token but could not remove the routine; retry the removal.", err)
 		return
 	}
 	s.Log.Info("routine removed", "team", team, "consumer", p.Name)
@@ -270,7 +270,7 @@ func (s *Server) handleFireRoutine(w http.ResponseWriter, r *http.Request) {
 		operatorError(w, 409, "routine_not_registered", "You registered no routine for this Team: register its fire URL and token first. The Run keeps waiting.")
 		return
 	case err != nil:
-		operatorError(w, 503, "unavailable", "Ploeg could not read your routine.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not read your routine.", err)
 		return
 	}
 	token, ok := s.routineToken(w, r, routine)
@@ -283,7 +283,7 @@ func (s *Server) handleFireRoutine(w http.ResponseWriter, r *http.Request) {
 		operatorError(w, 429, "routine_rate_limited", "Your routine was fired as often this hour as Ploeg allows below Anthropic's limits. The Run keeps waiting.")
 		return
 	case err != nil:
-		operatorError(w, 503, "unavailable", "Ploeg could not count your routine's fires.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not count your routine's fires.", err)
 		return
 	}
 	claim, ok := s.claimClientRun(w, r, p, actor, id, person.ID, store.CarrierRoutine)

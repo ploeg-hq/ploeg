@@ -126,7 +126,7 @@ func (s *Server) handleAdmitChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		chatError(w, err)
+		s.chatError(w, err)
 		return
 	}
 	s.recordRunConfig(r.Context(), chat.RunToken, team, policyRole(work.ChatRole), false, runHarness{})
@@ -150,12 +150,12 @@ func (s *Server) handleAdmitChat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if chat, err = s.Store.Chat(r.Context(), p.Name, actor, input.ChatID); err != nil {
-		chatError(w, err)
+		s.chatError(w, err)
 		return
 	}
 	allowance, err := s.Store.Allowance(r.Context(), store.AllowancePurposeChat, chat.ScopeKind, chat.ScopeID, chat.PeriodStart, s.chatAllowanceUSD())
 	if err != nil {
-		chatError(w, err)
+		s.chatError(w, err)
 		return
 	}
 	status := http.StatusOK
@@ -182,7 +182,7 @@ func (s *Server) chatForRequest(w http.ResponseWriter, r *http.Request) (Operato
 	}
 	chat, err := s.Store.Chat(r.Context(), p.Name, actor, chatID)
 	if err != nil {
-		chatError(w, err)
+		s.chatError(w, err)
 		return p, actor, chat, false
 	}
 	if chat.Team != team {
@@ -217,7 +217,7 @@ func (s *Server) handleFinishChat(w http.ResponseWriter, r *http.Request) {
 	}
 	chat, err := s.Store.FinishChat(r.Context(), p.Name, actor, chat.ChatID)
 	if err != nil {
-		chatError(w, err)
+		s.chatError(w, err)
 		return
 	}
 	s.revokeFinishedRunCredentials(r.Context(), "chat", chat.ForgeTokenID)
@@ -227,24 +227,24 @@ func (s *Server) handleFinishChat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.LLMControl.Block(r.Context(), chat.RunToken); err != nil {
-			operatorError(w, 503, "block_unconfirmed", "The chat message is finished, but blocking its key is not confirmed. Ploeg retries the block.")
+			s.operatorUnavailable(w, "block_unconfirmed", "The chat message is finished, but blocking its key is not confirmed. Ploeg retries the block.", err)
 			return
 		}
 		if chat, err = s.Store.Chat(r.Context(), p.Name, actor, chat.ChatID); err != nil {
-			chatError(w, err)
+			s.chatError(w, err)
 			return
 		}
 	}
 	operatorJSON(w, 200, map[string]any{"schemaVersion": "1.0", "chat": chat})
 }
 
-func chatError(w http.ResponseWriter, err error) {
+func (s *Server) chatError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrChatNotFound):
 		operatorError(w, 404, "not_found", "Chat not found.")
 	case errors.Is(err, store.ErrChatConflict):
 		operatorError(w, 409, "chat_conflict", "This chatId was used for another team, message or actor.")
 	default:
-		operatorError(w, 503, "chat_unavailable", "Ploeg could not confirm the chat operation.")
+		s.operatorUnavailable(w, "chat_unavailable", "Ploeg could not confirm the chat operation.", err)
 	}
 }

@@ -183,7 +183,7 @@ func (s *Server) handleOperatorConnections(w http.ResponseWriter, r *http.Reques
 	}
 	events, err := s.Store.LatestForgeEvents(r.Context(), now.AddDate(0, 0, -connectionEventWindowDays))
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	var boards []ConnectionBoard

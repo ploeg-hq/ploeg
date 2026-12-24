@@ -179,7 +179,7 @@ func (s *Server) handleListWorkItemContext(w http.ResponseWriter, r *http.Reques
 	}
 	items, err := s.Store.ListWorkItemContext(r.Context(), id, principal.Teams, time.Time{})
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	operatorJSON(w, 200, map[string]any{"schemaVersion": "1.0", "context": items})

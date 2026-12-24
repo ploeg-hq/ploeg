@@ -220,7 +220,7 @@ func (s *Server) handleOperatorRunBriefing(w http.ResponseWriter, r *http.Reques
 	}
 	rec, err := s.Store.OperatorBriefing(r.Context(), id, principal.Teams)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	resp := briefingResponse{SchemaVersion: "1.0", RunID: strconv.FormatInt(id, 10), Recorded: rec.ClaimedAt != nil,
@@ -240,7 +240,7 @@ func (s *Server) handleOperatorRunBriefing(w http.ResponseWriter, r *http.Reques
 	resp.Versions = &rec.Versions
 	in, err := s.Store.BriefingReplayInputs(r.Context(), rec)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	findings := shiftBriefing(in, rec.Round)
@@ -265,7 +265,7 @@ func (s *Server) handleOperatorRunBriefing(w http.ResponseWriter, r *http.Reques
 	if rec.ShiftID != 0 {
 		rf, qs, err := s.Store.FindingsBrief(r.Context(), rec.ShiftID, rec.Round, rec.Writes)
 		if err != nil {
-			operatorReadError(w, err)
+			s.operatorReadError(w, err)
 			return
 		}
 		review, reviewSec = boardview.ReviewFindings(rf, rec.Writes)
@@ -292,7 +292,7 @@ func (s *Server) handleOperatorRunBriefing(w http.ResponseWriter, r *http.Reques
 	}
 	notes, err := s.Store.NotesByKey(r.Context(), rec.Notes)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	found := map[string]bool{}

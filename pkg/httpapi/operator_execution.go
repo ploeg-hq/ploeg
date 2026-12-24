@@ -111,7 +111,7 @@ func (s *Server) handleAdmitExecution(w http.ResponseWriter, r *http.Request) {
 			err = s.validateOperatorSource(r.Context(), input)
 		}
 		if err != nil {
-			executionError(w, err)
+			s.executionError(w, err)
 			return
 		}
 	}
@@ -128,7 +128,7 @@ func (s *Server) handleAdmitExecution(w http.ResponseWriter, r *http.Request) {
 	}
 	e, created, err := s.Store.AdmitOperatorExecution(r.Context(), p.Name, actor, input, operatorExecutionTTL)
 	if err != nil {
-		executionError(w, err)
+		s.executionError(w, err)
 		return
 	}
 	if !e.Demo {
@@ -168,7 +168,7 @@ func (s *Server) executionForRequest(w http.ResponseWriter, r *http.Request, acc
 	}
 	e, err := s.Store.OwnedOperatorExecution(r.Context(), id, actor)
 	if err != nil {
-		executionError(w, err)
+		s.executionError(w, err)
 		return p, e, false
 	}
 	if !p.AllowsTeam(e.Team) || (access == admitterAccess && e.Consumer != p.Name) {
@@ -209,7 +209,7 @@ func (s *Server) handleExecutionCommand(w http.ResponseWriter, r *http.Request) 
 	}
 	e, err := s.Store.CommandOperatorExecution(r.Context(), e.ID, p.Name, e.Actor, command, operatorExecutionTTL)
 	if err != nil {
-		executionError(w, err)
+		s.executionError(w, err)
 		return
 	}
 	s.revokeFinishedRunCredentials(r.Context(), "operator execution", e.ForgeTokenIDs...)
@@ -232,7 +232,7 @@ func (s *Server) handleExecutionEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	events, err := s.Store.OperatorExecutionEvents(r.Context(), e.ID, after, 200)
 	if err != nil {
-		executionError(w, err)
+		s.executionError(w, err)
 		return
 	}
 	cursor := after
@@ -276,7 +276,7 @@ func (s *Server) handleExecutionBlock(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.LLMControl.Block(r.Context(), e.RunToken); err != nil {
-			operatorError(w, 503, "block_unconfirmed", "Inference capability blocking is not confirmed.")
+			s.operatorUnavailable(w, "block_unconfirmed", "Inference capability blocking is not confirmed.", err)
 			return
 		}
 	}
@@ -306,7 +306,7 @@ func (s *Server) handleExecutionSpend(w http.ResponseWriter, r *http.Request) {
 	operatorJSON(w, 200, map[string]any{"schemaVersion": "1.0", "costStatus": work.CostUnknown, "observedUsd": nil, "capabilityState": capabilityState})
 }
 
-func executionError(w http.ResponseWriter, err error) {
+func (s *Server) executionError(w http.ResponseWriter, err error) {
 	if errors.Is(err, store.ErrExecutionNotFound) {
 		operatorError(w, 404, "not_found", "Execution not found.")
 		return
@@ -315,5 +315,5 @@ func executionError(w http.ResponseWriter, err error) {
 		operatorError(w, 409, "execution_conflict", "Refresh execution state. A stale or incompatible command cannot run.")
 		return
 	}
-	operatorError(w, 503, "execution_unavailable", "Ploeg could not confirm the execution operation.")
+	s.operatorUnavailable(w, "execution_unavailable", "Ploeg could not confirm the execution operation.", err)
 }

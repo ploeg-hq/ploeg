@@ -111,7 +111,7 @@ func (s *Server) clientClaimable(w http.ResponseWriter, r *http.Request, p Opera
 		operatorError(w, 404, "not_found", "The resource was not found in the consumer's scope.")
 		return item, ClaimForge{}, false
 	case err != nil:
-		operatorError(w, 503, "unavailable", "Ploeg could not read the Work Item.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not read the Work Item.", err)
 		return item, ClaimForge{}, false
 	}
 	if s.TransactionTokens != nil && s.teamSponsor(item.Team) == "" {

@@ -534,12 +534,12 @@ func (s *Server) handleOperatorTeams(w http.ResponseWriter, r *http.Request) {
 	principal, _ := OperatorPrincipalFromContext(r.Context())
 	teams, err := s.Store.OperatorTeams(r.Context(), principal.Teams, s.OperatorConfig.Teams)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	s.decorateTeams(teams)
 	if err := s.describeRoles(r.Context(), teams); err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	s.identifyTeams(teams)
@@ -556,7 +556,7 @@ func (s *Server) handleOperatorItems(w http.ResponseWriter, r *http.Request) {
 	}
 	items, more, err := s.Store.OperatorItems(r.Context(), filter)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	for i := range items {
@@ -581,7 +581,7 @@ func (s *Server) handleOperatorItem(w http.ResponseWriter, r *http.Request) {
 	principal, _ := OperatorPrincipalFromContext(r.Context())
 	detail, err := s.Store.OperatorItem(r.Context(), id, principal.Teams)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	s.linkTask(&detail.Item)
@@ -619,7 +619,7 @@ func (s *Server) handleOperatorRun(w http.ResponseWriter, r *http.Request) {
 	principal, _ := OperatorPrincipalFromContext(r.Context())
 	run, err := s.Store.OperatorRun(r.Context(), id, principal.Teams)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	operatorJSON(w, 200, map[string]any{"schemaVersion": "1.0", "run": run})
@@ -635,7 +635,7 @@ func (s *Server) handleOperatorEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	events, more, err := s.Store.OperatorEvents(r.Context(), filter)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	last := strconv.FormatInt(filter.After, 10)
@@ -673,7 +673,7 @@ func (s *Server) handleOperatorRouteRefusals(w http.ResponseWriter, r *http.Requ
 	now := time.Now().UTC()
 	refusals, err := s.Store.RecentRouteRefusals(r.Context(), principal.Teams, now.AddDate(0, 0, -routeRefusalWindowDays), routeRefusalLimit)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	operatorJSON(w, 200, map[string]any{"schemaVersion": "1.0", "generatedAt": now, "windowDays": routeRefusalWindowDays, "refusals": refusals})
@@ -819,12 +819,22 @@ func operatorGET(w http.ResponseWriter, r *http.Request) bool {
 	return false
 }
 
-func operatorReadError(w http.ResponseWriter, err error) {
+func (s *Server) operatorReadError(w http.ResponseWriter, err error) {
 	if errors.Is(err, store.ErrOperatorNotFound) {
 		operatorError(w, 404, "not_found", "The resource was not found in the consumer's scope.")
 		return
 	}
-	operatorError(w, 503, "unavailable", "Ploeg could not read its operator state.")
+	s.operatorUnavailable(w, "unavailable", "Ploeg could not read its operator state.", err)
+}
+
+// operatorUnavailable answers 503 and logs err, which the answer leaves out
+// because it may name tables, hosts or other Runs. A caller that went away is
+// no failure.
+func (s *Server) operatorUnavailable(w http.ResponseWriter, code, message string, err error) {
+	if s.Log != nil && !errors.Is(err, context.Canceled) {
+		s.Log.Error("operator request failed", "code", code, "answer", message, "err", err)
+	}
+	operatorError(w, 503, code, message)
 }
 
 func operatorError(w http.ResponseWriter, status int, code, message string) {

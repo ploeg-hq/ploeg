@@ -92,7 +92,7 @@ func (s *Server) handleOperatorNote(w http.ResponseWriter, r *http.Request) {
 		operatorError(w, 409, "command_conflict", "This commandId was already used for a different note.")
 		return
 	case err != nil:
-		operatorError(w, 503, "unavailable", "Ploeg could not confirm the note.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not confirm the note.", err)
 		return
 	}
 	status := 201

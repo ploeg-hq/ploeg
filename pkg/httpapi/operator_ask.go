@@ -64,7 +64,7 @@ func (s *Server) handleAdmitAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	team, err := s.Store.AskWorkItemTeam(r.Context(), workItemID, p.Teams)
 	if err != nil {
-		askError(w, err)
+		s.askError(w, err)
 		return
 	}
 	if s.LLMControl == nil {
@@ -93,7 +93,7 @@ func (s *Server) handleAdmitAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		askError(w, err)
+		s.askError(w, err)
 		return
 	}
 	s.recordRunConfig(r.Context(), ask.RunToken, team, work.AskRole, false, runHarness{})
@@ -117,12 +117,12 @@ func (s *Server) handleAdmitAsk(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if ask, err = s.Store.Ask(r.Context(), p.Name, actor, input.AskID); err != nil {
-		askError(w, err)
+		s.askError(w, err)
 		return
 	}
 	allowance, err := s.Store.Allowance(r.Context(), store.AllowancePurposeAsk, ask.ScopeKind, ask.ScopeID, ask.PeriodStart, s.askAllowanceUSD())
 	if err != nil {
-		askError(w, err)
+		s.askError(w, err)
 		return
 	}
 	status := http.StatusOK
@@ -149,7 +149,7 @@ func (s *Server) askForRequest(w http.ResponseWriter, r *http.Request) (Operator
 	}
 	ask, err := s.Store.Ask(r.Context(), p.Name, actor, askID)
 	if err != nil {
-		askError(w, err)
+		s.askError(w, err)
 		return p, actor, ask, false
 	}
 	if ask.WorkItemID != strconv.FormatInt(workItemID, 10) || !p.AllowsTeam(ask.Team) {
@@ -184,7 +184,7 @@ func (s *Server) handleFinishAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	ask, err := s.Store.FinishAsk(r.Context(), p.Name, actor, ask.AskID)
 	if err != nil {
-		askError(w, err)
+		s.askError(w, err)
 		return
 	}
 	s.revokeFinishedRunCredentials(r.Context(), "ask", ask.ForgeTokenID)
@@ -194,18 +194,18 @@ func (s *Server) handleFinishAsk(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.LLMControl.Block(r.Context(), ask.RunToken); err != nil {
-			operatorError(w, 503, "block_unconfirmed", "The Ask is finished, but blocking its key is not confirmed. Ploeg retries the block.")
+			s.operatorUnavailable(w, "block_unconfirmed", "The Ask is finished, but blocking its key is not confirmed. Ploeg retries the block.", err)
 			return
 		}
 		if ask, err = s.Store.Ask(r.Context(), p.Name, actor, ask.AskID); err != nil {
-			askError(w, err)
+			s.askError(w, err)
 			return
 		}
 	}
 	operatorJSON(w, 200, map[string]any{"schemaVersion": "1.0", "ask": ask, "blocked": true})
 }
 
-func askError(w http.ResponseWriter, err error) {
+func (s *Server) askError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrWorkItemNotFound):
 		operatorError(w, 404, "not_found", "The resource was not found in the consumer's scope.")
@@ -214,6 +214,6 @@ func askError(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrAskConflict):
 		operatorError(w, 409, "ask_conflict", "This askId was used for another Work Item, question or actor.")
 	default:
-		operatorError(w, 503, "ask_unavailable", "Ploeg could not confirm the Ask operation.")
+		s.operatorUnavailable(w, "ask_unavailable", "Ploeg could not confirm the Ask operation.", err)
 	}
 }

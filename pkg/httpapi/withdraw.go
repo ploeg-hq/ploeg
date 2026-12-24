@@ -172,7 +172,7 @@ func (s *Server) handleOperatorCancel(w http.ResponseWriter, r *http.Request) {
 		operatorError(w, 409, "shift_changed", "The work item's open Shift is not the one expected. Nothing was withdrawn; refresh it and try again.")
 		return
 	case err != nil:
-		operatorError(w, 503, "unavailable", "Ploeg could not confirm the cancellation.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not confirm the cancellation.", err)
 		return
 	}
 	var prepared *store.PrepareCancelled

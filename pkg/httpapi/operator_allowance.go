@@ -84,7 +84,7 @@ func (s *Server) handleOperatorAllowance(w http.ResponseWriter, r *http.Request)
 	}
 	a, err := s.Store.Allowance(r.Context(), purpose, store.AllowanceScopeTeam, team, time.Now(), limit)
 	if err != nil {
-		operatorReadError(w, err)
+		s.operatorReadError(w, err)
 		return
 	}
 	if purpose == store.AllowancePurposeChat {

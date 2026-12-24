@@ -126,7 +126,7 @@ func refusePrepareInProgress(w http.ResponseWriter, e *store.PrepareInProgressEr
 func (s *Server) noUnclosedPrepare(ctx context.Context, w http.ResponseWriter, t work.Target) bool {
 	cancelled, err := s.Store.UnclosedPrepareCancellations(ctx, t)
 	if err != nil {
-		operatorError(w, 503, "unavailable", "Ploeg could not confirm the admission.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not confirm the admission.", err)
 		return false
 	}
 	forge, _ := s.Engine.(PreparePullRequests)
@@ -142,7 +142,7 @@ func (s *Server) noUnclosedPrepare(ctx context.Context, w http.ResponseWriter, t
 	}
 	withdrawn, err := s.Store.WithdrawnPrepares(ctx, t, withdrawnPreparesChecked)
 	if err != nil {
-		operatorError(w, 503, "unavailable", "Ploeg could not confirm the admission.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not confirm the admission.", err)
 		return false
 	}
 	for _, item := range withdrawn {

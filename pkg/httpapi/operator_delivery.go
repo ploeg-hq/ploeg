@@ -77,7 +77,7 @@ func (s *Server) deliveryForRequest(w http.ResponseWriter, r *http.Request, mode
 	}
 	e, err := s.Store.OperatorDeliveryExecution(r.Context(), r.PathValue("execution"), a)
 	if err != nil {
-		executionError(w, err)
+		s.executionError(w, err)
 		return e, a, false
 	}
 	if !p.AllowsTeam(e.Team) {
@@ -98,7 +98,7 @@ func (s *Server) deliveryPolicy(w http.ResponseWriter, repository string) (Deliv
 func (s *Server) existingDeliveryPolicy(w http.ResponseWriter, r *http.Request, e store.OperatorExecution, a store.DeliveryAccess) (DeliveryPolicy, bool) {
 	d, err := s.Store.OperatorDelivery(r.Context(), e.ID, a)
 	if err != nil {
-		executionError(w, err)
+		s.executionError(w, err)
 		return DeliveryPolicy{}, false
 	}
 	if d.Candidate == nil {
@@ -115,12 +115,12 @@ func (s *Server) handleReadDelivery(w http.ResponseWriter, r *http.Request) {
 	}
 	d, err := s.Store.OperatorDelivery(r.Context(), e.ID, a)
 	if err != nil {
-		executionError(w, err)
+		s.executionError(w, err)
 		return
 	}
 	repository, err := s.Store.DeliveryRepositoryID(r.Context(), e.ID)
 	if err != nil {
-		executionError(w, err)
+		s.executionError(w, err)
 		return
 	}
 	enabled := s.OperatorConfig.DeliveryPolicies[repository].PublicationEnabled && repository != ""
@@ -147,7 +147,7 @@ func (s *Server) handleAdmitDeliveryCandidate(w http.ResponseWriter, r *http.Req
 	}
 	c, created, err := s.Store.AdmitDeliveryCandidate(r.Context(), e.ID, a, p, in)
 	if err != nil {
-		executionError(w, err)
+		s.executionError(w, err)
 		return
 	}
 	status := 200
@@ -176,7 +176,7 @@ func (s *Server) handleAdmitVerificationReceipt(w http.ResponseWriter, r *http.R
 	}
 	receipt, created, err := s.Store.AdmitVerificationReceipt(r.Context(), e.ID, a, p, in)
 	if err != nil {
-		executionError(w, err)
+		s.executionError(w, err)
 		return
 	}
 	status := 200
@@ -205,7 +205,7 @@ func (s *Server) handleApproveDeliveryCandidate(w http.ResponseWriter, r *http.R
 	}
 	approval, created, err := s.Store.ApproveDeliveryCandidate(r.Context(), e.ID, a, p, in)
 	if err != nil {
-		executionError(w, err)
+		s.executionError(w, err)
 		return
 	}
 	status := 200
@@ -246,7 +246,7 @@ func (s *Server) handleReservePublication(w http.ResponseWriter, r *http.Request
 	}
 	operation, authorized, err := s.Store.ReservePublication(r.Context(), e.ID, a, p, in)
 	if err != nil {
-		executionError(w, err)
+		s.executionError(w, err)
 		return
 	}
 	status := 200
@@ -272,7 +272,7 @@ func (s *Server) handlePublicationStatus(w http.ResponseWriter, r *http.Request)
 	if in.State == "published" {
 		d, err := s.Store.OperatorDelivery(r.Context(), e.ID, a)
 		if err != nil {
-			executionError(w, err)
+			s.executionError(w, err)
 			return
 		}
 		if d.Operation == nil {
@@ -302,7 +302,7 @@ func (s *Server) handlePublicationStatus(w http.ResponseWriter, r *http.Request)
 	}
 	operation, changed, err := s.Store.RecordPublicationStatus(r.Context(), e.ID, r.PathValue("operation"), a, in)
 	if err != nil {
-		executionError(w, err)
+		s.executionError(w, err)
 		return
 	}
 	if changed && operation.State == "published" {

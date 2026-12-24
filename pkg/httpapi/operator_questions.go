@@ -65,7 +65,7 @@ func (s *Server) handleOperatorQuestionAnswer(w http.ResponseWriter, r *http.Req
 		operatorError(w, 409, "command_conflict", "This commandId was already used for a different answer.")
 		return
 	case err != nil:
-		operatorError(w, 503, "unavailable", "Ploeg could not confirm the answer.")
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not confirm the answer.", err)
 		return
 	}
 	status := 201
