@@ -218,7 +218,7 @@ func (s *Server) notifyWithdrawn(ctx context.Context, workItemID int64, actor st
 	if !ok {
 		return
 	}
-	body := "Ploeg stopped working this item: " + work.PersonName(actor) + " cancelled it.\n\nAssign it again to start a new attempt."
+	body := "Ploeg stopped working this item: " + work.PersonName(actor) + " cancelled it.\n\nTake Ploeg's account off the task and assign it again to start a new attempt."
 	if err := tp.Comment(ctx, item.ExternalID, body); err != nil {
 		s.Log.Error("tracker comment failed", "work_item", workItemID, "err", err)
 	}

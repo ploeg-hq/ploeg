@@ -88,6 +88,16 @@ const (
 // such as one a Run created. No tracker holds it, so nothing is written back.
 const ProviderPloeg = "ploeg"
 
+// ProviderManual is the provider of a Work Item a person started through an
+// operator consumer. No tracker holds it either.
+const ProviderManual = "manual"
+
+// HeldByNoTracker reports whether a provider's Work Items exist only in Ploeg,
+// so that nothing outside Ploeg can close them.
+func HeldByNoTracker(provider string) bool {
+	return provider == ProviderPloeg || provider == ProviderManual
+}
+
 // CreatedKind says why a Run created a Work Item (Product R12).
 type CreatedKind string
 
