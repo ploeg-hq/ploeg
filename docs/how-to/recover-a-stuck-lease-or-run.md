@@ -130,9 +130,10 @@ A harness that loops on requests its credential proxies refuse shows it in the w
 | `unverified_pull_request` | The same, when the forge gave no usable answer about whose pull request it is; the agent can try again |
 | `push_to_other_branch` | A push to any ref other than the Run's branch |
 | `branch_deletion` | A push that deletes the Run's branch |
+| `drops_a_persons_commits` | A forced push that would remove commits a person pushed to the Run's branch. The agent is told which commits and how to keep them, so one line is normal; a Run that repeats it is not reading the answer |
 | `repository_hooks` | A push from an OpenHands Run whose diff against the base branch changes `.openhands/hooks.json` or `.openhands` ([ADR-0148](../adrs/0148-every-acp-profile-asks-before-a-mutation-outside-allow-always-and-openhands-refuses-a-repository-that-ships-hooks.md)); the Run ends `stuck` with `repository_hooks` |
 | `push_options` | A push with push options (`git push -o`), which a forge acts on as the pusher |
-| `uninspectable_push` | A push whose ref update list cannot be read |
+| `uninspectable_push` | A push whose ref update list cannot be read, or whose content the worker could not compare with the forge's branches |
 | `uninspectable_body` | A forge API body that is compressed or larger than the proxy inspects, or a GitLab write that is not one JSON document or URL-encoded form with its `Content-Type` |
 | `quick_action` | A GitLab write whose text holds a line GitLab would run as a [quick action](https://docs.gitlab.com/user/project/quick_actions/) |
 | `credential_in_request` | A forge API request that carries one of the Run's credentials |

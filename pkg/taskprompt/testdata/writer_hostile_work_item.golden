@@ -48,6 +48,10 @@ Add a /healthz route.
   used. Run the fast check when this prompt names one, and the checks, on
   the rebased branch, then push it with "git push --force-with-lease" to your
   own branch only.
+- A person may push to your branch while you work. When a push is refused,
+  read what the remote says, fetch your own branch and put your commits on
+  top of theirs. Never drop a commit you did not make; to undo one, revert
+  it in a commit of your own.
 - If a conflict cannot be resolved without choosing between two different
   behaviours, run "git rebase --abort", push nothing more, name the
   conflicting paths on stderr and exit non-zero. A person resolves it.
