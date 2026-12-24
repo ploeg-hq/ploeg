@@ -44,7 +44,7 @@ func fakeGitHubApp(t *testing.T, now func() time.Time) (*GitHubApp, *githubToken
 			api.minted++
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(map[string]any{"token": "ghs_" + strings.Repeat("x", api.minted),
-				"expires_at": now().Add(time.Hour).Format(time.RFC3339)})
+				"expires_at": now().Add(time.Hour).Format(time.RFC3339), "repositories": []map[string]any{{"id": 301, "full_name": "acme/widgets"}}})
 		case "DELETE /installation/token":
 			api.revoked = append(api.revoked, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 			w.WriteHeader(http.StatusNoContent)
