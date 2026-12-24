@@ -190,7 +190,7 @@ func premiseMessage(check store.PremiseCheck) string {
 	if check.Reason != "" {
 		fmt.Fprintf(&b, "**Why:** %s\n\n", untrusted.PlainText(check.Reason))
 	}
-	b.WriteString("No writer ran and nothing was spent. Answer here or update the description, then assign the task again to start it; the premise check does not run a second time.\n")
+	b.WriteString("No writer ran and nothing was spent. Answer here or update the description, then take Ploeg's account off the task and assign it again to start it; the premise check does not run a second time.\n")
 	fmt.Fprintf(&b, "\n<sub>Premise check by %s.</sub>", check.Model)
 	return b.String()
 }

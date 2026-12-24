@@ -132,7 +132,7 @@ func answeringRun(closeReason string, reports []store.RunReport) *store.RunRepor
 
 func answerMessage(answer store.RunReport) string {
 	return fmt.Sprintf("Ploeg finished this item without a change, so there is no pull request. The %s says:\n\n%s\n\n"+
-		"Close the task if this is what you need. Otherwise say in a comment what is missing and assign it again.\n",
+		"Close the task if this is what you need. Otherwise say in a comment what is missing, take Ploeg's account off the task and assign it again.\n",
 		answer.Role, untrusted.MarkdownQuote(clipped(strings.TrimSpace(answer.Summary), maxAnswerRunes)))
 }
 

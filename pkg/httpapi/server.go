@@ -760,11 +760,11 @@ func (s *Server) refuseRoute(ctx context.Context, tp provider.TrackerProvider, i
 func routeRefusalComment(refusal *target.Refusal) string {
 	if refusal.Code == target.RefusalBindingPaused {
 		return "<p>Ploeg did not queue this task: " + html.EscapeString(refusal.Reason) + ".</p>" +
-			"<p>Nothing was sent to any repository. Assign it again once an operator resumes the binding.</p>"
+			"<p>Nothing was sent to any repository. Take Ploeg's account off the task and assign it again once an operator resumes the binding.</p>"
 	}
 	return "<p>Ploeg did not queue this task: " + html.EscapeString(refusal.Reason) + ".</p>" +
 		"<p>Nothing was sent to any repository. Give the task exactly one <code>" + target.HintPrefix +
-		"&lt;target&gt;</code> label this board allows, or ask an operator to register the target, then assign it again.</p>"
+		"&lt;target&gt;</code> label this board allows, or ask an operator to register the target, then take Ploeg's account off the task and assign it again.</p>"
 }
 
 type claimRequest struct {
