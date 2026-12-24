@@ -51,6 +51,8 @@ OpenCode 1.19.6 installs `@opencode-ai/plugin` from the npm registry into its gl
 
 OpenCode 1.19.6 gives up on a model call when no response header, or no next chunk, arrives within 300 seconds, and sends the call again. A self-hosted model that has to read OpenCode's own prompt of about 9,000 tokens can need longer than that for its first answer. The profile therefore sets `headerTimeout` and `chunkTimeout` of its gateway provider to 600 seconds, as the `openhands` profile does. The idle watchdog described [there](#openhands) applies here too.
 
+OpenCode also asks the model for a session title, beside its first call for the work. Nobody sees that title. The call costs money, and on a self-hosted server that answers one request at a time the work waits behind it: a model that reasoned about the title for ten minutes made OpenCode give up on the work. The generated config therefore disables OpenCode's `title` agent, as the `goose` profile switches off goose's session naming. A `configJson` override replaces that config, so it must repeat the setting.
+
 ## The repository's `AGENTS.md`
 
 Switching a repository's configuration off also switched its instructions off in two agents, and no error said so:
