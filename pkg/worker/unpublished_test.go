@@ -77,6 +77,9 @@ type writerForge struct {
 	// staleHead, when set, is the head commit the pull request listing
 	// reports instead of the branch's.
 	staleHead atomic.Value
+	// pullBase, when set, is the branch the listed pull request targets
+	// instead of development.
+	pullBase atomic.Value
 }
 
 const fixtureInstruction = "Keep every file in this fixture under ten lines."
@@ -134,8 +137,8 @@ func newWriterForge(t *testing.T, branchExists bool, listing pullListing) *write
 			fmt.Fprint(w, `[]`)
 			return
 		}
-		fmt.Fprintf(w, `[{"number":3,"html_url":%q,"head":{"ref":%q,"sha":%q,"repo":{"full_name":"webgrip/example"}},"base":{"ref":"development","repo":{"full_name":"webgrip/example"}}}]`,
-			srvURL+"/webgrip/example/pulls/3", writerBranch, forge.listedHead())
+		fmt.Fprintf(w, `[{"number":3,"html_url":%q,"head":{"ref":%q,"sha":%q,"repo":{"full_name":"webgrip/example"}},"base":{"ref":%q,"repo":{"full_name":"webgrip/example"}}}]`,
+			srvURL+"/webgrip/example/pulls/3", writerBranch, forge.listedHead(), forge.listedBase())
 	})
 	srv := httptest.NewServer(mux)
 	srvURL = srv.URL
@@ -149,6 +152,13 @@ func (f *writerForge) listedHead() string {
 		return stale
 	}
 	return f.branchHead()
+}
+
+func (f *writerForge) listedBase() string {
+	if base, ok := f.pullBase.Load().(string); ok {
+		return base
+	}
+	return "development"
 }
 
 func (f *writerForge) hasBranch() bool {

@@ -21,7 +21,8 @@ const earlierRunsTrailer = "\n\nAgent-Trace-Id: ploeg-000000000007\nPloeg-Run: 7
 
 type sharedBranchRig struct {
 	*hooksRig
-	person string
+	person    string
+	overwrite *overwriteFence
 }
 
 func newSharedBranchRig(t *testing.T) *sharedBranchRig {
@@ -38,7 +39,7 @@ func newSharedBranchRig(t *testing.T) *sharedBranchRig {
 	rig.proxy = p
 	person := filepath.Join(t.TempDir(), "person")
 	gitIn(t, "", "clone", rig.bare, person)
-	return &sharedBranchRig{hooksRig: rig, person: person}
+	return &sharedBranchRig{hooksRig: rig, person: person, overwrite: fence}
 }
 
 func commitFile(t *testing.T, dir string, by commitIdentity, name, content, message string) string {
@@ -125,6 +126,56 @@ func TestARunsForcedPushMayNotRemoveAPersonsCommit(t *testing.T) {
 	}
 }
 
+func (rig *sharedBranchRig) personAmendsTheAgentsCommit(t *testing.T, name, content string) string {
+	t.Helper()
+	gitIn(t, rig.person, "fetch", "origin")
+	gitIn(t, rig.person, "checkout", "-B", writerBranch, "origin/"+writerBranch)
+	writeTree(t, rig.person, map[string]string{name: content})
+	gitIn(t, rig.person, "add", name)
+	gitAs(t, rig.person, dana, "commit", "--amend", "--no-edit")
+	gitIn(t, rig.person, "push", "--force", "origin", writerBranch)
+	return gitIn(t, rig.person, "rev-parse", "HEAD")
+}
+
+func TestARunsForcedPushMayNotUndoWhatAPersonAmendedInItsCommit(t *testing.T) {
+	for name, fetches := range map[string]bool{"never fetched": false, "fetched, not looked at": true} {
+		t.Run(name, func(t *testing.T) {
+			rig := newSharedBranchRig(t)
+			commitFile(t, rig.checkout, currentRun, "main.go", "package main\n\nvar agent = true\n", "the agent's change")
+			if out, err := rig.forcePush(t); err != nil {
+				t.Fatalf("the Run's first push: %v\n%s", err, out)
+			}
+			theirs := rig.personAmendsTheAgentsCommit(t, "main.go", "package main\n\nvar agent = \"corrected\"\n")
+			if fetches {
+				gitIn(t, rig.checkout, "fetch", "origin")
+			}
+			commitFile(t, rig.checkout, currentRun, "more.go", "package main\n", "the agent's second change")
+
+			out, err := rig.forcePush(t)
+
+			if err == nil || rig.branchTip(t) != theirs {
+				t.Fatalf("the forced push removed what Dana amended in %s from the branch:\n%s", shortCommit(theirs), out)
+			}
+			for _, said := range []string{shortCommit(theirs), "the agent's change", "by Dana", "git rebase FETCH_HEAD", string(refusalDropsPersonsCommits)} {
+				if !strings.Contains(out, said) {
+					t.Errorf("git answered the agent with\n%s\nwant it to name %q", out, said)
+				}
+			}
+
+			gitIn(t, rig.checkout, "fetch", rig.bare, writerBranch)
+			gitAs(t, rig.checkout, currentRun, "rebase", "--onto", "FETCH_HEAD", "HEAD~1")
+			if out, err := rig.forcePush(t); err != nil {
+				t.Fatalf("the push the refusal asked for was refused as well: %v\n%s", err, out)
+			}
+			gitAs(t, rig.checkout, currentRun, "reset", "--soft", "HEAD~2")
+			gitAs(t, rig.checkout, currentRun, "commit", "-m", "both changes in one commit")
+			if out, err := rig.forcePush(t); err != nil {
+				t.Fatalf("a rewrite of the version the Run already built on was refused: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
 func TestARunThatPutsItsWorkOnTopOfAPersonsCommitMayPush(t *testing.T) {
 	rig := newSharedBranchRig(t)
 	commitFile(t, rig.checkout, currentRun, "main.go", "package main\n\nvar agent = true\n", "the agent's change")
@@ -159,6 +210,17 @@ func TestARunMayRewriteABranchThatKeepsEveryPersonsCommit(t *testing.T) {
 				gitIn(t, rig.checkout, "fetch", "origin")
 				gitIn(t, rig.checkout, "reset", "--hard", "origin/"+writerBranch)
 				gitAs(t, rig.checkout, currentRun, "rebase", "origin/development")
+			},
+		},
+		"undoing only the rebase a person did of the agent's commit": {
+			onBranch: func(t *testing.T, rig *sharedBranchRig) {
+				rig.baseMoves(t, "README.md", "# Example, moved\n")
+				gitIn(t, rig.person, "checkout", "-B", writerBranch, "origin/"+writerBranch)
+				gitAs(t, rig.person, dana, "rebase", "origin/development")
+				gitIn(t, rig.person, "push", "--force", "origin", writerBranch)
+			},
+			rewrite: func(t *testing.T, rig *sharedBranchRig) {
+				commitFile(t, rig.checkout, currentRun, "more.go", "package main\n", "the agent's second change")
 			},
 		},
 		"replacing an earlier Run's commit": {
@@ -222,6 +284,7 @@ func TestAShallowCheckoutDoesNotMistakeTheBasesHistoryForAPersonsCommits(t *test
 	gitIn(t, rig.person, "checkout", "-B", writerBranch, "development~3")
 	commitFile(t, rig.person, earlierRun, "old.go", "package main\n", "an earlier attempt"+earlierRunsTrailer)
 	gitIn(t, rig.person, "push", "origin", writerBranch)
+	rig.overwrite.start = rig.branchTip(t)
 	if err := os.RemoveAll(rig.checkout); err != nil {
 		t.Fatal(err)
 	}

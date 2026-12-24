@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ploeg-hq/ploeg/pkg/forgefacts"
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/store"
@@ -79,7 +80,7 @@ func (e *Engine) publishRound(ctx context.Context, si store.ShiftInfo, reports [
 	}
 	var pending []store.RunReport
 	for _, r := range reports {
-		if r.Round == round && !r.Shadow && (strings.TrimSpace(r.Findings) != "" || len(r.FindingItems) > 0 || len(r.FindingAnswers) > 0) {
+		if r.Round == round && !r.Shadow && (strings.TrimSpace(r.Findings) != "" || len(r.FindingItems) > 0 || len(r.FindingAnswers) > 0 || updateAccount(r) != "") {
 			pending = append(pending, r)
 		}
 	}
@@ -334,6 +335,7 @@ func (e *Engine) writeUsageReport(ctx context.Context, si store.ShiftInfo, t prT
 		Ledger:   usage.Ledger,
 		TraceID:  traceAlias(usage.Runs),
 		Evidence: parseEvidence(reports),
+		Checks:   e.forgeChecks(ctx, si, t),
 		Links:    e.ReportLinks,
 	})
 
@@ -360,6 +362,29 @@ func (e *Engine) writeUsageReport(ctx context.Context, si store.ShiftInfo, t prT
 		return
 	}
 	e.Log.Info("usage report published", "shift", si.ID, "repo", repo, "pr", pr)
+}
+
+func (e *Engine) forgeChecks(ctx context.Context, si store.ShiftInfo, t prThread) ForgeChecks {
+	facts, err := t.forge.PullRequestFacts(ctx, t.repo, t.pr)
+	if err != nil {
+		e.Log.Warn("usage report without the forge's checks: pull request facts", "shift", si.ID, "repo", t.repo, "pr", t.pr, "err", err)
+		return ForgeChecks{}
+	}
+	ci, err := forgefacts.CI(ctx, t.forge, t.repo, facts.HeadSHA)
+	if err != nil {
+		e.Log.Warn("usage report without the forge's checks: commit status", "shift", si.ID, "repo", t.repo, "pr", t.pr, "err", err)
+		return ForgeChecks{}
+	}
+	if ci == nil {
+		return ForgeChecks{}
+	}
+	checks := ForgeChecks{State: ci.State, Commit: facts.HeadSHA}
+	for _, c := range ci.Checks {
+		if c.Failed() {
+			checks.Failing = append(checks.Failing, c.Context)
+		}
+	}
+	return checks
 }
 
 // RefreshUsageReport re-renders and updates the usage report after a late
@@ -395,6 +420,9 @@ func findingsComment(r store.RunReport) string {
 	if r.Summary != "" {
 		fmt.Fprintf(&b, "_%s_\n\n", untrusted.MarkdownLine(r.Summary))
 	}
+	if account := updateAccount(r); account != "" {
+		b.WriteString("What the agent says it changed:\n\n" + untrusted.MarkdownQuote(account) + "\n\n")
+	}
 	if strings.TrimSpace(r.Findings) != "" {
 		b.WriteString(untrusted.MarkdownQuote(r.Findings))
 	}
@@ -406,6 +434,16 @@ func findingsComment(r store.RunReport) string {
 		b.WriteString("\n\n<sub>Posted by Ploeg on behalf of the reviewing agent. It could not push to this branch.</sub>")
 	}
 	return b.String()
+}
+
+// updateAccount is what a writing Run says it changed on a pull request that
+// was already open. The pull request's own description tells it for the Run
+// that opened the pull request, and nothing else does for a later one.
+func updateAccount(r store.RunReport) string {
+	if !r.Writes || r.Outcome != string(work.OutcomePRUpdated) {
+		return ""
+	}
+	return strings.TrimSpace(r.Solution)
 }
 
 // notifyTracker closes the loop the factory opens: a Shift that has stopped

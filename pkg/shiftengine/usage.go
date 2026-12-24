@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
+	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/untrusted"
 )
@@ -43,6 +44,7 @@ type usageReportInput struct {
 	Ledger   store.ShiftLedger
 	TraceID  string // writing Run's alias ploeg-<12hex>; "" if none
 	Evidence Evidence
+	Checks   ForgeChecks
 	// Links carries the optional dashboard bases.
 	Links ReportLinks
 }
@@ -56,6 +58,14 @@ type Evidence struct {
 	// Historical is true when Result and Commit come from the prose of a Run
 	// stored before ploegd kept only the worker's record: unverified text.
 	Historical bool
+}
+
+// ForgeChecks is the forge's CI on the pull request's head when the report was
+// written; the zero value means the forge reported none.
+type ForgeChecks struct {
+	State   provider.CommitState
+	Commit  string
+	Failing []string
 }
 
 // money formats a US dollar amount for the report:
@@ -235,6 +245,8 @@ func usageReport(in usageReportInput) string {
 
 	b.WriteString("\n**Evidence**\n\n")
 	b.WriteString(evidenceSection(in.Evidence))
+	b.WriteString(forgeChecksSection(in.Checks))
+	b.WriteString("\nAn agent's words about tests are its own claim. The lines above are what Ploeg read itself.\n")
 
 	if links := linksSection(in.Links, u, in.TraceID); links != "" {
 		b.WriteString("\n")
@@ -250,7 +262,7 @@ func usageReport(in usageReportInput) string {
 func evidenceSection(ev Evidence) string {
 	var b strings.Builder
 	if strings.TrimSpace(ev.Result) == "" {
-		b.WriteString("Verification: not recorded — Ploeg observed no check result for the writing Run.\n")
+		b.WriteString("Verification: not recorded — the worker ran no check of its own for the writing Run.\n")
 		return b.String()
 	}
 	if ev.Historical {
@@ -270,6 +282,28 @@ func evidenceSection(ev Evidence) string {
 	}
 	b.WriteString("\nThe full verification output is in the writing Run's findings comment on this pull request.\n")
 	return b.String()
+}
+
+func forgeChecksSection(c ForgeChecks) string {
+	said := ""
+	switch {
+	case c.State == "":
+		return ""
+	case c.State == provider.CommitSuccess:
+		said = "passed"
+	case c.State == provider.CommitPending:
+		said = "still running"
+	default:
+		said = "failed"
+	}
+	if len(c.Failing) > 0 {
+		names := make([]string, 0, len(c.Failing))
+		for _, name := range c.Failing {
+			names = append(names, untrusted.MarkdownLine(name))
+		}
+		said += ", red: " + strings.Join(names, ", ")
+	}
+	return fmt.Sprintf("\nChecks on the forge: %s at `%s` when this report was last updated.\n", said, short(c.Commit))
 }
 
 // linksSection renders the configured report links. It returns "" (omitting

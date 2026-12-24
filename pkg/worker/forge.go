@@ -85,6 +85,23 @@ func findOpenChangeRequest(ref harness.RepoRef, token, runBranch string) (change
 	}
 }
 
+// openOntoAnotherBase is runBranch's open pull request when it targets another
+// branch than ref's base: a person pointed it elsewhere, or a Run opened it
+// wrongly. It is empty when there is none.
+func openOntoAnotherBase(ref harness.RepoRef, token, runBranch string) (changeRequest, error) {
+	if ref.BaseBranch == "" {
+		return changeRequest{}, nil
+	}
+	anyBase := ref
+	anyBase.BaseBranch = ""
+	return readChangeRequest(anyBase, token, runBranch)
+}
+
+func describeOtherBase(cr changeRequest, ref harness.RepoRef) string {
+	return fmt.Sprintf("pull request %d (%s) merges %s into %s, but this work is for %s",
+		cr.Number, cr.URL, cr.HeadBranch, cr.BaseBranch, ref.BaseBranch)
+}
+
 const githubPullsMaxPages = 10
 
 var githubClient = &githubapi.Client{}

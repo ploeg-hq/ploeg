@@ -579,12 +579,8 @@ type hook struct {
 		Username string `json:"username"`
 		Name     string `json:"name"`
 	} `json:"user"`
-	Changes struct {
-		Reviewers struct {
-			Previous []hookReviewer `json:"previous"`
-			Current  []hookReviewer `json:"current"`
-		} `json:"reviewers"`
-	} `json:"changes"`
+	Changes   map[string]json.RawMessage `json:"changes"`
+	Reviewers []hookReviewer             `json:"reviewers"`
 }
 
 type hookReviewer struct {
@@ -596,8 +592,34 @@ type hookReviewer struct {
 // for changes. GitLab sends no review object for one: the merge request is
 // updated and that reviewer's state becomes requested_changes.
 func (h hook) requestsChanges() bool {
-	request := hookReviewer{Username: h.User.Username, State: "requested_changes"}
-	return slices.Contains(h.Changes.Reviewers.Current, request) && !slices.Contains(h.Changes.Reviewers.Previous, request)
+	var reviewers struct {
+		Previous []hookReviewer `json:"previous"`
+		Current  []hookReviewer `json:"current"`
+	}
+	if raw, changed := h.Changes["reviewers"]; !changed || json.Unmarshal(raw, &reviewers) != nil {
+		return false
+	}
+	return slices.Contains(reviewers.Current, h.ownRequest()) && !slices.Contains(reviewers.Previous, h.ownRequest())
+}
+
+// mayRequestChangesAgain reports whether this delivery may be its user's
+// second request for changes. That reviewer's state already is
+// requested_changes, so GitLab names no change at all, just as when the same
+// person resolves a thread.
+func (h hook) mayRequestChangesAgain() bool {
+	if h.ObjectAttributes.Action != "update" || h.ObjectAttributes.OldRev != "" {
+		return false
+	}
+	for field := range h.Changes {
+		if field != "updated_at" {
+			return false
+		}
+	}
+	return slices.Contains(h.Reviewers, h.ownRequest())
+}
+
+func (h hook) ownRequest() hookReviewer {
+	return hookReviewer{Username: h.User.Username, State: "requested_changes"}
 }
 
 // projectBotUsername is the username GitLab gives the bot user of a
@@ -690,6 +712,11 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.ForgeEvent, error) 
 				Kind: provider.ForgeReviewSubmitted, Repo: repo, PR: iid, Branch: branch,
 				Actor: h.actor(), Review: provider.ForgeReviewChangesRequested,
 				PullRequest: provider.PullRequestFacts{HeadSHA: head},
+			}}, nil
+		case h.mayRequestChangesAgain():
+			return []provider.ForgeEvent{{
+				Kind: provider.ForgeReviewerUpdated, Repo: repo, PR: iid, Branch: branch,
+				Actor: h.actor(), PullRequest: provider.PullRequestFacts{HeadSHA: head},
 			}}, nil
 		// The branch stopped being mergeable — conflicts, usually.
 		case h.ObjectAttributes.MergeStatus == "cannot_be_merged":

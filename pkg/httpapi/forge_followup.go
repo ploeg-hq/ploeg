@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
@@ -105,6 +106,38 @@ func (s *Server) queueRepair(ctx context.Context, owner store.BranchOwner, req s
 			s.Log.Error("shift open failed; sweeper will repair", "id", id, "err", err)
 		}
 	}
+}
+
+// sameRequestWithin is how much later than the last recorded request for
+// changes the forge must date a request for it to be another one. It covers
+// the delivery of a webhook and clocks that differ.
+const sameRequestWithin = time.Minute
+
+// repeatedRequestForChanges is ev as the review it stands for when its
+// reviewer asked for changes again, and false when they did something else.
+func (s *Server) repeatedRequestForChanges(ctx context.Context, fp provider.ForgeProvider, ev provider.ForgeEvent) (provider.ForgeEvent, bool) {
+	reader, can := fp.(provider.ChangesRequestReader)
+	if !can || ev.Actor == "" || s.isForgeBot(ev.Actor) {
+		return ev, false
+	}
+	recorded, owned, err := s.Store.LastChangesRequested(ctx, fp.Name(), ev.Repo, ev.PR, ev.Actor)
+	if err != nil || !owned {
+		if err != nil {
+			s.Log.Error("last request for changes not read; a repeated one is missed", "repo", ev.Repo, "pr", ev.PR, "err", err)
+		}
+		return ev, false
+	}
+	request, err := reader.LastRequestForChanges(ctx, ev.Repo, ev.PR, ev.Actor)
+	if err != nil {
+		s.Log.Error("newest request for changes not read from the forge; a repeated one is missed",
+			"provider", fp.Name(), "repo", ev.Repo, "pr", ev.PR, "err", err)
+		return ev, false
+	}
+	if request == nil || !request.At.After(recorded.Add(sameRequestWithin)) {
+		return ev, false
+	}
+	ev.Kind, ev.Review, ev.ReviewID = provider.ForgeReviewSubmitted, provider.ForgeReviewChangesRequested, request.ID
+	return ev, true
 }
 
 func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName string, ev provider.ForgeEvent) {

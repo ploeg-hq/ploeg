@@ -501,6 +501,15 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		w.Log.Warn("pre-run PR lookup failed", "err", priorErr)
 	}
 	priorPR := prior.URL
+	if priorErr == nil && priorPR == "" && branch != "" {
+		elsewhere, err := openOntoAnotherBase(ref, forgeToken, branch)
+		if err != nil {
+			w.Log.Warn("could not tell whether the branch has a pull request onto another base", "err", err)
+		}
+		if elsewhere.URL != "" {
+			return otherBaseBeforeRun(ref, elsewhere)
+		}
+	}
 	if priorPR != "" {
 		w.Log.Info("branch already has an open PR", "pr", priorPR, "branch", branch)
 	}
@@ -698,7 +707,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		if hooksFence != nil {
 			fences = append(fences, hooksFence)
 		}
-		fences = append(fences, &overwriteFence{dir: cloneDir, cloneURL: cloneURL, base: ref.BaseBranch, token: forgeCred.current, identity: identity})
+		fences = append(fences, &overwriteFence{dir: cloneDir, cloneURL: cloneURL, base: ref.BaseBranch, start: baseline.branch.commit, token: forgeCred.current, identity: identity})
 		forgeProxy, err := startForgeTokenProxy(ref, forgeCred, forgeWriter, branch, leaks, fences...)
 		if err != nil {
 			return stuckReport("could not isolate the forge token", err.Error())
@@ -782,6 +791,11 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		item.Title, branch, redactedOutput(logTail.Bytes(), leaks.watch), w.Adapter.ExpectsLLM(), writes)
 	delivery := deliveryCheck{
 		writes: writes, dir: cloneDir, cloneURL: cloneURL, token: forgeToken, branch: branch, baseline: baseline, prErr: prErr,
+	}
+	if writes && prErr == nil && prURL == "" {
+		if elsewhere, err := openOntoAnotherBase(ref, forgeToken, branch); err == nil && elsewhere.URL != "" {
+			delivery.otherBase = describeOtherBase(elsewhere, ref)
+		}
 	}
 	if samePullRequest(prior, after) {
 		final = creditPushToOpenPullRequest(context.WithoutCancel(ctx), final, delivery, updatedPullRequest(w.Adapter.Name(), item.Title, branch, prURL))

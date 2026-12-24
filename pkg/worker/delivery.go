@@ -5,6 +5,8 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
+const otherBaseSummary = "the pull request targets another branch than this work"
+
 func withoutDeliveryClaims(r harness.OutcomeReport) harness.OutcomeReport {
 	if r.Outcome.AssertsDelivery() {
 		r.Outcome = ""
@@ -47,4 +49,10 @@ func forgeUnreadableBeforeRun(ref harness.RepoRef, branch string, err error) har
 		FailureReason: string(work.FailureInfraNode),
 		Delivery:      observedDelivery(ref, branch, changeRequest{}, changeRequest{}, err),
 	}
+}
+
+func otherBaseBeforeRun(ref harness.RepoRef, cr changeRequest) harness.OutcomeReport {
+	return stuckReport(otherBaseSummary, describeOtherBase(cr, ref)+". No agent started: it would work from "+ref.BaseBranch+
+		" and bring the commits of "+ref.BaseBranch+" into that pull request. Point the pull request back at "+ref.BaseBranch+
+		" and assign the task again, or finish it yourself")
 }
