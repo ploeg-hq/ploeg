@@ -15,6 +15,10 @@ func forgeStub(t *testing.T, body string) (baseURL string, requestURI *string, h
 	var gotURI string
 	var gotHeader http.Header
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/repository/branches/") {
+			http.NotFound(w, r)
+			return
+		}
 		gotURI = r.RequestURI
 		gotHeader = r.Header.Clone()
 		w.Header().Set("Content-Type", "application/json")

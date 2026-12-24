@@ -15,7 +15,10 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/httpclient"
 )
 
-var errUnsupportedForge = errors.New("unsupported forge dialect")
+var (
+	errUnsupportedForge = errors.New("unsupported forge dialect")
+	errNotOnForge       = errors.New("not on the forge")
+)
 
 type changeRequest struct {
 	URL        string
@@ -71,7 +74,7 @@ func findOpenChangeRequest(ref harness.RepoRef, token, runBranch string) (change
 		}
 		for _, cr := range open {
 			if match(cr) {
-				return cr, nil
+				return atGitLabBranchHead(ref, token, cr)
 			}
 		}
 		return changeRequest{}, nil
@@ -258,6 +261,34 @@ func listGitLabMergeRequests(ref harness.RepoRef, token, sourceBranch string) ([
 	return open, nil
 }
 
+// atGitLabBranchHead is cr with the commit its source branch is at. GitLab
+// moves a merge request's sha in a background job after a push, so for some
+// seconds the merge request still names the commit before the Run's own push.
+func atGitLabBranchHead(ref harness.RepoRef, token string, cr changeRequest) (changeRequest, error) {
+	req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("%s/api/v4/projects/%s/repository/branches/%s",
+		ref.ForgeURL, url.PathEscape(ref.ProjectPath()), url.PathEscape(cr.HeadBranch)), nil)
+	if err != nil {
+		return changeRequest{}, err
+	}
+	req.Header.Set("PRIVATE-TOKEN", token)
+	var branch struct {
+		Commit struct {
+			ID string `json:"id"`
+		} `json:"commit"`
+	}
+	err = getJSON(req, &branch)
+	if errors.Is(err, errNotOnForge) {
+		return cr, nil
+	}
+	if err != nil {
+		return changeRequest{}, err
+	}
+	if branch.Commit.ID != "" {
+		cr.HeadSHA = branch.Commit.ID
+	}
+	return cr, nil
+}
+
 func getJSON(req *http.Request, into any) error {
 	_, err := getJSONWithHeader(req, into)
 	return err
@@ -269,6 +300,9 @@ func getJSONWithHeader(req *http.Request, into any) (http.Header, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("%s %s: HTTP 404: %w", req.Method, req.URL.Path, errNotOnForge)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s %s: HTTP %d", req.Method, req.URL.Path, resp.StatusCode)
 	}
