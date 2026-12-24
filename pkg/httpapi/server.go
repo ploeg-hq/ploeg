@@ -1110,10 +1110,10 @@ func (s *Server) runBriefing(ctx context.Context, run *store.ClaimedRun) ([]harn
 	} else if restarted {
 		in.Restart = &brief
 	}
-	if merged, err := s.Store.MergedBeforeShift(ctx, run.ShiftID); err != nil {
-		s.Log.Error("merged pull requests read failed; run proceeds without them", "shift", run.ShiftID, "err", err)
+	if settled, err := s.Store.SettledBeforeShift(ctx, run.ShiftID); err != nil {
+		s.Log.Error("settled pull requests read failed; run proceeds without them", "shift", run.ShiftID, "err", err)
 	} else {
-		in.Merged = merged
+		in.Settled = settled
 	}
 	if catchUps, err := s.Store.PriorRoundCatchUps(ctx, run.ShiftID, run.Round, time.Time{}); err != nil {
 		s.Log.Error("board catch-up briefing read failed; run proceeds without it", "shift", run.ShiftID, "err", err)
