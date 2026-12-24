@@ -73,8 +73,7 @@ func (f *Forgejo) do(ctx context.Context, method, path string, body, out any) er
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("forgejo token API: %s %s: HTTP %d: %s",
-			method, path, resp.StatusCode, bytes.TrimSpace(snippet))
+		return &statusError{api: "forgejo", method: method, path: path, status: resp.StatusCode, reason: string(bytes.TrimSpace(snippet))}
 	}
 	if out == nil {
 		return nil

@@ -26,7 +26,11 @@ func (s *Server) mintForgeCredential(ctx context.Context, team string, run *stor
 	if err != nil {
 		s.Log.Error("forge credential mint failed; releasing the run",
 			"team", team, "role", run.Role, "writes", run.Writes, "err", err)
-		s.releaseUncredentialedRun(ctx, run.RunToken, "could not mint a "+credentialKind(run.Writes))
+		summary := "could not mint a " + credentialKind(run.Writes)
+		if cause := forgebroker.MintFailure(err); cause != "" {
+			summary += ": " + cause
+		}
+		s.releaseUncredentialedRun(ctx, run.RunToken, summary)
 		return forgebroker.Credential{}, false
 	}
 	if cred.ID == "" {

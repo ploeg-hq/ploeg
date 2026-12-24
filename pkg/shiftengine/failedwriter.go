@@ -3,6 +3,8 @@ package shiftengine
 import (
 	"context"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/store"
 )
@@ -32,11 +34,38 @@ const (
 	reasonInfraFailed = "writing_run_killed_repeatedly"
 )
 
-func (e *Engine) retryFailedRuns(ctx context.Context, si store.ShiftInfo, reports []store.RunReport) (bool, error) {
-	failed, err := e.Store.FailedRunsInRound(ctx, si.ID, si.Round)
-	if err != nil {
-		return false, err
+// awaitsRetry reports whether a Role that failed on infrastructure must still
+// wait before the Round re-opens, and whether an earlier evaluation already
+// found that out. The Shift stays open meanwhile and every sweep evaluates it
+// again; no pending Run exists, so no worker starts for it.
+func (e *Engine) awaitsRetry(si store.ShiftInfo, failed []store.FailedRun) (waiting, known bool) {
+	var longest store.FailedRun
+	attempts := 0
+	for _, f := range failed {
+		if f.Shadow || f.Exhausted() {
+			continue
+		}
+		attempts += f.Attempts
+		if f.RetryIn > longest.RetryIn {
+			longest = f
+		}
 	}
+	if longest.RetryIn == 0 {
+		e.retryWaits.Delete(si.ID)
+		return false, false
+	}
+	previous, _ := e.retryWaits.Swap(si.ID, attempts)
+	if previous == attempts {
+		return true, true
+	}
+	e.Log.Warn("infrastructure failed a Run again; its Round waits before the next attempt",
+		"shift", si.ID, "work_item", si.WorkItemID, "round", si.Round, "role", longest.Role,
+		"infra_attempts", longest.InfraAttempts, "max", store.MaxInfraFailures,
+		"retry_in", longest.RetryIn.Round(time.Second).String())
+	return true, false
+}
+
+func (e *Engine) retryFailedRuns(ctx context.Context, si store.ShiftInfo, failed []store.FailedRun, reports []store.RunReport) (bool, error) {
 	for i := range failed {
 		if failed[i].Writes {
 			return e.retryFailedWriter(ctx, si, &failed[i], reports)
@@ -62,8 +91,8 @@ func (e *Engine) retryFailedWriter(ctx context.Context, si store.ShiftInfo, writ
 			"shift", si.ID, "round", si.Round, "role", writer.Role,
 			"infra_attempts", writer.InfraAttempts, "agent_attempts", writer.AgentAttempts())
 		return true, e.close(ctx, si, reasonInfraFailed,
-			fmt.Sprintf("shift stopped: %s was killed %d times in round %d before it could finish — the runs never failed on the work, so look at the cluster (evictions, node pressure, image pulls), not the ticket",
-				writer.Role, writer.InfraAttempts, si.Round),
+			fmt.Sprintf("shift stopped: %s was killed %d times in round %d before it could finish — the runs never failed on the work, so look at the cluster (evictions, node pressure, image pulls), the forge and the model gateway, not the ticket",
+				writer.Role, writer.InfraAttempts, si.Round)+lastRunSaid(reports),
 			false, reports)
 	}
 
@@ -90,6 +119,14 @@ func (e *Engine) retryFailedWriter(ctx context.Context, si store.ShiftInfo, writ
 		"shift", si.ID, "round", si.Round, "role", writer.Role, "attempt", attempt,
 		"max", store.MaxRunAttempts)
 	return true, nil
+}
+
+func lastRunSaid(reports []store.RunReport) string {
+	last, ok := lastReportedRun(reports)
+	if !ok || strings.TrimSpace(last.Summary) == "" {
+		return ""
+	}
+	return ". The last Run said: " + strings.TrimSpace(last.Summary)
 }
 
 // capFor recovers a Role's per-Run spending cap from the Team's plan, so a

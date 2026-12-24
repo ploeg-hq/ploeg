@@ -188,6 +188,36 @@ type FailedRun struct {
 	Shadow        bool
 	Attempts      int
 	InfraAttempts int
+	// RetryIn is how long the Role still waits for its next attempt. Zero
+	// once the wait is over, and always when its newest Run did not fail on
+	// infrastructure: see infraRetryWait.
+	RetryIn time.Duration
+}
+
+// infraRetryWait is the pause between a Role's infrastructure failure in a
+// Round and its next attempt. The first retry is immediate, because an evicted
+// pod usually finds a healthy node. A second failure says the outage lasts, so
+// the waits then follow the steps of requeueAfterInfraFailure. Without them a
+// forge that restarts burns MaxInfraFailures in under a minute.
+func infraRetryWait(failures int) time.Duration {
+	switch {
+	case failures <= 1:
+		return 0
+	case failures == 2:
+		return time.Minute
+	case failures == 3:
+		return 5 * time.Minute
+	case failures == 4:
+		return 15 * time.Minute
+	default:
+		return time.Hour
+	}
+}
+
+// Exhausted reports whether the Role has used up either of its budgets in the
+// Round and gets no further attempt.
+func (f FailedRun) Exhausted() bool {
+	return f.InfraAttempts >= MaxInfraFailures || f.AgentAttempts() >= MaxRunAttempts
 }
 
 // AgentAttempts is the number of attempts this Role actually spent on the
@@ -196,7 +226,8 @@ func (f FailedRun) AgentAttempts() int { return f.Attempts - f.InfraAttempts }
 
 // FailedRunsInRound reports the Roles whose Runs in this Round all ended
 // `failed`, how many attempts each has had, and how many of those the agent
-// had no part in (work.FailureReason.IsInfra).
+// had no part in (work.FailureReason.IsInfra), and how long each still waits
+// for its next attempt.
 //
 // `failed` is the sweeper's verdict on a Run that stopped renewing — a dead
 // pod, not a considered answer. That is exactly what distinguishes it from
@@ -207,7 +238,9 @@ func (f FailedRun) AgentAttempts() int { return f.Attempts - f.InfraAttempts }
 func (s *Store) FailedRunsInRound(ctx context.Context, shiftID int64, round int) ([]FailedRun, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT role, bool_or(writes), bool_or(shadow), count(*),
-		       count(*) FILTER (WHERE failure_reason = ANY($3))
+		       count(*) FILTER (WHERE failure_reason = ANY($3)),
+		       COALESCE((array_agg(failure_reason ORDER BY id DESC))[1] = ANY($3), false),
+		       COALESCE(EXTRACT(EPOCH FROM now() - max(finished_at)), 0)::float8
 		FROM agent_runs
 		WHERE shift_id = $1 AND round = $2
 		GROUP BY role
@@ -221,8 +254,13 @@ func (s *Store) FailedRunsInRound(ctx context.Context, shiftID int64, round int)
 	var out []FailedRun
 	for rows.Next() {
 		var f FailedRun
-		if err := rows.Scan(&f.Role, &f.Writes, &f.Shadow, &f.Attempts, &f.InfraAttempts); err != nil {
+		var lastWasInfra bool
+		var secondsSince float64
+		if err := rows.Scan(&f.Role, &f.Writes, &f.Shadow, &f.Attempts, &f.InfraAttempts, &lastWasInfra, &secondsSince); err != nil {
 			return nil, err
+		}
+		if lastWasInfra {
+			f.RetryIn = max(0, infraRetryWait(f.InfraAttempts)-time.Duration(secondsSince*float64(time.Second)))
 		}
 		out = append(out, f)
 	}

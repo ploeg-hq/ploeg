@@ -9,10 +9,6 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
-func readerAttemptsSpent(f store.FailedRun) bool {
-	return f.InfraAttempts >= store.MaxInfraFailures || f.AgentAttempts() >= store.MaxRunAttempts
-}
-
 func (e *Engine) retryFailedReaders(ctx context.Context, si store.ShiftInfo, failed []store.FailedRun) (bool, error) {
 	var retry []store.Role
 	for _, f := range failed {
@@ -21,7 +17,7 @@ func (e *Engine) retryFailedReaders(ctx context.Context, si store.ShiftInfo, fai
 				"shift", si.ID, "round", si.Round, "role", f.Role)
 			continue
 		}
-		if readerAttemptsSpent(f) {
+		if f.Exhausted() {
 			e.Log.Warn("a reading Run failed and its attempts are spent; its review is missing from this Round",
 				"shift", si.ID, "round", si.Round, "role", f.Role,
 				"agent_attempts", f.AgentAttempts(), "infra_attempts", f.InfraAttempts)

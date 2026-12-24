@@ -158,6 +158,7 @@ func TestFailedWriter_InfraKillsDoNotSpendTheAgentBudget(t *testing.T) {
 			t.Fatalf("attempt %d: nothing to claim: %v", attempt, err)
 		}
 		expireTheRun(t, run.RunToken) // the cluster killed it, not the work
+		outwaitTheRetry(t)
 		if err := e.EvaluateItem(ctx, itemID); err != nil {
 			t.Fatal(err)
 		}
@@ -186,6 +187,7 @@ func TestFailedWriter_ParksAtTheInfraCapAndSaysSo(t *testing.T) {
 			t.Fatalf("attempt %d: nothing to claim: %v", attempt, err)
 		}
 		expireTheRun(t, run.RunToken)
+		outwaitTheRetry(t)
 		if err := e.EvaluateItem(ctx, itemID); err != nil {
 			t.Fatal(err)
 		}
