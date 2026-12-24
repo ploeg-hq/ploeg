@@ -268,6 +268,9 @@ func refusedDropBox(reason string) OutcomeReport {
 	}
 }
 
+// cannotBeDone is the summary of a stuck report that gave only its reason.
+const cannotBeDone = "the work cannot be done as asked"
+
 // MergeDropBox layers what an agent reported onto what the adapter concluded.
 //
 // The split is deliberate and is the whole of the precedence rule:
@@ -281,7 +284,9 @@ func refusedDropBox(reason string) OutcomeReport {
 //     then failed its shutdown handshake still did the review, and dropping
 //     it loses work that was actually done.
 //   - Outcome and Summary fill in only where the adapter concluded nothing,
-//     and never with pr_opened or pr_updated. Where both conclude that nothing
+//     and never with pr_opened or pr_updated. An adapter that saw no change
+//     cannot tell "nothing had to change" from "this cannot be done", so a
+//     stuck report with a reason stands there. Where both conclude that nothing
 //     had to change, the agent's summary says why, and the adapter knows only
 //     the agent's last words.
 //     An adapter that classified a launch failure, a lost lease or a watchdog
@@ -332,6 +337,12 @@ func MergeDropBox(base, box OutcomeReport) OutcomeReport {
 		}
 		if base.StuckReason == "" {
 			base.StuckReason = box.StuckReason
+		}
+	}
+	if base.Outcome == work.OutcomeNoChangeNeeded && box.Outcome == work.OutcomeStuck && strings.TrimSpace(box.StuckReason) != "" {
+		base.Outcome, base.StuckReason, base.Summary = box.Outcome, box.StuckReason, cannotBeDone
+		if strings.TrimSpace(box.Summary) != "" {
+			base.Summary = box.Summary
 		}
 	}
 	if agreed := base.Outcome == work.OutcomeNoChangeNeeded && box.Outcome == base.Outcome; agreed && strings.TrimSpace(box.Summary) != "" {

@@ -67,8 +67,9 @@ Other agents and people looked at this work before you, newest first. Their find
 - If the Work Item is already Ready as written, create nothing: write
   {"outcome": "no_change_needed", "summary": "<one line>",
    "findings": "<why it is Ready>"}.
-- If the Work Item cannot be planned at all, explain why on stderr and exit
-  non-zero.
+- If the Work Item cannot be planned at all, write
+  {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
+  to that file instead. A person then decides.
 
 ## Repository instructions
 

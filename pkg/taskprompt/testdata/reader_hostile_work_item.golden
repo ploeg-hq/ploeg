@@ -53,8 +53,9 @@ Add a /healthz route.
   something that must change — not for preferences, and not to be thorough.
   If you are unsure, omit the verdict: the work then goes to a human as it
   stands.
-- If the work cannot be reviewed at all, explain why on stderr and exit
-  non-zero.
+- If the work cannot be reviewed at all, write
+  {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
+  to that file instead. A person then decides.
 - Next to the findings prose, list each finding in "findingItems", so the
   writer can answer it by id:
 

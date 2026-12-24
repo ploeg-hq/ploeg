@@ -127,3 +127,22 @@ func TestMergeDropBox_TheAgentsSummaryStandsWhereBothSayNothingHadToChange(t *te
 		})
 	}
 }
+
+// An agent cannot choose its harness's exit code, so "this cannot be done"
+// reaches Ploeg only through the drop box.
+func TestMergeDropBox_AStuckReportStandsWhereTheAdapterSawNoChange(t *testing.T) {
+	unchanged := OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: "the agent made no changes"}
+	stuck := OutcomeReport{Outcome: work.OutcomeStuck, StuckReason: "The payment provider's key is missing."}
+	if got := MergeDropBox(unchanged, stuck); got.Outcome != work.OutcomeStuck || got.StuckReason != stuck.StuckReason {
+		t.Fatalf("report = %s %q, want the agent's reason", got.Outcome, got.StuckReason)
+	} else if got.Summary == unchanged.Summary {
+		t.Fatalf("a stuck report still says %q", got.Summary)
+	}
+	if got := MergeDropBox(unchanged, OutcomeReport{Outcome: work.OutcomeStuck, StuckReason: " "}); got.Outcome != work.OutcomeNoChangeNeeded {
+		t.Fatalf("a stuck report without a reason became %s", got.Outcome)
+	}
+	timedOut := OutcomeReport{Outcome: work.OutcomeFailed, Summary: "timed out", FailureReason: string(work.FailureTimeout)}
+	if got := MergeDropBox(timedOut, stuck); got.Outcome != work.OutcomeFailed || got.StuckReason != "" {
+		t.Fatalf("the agent overwrote what the adapter observed: %s %q", got.Outcome, got.StuckReason)
+	}
+}
