@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/config"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
@@ -198,6 +199,32 @@ func TestAnAssignmentToTheConnectionsOwnAccountAdmitsTheTaskToTheBoundTeam(t *te
 	clickupMemberHook(t, h, "cu-outage", "assignee_add", handOverAccount, "Ploeg Bot")
 	if state, team, _ := clickupItem(t, "cu-outage"); state != "queued" || team != "silver" {
 		t.Fatalf("the repeated delivery = %q/%q; want queued for the bound Team", state, team)
+	}
+
+	remote.setDown(true)
+	for _, task := range []string{"cu-burst-1", "cu-burst-2"} {
+		remote.set(task, "901")
+		for range 2 {
+			if code := clickupMemberDelivery(h, task, "assignee_add", handOverAccount, "Ploeg Bot"); code != http.StatusServiceUnavailable {
+				t.Fatalf("a hand-over ClickUp did not let Ploeg read answered %d; want 503", code)
+			}
+		}
+	}
+	s.ReadLater(ctx, time.Now().Add(time.Minute))
+	remote.setDown(false)
+	s.ReadLater(ctx, time.Now().Add(time.Minute))
+	if _, _, found := clickupItem(t, "cu-burst-1"); found {
+		t.Fatal("the second try did not wait longer than the first")
+	}
+	s.ReadLater(ctx, time.Now().Add(time.Hour))
+	for _, task := range []string{"cu-burst-1", "cu-burst-2"} {
+		if state, team, _ := clickupItem(t, task); state != "queued" || team != "silver" {
+			t.Fatalf("%s = %q/%q without another delivery; want queued for the bound Team", task, state, team)
+		}
+		clickupMemberHook(t, h, task, "assignee_add", handOverAccount, "Ploeg Bot")
+	}
+	if n := strings.Count(logs.String(), "its effects already committed"); n != 3 {
+		t.Fatalf("%d copies were recognised as already acted on; want cu-outage's own second try and two late ones", n)
 	}
 
 	remote.set("cu-person", "901")

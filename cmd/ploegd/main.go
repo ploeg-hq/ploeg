@@ -665,6 +665,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 	}
 
 	loops.Go(func() { assignmentCatchUpLoop(ctx, srv, assignmentCatchUpEvery) })
+	loops.Go(func() { readLaterLoop(ctx, srv, readLaterEvery) })
 	startSweepLoops(ctx, &loops, log, st, sweeper, forgeSweeper, engine, srv, sweepEvery, settleAfter)
 	if reviews != nil {
 		loops.Go(func() { reviewLoop(ctx, reviews, reviewEvery) })

@@ -220,6 +220,10 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.TrackerEvent, error
 			p.log().Debug("clickup assignment ignored: none of Ploeg's own accounts was assigned or removed", "task", pl.TaskID)
 			return nil, nil
 		}
+		if h.turnedBack {
+			p.log().Info("clickup assignment ignored: a person undid it before Ploeg could read the task", "task", pl.TaskID)
+			return nil, nil
+		}
 		actor, removed = h.who, h.removed
 	}
 	team := p.DefaultTeam

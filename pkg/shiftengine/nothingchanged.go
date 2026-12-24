@@ -3,9 +3,11 @@ package shiftengine
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/ploeg-hq/ploeg/pkg/plan"
 	"github.com/ploeg-hq/ploeg/pkg/store"
+	"github.com/ploeg-hq/ploeg/pkg/untrusted"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -57,6 +59,31 @@ func writesIn(rounds []plan.Round) bool {
 		}
 	}
 	return false
+}
+
+// maxAnswerRunes bounds an answer in a tracker comment. It holds several pages;
+// the Run's own report keeps every word.
+const maxAnswerRunes = 6000
+
+// answeringRun is the writing Run whose words are the outcome of a Shift that
+// changed nothing: a question answered, or a reason to leave the code alone.
+func answeringRun(closeReason string, reports []store.RunReport) *store.RunReport {
+	if closeReason != reasonNothingChanged {
+		return nil
+	}
+	var answer *store.RunReport
+	for i, r := range reports {
+		if r.Writes && !r.Shadow && strings.TrimSpace(r.Summary) != "" && (answer == nil || r.Round >= answer.Round) {
+			answer = &reports[i]
+		}
+	}
+	return answer
+}
+
+func answerMessage(answer store.RunReport) string {
+	return fmt.Sprintf("Ploeg finished this item without a change, so there is no pull request. The %s says:\n\n%s\n\n"+
+		"Close the task if this is what you need. Otherwise say in a comment what is missing and assign it again.\n",
+		answer.Role, untrusted.MarkdownQuote(clipped(strings.TrimSpace(answer.Summary), maxAnswerRunes)))
 }
 
 func nothingChangedMessage(writer store.RunReport) string {

@@ -38,8 +38,31 @@ func TestAWriterThatChangedNothingEndsTheShiftWithItsReason(t *testing.T) {
 	if got := itemState(t, id); got != "needs_human" {
 		t.Errorf("item state = %q, want needs_human", got)
 	}
-	if len(tracker.comments) != 1 || !strings.Contains(tracker.comments[0], "builder changed nothing in round 1") || !strings.Contains(tracker.comments[0], "builder done") {
+	if len(tracker.comments) != 1 || !strings.Contains(tracker.comments[0], "The builder says:\n\n> builder done") {
 		t.Errorf("the task does not say why nothing changed: %q", tracker.comments)
+	}
+}
+
+func TestAnAnswerWithoutAChangeReachesTheTaskWhole(t *testing.T) {
+	answer := "We store four things about a visitor.\n\n- the session cookie\n- `theme`\n\n" + strings.Repeat("The cart is kept for a day. ", 60) + "\n\nNothing leaves our own servers."
+	body := trackerMessage(trackerNotice{settled: work.StateNeedsHuman, runs: 2, rounds: 2,
+		answer: answeringRun(reasonNothingChanged, []store.RunReport{
+			{Round: 1, Role: "tests", Summary: "the tests pass"},
+			{Round: 2, Role: "builder", Writes: true, Summary: answer},
+		})})
+	for _, want := range []string{"finished this item without a change", "The builder says:", "> - the session cookie\n> - `theme`", "> Nothing leaves our own servers.",
+		"say in a comment what is missing and assign it again", "2 agent run(s) across 2 round(s)"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the comment misses %q:\n%s", want, body)
+		}
+	}
+	for _, unwanted := range []string{"stopped working", "the tests pass", "…"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("the comment has %q:\n%s", unwanted, body)
+		}
+	}
+	if got := answeringRun("review_approved", []store.RunReport{{Role: "builder", Writes: true, Summary: answer}}); got != nil {
+		t.Errorf("a Shift that ended another way is told as an answer: %+v", got)
 	}
 }
 

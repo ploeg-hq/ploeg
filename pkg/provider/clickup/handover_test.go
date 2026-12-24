@@ -13,9 +13,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 )
@@ -273,6 +275,43 @@ func TestAHandOverClickUpCouldNotAnswerForIsAskedForAgain(t *testing.T) {
 			}
 			if events, err := p.ParseWebhook(assigneeDelivery(t, "t-bound", "assignee_add", "after", `{"id":7,"username":"a-person"}`)); err != nil || len(events) != 0 {
 				t.Errorf("someone else's assignment = %+v, %v; want nothing", events, err)
+			}
+		})
+	}
+}
+
+func TestALateDeliveryYieldsToWhatAPersonDidSince(t *testing.T) {
+	assigned, somebodyElse := `[{"id":4242,"username":"Ploeg Bot"}]`, `[{"id":7,"username":"a-person"}]`
+	long, justNow := time.Now().Add(-time.Minute), time.Now()
+	for name, tc := range map[string]struct {
+		field, assignees string
+		at               time.Time
+		want             []provider.TrackerEventKind
+	}{
+		"handed over and still on the task":  {"assignee_add", assigned, long, []provider.TrackerEventKind{provider.TrackerAssigned}},
+		"handed over and taken back":         {"assignee_add", somebodyElse, long, nil},
+		"handed over and nobody is left":     {"assignee_add", `[]`, long, nil},
+		"handed over a moment ago":           {"assignee_add", `[]`, justNow, []provider.TrackerEventKind{provider.TrackerAssigned}},
+		"taken back":                         {"assignee_rem", `[]`, long, []provider.TrackerEventKind{provider.TrackerUnassigned}},
+		"taken back and handed over again":   {"assignee_rem", assigned, long, nil},
+		"taken back and handed over at once": {"assignee_rem", assigned, justNow, []provider.TrackerEventKind{provider.TrackerUnassigned}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				fmt.Fprintf(w, `{"id":"t-bound","status":{"status":"open","type":"open"},"list":{"id":"901"},"assignees":%s}`, tc.assignees)
+			}))
+			defer api.Close()
+			p := &Provider{Secret: "s", DefaultTeam: "default", Agents: []string{"Ploeg Bot"}, Log: slog.New(slog.DiscardHandler),
+				Connections: fakeConnections{conn: Connection{ID: "cu-bot", Agent: "4242", Token: connToken, BaseURL: api.URL}, bound: map[string]bool{"901": true}}}
+			side := map[string]string{"assignee_add": "after", "assignee_rem": "before"}[tc.field]
+			member := fmt.Sprintf(`{"id":4242,"username":"Ploeg Bot"},"date":"%d"`, tc.at.UnixMilli())
+			events, err := p.ParseWebhook(assigneeDelivery(t, "t-bound", tc.field, side, member))
+			var got []provider.TrackerEventKind
+			for _, ev := range events {
+				got = append(got, ev.Kind)
+			}
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Errorf("events = %v, %v; want %v", got, err, tc.want)
 			}
 		})
 	}

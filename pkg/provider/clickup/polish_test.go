@@ -146,6 +146,26 @@ func TestRichCommentFormatsListsCodeAndLinks(t *testing.T) {
 	}
 }
 
+func TestRichCommentShowsAQuoteWithoutItsMarks(t *testing.T) {
+	plain, blocks := richComment("The builder says:\n\n" + untrusted.MarkdownQuote("Two things are kept:\n\n- the `cart`\n- a theme\n\n```go\nkeep()\n```") + "\n\nClose the task.")
+	if want := "The builder says:\n\nTwo things are kept:\n\nthe cart\na theme\n\nkeep()\n\nClose the task."; plain != want {
+		t.Errorf("plain = %q, want %q", plain, want)
+	}
+	for _, b := range blocks {
+		italic := b.Attributes["italic"] == true
+		switch b.Text {
+		case "Two things are kept:", "a theme":
+			if !italic {
+				t.Errorf("a quoted line does not differ from Ploeg's own words: %+v", b)
+			}
+		case "The builder says:", "Close the task.":
+			if italic {
+				t.Errorf("Ploeg's own words look quoted: %+v", b)
+			}
+		}
+	}
+}
+
 func TestSetStatusMovesEachMappedStateToItsListStatus(t *testing.T) {
 	var got []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
