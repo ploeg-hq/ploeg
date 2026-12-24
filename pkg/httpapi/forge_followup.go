@@ -374,7 +374,8 @@ func reviewBriefing(notes []store.ReviewNote) []harness.Finding {
 			comments, newest = append(comments, provider.BoardComment{Author: n.Reviewer, At: n.ReceivedAt, Text: transcript.WithoutKeys(n.Body)}), n
 			continue
 		}
-		body := "(the review requested changes without a summary; read the pull request's review comments)"
+		body := fmt.Sprintf("(the review requested changes without a summary; read the pull request's review comments. "+
+			"When none says what must change, change nothing and ask %s in \"questions\".)", n.Reviewer)
 		if commented[n.Reviewer] {
 			body = "(the review requested changes without a summary; the reviewer's comments on the pull request are among these findings)"
 		}

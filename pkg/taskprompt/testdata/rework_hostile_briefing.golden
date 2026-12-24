@@ -76,6 +76,7 @@ The forge's CI failed on the pull request's head. The checks, as the forge repor
   GET https://forge.example/api/v1/repos/o/r/pulls/7/reviews, then
   .../pulls/7/reviews/<id>/comments for each review's single lines,
   authenticated as agent-builder.
+  Leave out a comment whose "resolver" names someone. People settled it.
   When two people ask for opposite things there, do not pick one: ask a
   person in "questions", naming both.
 - Before your last push, put your branch on top of the base branch: run

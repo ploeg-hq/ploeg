@@ -459,6 +459,7 @@ func readReviewCommentsInstruction(repo harness.RepoRef, number string) string {
 	case harness.ForgeGitLab:
 		return fmt.Sprintf(lead+`  GET %s/api/v4/projects/%s/merge_requests/%s/notes,
   sending the token in AGENT_BUILDER_TOKEN as the PRIVATE-TOKEN header.
+  Leave out a note with "resolved": true. People settled it.
 `+opposite, "merge request", repo.ForgeURL, url.QueryEscape(repo.ProjectPath()), number)
 	case harness.ForgeGitHub:
 		return fmt.Sprintf(lead+`  GET %[2]s/repos/%[3]s/pulls/%[4]s/comments for single lines and
@@ -469,6 +470,7 @@ func readReviewCommentsInstruction(repo harness.RepoRef, number string) string {
 		return fmt.Sprintf(lead+`  GET %[2]s/api/v1/repos/%[3]s/pulls/%[4]s/reviews, then
   .../pulls/%[4]s/reviews/<id>/comments for each review's single lines,
   authenticated as agent-builder.
+  Leave out a comment whose "resolver" names someone. People settled it.
 `+opposite, "pull request", repo.ForgeURL, repo.ProjectPath(), number)
 	}
 }
