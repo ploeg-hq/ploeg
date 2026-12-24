@@ -15,6 +15,7 @@ node --test scripts/release-config/test/*.test.cjs
 bash scripts/test-package-chart.sh
 bash scripts/test-push-chart.sh
 bash scripts/test-cosign-verify.sh
+bash scripts/test-side-by-side.sh
 bash scripts/test-release-publish.sh
 bash scripts/test-contract-bundle.sh
 bash scripts/test-go-module-published.sh

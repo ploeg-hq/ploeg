@@ -26,6 +26,8 @@ stub docker <<'STUB'
 case "$1 ${2:-}" in
   "manifest inspect") echo 'manifest unknown' >&2; exit 1 ;;
   "buildx build")
+    printf 'started\n' >> "$FAKE_LOG.builds"
+    for ((look = 0; $(wc -l < "$FAKE_LOG.builds") < 3; look++)); do ((look < 100)) || { echo 'built alone' >&2; exit 1; }; sleep 0.1; done
     while (($#)); do
       [[ "$1" != --metadata-file ]] || printf '{"containerimage.digest": "sha256:%s"}\n' "$(printf '%s' "$2" | sha256sum | cut -d' ' -f1)" > "$2"
       shift
@@ -39,6 +41,9 @@ case "$1" in
 esac
 STUB
 stub oras < /dev/null
+stub grype <<'STUB'
+exit "${FAKE_DATABASE_MISSING:-0}"
+STUB
 stub helm <<STUB
 case "\$1" in
   package) "$real_helm" "\$@" ;;
@@ -50,7 +55,10 @@ cat > "$fixture/cve-gate" <<'STUB'
 set -euo pipefail
 case "$1" in
   images) for name in ploegd claude-runner ploeg-worker; do echo "$name ghcr.io/ploeg-hq/$name Dockerfile false linux/amd64"; done ;;
-  gate) mkdir -p "$OUT_DIR"; printf '{"image": "%s", "verdict": "pass", "mode": "enforce"}\n' "$IMAGE_REF" > "$OUT_DIR/cve-budget.json" ;;
+  gate)
+    echo "cve-gate gate $IMAGE_NAME" >> "$FAKE_LOG"
+    [[ "$IMAGE_NAME" != "${FAKE_OVER_BUDGET:-}" ]] || exit 1
+    mkdir -p "$OUT_DIR"; printf '{"image": "%s", "verdict": "pass", "mode": "enforce"}\n' "$IMAGE_REF" > "$OUT_DIR/cve-budget.json" ;;
   release-vex) echo '{}' ;;
 esac
 STUB
@@ -72,11 +80,14 @@ publish() {
   rm -rf dist "$fixture/uploads" "$fixture/uploads.notes"
   mkdir "$fixture/uploads"
   : > "$fixture/log"
-  PATH="$fixture/bin:$PATH" FAKE_LOG="$fixture/log" FAKE_UPLOADS="$fixture/uploads" FAKE_BLOB_REFUSED=$1 \
+  : > "$fixture/log.builds"
+  PATH="$fixture/bin:$PATH" FAKE_LOG="$fixture/log" FAKE_UPLOADS="$fixture/uploads" FAKE_BLOB_REFUSED=$1 FAKE_OVER_BUDGET=${2:-} FAKE_DATABASE_MISSING=${3:-0} \
     GITHUB_REPOSITORY=ploeg-hq/ploeg GITHUB_ACTOR=test GH_TOKEN=not-a-token GITHUB_REF=refs/heads/development \
     bash scripts/release.sh publish "$tag" > "$fixture/output" 2>&1
 }
 line_of() { grep -nm1 -- "$1" "$fixture/log" | cut -d: -f1; }
+last_line_of() { grep -n -- "$1" "$fixture/log" | tail -n 1 | cut -d: -f1; }
+published() { grep -q '^oras tag\|^cosign sign \|^helm push\|^gh release' "$fixture/log"; }
 
 publish 0 || { cat "$fixture/output" >&2; fail 'a release whose every step succeeds was not published'; }
 binaries="ploeg_${tag#v}_linux_amd64.tar.gz"
@@ -90,6 +101,8 @@ for signed in "$binaries" SHA256SUMS; do
   grep -Eq "^cosign verify-blob .*dist/$signed\$" "$fixture/log" || fail "the signature of $signed was not verified before publication"
 done
 (($(line_of 'cosign sign-blob') < $(line_of 'docker buildx build'))) || fail 'signing is first tried after an image was pushed'
+(($(last_line_of '^cve-gate gate') < $(line_of '^oras tag') && $(last_line_of '^oras tag') < $(line_of '^cosign sign '))) || fail 'an image was tagged before every image passed its budget, or signed before it was tagged'
+(($(last_line_of '^cosign attest .*@sha256') < $(line_of '^helm push'))) || fail 'the chart was published before every image was attested'
 for described in "$binaries" "$chart"; do
   sum=$(sha256sum "$fixture/uploads/$described" | cut -d' ' -f1)
   jq -e --arg sum "$sum" '.spdxVersion == "SPDX-2.3" and .packages[0].checksums[0].checksumValue == $sum and (.packages | length) > 3' "$fixture/uploads/$described.spdx.json" > /dev/null \
@@ -100,4 +113,11 @@ grep -qF -- "--certificate-identity https://github.com/ploeg-hq/ploeg/.github/wo
 
 if publish 1; then fail 'published a release whose binaries carry a signature of someone else'; fi
 grep -q '^docker buildx build\|^oras tag\|^gh release' "$fixture/log" && fail 'a refused signature did not stop the release before the images'
+if publish 0 claude-runner; then fail 'published a release with an image over its CVE budget'; fi
+if published; then fail 'an image over its CVE budget did not stop the tags and the signatures of the others'; fi
+[[ $(grep -c '^cve-gate gate' "$fixture/log") == 3 ]] || fail 'an image over its CVE budget hid the verdict of another'
+grep -q 'gate_image failed for: claude-runner$' "$fixture/output" || fail 'the release does not name the image that stopped it'
+
+if publish 0 '' 1; then fail 'published a release without a vulnerability database'; fi
+if published || grep -q '^cve-gate gate' "$fixture/log"; then fail 'a missing vulnerability database did not stop the release before the gate'; fi
 echo 'Release publication signs and lists every asset'

@@ -23,6 +23,7 @@ if [[ "$tag" != *-rc.* ]]; then
   [[ "$(sed -n 's/^appVersion: *//p' ops/helm/ploeg/Chart.yaml)" == "$version" ]] || { echo "Chart.yaml appVersion does not match the stable tag $tag" >&2; exit 1; }
 fi
 [[ "$mode" == publish ]] || exit 0
+source scripts/side-by-side.sh
 : "${GITHUB_REPOSITORY:?}"
 : "${GITHUB_ACTOR:?}"
 : "${GH_TOKEN:?}"
@@ -76,51 +77,63 @@ buildkit_image=moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9
 # renovate: image
 sbom_generator=docker/buildkit-syft-scanner:stable-1@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
 docker buildx create --name ploeg-release --driver docker-container --driver-opt "image=$buildkit_image" --use
-for name in "${names[@]}"; do
-  repository=${repositories[$name]}
+build_image() {
+  local name=$1
   docker buildx build --file "${dockerfiles[$name]}" --platform "${platforms[$name]}" \
     --build-arg "IMAGE_VERSION=$version" --build-arg "IMAGE_REVISION=$commit" --build-arg "IMAGE_CREATED=$created" \
     --label "org.opencontainers.image.version=$version" --label "org.opencontainers.image.revision=$commit" \
     --provenance=mode=max --sbom="generator=$sbom_generator" --metadata-file "$(metadata_file "$name")" \
-    --output "type=image,name=$repository,push-by-digest=true,name-canonical=true,push=true" .
-  digest=$(jq -r '."containerimage.digest"' "$(metadata_file "$name")")
-  [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "No digest resolved for $repository; refusing to publish" >&2; exit 1; }
-  if ! IMAGE_REF="$repository@$digest" IMAGE_NAME="$name" OUT_DIR="dist/cve/$name" dist/bin/cve-gate gate; then
-    echo "$repository@$digest is over its CVE budget or has no verdict; it stays untagged and unsigned" >&2; exit 1
+    --output "type=image,name=${repositories[$name]},push-by-digest=true,name-canonical=true,push=true" .
+}
+gate_image() {
+  local name=$1 subject="${repositories[$1]}@${digests[$1]}"
+  if ! IMAGE_REF="$subject" IMAGE_NAME="$name" OUT_DIR="dist/cve/$name" dist/bin/cve-gate gate; then
+    echo "$subject is over its CVE budget or has no verdict; it stays untagged and unsigned" >&2; exit 1
   fi
   if [[ "${ships_go[$name]}" == true ]]; then
-    docker pull --quiet "$repository@$digest" > /dev/null
-    bash scripts/check-go-toolchain.sh "$repository@$digest"
+    docker pull --quiet "$subject" > /dev/null
+    bash scripts/check-go-toolchain.sh "$subject"
   fi
-  digests[$name]=$digest
-done
-for name in "${names[@]}"; do
-  oras tag "${repositories[$name]}@${digests[$name]}" "$version"
-done
+}
 sign_and_verify() {
   [[ "$1" =~ @sha256:[a-f0-9]{64}$ ]] || { echo "No digest resolved for $1; refusing to publish unsigned" >&2; exit 1; }
   cosign sign --yes "$1"
   bash scripts/cosign-verify.sh verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
     --certificate-identity-regexp "$signer_identity" "$1"
 }
-for name in "${names[@]}"; do sign_and_verify "${repositories[$name]}@${digests[$name]}"; done
-attestation_assets=()
-for name in "${names[@]}"; do
-  subject="${repositories[$name]}@${digests[$name]}"
+attest_and_verify() {
+  local type=$1 predicate=$2 subject=$3
+  cosign attest --yes --type "$type" --predicate "$predicate" "$subject"
+  bash scripts/cosign-verify.sh verify-attestation --type "$type" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    --certificate-identity-regexp "$signer_identity" "$subject"
+}
+sign_image() {
+  local name=$1 subject="${repositories[$1]}@${digests[$1]}"
+  sign_and_verify "$subject"
   IMAGE_NAME="$name" IMAGE_DIGEST="${digests[$name]}" VEX_TIMESTAMP="$created" \
     VEX_ID="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$name.openvex.json" \
     dist/bin/cve-gate release-vex > "dist/$name.openvex.json"
-  cosign attest --yes --type openvex --predicate "dist/$name.openvex.json" "$subject"
-  bash scripts/cosign-verify.sh verify-attestation --type openvex --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-    --certificate-identity-regexp "$signer_identity" "$subject"
+  attest_and_verify openvex "dist/$name.openvex.json" "$subject"
   cp "dist/cve/$name/cve-budget.json" "dist/$name.cve-budget.json"
   jq -e --arg subject "$subject" '.image == $subject and .verdict == "pass" and .mode == "enforce"' "dist/$name.cve-budget.json" > /dev/null \
     || { echo "The CVE budget verdict of $name does not pass $subject under enforcement" >&2; exit 1; }
-  cosign attest --yes --type https://github.com/ploeg-hq/ploeg/attestations/cve-budget/v1 --predicate "dist/$name.cve-budget.json" "$subject"
-  bash scripts/cosign-verify.sh verify-attestation --type https://github.com/ploeg-hq/ploeg/attestations/cve-budget/v1 --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-    --certificate-identity-regexp "$signer_identity" "$subject"
-  attestation_assets+=("$name.openvex.json" "$name.cve-budget.json")
+  attest_and_verify https://github.com/ploeg-hq/ploeg/attestations/cve-budget/v1 "dist/$name.cve-budget.json" "$subject"
+}
+grype db update > dist/cve/database.txt 2>&1 &
+database=$!
+side_by_side build_image "${names[@]}"
+for name in "${names[@]}"; do
+  digests[$name]=$(jq -r '."containerimage.digest"' "$(metadata_file "$name")")
+  [[ "${digests[$name]}" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "No digest resolved for ${repositories[$name]}; refusing to publish" >&2; exit 1; }
 done
+wait "$database" || { cat dist/cve/database.txt >&2; echo "No vulnerability database, so no image can be gated" >&2; exit 1; }
+side_by_side gate_image "${names[@]}"
+for name in "${names[@]}"; do
+  oras tag "${repositories[$name]}@${digests[$name]}" "$version"
+done
+side_by_side sign_image "${names[@]}"
+attestation_assets=()
+for name in "${names[@]}"; do attestation_assets+=("$name.openvex.json" "$name.cve-budget.json"); done
 metadata_files=()
 for name in "${names[@]}"; do metadata_files+=("$(metadata_file "$name")"); done
 image_digest=${digests[ploegd]}
