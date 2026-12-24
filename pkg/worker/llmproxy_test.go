@@ -100,7 +100,7 @@ func TestKeyProxyStreamsWithoutBuffering(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.close()
-	req, _ := http.NewRequest(http.MethodGet, p.baseURL+"/v1/chat/completions", nil)
+	req, _ := http.NewRequest(http.MethodPost, p.baseURL+"/v1/chat/completions", strings.NewReader(`{}`))
 	req.Header.Set("Authorization", "Bearer "+p.placeholder)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

@@ -630,7 +630,7 @@ func TestTheModelFamilyServesInferenceRoutesOnly(t *testing.T) {
 		{http.MethodPost, "/key/generate"}, {http.MethodPost, "/v1/key/generate"}, {http.MethodGet, "/key/info"},
 		{http.MethodPost, "/user/new"}, {http.MethodGet, "/spend/logs"}, {http.MethodGet, "/global/spend"},
 		{http.MethodPost, "/v1/chat/completions/../../key/generate"}, {http.MethodPost, "/v1/%6bey/generate"},
-		{http.MethodGet, "/v1/chat/completions"}, {http.MethodDelete, "/v1/models"}, {http.MethodPost, "/team/new"},
+		{http.MethodGet, "/v1/chat/completions"}, {http.MethodDelete, "/v1/models"}, {http.MethodPost, "/team/new"}, {http.MethodPost, "/v1/mcp/server"},
 	} {
 		req, _ := http.NewRequest(tc.method, f.modelGW.URL+tc.path, strings.NewReader(`{}`))
 		req.URL.RawPath = tc.path
@@ -649,7 +649,7 @@ func TestTheModelFamilyServesInferenceRoutesOnly(t *testing.T) {
 	}
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodPost, "/v1/chat/completions"}, {http.MethodPost, "/chat/completions"}, {http.MethodPost, "/v1/messages"},
-		{http.MethodPost, "/v1/messages/count_tokens"}, {http.MethodGet, "/v1/models"}, {http.MethodPost, "/v1/responses"}, {http.MethodPost, "/mcp/tools/list"},
+		{http.MethodPost, "/v1/messages/count_tokens"}, {http.MethodGet, "/v1/models"}, {http.MethodPost, "/v1/responses"}, {http.MethodPost, "/mcp/tools/list"}, {http.MethodPost, "/mcp/"},
 	} {
 		if resp := do(t, tc.method, f.modelGW.URL+tc.path, strings.NewReader(`{}`), key); resp.StatusCode != http.StatusOK {
 			t.Fatalf("%s %s: %d", tc.method, tc.path, resp.StatusCode)

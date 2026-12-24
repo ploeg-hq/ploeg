@@ -7,8 +7,6 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"path"
-	"strings"
 
 	"github.com/ploeg-hq/ploeg/pkg/gatewaycontract"
 	"github.com/ploeg-hq/ploeg/pkg/harness"
@@ -117,32 +115,8 @@ func (modelUpstream) Family() string { return FamilyModel }
 
 func (modelUpstream) Credential(gatewaycontract.Grant) string { return "model_key" }
 
-var inferenceRoutes = map[string]string{
-	"chat/completions":      http.MethodPost,
-	"completions":           http.MethodPost,
-	"embeddings":            http.MethodPost,
-	"responses":             http.MethodPost,
-	"messages":              http.MethodPost,
-	"messages/count_tokens": http.MethodPost,
-	"models":                http.MethodGet,
-	"model/info":            http.MethodGet,
-}
-
-func inferenceRoute(r *http.Request) bool {
-	raw := r.URL.EscapedPath()
-	if raw != path.Clean(raw) || strings.Contains(raw, "%") || strings.Contains(raw, "//") {
-		return false
-	}
-	route := strings.TrimPrefix(strings.TrimPrefix(raw, "/"), "v1/")
-	if route == "mcp" || strings.HasPrefix(route, "mcp/") {
-		return true
-	}
-	method, ok := inferenceRoutes[route]
-	return ok && r.Method == method
-}
-
 func (m modelUpstream) Serve(w http.ResponseWriter, r *http.Request, run Run) {
-	if !inferenceRoute(r) {
+	if !worker.InferenceRoute(r, "") {
 		refuse(w, http.StatusForbidden, gatewaycontract.RefusedRoute, "credential gateway: the model route family serves inference only")
 		return
 	}

@@ -121,6 +121,7 @@ A harness that loops on requests its credential proxies refuse shows it in the w
 | --- | --- |
 | `missing_placeholder` | A request with no credential (git's first unauthenticated request is a challenge, not a refusal, and is not logged) |
 | `wrong_placeholder` | A credential that is not the Run's placeholder, including the real token or key |
+| `forbidden_route` | A request to the model gateway that is not inference, such as `/v1/files` or `/anthropic/*`; the list is in the [credential gateway contract](../contracts/credential-gateway.md#route-families) |
 | `outside_repository` | A path outside the Run's repository |
 | `forbidden_endpoint` | An endpoint or method in the repository that the Run's Role does not need, such as a merge |
 | `unsafe_path` | Dot segments, encoded separators or control characters in the path |
