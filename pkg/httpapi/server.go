@@ -118,6 +118,11 @@ type Server struct {
 	// (ADR-0192). Nil = the worker keeps its env credential, which is the
 	// pre-tier-2 behaviour.
 	ForgeCreds forgebroker.Broker
+	// SharedForgeToken lets a writing Run that ForgeCreds mints nothing for
+	// push with the token its worker pod holds, which every other Run on
+	// that pod's team holds too. False ends such a Run stuck before a worker
+	// gets it (threat model F-30).
+	SharedForgeToken bool
 	// SecretStore holds the secrets of connections made through the
 	// operator API (ADR-0184). secretstore.Unconfigured makes every
 	// store-backed call fail closed; static connections never use it.
@@ -905,6 +910,10 @@ func (s *Server) handleClaim(w http.ResponseWriter, r *http.Request) {
 		}
 		resp.carryForgeCredential(cred)
 	}
+	if !resp.ForgeTokenPerRun && s.refuseSharedForgeToken(r.Context(), req.Team, claimed.RunToken, claimed.Item) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	resp.Attribution = s.claimAttribution(r.Context(), req.Team, claimed.RunToken, forge, claimed.Item)
 	resp.Context = s.claimContext(r.Context(), claimed.RunToken)
 	resp.Board = s.recordBoardClaim(r.Context(), claimed.RunToken)
@@ -1004,6 +1013,10 @@ func (s *Server) respondClaimedRun(w http.ResponseWriter, r *http.Request, req c
 			return
 		}
 		resp.carryForgeCredential(cred)
+	}
+	if run.Writes && !resp.ForgeTokenPerRun && s.refuseSharedForgeToken(r.Context(), req.Team, run.RunToken, run.Item) {
+		w.WriteHeader(http.StatusNoContent)
+		return
 	}
 
 	if run.Role != "ask" {

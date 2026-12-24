@@ -40,7 +40,7 @@ It describes profile P1 of the threat model: managed worker authentication, both
 
 Three of these deserve a note.
 
-- **The shared builder token** is a fallback. A writer whose claim is not Shift-scoped, or whose Work Item resolved no target, gets no per-Run token and pushes with this one ([F-30](threat-model.md#findings)). In P1 every team has a Shift plan and every Work Item resolves a target, so a writer pushes with its per-Run token, but the shared token is still mounted in the worker container. ADR-0138 option (c) removes it.
+- **The shared builder token** pushes only where `executor.sharedForgeToken` allows it, which leaves P1 ([F-30](threat-model.md#findings)). Otherwise a writer that ploegd mints no token for ends stuck before a worker gets it. The shared token is still mounted in the worker container. ADR-0138 option (c) removes it.
 - **The read token** is shared and long-lived on purpose (ADR-0013 tier 1): it cannot push, so a reviewer cannot write the branch it reviews. A reader has no forge proxy for pushes. Where the Run's forge mints, a reader gets a per-Run read token on its claim instead, which wins over the shared one ([ADR-0192](../adrs/0192-a-runs-forge-is-resolved-from-its-work-target-and-the-claim-carries-the-forge-and-a-credential-minted-for-that-run.md), proposed and built on 2026-11-17); a release with more than one forge mounts no shared read token at all.
 - **The bootstrap token** has no expiry. It reaches only the claim route for its own team and Role, and it never enters the harness container, but a leaked one claims paid Runs until the operator rotates it (AS3).
 

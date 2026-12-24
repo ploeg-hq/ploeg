@@ -80,6 +80,55 @@ func (s *Server) revokeFinishedRunCredentials(ctx context.Context, what string, 
 	}
 }
 
+// refuseSharedForgeToken decides about a writing Run that no credential was
+// minted for, so its worker would push with the token its pod holds. Under
+// SharedForgeToken the Run starts and the audit log records the token it
+// uses; otherwise it ends stuck and refuseSharedForgeToken reports true.
+func (s *Server) refuseSharedForgeToken(ctx context.Context, team, runToken string, item work.WorkItem) bool {
+	if s.ForgeCreds == nil {
+		return false
+	}
+	reason := sharedForgeTokenReason(item.Target)
+	if !s.SharedForgeToken {
+		s.Log.Warn("claim refused: the writing run has no push credential of its own; no run started",
+			"team", team, "work_item", item.ID, "reason", reason)
+		s.endClaimedRunStuck(ctx, runToken, item.ID, "no push credential of its own", reason)
+		return true
+	}
+	if err := s.Store.RecordSharedForgeToken(ctx, runToken); err != nil {
+		s.Log.Error("could not record that the run pushes with the shared forge token; releasing the run",
+			"team", team, "work_item", item.ID, "run", prefix12(runToken), "err", err)
+		s.releaseUncredentialedRun(ctx, runToken, "could not record the use of the shared forge token")
+		return true
+	}
+	s.Log.Warn("the writing run pushes with the shared forge token", "team", team, "work_item", item.ID, "run", prefix12(runToken))
+	return false
+}
+
+func sharedForgeTokenReason(target *work.Target) string {
+	const allow = "To let such Runs push with the token every worker shares, set executor.sharedForgeToken (PLOEG_SHARED_FORGE_TOKEN), which support profile P1 excludes."
+	if target == nil {
+		return "Ploeg gives a writing Run a push credential for its Work Item's repository, and this Work Item names none. Connect the place it came from to a registered repository, then hand the work over again. " + allow
+	}
+	return "ploegd cannot mint a push credential for this Work Item's forge. Configure it to: the bot's password for Forgejo, a GitHub App for GitHub, a group service account's token for GitLab. " + allow
+}
+
+// endClaimedRunStuck ends a Run that was claimed and never handed to a
+// worker, with a reason a person can act on.
+func (s *Server) endClaimedRunStuck(ctx context.Context, runToken, workItem, summary, reason string) {
+	res, err := s.Store.ReportOutcome(ctx, runToken, store.Report(work.OutcomeStuck, summary, reason, nil, nil, nil))
+	if err != nil {
+		s.Log.Error("releasing the run failed", "work_item", workItem, "err", err)
+		return
+	}
+	if s.Engine == nil || res.ShiftID == nil {
+		return
+	}
+	if err := s.Engine.EvaluateItem(ctx, res.WorkItemID); err != nil {
+		s.Log.Error("shift evaluate failed; sweeper will repair", "shift", *res.ShiftID, "err", err)
+	}
+}
+
 func credentialKind(writes bool) string {
 	if writes {
 		return "push credential"

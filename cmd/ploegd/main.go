@@ -275,6 +275,10 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 		return err
 	}
 	forgeCreds, forgeSweeper := release.credentials(log)
+	sharedForgeToken, err := release.sharedForgeToken(log)
+	if err != nil {
+		return err
+	}
 	secrets, err := openSecretStore(log, secretStoreEnvFromOS())
 	if err != nil {
 		return err
@@ -534,6 +538,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 		TeamCaps:           runCaps,
 		Forges:             forges,
 		ForgeCreds:         forgeCreds,
+		SharedForgeToken:   sharedForgeToken,
 		SecretStore:        secrets,
 
 		ConnectionService:    runtimeConns,

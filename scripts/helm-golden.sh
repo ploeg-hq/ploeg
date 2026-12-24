@@ -216,8 +216,32 @@ leaves_p1() {
 	fi
 }
 
+needs_minting() {
+	expected=$1
+	shift
+	for profile in P1 unsupported; do
+		if out=$(helm template ploeg "$P1_CHART" -f "$REQUIRED" -f "$P1_VALUES" "$@" --set supportProfile=$profile 2>&1); then
+			echo "chart rendered $* under supportProfile: $profile, although writing Runs get no push credential of their own"
+			status=1
+		elif ! printf '%s' "$out" | grep -qF -- "$expected"; then
+			echo "chart refused $* under supportProfile: $profile for the wrong reason (want '$expected'):"
+			echo "$out"
+			status=1
+		fi
+	done
+	if ! helm template ploeg "$P1_CHART" -f "$REQUIRED" -f "$P1_VALUES" "$@" --set supportProfile=unsupported --set executor.sharedForgeToken=true 2>&1 | grep -qF 'name: PLOEG_SHARED_FORGE_TOKEN'; then
+		echo "chart does not let ploegd use the shared forge token for $* with supportProfile: unsupported and executor.sharedForgeToken: true"
+		status=1
+	fi
+}
+
+needs_minting 'executor.forgejo is active but sets no botPasswordSecret' --set executor.forgejo.botPasswordSecret=null
+needs_minting 'executor.gitlab is active but sets no mintPerRun' --set executor.forgejo=null --set executor.forge=gitlab --set executor.gitlab.url=https://gitlab.example.com
+needs_minting 'executor.github is active but tracker.github.appId is unset' --set executor.forgejo=null --set executor.forge=github --set executor.github.url=https://github.com --set executor.github.tokenSecret.name=agent-builder-token --set executor.github.tokenSecret.key=GITHUB_TOKEN
+
 leaves_p1 'networkPolicy.enabled is false' --set networkPolicy.enabled=false
 leaves_p1 'executor.workerAuth.mode is legacy' --set executor.workerAuth.mode=legacy
+leaves_p1 'executor.sharedForgeToken is true' --set executor.sharedForgeToken=true
 leaves_p1 'claudeRunner.enabled is true' --set claudeRunner.enabled=true --set claudeRunner.environmentSecret.name=claude-runner-environment
 leaves_p1 'team defaults: the sandbox executor resolves no runtimeClassName' --set executor.type=sandbox
 leaves_p1 'team defaults: the sandbox executor resolves no runtimeClassName' --set 'executor.teams[0].executorType=sandbox'

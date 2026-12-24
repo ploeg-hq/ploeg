@@ -201,6 +201,9 @@ PLOEG_MCP_ALLOW_LOOPBACK_HTTP is true on ploeg-mcp; P1 needs an https issuer, ke
 {{- if ne ($e.forgeTokenIsolation | default "") "proxy" -}}
 {{- $out = append $out "executor.forgeTokenIsolation is not proxy; P1 needs proxy" -}}
 {{- end -}}
+{{- if $e.sharedForgeToken -}}
+{{- $out = append $out "executor.sharedForgeToken is true; P1 needs a push credential of its own for every writing Run" -}}
+{{- end -}}
 {{- with include "ploeg.securityContextDepartures" (dict "path" "executor.workerSecurityContext" "context" $e.workerSecurityContext "readOnlyRoot" false) -}}
 {{- $out = append $out . -}}
 {{- end -}}

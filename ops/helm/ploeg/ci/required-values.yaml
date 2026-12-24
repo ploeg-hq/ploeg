@@ -18,6 +18,9 @@ executor:
     adminUrl: http://litellm.ai.svc.cluster.local:4000
   forgejo:
     url: http://forgejo-http.forgejo.svc.cluster.local:3000
+    botPasswordSecret:
+      name: agent-builder-password
+      key: FORGEJO_BOT_PASSWORD
   scaler:
     host: ploeg-db-rw.default.svc.cluster.local
   harness:

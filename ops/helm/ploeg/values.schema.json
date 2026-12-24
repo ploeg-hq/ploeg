@@ -1754,7 +1754,7 @@
             },
             "tokenSecret": {
               "$ref": "#/definitions/secretRef",
-              "description": "Token with api scope on the target projects, sent as PRIVATE-TOKEN. Without mintPerRun it is the shared credential writing Runs use; with mintPerRun it must be a group service account's token, and each Run gets its own project access token instead (ADR-0203)."
+              "description": "Token with api scope on the target projects, sent as PRIVATE-TOKEN. Without mintPerRun it is the shared credential writing Runs use under executor.sharedForgeToken; with mintPerRun it must be a group service account's token, and each Run gets its own project access token instead (ADR-0203)."
             },
             "readTokenSecret": {
               "$ref": "#/definitions/readTokenSecretRef",
@@ -1766,7 +1766,7 @@
             },
             "mintPerRun": {
               "type": "boolean",
-              "description": "ADR-0203: tokenSecret is a group service account's token with api scope and Maintainer on the target projects, and ploegd mints a project access token per Run with it (Developer for a writing Run, Reporter for a reading one), revoked when the Run settles. Required for GitLab to serve beside another forge (ADR-0192). False = writing Runs share tokenSecret."
+              "description": "ADR-0203: tokenSecret is a group service account's token with api scope and Maintainer on the target projects, and ploegd mints a project access token per Run with it (Developer for a writing Run, Reporter for a reading one), revoked when the Run settles. Required for GitLab to serve beside another forge (ADR-0192). False = writing Runs need executor.sharedForgeToken."
             }
           }
         },
@@ -1793,7 +1793,7 @@
             },
             "botPasswordSecret": {
               "$ref": "#/definitions/secretRef",
-              "description": "ADR-0013 tier 2: the password of botUser, which ploegd uses to MINT per-run push tokens limited to the Run's repository. Held only by ploegd, never by a worker. Unset = nothing is minted."
+              "description": "ADR-0013 tier 2: the password of botUser, which ploegd uses to MINT per-run push tokens limited to the Run's repository. Held only by ploegd, never by a worker. Unset = nothing is minted, and the chart refuses to render an executor on this forge unless executor.sharedForgeToken is true."
             },
             "botUser": {
               "type": "string",
@@ -1966,6 +1966,10 @@
             "",
             "proxy"
           ]
+        },
+        "sharedForgeToken": {
+          "type": "boolean",
+          "description": "true lets a writing Run that ploegd mints no credential for push with the active forge's tokenSecret, which every worker of the release shares and which reaches every repository the bot can see (PLOEG_SHARED_FORGE_TOKEN). false (the default) refuses to render a single-forge release whose forge cannot mint per-Run credentials (forgejo without botPasswordSecret, github without tracker.github.appId, gitlab without mintPerRun), and ploegd ends a writing Run stuck when it has no credential of its own, also one whose Work Item names no registered repository. Outside supportProfile P1 only."
         },
         "harnessOutputInLog": {
           "type": "boolean",

@@ -139,3 +139,7 @@ exceptions:
     surface: docs/contracts/operator-api.v1.schema.json
     pointer: /$defs/managedConnection/properties/handOverAgent
     adr: "0207"
+  - base: v0.2.0-rc.162
+    surface: ops/helm/ploeg/values.yaml
+    pointer: executor.sharedForgeToken
+    adr: "0013"

@@ -71,7 +71,7 @@ executor:
 
 Keep `executor.forgeTokenIsolation: proxy` for any harness that supports it: only behind the proxy does a Run keep pushing after its first token expires. Worker pods need egress to `github.com` and `api.github.com` (or the Enterprise Server host).
 
-Without an App, `executor.github.tokenSecret` becomes `PLOEG_GITHUB_TOKEN` for ploegd and the shared push credential for every writer. That is weaker: Ploeg cannot scope it per Run or revoke it, and ploegd says so at boot.
+Without an App, `executor.github.tokenSecret` becomes `PLOEG_GITHUB_TOKEN` for ploegd, and the chart refuses to render until `executor.sharedForgeToken: true` makes it the shared push credential for every writer. That is weaker: Ploeg cannot scope it per Run or revoke it, support profile P1 excludes it, and ploegd says so at boot.
 
 ## Run Forgejo and GitHub side by side
 

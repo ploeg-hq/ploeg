@@ -672,6 +672,13 @@ executor:
   # amended 2026-11-18). A team's or Role's harness.credentialIsolation
   # overrides both proxies explicitly.
   forgeTokenIsolation: proxy
+  # A writing Run pushes with a credential ploegd mints for it alone. ploegd
+  # ends a Run it cannot mint for stuck: one on a forge that cannot mint, or
+  # one whose Work Item names no registered repository. true lets such a Run
+  # push with the forge's tokenSecret, which every worker of the release
+  # shares and which reaches every repository the bot can see. Outside
+  # supportProfile P1 only.
+  sharedForgeToken: false
   # true copies everything a Run's harness prints (its prompt, tool output,
   # file contents and any secret the agent reads) into the worker pod's log,
   # and from there into every log store and every reader of `kubectl logs`.
@@ -1016,8 +1023,8 @@ executor:
     #
     # Forgejo creates access tokens only for a user signed in with a password,
     # so this is the password of botUser. It lives only in ploegd, never in a
-    # worker pod (R6). Unset = nothing is minted and every run uses the shared
-    # token above, which is the pre-tier-2 behaviour.
+    # worker pod (R6). Required for a writing Role: without it the chart
+    # refuses to render unless sharedForgeToken is true.
     botPasswordSecret: {}
     #  name: agent-builder-password
     #  key: FORGEJO_BOT_PASSWORD
@@ -1046,7 +1053,7 @@ executor:
     # api scope and Maintainer on the target projects. ploegd then mints a
     # project access token per Run (Developer for a writing Run, Reporter for
     # a reading one) and revokes it when the Run settles, so GitLab may serve
-    # beside another forge. False = writing Runs share tokenSecret.
+    # beside another forge. False = writing Runs need sharedForgeToken.
     mintPerRun: false
   github:
     # GitHub as the forge (ADR-0086): https://github.com, or a GitHub

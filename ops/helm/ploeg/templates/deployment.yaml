@@ -217,6 +217,10 @@ spec:
             - name: PLOEG_WORKER_FORGE_TOKEN_ISOLATION
               value: {{ . | quote }}
             {{- end }}
+            {{- if .Values.executor.sharedForgeToken }}
+            - name: PLOEG_SHARED_FORGE_TOKEN
+              value: "on"
+            {{- end }}
             {{- /* The forge seam: ploegd publishes findings to the pull
                  request as the same bot that opens them (ADR-0011). Commenting
                  is not pushing, so no second credential — but without a URL
@@ -226,8 +230,8 @@ spec:
                  tokens, each limited to the Run's repository. Held only by
                  ploegd, never by a worker (R6). Forgejo creates tokens only
                  for a password sign-in, so the admin token this chart once
-                 took never minted anything. Unset = nothing is minted and
-                 workers keep the shared token. */}}
+                 took never minted anything. Unset = nothing is minted, and
+                 writing Runs need sharedForgeToken. */}}
             {{- if .adminTokenSecret }}
             {{- fail "executor.forgejo.adminTokenSecret is not supported: Forgejo refuses to create access tokens with a token. Set executor.forgejo.botPasswordSecret to a secret holding the bot user's password" }}
             {{- end }}

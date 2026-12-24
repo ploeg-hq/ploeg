@@ -119,6 +119,17 @@ func (r releaseForges) requireMinting() error {
 	if !r.multiForge() {
 		return nil
 	}
+	lacks := r.lacksMinting()
+	if len(lacks) == 0 {
+		return nil
+	}
+	return fmt.Errorf("this release serves %d forges (%s) and each must mint per-Run credentials (ADR-0192): %w",
+		len(r.byDialect), strings.Join(r.dialects(), ", "), errors.Join(lacks...))
+}
+
+// lacksMinting names every configured forge that cannot mint a per-Run
+// credential, and what it needs to.
+func (r releaseForges) lacksMinting() []error {
 	var lacks []error
 	for _, dialect := range r.dialects() {
 		switch dialect {
@@ -138,11 +149,27 @@ func (r releaseForges) requireMinting() error {
 			lacks = append(lacks, fmt.Errorf("forge %s cannot mint per-Run credentials, so it can only be the only forge of its release", dialect))
 		}
 	}
-	if len(lacks) == 0 {
-		return nil
+	return lacks
+}
+
+// sharedForgeToken reads PLOEG_SHARED_FORGE_TOKEN: whether a writing Run
+// that ploegd mints no credential for may push with its worker's token.
+// Without it such a Run ends stuck, so a release with a forge that cannot
+// mint says at start what its writing Runs will meet.
+func (r releaseForges) sharedForgeToken(log *slog.Logger) (bool, error) {
+	allowed, err := switchEnv("PLOEG_SHARED_FORGE_TOKEN", false)
+	if err != nil {
+		return false, err
 	}
-	return fmt.Errorf("this release serves %d forges (%s) and each must mint per-Run credentials (ADR-0192): %w",
-		len(r.byDialect), strings.Join(r.dialects(), ", "), errors.Join(lacks...))
+	if allowed {
+		log.Warn("a writing Run that gets no forge credential of its own pushes with the token its worker shares (PLOEG_SHARED_FORGE_TOKEN is on); support profile P1 excludes this")
+		return true, nil
+	}
+	if lacks := r.lacksMinting(); len(lacks) > 0 {
+		log.Warn("writing Runs on a forge that cannot mint end stuck: configure minting, or allow the shared token with PLOEG_SHARED_FORGE_TOKEN=on (chart executor.sharedForgeToken)",
+			"err", errors.Join(lacks...))
+	}
+	return false, nil
 }
 
 // credentials is the broker and sweeper a release mints with. A release with

@@ -128,24 +128,41 @@ multi-forge.
 {{- end -}}
 
 {{/*
-ploeg.requireMintingForges fails the render of a multi-forge release in which
-a forge cannot mint per-Run credentials: its worker pods hold no forge
-credential, so ploegd mints every Run's (ADR-0192). ploegd refuses the same
-release at start.
+ploeg.forgesWithoutMinting lists, as a JSON array of {forge, needs}, the
+active forges ploegd cannot mint a per-Run credential on.
+*/}}
+{{- define "ploeg.forgesWithoutMinting" -}}
+{{- $active := include "ploeg.activeForges" . | fromJsonArray -}}
+{{- $ex := .Values.executor -}}
+{{- $out := list -}}
+{{- if and (has "gitlab" $active) (not $ex.gitlab.mintPerRun) -}}
+{{- $out = append $out (dict "forge" "gitlab" "lacks" "sets no mintPerRun" "needs" "GitLab mints a project access token per Run only with a group service account's token in tokenSecret (ADR-0203). Set executor.gitlab.mintPerRun") -}}
+{{- end -}}
+{{- if and (has "forgejo" $active) (not ($ex.forgejo.botPasswordSecret | default dict).name) -}}
+{{- $out = append $out (dict "forge" "forgejo" "lacks" "sets no botPasswordSecret" "needs" "Forgejo mints only with the bot's password on Forgejo 15 or later. Set executor.forgejo.botPasswordSecret") -}}
+{{- end -}}
+{{- if and (has "github" $active) (not ((.Values.tracker | default dict).github | default dict).appId) -}}
+{{- $out = append $out (dict "forge" "github" "lacks" "tracker.github.appId is unset" "needs" "GitHub mints only through a GitHub App. Set tracker.github.appId and tracker.github.appPrivateKeySecret") -}}
+{{- end -}}
+{{- toJson $out -}}
+{{- end -}}
+
+{{/*
+ploeg.requireMintingForges fails the render of a release in which a forge
+cannot mint per-Run credentials. With more than one forge the worker pods hold
+no forge credential, so ploegd mints every Run's (ADR-0192), and ploegd refuses
+the same release at start. With one forge ploegd ends every writing Run stuck
+unless executor.sharedForgeToken lets it push with the token all workers share.
 */}}
 {{- define "ploeg.requireMintingForges" -}}
 {{- $active := include "ploeg.activeForges" . | fromJsonArray -}}
-{{- if gt (len $active) 1 -}}
-{{- $ex := .Values.executor -}}
 {{- $names := join ", " $active -}}
-{{- if and (has "gitlab" $active) (not $ex.gitlab.mintPerRun) -}}
-{{- fail (printf "executor.gitlab is active beside another forge (%s) but sets no mintPerRun: in a release with more than one forge ploegd mints every Run's forge credential, and GitLab mints a project access token per Run only with a group service account's token in tokenSecret (ADR-0192, ADR-0203). Set executor.gitlab.mintPerRun, or unset executor.gitlab.url" $names) -}}
+{{- range $f := (include "ploeg.forgesWithoutMinting" . | fromJsonArray) -}}
+{{- if gt (len $active) 1 -}}
+{{- fail (printf "executor.%s is active beside another forge (%s) but %s: in a release with more than one forge ploegd mints every Run's forge credential (ADR-0192), and %s, or unset executor.%s.url" $f.forge $names $f.lacks $f.needs $f.forge) -}}
 {{- end -}}
-{{- if and (has "forgejo" $active) (not ($ex.forgejo.botPasswordSecret | default dict).name) -}}
-{{- fail (printf "executor.forgejo is active beside another forge (%s) but sets no botPasswordSecret: in a release with more than one forge ploegd mints every Run's forge credential, and Forgejo mints only with the bot's password on Forgejo 15 or later (ADR-0192). Set executor.forgejo.botPasswordSecret" $names) -}}
-{{- end -}}
-{{- if and (has "github" $active) (not ((.Values.tracker | default dict).github | default dict).appId) -}}
-{{- fail (printf "executor.github is active beside another forge (%s) but tracker.github.appId is unset: in a release with more than one forge ploegd mints every Run's forge credential, and GitHub mints only through a GitHub App (ADR-0192). Set tracker.github.appId and tracker.github.appPrivateKeySecret" $names) -}}
+{{- if and $.Values.executor.enabled (not $.Values.executor.sharedForgeToken) -}}
+{{- fail (printf "executor.%s is active but %s, so ploegd mints no push credential and ends every writing Run stuck: %s. To let writing Runs push with the one token every worker shares, set supportProfile: unsupported and executor.sharedForgeToken: true (threat model, finding F-30)" $f.forge $f.lacks $f.needs) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
