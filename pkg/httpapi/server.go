@@ -933,7 +933,7 @@ func (s *Server) handleClaim(w http.ResponseWriter, r *http.Request) {
 	resp.Attribution = s.claimAttribution(r.Context(), req.Team, claimed.RunToken, forge, claimed.Item)
 	resp.Context = s.claimContext(r.Context(), claimed.RunToken)
 	resp.Board = s.recordBoardClaim(r.Context(), claimed.RunToken)
-	resp.Briefing = s.consumeOperatorNotes(r.Context(), claimed.Item.ID, claimed.RunToken, 0)
+	resp.Briefing = s.operatorNotesBriefing(r.Context(), claimed.Item.ID, claimed.RunToken, 0)
 	resp.FastCheck = s.fastCheckFor(claimed.Item, true)
 	s.Log.Info("lease acquired", "team", req.Team, "work_item", claimed.Item.ID, "deadline", claimed.Deadline)
 	writeJSON(w, http.StatusOK, resp)
@@ -1036,7 +1036,7 @@ func (s *Server) respondClaimedRun(w http.ResponseWriter, r *http.Request, req c
 	}
 
 	if run.Role != "ask" {
-		resp.Briefing = append(resp.Briefing, s.consumeOperatorNotes(r.Context(), run.Item.ID, run.RunToken, run.Round)...)
+		resp.Briefing = append(resp.Briefing, s.operatorNotesBriefing(r.Context(), run.Item.ID, run.RunToken, run.Round)...)
 	}
 
 	s.Log.Info("run claimed", "team", req.Team, "role", run.Role, "shift", run.ShiftID,

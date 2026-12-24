@@ -112,17 +112,17 @@ func (s *Server) handleOperatorNote(w http.ResponseWriter, r *http.Request) {
 
 func operatorNoteBriefing(n store.OperatorNote, round int) harness.Finding {
 	return harness.Finding{Role: "operator note", Round: round,
-		Findings: fmt.Sprintf("A person (%s) left this instruction for the Work Item while it ran:\n\n%s", n.Actor, n.Text)}
+		Findings: fmt.Sprintf("A person (%s) left this instruction for the Work Item on %s:\n\n%s", n.Actor, n.CreatedAt.UTC().Format("2006-01-02 15:04Z"), n.Text)}
 }
 
-func (s *Server) consumeOperatorNotes(ctx context.Context, workItemID string, runToken string, round int) []harness.Finding {
+func (s *Server) operatorNotesBriefing(ctx context.Context, workItemID string, runToken string, round int) []harness.Finding {
 	id, err := strconv.ParseInt(workItemID, 10, 64)
 	if err != nil {
 		return nil
 	}
-	notes, err := s.Store.ConsumeOperatorNotes(ctx, id, runToken)
+	notes, err := s.Store.OperatorNotesForRun(ctx, id, runToken)
 	if err != nil {
-		s.logger().Error("operator notes not consumed; the next Run gets them", "work_item", id, "err", err)
+		s.logger().Error("operator notes not read; this Run is briefed without them", "work_item", id, "err", err)
 		return nil
 	}
 	findings := make([]harness.Finding, 0, len(notes))

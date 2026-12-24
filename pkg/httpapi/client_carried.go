@@ -190,7 +190,7 @@ func (s *Server) clientClaimBody(w http.ResponseWriter, r *http.Request, claim s
 	s.recordBoardClaim(r.Context(), claim.RunToken)
 	briefing, findings, questions := s.runBriefing(r.Context(), &claim.ClaimedRun)
 	if claim.Role != "ask" {
-		briefing = append(briefing, s.consumeOperatorNotes(r.Context(), claim.Item.ID, claim.RunToken, claim.Round)...)
+		briefing = append(briefing, s.operatorNotesBriefing(r.Context(), claim.Item.ID, claim.RunToken, claim.Round)...)
 	}
 	target := *claim.Item.Target
 	spec := harness.TaskSpec{

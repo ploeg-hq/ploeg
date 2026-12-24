@@ -544,12 +544,12 @@ answers 200 with the first note and `replayed: true`, and the same
 `work_item_terminal`, an operator-owned one 409 `operator_owned`. Each note is
 audited as `operator.note.added`.
 
-The next Run of that Work Item that ploegd hands out, other than an Ask, is
-briefed with every unconsumed note as a finding with role `operator note`.
-The same transaction marks them consumed by that Run and audits
-`operator.note.consumed`, so each note reaches exactly one Run. A note is
-consumed when the claim response is built; a claim response lost in transit
-loses its notes with it.
+Every Run of that Work Item that ploegd hands out from then on, other than an
+Ask, is briefed with the note as a finding with role `operator note`, with its
+author and time: a reviewer that did not know it would ask for the opposite.
+The first Run it reaches marks it consumed (`consumed: true` in a replayed
+answer) and audits `operator.note.consumed`. A Run already working reads the
+note on its board ([ADR-0124](../adrs/0124-agents-communicate-through-a-blackboard-of-four-owned-sources-that-ploeg-reads-at-a-version-vector.md)).
 
 ### Findings, answers and questions
 
