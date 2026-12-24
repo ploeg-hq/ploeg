@@ -177,6 +177,46 @@ func TestRedForgeCIOpensAFixRound(t *testing.T) {
 	})
 }
 
+func TestRedForgeCIOnAPersonsCommitOpensNoFixRound(t *testing.T) {
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		head    string
+		byOther bool
+		repairs bool
+	}{
+		"the Run pushed it":                 {head: ciHead, repairs: true},
+		"a person pushed it during the Run": {head: ciHead, byOther: true},
+		"a person pushed it after the Run":  {head: "0123456789abcdef0123456789abcdef01234567"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			forge := newCIForge()
+			e, tracker, id := ciEngine(t, 2, forge)
+			forge.setCI(ciHead, provider.CommitCheck{Context: "ci/test", State: provider.CommitFailure})
+			runWriterRound(t, e, id, "bronze", "builder", work.OutcomePROpened, passedOn(realCommit))
+			if _, err := testPool.Exec(ctx, `UPDATE agent_runs SET delivery = jsonb_build_object('head', $2::text, 'headByOther', $3::bool, 'observed', 'opened')
+				WHERE work_item_id = $1 AND writes`, id, tc.head, tc.byOther); err != nil {
+				t.Fatal(err)
+			}
+
+			runRound(t, e, id, "reviewer", work.OutcomeNoChangeNeeded, harness.VerdictApprove)
+
+			pending, err := testStore.PendingRuns(ctx, "bronze", "builder")
+			if err != nil || (pending == 1) != tc.repairs {
+				t.Fatalf("pending builders = %d, %v; want a fix round: %v", pending, err, tc.repairs)
+			}
+			if tc.repairs {
+				return
+			}
+			if got := itemState(t, id); got != "needs_human" {
+				t.Errorf("item state = %q, want needs_human", got)
+			}
+			if msg := lastTrackerComment(t, tracker); !strings.Contains(msg, `on a commit a person pushed while the agents worked: "ci/test"`) {
+				t.Errorf("the ticket does not say whose commit failed:\n%s", msg)
+			}
+		})
+	}
+}
+
 func TestCancelledForgeCIReRunsOnceThenNeedsAPerson(t *testing.T) {
 	ctx := context.Background()
 	forge := reRunningForge{newCIForge()}

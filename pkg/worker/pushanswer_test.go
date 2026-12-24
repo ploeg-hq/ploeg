@@ -94,3 +94,46 @@ func TestALongAnswerToARefusedPushIsCut(t *testing.T) {
 		}
 	}
 }
+
+func TestAPushBySomeoneElseDuringTheRunIsNotTheAgents(t *testing.T) {
+	const agentCommits = `
+      git fetch -q origin ` + writerBranch + ` >&2 && git checkout -q -b ` + writerBranch + ` FETCH_HEAD >&2
+      printf 'func main() {}\n' >> main.go && git commit -qam 'the agent was here' >&2`
+	const agentPushes = `
+      git push -q origin ` + writerBranch + ` >&2`
+	const nothing = "someone else pushed to the open pull request while this agent worked; the agent pushed nothing"
+	for name, tc := range map[string]struct {
+		steps       string
+		personFirst bool
+		personLast  bool
+		says        string
+		byOther     bool
+	}{
+		"only a person pushes":       {personLast: true, says: nothing, byOther: true},
+		"the agent keeps its commit": {steps: agentCommits, personLast: true, says: nothing + ", and left its own work behind: 1 commit(s) not on the forge", byOther: true},
+		"a person pushes on top":     {steps: agentCommits + agentPushes, personLast: true, says: "updated the open PR", byOther: true},
+		"the agent pushes on top":    {steps: agentCommits + agentPushes, personFirst: true, says: "updated the open PR"},
+		"only the agent pushes":      {steps: agentCommits + agentPushes, says: "updated the open PR"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			forge := newWriterForge(t, true, pullsForPushedBranch)
+			person := `
+      ( cd "$(mktemp -d)" && git clone -q -b ` + writerBranch + ` ` + forge.bare + ` . && echo theirs >> README.md && git -c user.name=Dana -c user.email=dana@example.com commit -qam 'a person was here' && git push -q origin ` + writerBranch + ` ) >&2`
+			steps := editToolCall
+			if tc.personFirst {
+				steps += person
+			}
+			steps += tc.steps
+			if tc.personLast {
+				steps += person
+			}
+			report := runIsolatedWriter(t, forge, acpAgentDuringPrompt(t, steps))
+			if report.Outcome != work.OutcomePRUpdated || !strings.Contains(report.Summary, tc.says) {
+				t.Fatalf("report = %+v, want an updated pull request that says %q", report, tc.says)
+			}
+			if d := report.Delivery; d == nil || d.Observed != harness.DeliveryUpdated || d.Head != forge.branchHead() || d.HeadByOther != tc.byOther {
+				t.Errorf("delivery = %+v, want head %s by someone else: %v", d, forge.branchHead(), tc.byOther)
+			}
+		})
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 )
@@ -13,12 +14,44 @@ const (
 	maxPushRefusalRunes = 300
 )
 
-// pushAnswers keeps why a Run's newest push was refused. The agent reads it in
-// its terminal; without this, the person who finds nothing delivered does not
-// learn of it.
+// pushAnswers keeps which commits a Run pushed and why its newest push was
+// refused. The agent reads the refusal in its terminal; without this, the
+// person who finds nothing delivered does not learn of it.
 type pushAnswers struct {
 	mu      sync.Mutex
 	refusal string
+	sent    []string
+}
+
+func (p *pushAnswers) sending(push pushCommands) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, u := range push.updates {
+		p.sent = append(p.sent, strings.ToLower(u.newID))
+	}
+}
+
+// headByOther reports whether head, new since before, is no commit this Run
+// pushed. A Run whose pushes Ploeg does not see reports false.
+func (p *pushAnswers) headByOther(head string, before ...string) bool {
+	if p == nil || head == "" || slices.ContainsFunc(before, func(b string) bool { return strings.EqualFold(b, head) }) {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return !slices.Contains(p.sent, strings.ToLower(head))
+}
+
+func (p *pushAnswers) sentNothing() bool {
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.sent) == 0
 }
 
 func (p *pushAnswers) lastRefusal() string {

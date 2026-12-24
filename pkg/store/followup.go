@@ -118,30 +118,43 @@ func (s *Store) PushedByAPerson(ctx context.Context, repo, branch, head string) 
 	return pushedByAPerson(ctx, s.pool, repo, branch, head)
 }
 
-// DeliveredHeads returns the commits Runs delivered on a branch.
+// DeliveredHeads returns the commits Runs delivered on a branch, without the
+// ones someone else pushed during a Run.
 func (s *Store) DeliveredHeads(ctx context.Context, repo, branch string) ([]string, error) {
-	return deliveredHeads(ctx, s.pool, repo, branch)
+	delivered, _, err := deliveredHeads(ctx, s.pool, repo, branch)
+	return delivered, err
 }
 
-func deliveredHeads(ctx context.Context, q querier, repo, branch string) ([]string, error) {
+// deliveredHeads returns the commits Runs delivered on a branch, and whether
+// a Run recorded any commit on it, its own or not.
+func deliveredHeads(ctx context.Context, q querier, repo, branch string) (delivered []string, recorded bool, err error) {
 	rows, err := q.Query(ctx, `
-		SELECT DISTINCT lower(r.delivery->>'head')
+		SELECT DISTINCT lower(r.delivery->>'head') AS head, r.delivery->>'headByOther' IS NOT DISTINCT FROM 'true' AS by_other
 		FROM agent_runs r JOIN shifts sh ON sh.id = r.shift_id JOIN work_items i ON i.id = r.work_item_id
 		WHERE sh.branch = $1 AND i.target_owner || '/' || i.target_repo = $2
 		  AND r.writes AND r.outcome IN ('pr_opened', 'pr_updated') AND COALESCE(r.delivery->>'head', '') <> ''`,
 		branch, repo)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[string])
+	var head string
+	var byOther bool
+	_, err = pgx.ForEachRow(rows, []any{&head, &byOther}, func() error {
+		recorded = true
+		if !byOther {
+			delivered = append(delivered, head)
+		}
+		return nil
+	})
+	return delivered, recorded, err
 }
 
 func pushedByAPerson(ctx context.Context, q querier, repo, branch, head string) (bool, error) {
 	if head == "" || branch == "" {
 		return false, nil
 	}
-	delivered, err := deliveredHeads(ctx, q, repo, branch)
-	return len(delivered) > 0 && !slices.Contains(delivered, strings.ToLower(head)), err
+	delivered, recorded, err := deliveredHeads(ctx, q, repo, branch)
+	return recorded && !slices.Contains(delivered, strings.ToLower(head)), err
 }
 
 // CreateRepairFollowUp creates a queued Follow-Up Work Item that repairs the

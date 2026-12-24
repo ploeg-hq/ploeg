@@ -327,6 +327,10 @@
           "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
           "description": "the pull request's head commit before the Run, when it was already open"
         },
+        "headByOther": {
+          "type": "boolean",
+          "description": "true: Ploeg saw every push of the Run and head came from none of them, so someone else pushed during the Run; absent when the Run pushed head, when head did not move, and when Ploeg could not see the Run's pushes"
+        },
         "reason": {
           "type": "string",
           "description": "why observed is unknown"

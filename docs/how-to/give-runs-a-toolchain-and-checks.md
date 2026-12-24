@@ -51,6 +51,8 @@ Image volumes need Kubernetes 1.35 or later.
 
 A check that downloads dependencies fails in the sandbox unless the worker pods can reach a source for them. Go modules come from `proxy.golang.org`, which default-deny egress blocks. Either allow egress to an in-cluster module proxy and set `GOPROXY` in the toolchain's `env`, or use an image that already carries the module cache and set `GOMODCACHE` and `GOFLAGS=-mod=mod` with `GOPROXY=off`. Without either, keep only dependency-free checks such as `gofmt` in `verify`.
 
+A Git submodule that lives in another repository is a dependency too. The worker clones the Run's own repository without its submodules, and the forge proxy refuses every other repository, so the submodule's directory stays empty and a check that needs it fails in the sandbox. The forge's CI still checks the submodule out itself. Say in the repository's `AGENTS.md` which checks to leave to CI, or put the shared code in the toolchain image.
+
 ## 4. Verify
 
 After Flux applies the release:
@@ -76,6 +78,7 @@ After the worker's checks pass, the Shift does not settle until the forge report
   ```
 
 - **Failed because of the change.** A failing check the forge does not mark cancelled, and that does not fail on the pull request's base commit too, re-opens the writing Round like a failed verification, within the same fix-round cap and budget. The writer's briefing names each failing check and its link; Ploeg does not fetch the log. A reviewer's approval does not override it.
+- **Failed on a commit a person pushed.** No agent works on it, because making CI pass could undo what that person was working on. The Work Item goes to `needs_human` with close reason `ci_not_passed`, and the message says that whoever pushed the commit can finish it. On GitLab, someone who only rebased the pull request pushed nothing of their own, so its checks are still the agent's to fix.
 - **Allowed to fail.** A GitLab job with `allow_failure` may end red without holding the pull request back or opening a fix round, as in GitLab's own pipeline status.
 - **Cancelled, or failing on the base too.** Ploeg asks the forge to re-run CI on the head once, without a fix round. If it still does not pass, the Work Item goes to `needs_human` with close reason `ci_not_passed`. GitHub re-runs the failed and cancelled jobs of the commit's workflow runs. Ploeg's Forgejo and GitLab providers cannot re-run CI: Forgejo's API has no re-run call for Actions, and the GitLab provider does not call GitLab's pipeline retry yet. On them Ploeg comments on the pull request that CI was cancelled and waits, up to `ci.waitTimeout`, for someone to re-run the cancelled checks in the forge; the re-run's result is then judged like any other ([ADR-0189](../adrs/0189-a-forge-that-cannot-re-run-ci-waits-for-a-person-and-a-ci-parked-item-follows-its-pr.md)). A check that only fails because it also fails on the base commit is not waited for.
 - **After the hand-off.** When the head CI of an item already in `awaiting_review` stops being green, the review reconcile applies the same wait and re-run, then moves it to `needs_human`. The Shift that wrote the pull request has closed, so no fix round runs and no new Shift starts by itself.

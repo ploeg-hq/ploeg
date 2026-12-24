@@ -347,6 +347,32 @@ func recordDelivery(t *testing.T, item int64, role, outcome, head string, writes
 	}
 }
 
+func TestAFailedCheckOnWhatAPersonPushedDuringTheRunIsNotTheAgentsToRepair(t *testing.T) {
+	for name, earlier := range map[string][]string{"on the first Run": nil, "on a later Run": {"aaaa1111"}} {
+		t.Run(name, func(t *testing.T) {
+			h := followUpServer(t, enabled(2))
+			item := awaitingReviewItem(t, "792")
+			for _, head := range earlier {
+				recordDelivery(t, item, "builder", "pr_opened", head, true)
+			}
+			recordDelivery(t, item, "builder", "pr_updated", "bbbb2222", true)
+			if _, err := testPool.Exec(context.Background(), `
+				UPDATE agent_runs SET delivery = delivery || '{"headByOther": true}' WHERE work_item_id = $1 AND outcome = 'pr_updated'`, item); err != nil {
+				t.Fatal(err)
+			}
+			failed := checkFailed("agent/vik-792")
+			failed["sha"] = "bbbb2222"
+
+			if code := forgeEvent(t, h, "person-2", failed); code != http.StatusAccepted {
+				t.Fatalf("status webhook returned %d", code)
+			}
+			if got := followUps(t, item); len(got) != 0 {
+				t.Errorf("repairs = %+v, want none: a person pushed that commit", got)
+			}
+		})
+	}
+}
+
 func TestAFailedCheckIsRepairedOnlyOnACommitARunDelivered(t *testing.T) {
 	for name, tc := range map[string]struct {
 		failedOn string
