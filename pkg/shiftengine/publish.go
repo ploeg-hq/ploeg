@@ -135,6 +135,8 @@ type prThread struct {
 	forgeID string
 	repo    string
 	pr      int
+	// waitsForPerson is a Work Item no request for changes starts an agent on.
+	waitsForPerson bool
 }
 
 // pullRequestThread resolves the forge, repository and number of the Shift's
@@ -163,7 +165,8 @@ func (e *Engine) thread(ctx context.Context, si store.ShiftInfo, reports []store
 		return prThread{}, "no pull request on this shift yet"
 	}
 	fp, skip := e.forgeOf(*item.Target)
-	return prThread{forge: fp, forgeID: e.forgeID(*item.Target), repo: repo, pr: pr}, skip
+	return prThread{forge: fp, forgeID: e.forgeID(*item.Target), repo: repo, pr: pr,
+		waitsForPerson: item.State == work.StateNeedsHuman || item.State == work.StateStale}, skip
 }
 
 func (e *Engine) targetForge(ctx context.Context, si store.ShiftInfo) (fp provider.ForgeProvider, repo, skip string) {
@@ -228,27 +231,38 @@ func budgetComment(l store.ShiftLedger) string {
 		"\n\nA person is asked to take over.\n\n<sub>Posted by Ploeg.</sub>"
 }
 
-// publishBudgetExhausted posts budgetComment on the Shift's pull request, if
-// one exists. Failures are logged, never returned.
-func (e *Engine) publishBudgetExhausted(ctx context.Context, si store.ShiftInfo, l store.ShiftLedger) {
+// questionsComment is the pull request comment for a Shift that waits for a
+// person's answer. The people who can answer work on the pull request, and an
+// answer in a review there reaches the next Run.
+func questionsComment(questions []harness.BriefedQuestion) string {
+	var b strings.Builder
+	b.WriteString("### Ploeg needs an answer\n\nNo agent goes on with this pull request until a person has answered.\n\n")
+	writeQuestionList(&b, questions)
+	b.WriteString("Answer in a review here that requests changes, then assign the task to Ploeg again. Or answer in the application you follow this work in.\n\n<sub>Posted by Ploeg.</sub>")
+	return b.String()
+}
+
+// publishNotice posts body on the Shift's pull request, if one exists.
+// Failures are logged, never returned.
+func (e *Engine) publishNotice(ctx context.Context, si store.ShiftInfo, notice, body string) {
 	if len(e.Forges) == 0 {
 		return
 	}
 	reports, err := e.Store.RoundReports(ctx, si.ID)
 	if err != nil {
-		e.Log.Error("budget notice not published: reports read failed", "shift", si.ID, "err", err)
+		e.Log.Error(notice+" not published: reports read failed", "shift", si.ID, "err", err)
 		return
 	}
 	fp, repo, pr, skip := e.pullRequestThread(ctx, si, reports)
 	if skip != "" {
-		e.Log.Info("budget notice not published: "+skip, "shift", si.ID, "work_item", si.WorkItemID)
+		e.Log.Info(notice+" not published: "+skip, "shift", si.ID, "work_item", si.WorkItemID)
 		return
 	}
-	if err := fp.Comment(ctx, repo, pr, budgetComment(l)); err != nil {
-		e.Log.Error("budget notice comment failed", "shift", si.ID, "repo", repo, "pr", pr, "err", err)
+	if err := fp.Comment(ctx, repo, pr, body); err != nil {
+		e.Log.Error(notice+" comment failed", "shift", si.ID, "repo", repo, "pr", pr, "err", err)
 		return
 	}
-	e.Log.Info("budget notice published", "shift", si.ID, "repo", repo, "pr", pr)
+	e.Log.Info(notice+" published", "shift", si.ID, "repo", repo, "pr", pr)
 }
 
 const (
@@ -337,7 +351,7 @@ func (e *Engine) writeUsageReport(ctx context.Context, si store.ShiftInfo, t prT
 		Evidence: parseEvidence(reports),
 		Checks:   e.forgeChecks(ctx, si, t),
 		Links:    e.ReportLinks,
-		SentBackByReview: e.SentBackByReview != nil && e.SentBackByReview(usage.Team) &&
+		SentBackByReview: e.SentBackByReview != nil && e.SentBackByReview(usage.Team) && !t.waitsForPerson &&
 			si.Origin != work.OriginPullRequest && si.Kind != work.KindPrepareRepository,
 	})
 
@@ -523,7 +537,7 @@ func (e *Engine) takenBack(ctx context.Context, si store.ShiftInfo, reports []st
 	return len(changed.Paths) == 0
 }
 
-func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled work.State, closeReason, reason string, budget *store.ShiftLedger) {
+func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled work.State, closeReason, reason string, budget *store.ShiftLedger, questions []harness.BriefedQuestion) {
 	if len(e.Trackers) == 0 {
 		return
 	}
@@ -563,9 +577,7 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 		notice.notReady, notice.rejection = true, lastReview(reports)
 	}
 	if closeReason == reasonQuestionForPerson {
-		if notice.questions, err = e.Store.QuestionsForPerson(ctx, si.WorkItemID, si.ID, si.Round); err != nil {
-			e.Log.Error("tracker write-back: questions read failed", "shift", si.ID, "err", err)
-		}
+		notice.questions = questions
 		_, notice.answerHere = tp.(provider.ReplyReader)
 	}
 	if _, byPerson := settledByPerson(closeReason); byPerson {
@@ -753,11 +765,15 @@ func runsFooter(n trackerNotice) string {
 	return fmt.Sprintf("\n<sub>%d agent run(s) across %d round(s).</sub>", n.runs, n.rounds)
 }
 
-func writeQuestions(b *strings.Builder, n trackerNotice) {
-	b.WriteString("Ploeg needs an answer before it can go on with this item.\n\n")
-	for _, q := range n.questions {
+func writeQuestionList(b *strings.Builder, questions []harness.BriefedQuestion) {
+	for _, q := range questions {
 		fmt.Fprintf(b, "**Question %s** from %s in round %d: %s\n\n", q.ID, q.Role, q.Round, untrusted.PlainText(clipped(oneLine(q.Text), maxQuestionMessageRunes)))
 	}
+}
+
+func writeQuestions(b *strings.Builder, n trackerNotice) {
+	b.WriteString("Ploeg needs an answer before it can go on with this item.\n\n")
+	writeQuestionList(b, n.questions)
 	if n.answerHere {
 		b.WriteString("Answer in a comment on this task, then take Ploeg's account off the task and assign it again. The next run reads every comment people wrote here since this question.\n")
 		return

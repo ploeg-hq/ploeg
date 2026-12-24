@@ -534,9 +534,18 @@ func (e *Engine) close(ctx context.Context, si store.ShiftInfo, closeReason, hum
 				budget = &l
 			}
 		}
-		e.notifyTracker(ctx, si, settled, closeReason, humanReason, budget)
+		var questions []harness.BriefedQuestion
+		if closeReason == reasonQuestionForPerson {
+			if questions, err = e.Store.QuestionsForPerson(ctx, si.WorkItemID, si.ID, si.Round); err != nil {
+				e.Log.Error("question notice: questions read failed", "shift", si.ID, "err", err)
+			}
+		}
+		e.notifyTracker(ctx, si, settled, closeReason, humanReason, budget, questions)
 		if budget != nil {
-			e.publishBudgetExhausted(ctx, si, *budget)
+			e.publishNotice(ctx, si, "budget notice", budgetComment(*budget))
+		}
+		if len(questions) > 0 {
+			e.publishNotice(ctx, si, "question notice", questionsComment(questions))
 		}
 		// The Shift is over, so its totals are final enough to show. The report
 		// loads its own reports: this branch's `reports` may be nil (a floor
