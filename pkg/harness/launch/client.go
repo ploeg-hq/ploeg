@@ -149,7 +149,7 @@ func (c *Client) read() {
 
 func (c *Client) fail(err error) {
 	c.mu.Lock()
-	c.err = fmt.Errorf("%w: %v", ErrClosed, err)
+	c.err = fmt.Errorf("%w: %w: %v", harness.ErrContainerLost, ErrClosed, err)
 	procs, replies := c.procs, c.replies
 	c.procs, c.replies = map[uint32]*remoteProcess{}, map[uint32]chan reply{}
 	close(c.done)

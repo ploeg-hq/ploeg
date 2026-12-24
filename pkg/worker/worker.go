@@ -1219,12 +1219,17 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 				return resolved(refused)
 			}
 		}
-		r := resolved(harness.OutcomeReport{
+		failed := harness.OutcomeReport{
 			Outcome:     work.OutcomeStuck,
 			Summary:     adapterName + " run failed",
 			StuckReason: tail(logTail, 2000),
 			Links:       links,
-		})
+		}
+		if reason := harness.KilledReason(runErr); reason != "" {
+			failed.Summary = adapterName + " run was killed before it finished"
+			failed.StuckReason = strings.TrimSpace(reason + "\n\n" + failed.StuckReason)
+		}
+		r := resolved(failed)
 		r.FailureReason = string(work.FailureAgentError)
 		return r
 	}
@@ -1276,6 +1281,8 @@ func lateFailure(runErr, ctxErr error) (reason work.FailureReason, note string) 
 		return work.FailureInfraNode, ", then was terminated mid-run (pod shutdown)"
 	case ctxErr != nil:
 		return work.FailureLeaseLost, ", then lost its lease"
+	case harness.KilledReason(runErr) != "":
+		return work.FailureAgentError, ", then was killed before finishing, most often for lack of memory"
 	default:
 		return work.FailureAgentError, ", then exited with an error before finishing"
 	}

@@ -409,6 +409,40 @@ func TestRun_ProfileEnvironmentReachesTheAgent(t *testing.T) {
 	}
 }
 
+func TestRun_SaysWhatEndedAnAgentThatDiedDuringThePrompt(t *testing.T) {
+	for _, tc := range []struct {
+		name, death, summary string
+		memory               bool
+	}{
+		{"killed by the system", "kill -9 $$", "acp agent was killed before answering the prompt", true},
+		{"crashed", "exit 3", "acp agent exited before answering the prompt", false},
+		{"closed the protocol and stayed", "exec 1>&-; sleep 300", "acp agent exited before answering the prompt", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			script := strings.Replace(fakeAgentHangsDuringPrompt(), "sleep 300", tc.death, 1)
+			a, err := New("custom", ProfileOverrides{Argv: []string{writeScript(t, script)}}, Options{
+				PromptTimeout: 20 * time.Second, IdleTimeout: 20 * time.Second, CancelGrace: time.Second, TermGrace: time.Second,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rep, runErr := a.Run(context.Background(), testSpec(), testEnv(t))
+			if runErr == nil {
+				t.Fatal("a broken prompt must reach the worker as an error")
+			}
+			if rep.Outcome != work.OutcomeFailed || rep.FailureReason != string(work.FailureAgentError) {
+				t.Errorf("outcome = %s/%s, want failed/agent_error", rep.Outcome, rep.FailureReason)
+			}
+			if rep.Summary != tc.summary {
+				t.Errorf("summary = %q, want %q", rep.Summary, tc.summary)
+			}
+			if got := strings.Contains(rep.StuckReason, "memory"); got != tc.memory {
+				t.Errorf("reason names memory = %v, want %v: %q", got, tc.memory, rep.StuckReason)
+			}
+		})
+	}
+}
+
 func TestRun_ReportsTheAgentInfoFromInitialize(t *testing.T) {
 	run := func(script string) []harness.HarnessAgent {
 		t.Helper()

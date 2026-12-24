@@ -326,6 +326,7 @@ func (a *Adapter) Run(ctx context.Context, spec harness.TaskSpec, env harness.Ru
 		res.err = stop.err
 		if stop.err != nil {
 			res.phase = phasePrompt // died mid-flight, not a clean stop reason
+			res.exitErr = ownExit(proc)
 		}
 	case stopIdle:
 		res.watchdog = &watchdogFire{kind: watchdogIdle, limit: a.opts.IdleTimeout, events: state.eventCount()}
@@ -618,11 +619,26 @@ func decodeSessionUpdate(line []byte, s *sessionState) (UpdateKind, bool) {
 
 // --- small helpers ---------------------------------------------------------
 
+// ownExit is the error the agent's process ended with, or nil when it is still
+// alive after it closed the protocol: Ploeg then ends it itself, and that says
+// nothing about the agent.
+func ownExit(p *process) error {
+	select {
+	case <-waitDone(p):
+		_, err := p.Wait()
+		return err
+	case <-time.After(ownExitGrace):
+		return nil
+	}
+}
+
 func waitDone(p *process) <-chan struct{} {
 	ch := make(chan struct{})
 	go func() { _, _ = p.Wait(); close(ch) }()
 	return ch
 }
+
+const ownExitGrace = time.Second
 
 func nonNil(w io.Writer) io.Writer {
 	if w == nil {
