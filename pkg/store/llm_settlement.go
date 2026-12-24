@@ -26,7 +26,14 @@ type UnsettledLLMAccount struct {
 	ShiftID *int64
 }
 
-// UnsettledLLMAccounts pages finished Runs whose account is reserved, or
+// settleableRun matches a Run whose account can be settled for good. That is a
+// finished Run, or the Run of an operator execution that stopped with its key
+// blocked: the Run stays open until a person cancels or delivers the session,
+// but a blocked key never pays again, so its hold must not wait for that.
+const settleableRun = `(r.state='finished' OR (a.state IN ('blocked','reconciled') AND EXISTS(SELECT 1 FROM operator_executions e
+			WHERE e.run_id=r.id AND e.state IN ('interrupted','paused','pause_requested','cancel_requested'))))`
+
+// UnsettledLLMAccounts pages settleable Runs whose account is reserved, or
 // blocked and unchanged for at least quietFor. MintBegan is true when any
 // durable record shows that an external mint may have started.
 func (s *Store) UnsettledLLMAccounts(ctx context.Context, after int64, quietFor time.Duration, limit int) ([]UnsettledLLMAccount, error) {
@@ -53,11 +60,11 @@ const unsettledLLMAccountsQuery = `SELECT r.id,a.run_token,a.gateway_key_id,a.al
 		a.gateway_key_id<>'' OR COALESCE(a.observed_spend,0)>0 OR EXISTS(SELECT 1 FROM audit_log l
 			WHERE l.work_item_id IS NOT DISTINCT FROM r.work_item_id AND l.action IN ('llm.minting','llm.issued','llm.unknown') AND l.detail->>'alias'=a.alias)
 		FROM run_llm_accounts a JOIN agent_runs r USING(run_token)
-		WHERE r.state='finished' AND r.id>$1
+		WHERE ` + settleableRun + ` AND r.id>$1
 		AND (a.state='reserved' OR (a.state='blocked' AND a.updated_at<=now()-make_interval(secs=>$2)))
 		ORDER BY r.id LIMIT $3`
 
-// CorrectableLLMAccounts pages finished Runs whose account is reconciled and
+// CorrectableLLMAccounts pages settleable Runs whose account is reconciled and
 // still inside its correction window, so the controller can read the
 // gateway's spend logs again and record any late charge. QuietSince is the
 // first settlement time and MintBegan is always true: only a settlement read
@@ -68,7 +75,7 @@ func (s *Store) CorrectableLLMAccounts(ctx context.Context, after int64, limit i
 	}
 	rows, err := s.pool.Query(ctx, `SELECT r.id,a.run_token,a.gateway_key_id,a.alias,a.state,a.settled_at,r.shift_id,COALESCE(a.observed_spend,0)::float8
 		FROM run_llm_accounts a JOIN agent_runs r USING(run_token)
-		WHERE r.state='finished' AND r.id>$1 AND a.state='reconciled' AND a.corrections_until>now()
+		WHERE `+settleableRun+` AND r.id>$1 AND a.state='reconciled' AND a.corrections_until>now()
 		ORDER BY r.id LIMIT $2`, after, limit)
 	if err != nil {
 		return nil, err

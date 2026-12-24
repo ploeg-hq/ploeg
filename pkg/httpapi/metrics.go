@@ -221,7 +221,7 @@ func renderMetrics(m store.OperationalMetrics, webhooks map[string]*WebhookCover
 		b.sample("ploeg_work_item_oldest_queued_seconds", m.OldestQueuedSeconds[team], labels(team)...)
 	}
 
-	b.family("ploeg_leases_expired", "gauge", "Leases whose expiry has passed and that the sweep has not yet released.")
+	b.family("ploeg_leases_expired", "gauge", "Leases whose expiry has passed and that the sweep has not yet released; the Lease of a stopped operator execution is not one.")
 	b.sample("ploeg_leases_expired", float64(m.ExpiredLeases))
 	b.family("ploeg_lease_overdue_seconds_max", "gauge", "How long the most overdue Lease has been past its expiry; 0 when none is.")
 	b.sample("ploeg_lease_overdue_seconds_max", m.LeaseOverdueSeconds)
@@ -235,7 +235,7 @@ func renderMetrics(m store.OperationalMetrics, webhooks map[string]*WebhookCover
 		b.sample("ploeg_llm_key_ttl_overrun_seconds_max", m.KeyTTLOverrunSeconds[state], "state", state)
 	}
 
-	b.family("ploeg_llm_accounts_unsettled", "gauge", "Inference accounts of finished Runs still holding Shift budget, by account state (reserved, or blocked and awaiting settlement).")
+	b.family("ploeg_llm_accounts_unsettled", "gauge", "Inference accounts still holding Shift budget and awaiting settlement, by account state (reserved, or blocked).")
 	for _, state := range sortedKeys(m.UnsettledLLMAccounts) {
 		b.sample("ploeg_llm_accounts_unsettled", float64(m.UnsettledLLMAccounts[state]), "state", state)
 	}

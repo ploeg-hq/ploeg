@@ -333,7 +333,7 @@ type LLMSettlement struct {
 	CorrectionWindow time.Duration
 }
 
-// SettleLLMAccount settles a finished Run's account at st.Spend, as
+// SettleLLMAccount settles a settleable Run's account at st.Spend, as
 // ReconcileLLMAccountWithUsage describes. The first settlement is kept in
 // settled_at and settled_spend. A later settlement of a reconciled account
 // that raises its spend charges only the difference to the Shift, records it
@@ -391,7 +391,7 @@ func (s *Store) SettleLLMAccount(ctx context.Context, token string, st LLMSettle
 	var runID int64
 	var team string
 	if err := tx.QueryRow(ctx, `SELECT a.state,a.reconciled_spend,a.observed_spend,a.cost_known,r.work_item_id,r.shift_id,r.id,r.team
-		FROM run_llm_accounts a JOIN agent_runs r USING(run_token) WHERE a.run_token=$1 AND r.state='finished'
+		FROM run_llm_accounts a JOIN agent_runs r USING(run_token) WHERE a.run_token=$1 AND `+settleableRun+`
 		FOR UPDATE OF a,r`, token).Scan(&state, &previous, &observed, &known, &id, &shiftID, &runID, &team); err != nil {
 		return false, err
 	}
