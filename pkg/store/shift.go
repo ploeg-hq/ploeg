@@ -24,6 +24,11 @@ import (
 // attempt is burned (backlog #44, #60).
 var ErrBudgetExhausted = errors.New("shift budget exhausted")
 
+// ErrBranchHeld means a Run of another Work Item holds the Lease on the
+// branch this writing Run would push to. A repair Follow-Up works on its
+// source's branch, so one Lease per Work Item does not keep the two apart.
+var ErrBranchHeld = errors.New("another Run is writing the branch")
+
 // minViableAuthorization is the floor below which spawning is pointless — a
 // Run against a few cents dies having achieved nothing while still costing an
 // attempt and a pod. ADR-0012 calls this the floor, not just a ceiling.
@@ -399,15 +404,18 @@ func (s *Store) ClaimRoleWithin(ctx context.Context, team, role string, ttl time
 // A Shift whose pool cannot fund its Run is passed over for the next one:
 // its pool may only be held until earlier Runs settle (ADR-0048), and a
 // funded Shift behind it must not wait for that. ErrBudgetExhausted means no
-// pending Run could be funded.
+// pending Run could be funded. A writing Run whose branch another Run is
+// writing is passed over too, until that Run ends.
 func (s *Store) ClaimRoleFor(ctx context.Context, team, role, harness string, ttl time.Duration, cap float64, maxRunning int) (*ClaimedRun, error) {
-	unfundedShifts := []int64{}
+	passedOver, unfunded := []int64{}, false
 	for {
-		claimed, shiftID, err := s.claimFirstRunOutside(ctx, unfundedShifts, team, role, harness, ttl, cap, maxRunning)
+		claimed, shiftID, err := s.claimFirstRunOutside(ctx, passedOver, team, role, harness, ttl, cap, maxRunning)
 		switch {
 		case errors.Is(err, ErrBudgetExhausted):
-			unfundedShifts = append(unfundedShifts, shiftID)
-		case errors.Is(err, ErrNoWork) && len(unfundedShifts) > 0:
+			passedOver, unfunded = append(passedOver, shiftID), true
+		case errors.Is(err, ErrBranchHeld):
+			passedOver = append(passedOver, shiftID)
+		case errors.Is(err, ErrNoWork) && unfunded:
 			return nil, ErrBudgetExhausted
 		default:
 			return claimed, err
@@ -504,6 +512,11 @@ func startPendingRun(ctx context.Context, tx pgx.Tx, p pendingRun, ttl time.Dura
 		}
 		return nil, err
 	}
+	if writes {
+		if err := refuseHeldBranch(ctx, tx, workItemID, branch); err != nil {
+			return nil, err
+		}
+	}
 	var reserved float64
 	if err := tx.QueryRow(ctx,
 		`SELECT COALESCE(SUM(reserved), 0) FROM run_budget_holds WHERE shift_id = $1`,
@@ -588,6 +601,36 @@ func startPendingRun(ctx context.Context, tx pgx.Tx, p pendingRun, ttl time.Dura
 		Role: role, Round: round, Writes: writes, Branch: branch, Authorized: authorized,
 		PreAuthor: preAuthor, Model: model,
 	}, nil
+}
+
+// refuseHeldBranch returns ErrBranchHeld while a Run of another Work Item with
+// the same Work Target holds the Lease on branch. The advisory lock serialises
+// claims on one branch, so two of them cannot both find it free.
+func refuseHeldBranch(ctx context.Context, tx pgx.Tx, workItemID int64, branch string) error {
+	if branch == "" {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `
+		SELECT pg_advisory_xact_lock(hashtextextended(
+			'ploeg.branch:' || target_forge || ':' || target_owner || '/' || target_repo || ':' || $2, 0))
+		FROM work_items WHERE id = $1`, workItemID, branch); err != nil {
+		return err
+	}
+	var held bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM leases l
+			JOIN shifts sh ON sh.id = l.shift_id AND sh.branch = $2
+			JOIN work_items other ON other.id = l.work_item_id AND other.id <> $1
+			JOIN work_items mine ON mine.id = $1 AND mine.target_owner <> ''
+				AND (mine.target_forge, mine.target_owner, mine.target_repo) = (other.target_forge, other.target_owner, other.target_repo))`,
+		workItemID, branch).Scan(&held); err != nil {
+		return err
+	}
+	if held {
+		return ErrBranchHeld
+	}
+	return nil
 }
 
 // ErrLeaseLost reports that a Run no longer holds a live Lease: it was

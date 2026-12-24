@@ -517,7 +517,7 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 		e.Log.Error("tracker write-back skipped: work item read failed", "shift", si.ID, "err", err)
 		return
 	}
-	if item.Origin == work.OriginFollowUp && settled == work.StateNeedsHuman {
+	if item.RepairsPullRequest() && settled == work.StateNeedsHuman {
 		e.notifySourceOfFollowUp(ctx, si, item, reason)
 		return
 	}

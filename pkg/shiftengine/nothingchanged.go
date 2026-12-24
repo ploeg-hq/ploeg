@@ -5,13 +5,20 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/ploeg-hq/ploeg/pkg/forgefacts"
 	"github.com/ploeg-hq/ploeg/pkg/plan"
+	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/untrusted"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
-const reasonNothingChanged = "nothing_changed"
+const (
+	reasonNothingChanged = "nothing_changed"
+	// reasonNothingLeftToRepair closes a Follow-Up that found its pull request
+	// already repaired, by a person or by the source's own next Shift.
+	reasonNothingLeftToRepair = "nothing_left_to_repair"
+)
 
 // nothingToReview returns the writing Run after which the rest of the plan
 // has nothing to read: the Round that just ended changed nothing, only
@@ -48,6 +55,49 @@ func (e *Engine) nothingToReview(ctx context.Context, si store.ShiftInfo, tp pla
 	}
 	settled, err := e.Store.PullRequestsSettled(ctx, si.WorkItemID)
 	return writer, settled, err
+}
+
+func (e *Engine) closeUnchanged(ctx context.Context, si store.ShiftInfo, writer store.RunReport, reports []store.RunReport) error {
+	item, err := e.Store.WorkItem(ctx, si.WorkItemID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case !item.RepairsPullRequest():
+		return e.close(ctx, si, reasonNothingChanged, nothingChangedMessage(writer), false, reports)
+	case e.nothingLeftToRepair(ctx, si, item):
+		return e.close(ctx, si, reasonNothingLeftToRepair, "", false, reports)
+	default:
+		return e.close(ctx, si, reasonNothingChanged, repairedNothingMessage(writer), false, reports)
+	}
+}
+
+// nothingLeftToRepair reports whether the pull request a Follow-Up came for
+// merges into its base branch and has no failed or running checks. Anything
+// the forge does not say for certain leaves the Follow-Up to a person.
+func (e *Engine) nothingLeftToRepair(ctx context.Context, si store.ShiftInfo, followUp work.WorkItem) bool {
+	if followUp.Target == nil {
+		return false
+	}
+	fp, skip := e.forgeOf(*followUp.Target)
+	if skip != "" {
+		return false
+	}
+	repo := followUp.Target.Owner + "/" + followUp.Target.Repo
+	read, reportsMergeability, err := provider.ReadPullRequest(ctx, fp, repo, followUp.SourcePR)
+	if err != nil {
+		e.Log.Warn("follow-up without a change: pull request read failed", "shift", si.ID, "repo", repo, "pr", followUp.SourcePR, "err", err)
+		return false
+	}
+	if reportsMergeability && (read.Mergeable == nil || !*read.Mergeable) {
+		return false
+	}
+	ci, err := forgefacts.CI(ctx, fp, repo, read.Facts.HeadSHA)
+	if err != nil {
+		e.Log.Warn("follow-up without a change: commit status read failed", "shift", si.ID, "repo", repo, "pr", followUp.SourcePR, "err", err)
+		return false
+	}
+	return ci == nil || ci.State == provider.CommitSuccess
 }
 
 func writesIn(rounds []plan.Round) bool {
@@ -89,5 +139,10 @@ func answerMessage(answer store.RunReport) string {
 func nothingChangedMessage(writer store.RunReport) string {
 	return fmt.Sprintf("%s changed nothing in round %d, so there is no pull request to review. It reported: “%s”. "+
 		"Close the task if that is right; otherwise say what is missing and assign it again",
+		writer.Role, writer.Round, clipped(oneLine(writer.Summary), maxStuckReasonRunes))
+}
+
+func repairedNothingMessage(writer store.RunReport) string {
+	return fmt.Sprintf("%s changed nothing in round %d and reported: “%s”",
 		writer.Role, writer.Round, clipped(oneLine(writer.Summary), maxStuckReasonRunes))
 }

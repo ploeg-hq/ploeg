@@ -170,6 +170,8 @@ func (s *Server) claimClientRun(w http.ResponseWriter, r *http.Request, p Operat
 		operatorError(w, 403, "not_your_run", "Only the person this Run acts for can claim it.")
 	case errors.Is(err, store.ErrNoWork):
 		operatorError(w, 409, "team_at_capacity", "The Team already runs as many Runs as its maxRunning allows.")
+	case errors.Is(err, store.ErrBranchHeld):
+		operatorError(w, 409, "branch_held", "Another Run is writing the pull request's branch. Claim this Run when that one has finished.")
 	case errors.Is(err, store.ErrBudgetExhausted):
 		operatorError(w, 409, "budget_exhausted", "The Shift's pool cannot fund another Run.")
 	case errors.Is(err, store.ErrTeamSpendCapReached):

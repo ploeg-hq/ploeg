@@ -3,6 +3,7 @@ package worker
 import (
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -46,5 +47,25 @@ func TestHarnessKeepsTheRoutingPrefixTheKeyScopeDrops(t *testing.T) {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("harness environment lacks %s:\n%s", want, joined)
 		}
+	}
+}
+
+func TestGitNeverWaitsForAKeyPressInAnAgentsTerminal(t *testing.T) {
+	path, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	home := t.TempDir()
+	env := harnessEnvironment([]string{"PATH=" + filepath.Dir(path) + ":/usr/bin:/bin", "TERM=xterm"}, home, home, true, "forge", "http://gateway/v1", "model")
+	for variable, want := range map[string]string{"GIT_PAGER": "cat", "GIT_EDITOR": "true"} {
+		cmd := exec.Command(path, "var", variable)
+		cmd.Env, cmd.Dir = env, home
+		out, err := cmd.Output()
+		if got := strings.TrimSpace(string(out)); err != nil || got != want {
+			t.Errorf("git uses %q as its %s, want %q (%v)", got, variable, want, err)
+		}
+	}
+	if !slices.Contains(env, "GIT_TERMINAL_PROMPT=0") {
+		t.Error("git asks for a user name when a repository needs a credential the Run does not have")
 	}
 }
