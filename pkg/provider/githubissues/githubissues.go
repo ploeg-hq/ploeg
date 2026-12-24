@@ -164,6 +164,7 @@ type issue struct {
 	UpdatedAt   string          `json:"updated_at"`
 	CreatedAt   string          `json:"created_at"`
 	Labels      []label         `json:"labels"`
+	Assignees   []login         `json:"assignees"`
 	PullRequest json.RawMessage `json:"pull_request"`
 }
 

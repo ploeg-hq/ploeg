@@ -486,50 +486,55 @@ func (s *Server) applyTrackerEvents(w http.ResponseWriter, r *http.Request, name
 		if ev.Kind != provider.TrackerAssigned {
 			continue
 		}
-		item, labelsRead := s.mirror(r.Context(), tp, ev)
-		s.pinTeam(&item)
-		refusal := s.pausedRoute(item)
-		if refusal == nil {
-			refusal = s.resolveTarget(r.Context(), &item, labelsRead, ev)
-		}
-		if refusal != nil {
-			if err := s.refuseRoute(r.Context(), tp, item, refusal); err != nil {
-				s.Log.Error("route refusal audit failed", "provider", name, "external_id", ev.ExternalID, "err", err)
-				http.Error(w, "ingest failed", http.StatusInternalServerError)
-				return false
-			}
-			continue
-		}
-		s.answerFromTracker(r.Context(), name, tp, ev)
-		id, state, err := s.Store.IngestAssigned(r.Context(), item)
-		if err != nil {
+		if err := s.applyAssignment(r.Context(), name, tp, ev); err != nil {
 			s.Log.Error("ingest failed", "provider", name, "external_id", ev.ExternalID, "err", err)
 			http.Error(w, "ingest failed", http.StatusInternalServerError)
 			return false
 		}
-		s.observeEpics(r.Context(), name, tp, ev.ExternalID)
-		if ev.Actor != "" {
-			if err := s.Store.RecordHandedBy(r.Context(), id, ev.Actor, s.TrackerPeople[name][strings.ToLower(ev.Actor)]); err != nil {
-				s.Log.Error("recording who handed the work item failed", "provider", name, "external_id", ev.ExternalID, "err", err)
-			}
-		}
-		// Log the actual post-upsert state: a re-assignment of a live
-		// (queued/active) item refreshes the mirror without re-queuing (VIK-588).
-		if state == work.StateQueued {
-			s.Log.Info("work item queued", "id", id, "team", item.Team, "external_id", ev.ExternalID)
-			// The Shift fast path. Crash between the commit above and this call
-			// leaves a queued item with no Shift — the sweeper's repair case.
-			if s.Engine != nil {
-				if err := s.Engine.EnsureShift(r.Context(), id, item); err != nil {
-					s.Log.Error("shift open failed; sweeper will repair", "id", id, "err", err)
-				}
-			}
-		} else {
-			s.Log.Info("work item refreshed, not queued", "id", id, "state", string(state), "team", item.Team, "external_id", ev.ExternalID)
-		}
-		s.observeGate(r.Context(), name, tp, ev)
 	}
 	return true
+}
+
+func (s *Server) applyAssignment(ctx context.Context, name string, tp provider.TrackerProvider, ev provider.TrackerEvent) error {
+	item, labelsRead := s.mirror(ctx, tp, ev)
+	s.pinTeam(&item)
+	refusal := s.pausedRoute(item)
+	if refusal == nil {
+		refusal = s.resolveTarget(ctx, &item, labelsRead, ev)
+	}
+	if refusal != nil {
+		if err := s.refuseRoute(ctx, tp, item, refusal); err != nil {
+			return fmt.Errorf("route refusal audit: %w", err)
+		}
+		return nil
+	}
+	s.answerFromTracker(ctx, name, tp, ev)
+	id, state, err := s.Store.IngestAssigned(ctx, item)
+	if err != nil {
+		return err
+	}
+	s.observeEpics(ctx, name, tp, ev.ExternalID)
+	if ev.Actor != "" {
+		if err := s.Store.RecordHandedBy(ctx, id, ev.Actor, s.TrackerPeople[name][strings.ToLower(ev.Actor)]); err != nil {
+			s.Log.Error("recording who handed the work item failed", "provider", name, "external_id", ev.ExternalID, "err", err)
+		}
+	}
+	// Log the actual post-upsert state: a re-assignment of a live
+	// (queued/active) item refreshes the mirror without re-queuing (VIK-588).
+	if state == work.StateQueued {
+		s.Log.Info("work item queued", "id", id, "team", item.Team, "external_id", ev.ExternalID)
+		// The Shift fast path. Crash between the commit above and this call
+		// leaves a queued item with no Shift — the sweeper's repair case.
+		if s.Engine != nil {
+			if err := s.Engine.EnsureShift(ctx, id, item); err != nil {
+				s.Log.Error("shift open failed; sweeper will repair", "id", id, "err", err)
+			}
+		}
+	} else {
+		s.Log.Info("work item refreshed, not queued", "id", id, "state", string(state), "team", item.Team, "external_id", ev.ExternalID)
+	}
+	s.observeGate(ctx, name, tp, ev)
+	return nil
 }
 
 func (s *Server) handleForgeWebhook(w http.ResponseWriter, r *http.Request) {

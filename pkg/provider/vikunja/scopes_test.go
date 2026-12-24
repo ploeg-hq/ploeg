@@ -40,6 +40,35 @@ func projectsAPI(t *testing.T, projects []map[string]any, tasks []map[string]any
 	return &Provider{BaseURL: srv.URL + "/api/v1", Token: "tk_scopes"}, &filters
 }
 
+func TestListAssignedReadsEveryPageAndKeepsOpenTasksOfTeams(t *testing.T) {
+	assigned := func(id int, username string) map[string]any {
+		return map[string]any{"id": id, "title": fmt.Sprintf("Task %d", id), "project_id": 7, "assignees": []map[string]any{{"username": username}}}
+	}
+	tasks := []map[string]any{assigned(1, "Builder"), assigned(2, "a-person"), {"id": 3, "title": "Nobody", "project_id": 7}}
+	done := assigned(4, "builder")
+	done["done"] = true
+	tasks = append(tasks, done)
+	for id := 100; id < 100+openItemsPerPage; id++ {
+		tasks = append(tasks, assigned(id, "a-person"))
+	}
+	tasks = append(tasks, assigned(500, "builder"))
+	p, _ := projectsAPI(t, nil, tasks)
+	p.TeamMap = map[string]string{"builder": "silver"}
+	events, err := p.ListAssigned(context.Background(), "7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[0].ExternalID != "1" || events[1].ExternalID != "500" {
+		t.Fatalf("events = %+v, want tasks 1 and 500", events)
+	}
+	if ev := events[0]; ev.Kind != provider.TrackerAssigned || ev.Team != "silver" || ev.Scope.ID != "7" || ev.Item.Title != "Task 1" || ev.Item.ExternalScope != "7" {
+		t.Fatalf("event = %+v", ev)
+	}
+	if _, err := (&Provider{}).ListAssigned(context.Background(), "7"); !errors.Is(err, provider.ErrNoCredentials) {
+		t.Fatalf("an unconfigured provider: %v", err)
+	}
+}
+
 func TestListScopesNestsProjectsUnderTheirParent(t *testing.T) {
 	projects := []map[string]any{
 		{"id": 1, "title": "Agency", "parent_project_id": 0},

@@ -1,0 +1,196 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/ploeg-hq/ploeg/pkg/provider"
+	"github.com/ploeg-hq/ploeg/pkg/provider/vikunja"
+	"github.com/ploeg-hq/ploeg/pkg/target"
+	"github.com/ploeg-hq/ploeg/pkg/trackerbinding"
+	"github.com/ploeg-hq/ploeg/pkg/work"
+)
+
+type assignedBoard struct {
+	mu       sync.Mutex
+	down     bool
+	tasks    map[int]map[string]any
+	comments int
+}
+
+func (b *assignedBoard) assign(id int, username string, labels ...string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	titles := []map[string]any{}
+	for _, l := range labels {
+		titles = append(titles, map[string]any{"title": l})
+	}
+	b.tasks[id] = map[string]any{"id": id, "title": fmt.Sprintf("Task %d", id), "project_id": 7, "labels": titles,
+		"assignees": []map[string]any{{"username": username}}}
+}
+
+func (b *assignedBoard) retitle(id int, title string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.tasks[id]["title"] = title
+}
+
+func (b *assignedBoard) setDown(down bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.down = down
+}
+
+func (b *assignedBoard) commented() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.comments
+}
+
+func (b *assignedBoard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var id int
+	switch _, err := fmt.Sscanf(r.URL.Path, "/tasks/%d", &id); {
+	case b.down:
+		http.Error(w, "down", http.StatusInternalServerError)
+	case strings.HasSuffix(r.URL.Path, "/comments"):
+		b.comments++
+		_, _ = w.Write([]byte("{}"))
+	case r.URL.Path == "/projects/7/tasks" && r.URL.Query().Get("page") == "1":
+		all := []map[string]any{}
+		for _, t := range b.tasks {
+			all = append(all, t)
+		}
+		_ = json.NewEncoder(w).Encode(all)
+	case r.URL.Path == "/projects/7/tasks":
+		_, _ = w.Write([]byte("[]"))
+	case err == nil && b.tasks[id] != nil:
+		_ = json.NewEncoder(w).Encode(b.tasks[id])
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func catchUpServer(t *testing.T) (*Server, *assignedBoard, *bytes.Buffer) {
+	t.Helper()
+	resetBindings(t)
+	ctx := context.Background()
+	if _, err := testPool.Exec(ctx, `DELETE FROM tracker_assignment_reads`); err != nil {
+		t.Fatal(err)
+	}
+	board := &assignedBoard{tasks: map[int]map[string]any{}}
+	srv := httptest.NewServer(board)
+	t.Cleanup(srv.Close)
+	table := target.Table{
+		Rules:   []target.Rule{{Scope: "7", Default: "app", Allow: []string{"app"}, Tracker: "vikunja"}},
+		Targets: map[string]work.Target{"app": {Owner: "acme", Repo: "app"}},
+	}
+	resolver, err := target.New(table, "forgejo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := &bytes.Buffer{}
+	log := slog.New(slog.NewTextHandler(logs, nil))
+	reg := &trackerbinding.Registry{Store: testStore, Static: table, DefaultForge: "forgejo", Live: target.NewLive(resolver), Log: log}
+	vik := &vikunja.Provider{BaseURL: srv.URL, Token: "tk", HC: srv.Client(), TeamMap: map[string]string{"builder": "silver"}}
+	return &Server{Store: testStore, Log: log, Targets: reg.Live, TrackerBindings: &TrackerBindings{Registry: reg},
+		Trackers: map[string]provider.TrackerProvider{"vikunja": vik}}, board, logs
+}
+
+func heldItem(t *testing.T, externalID string) (string, string) {
+	t.Helper()
+	_, item, err := testStore.TrackerWorkItemID(context.Background(), "vikunja", externalID)
+	if err != nil {
+		return "", ""
+	}
+	return item.Team, string(item.State)
+}
+
+func TestAnAssignmentWhoseWebhookWasLostIsHandedOverOnTheNextRead(t *testing.T) {
+	s, board, logs := catchUpServer(t)
+	ctx := context.Background()
+	board.assign(9001, "builder")
+	s.CatchUpAssignments(ctx)
+	if team, _ := heldItem(t, "9001"); team != "" {
+		t.Fatal("an assignment older than Ploeg's first read of the board started work")
+	}
+	if !strings.Contains(logs.String(), "before Ploeg first read this board") || !strings.Contains(logs.String(), "9001") {
+		t.Fatalf("the first read does not name the older assignment: %s", logs)
+	}
+	board.assign(9002, "builder")
+	board.assign(9003, "a-person")
+	s.CatchUpAssignments(ctx)
+	if team, state := heldItem(t, "9002"); team != "silver" || state != "queued" {
+		t.Fatalf("lost assignment = %q/%q, want queued for silver", team, state)
+	}
+	for _, id := range []string{"9001", "9003"} {
+		if team, _ := heldItem(t, id); team != "" {
+			t.Errorf("task %s became work", id)
+		}
+	}
+	if !strings.Contains(logs.String(), "never reached Ploeg by webhook") {
+		t.Fatalf("nothing tells the administrator the webhook is missing: %s", logs)
+	}
+}
+
+func TestAnAssignmentRoutingRefusesIsAnsweredOnce(t *testing.T) {
+	s, board, _ := catchUpServer(t)
+	ctx := context.Background()
+	s.CatchUpAssignments(ctx)
+	board.assign(9004, "builder", "repo/unknown")
+	s.CatchUpAssignments(ctx)
+	s.CatchUpAssignments(ctx)
+	if team, _ := heldItem(t, "9004"); team != "" || board.commented() != 1 {
+		t.Fatalf("team %q, %d comments; want a refusal explained once", team, board.commented())
+	}
+
+	board.assign(9005, "builder", "repo/unknown")
+	refused := work.WorkItem{Provider: "vikunja", ExternalID: "9005", Team: "silver"}
+	if err := testStore.RefuseRoute(ctx, refused, target.RefusalLabelUnregistered, "refused by its webhook", nil, false); err != nil {
+		t.Fatal(err)
+	}
+	s.CatchUpAssignments(ctx)
+	if board.commented() != 1 {
+		t.Fatal("an assignment its webhook already had refused was refused again")
+	}
+}
+
+func TestAFailedReadForgetsNothing(t *testing.T) {
+	s, board, _ := catchUpServer(t)
+	ctx := context.Background()
+	s.CatchUpAssignments(ctx)
+	board.assign(9006, "builder")
+	board.setDown(true)
+	s.CatchUpAssignments(ctx)
+	board.setDown(false)
+	s.CatchUpAssignments(ctx)
+	if team, _ := heldItem(t, "9006"); team != "silver" {
+		t.Fatal("an assignment made while the tracker did not answer was never handed over")
+	}
+}
+
+func TestAHandOverThatFailsIsTriedAgainOnTheNextRead(t *testing.T) {
+	s, board, _ := catchUpServer(t)
+	ctx := context.Background()
+	s.CatchUpAssignments(ctx)
+	board.assign(9007, "builder")
+	board.retitle(9007, "a title PostgreSQL refuses\x00")
+	s.CatchUpAssignments(ctx)
+	if team, _ := heldItem(t, "9007"); team != "" {
+		t.Fatal("the fixture's title was stored; this test needs a hand-over that fails")
+	}
+	board.retitle(9007, "Task 9007")
+	s.CatchUpAssignments(ctx)
+	if team, _ := heldItem(t, "9007"); team != "silver" {
+		t.Fatal("a hand-over that failed once was never tried again")
+	}
+}

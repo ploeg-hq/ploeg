@@ -456,6 +456,11 @@ type task struct {
 	Tags []struct {
 		Name string `json:"name"`
 	} `json:"tags"`
+	Assignees []struct {
+		ID       flexID `json:"id"`
+		Username string `json:"username"`
+		Email    string `json:"email"`
+	} `json:"assignees"`
 }
 
 func (t task) closed() bool {
