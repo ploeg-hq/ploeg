@@ -358,6 +358,9 @@ func TestWriterWhoseForgeReadFailedAfterTheRunIsNotDone(t *testing.T) {
 			forge := newWriterForge(t, false, pullsFailAfterFirstRead)
 			report := runWriterAgainst(t, forge, acpAgentDuringPrompt(t, shellToolCall+tc.steps))
 			wantStuck(t, report, "a failed forge read cannot say no change was needed", "could not read the forge", "HTTP 500")
+			if report.FailureReason != string(work.FailureInfraNode) {
+				t.Fatalf("failure reason = %q, want %q: the forge failed, the agent asked nobody anything", report.FailureReason, work.FailureInfraNode)
+			}
 		})
 	}
 }

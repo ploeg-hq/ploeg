@@ -139,6 +139,7 @@ func guardUnpublishedWork(ctx context.Context, report harness.OutcomeReport, c d
 		return report
 	}
 	unknown := func(err error) harness.OutcomeReport {
+		report.FailureReason = string(work.FailureInfraNode)
 		return stuck("Ploeg could not confirm what the writer delivered",
 			"Ploeg could not read the forge, so whether this Run pushed or opened a pull request is unknown: "+err.Error())
 	}
