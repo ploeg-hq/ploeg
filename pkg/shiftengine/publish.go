@@ -516,9 +516,8 @@ func (e *Engine) deliveredPullRequest(item work.WorkItem, reports []store.RunRep
 // request this Shift opened is not asked: a forge lists its files some time
 // after it opens, so an empty list proves nothing then.
 func (e *Engine) takenBack(ctx context.Context, si store.ShiftInfo, reports []store.RunReport) bool {
-	fp, repo, pr, skip := e.pullRequestThread(ctx, si, reports)
-	reader, can := fp.(provider.ChangedPathsReader)
-	if skip != "" || !can {
+	_, repo, pr, skip := e.pullRequestThread(ctx, si, reports)
+	if skip != "" {
 		return false
 	}
 	earlier, err := e.Store.LastDelivery(ctx, si.WorkItemID, si.ID)
@@ -527,6 +526,17 @@ func (e *Engine) takenBack(ctx context.Context, si store.ShiftInfo, reports []st
 		return false
 	}
 	if _, before := pullRequest(earlier, repo); before != pr {
+		return false
+	}
+	return e.changesNothing(ctx, si, reports)
+}
+
+// changesNothing reports whether the forge lists no changed file on the
+// Shift's pull request. A forge that does not say, or says nothing, is no.
+func (e *Engine) changesNothing(ctx context.Context, si store.ShiftInfo, reports []store.RunReport) bool {
+	fp, repo, pr, skip := e.pullRequestThread(ctx, si, reports)
+	reader, can := fp.(provider.ChangedPathsReader)
+	if skip != "" || !can {
 		return false
 	}
 	changed, err := reader.ChangedPaths(ctx, repo, pr)
@@ -548,6 +558,10 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	}
 	if item.RepairsPullRequest() && settled == work.StateNeedsHuman {
 		e.notifySourceOfFollowUp(ctx, si, item, reason)
+		return
+	}
+	if item.RepairsPullRequest() && settled == work.StateAwaitingReview {
+		e.notifySourceOfEmptyPullRequest(ctx, si, item)
 		return
 	}
 	if item.Provider == work.ProviderPloeg {
@@ -620,6 +634,32 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 // Follow-Up stopped for a person. The Follow-Up has no task of its own, and
 // the source's last message still asks for a review and a merge.
 func (e *Engine) notifySourceOfFollowUp(ctx context.Context, si store.ShiftInfo, followUp work.WorkItem, reason string) {
+	reports, err := e.Store.RoundReports(ctx, si.ID)
+	if err != nil {
+		e.Log.Error("follow-up write-back: reports read failed", "shift", si.ID, "err", err)
+	}
+	if stuck := stuckRun(reports); stuck != nil && strings.TrimSpace(stuck.StuckReason) != "" {
+		reason = clipped(oneLine(stuck.StuckReason), maxStuckReasonRunes)
+	}
+	e.commentOnSource(ctx, si, followUp, followUpStoppedMessage(followUp, reason))
+}
+
+// notifySourceOfEmptyPullRequest tells the task a Follow-Up came from that its
+// pull request changes nothing any more, as after a rebase onto a base branch
+// where someone made the same change. The source's last message still asks for
+// a review and a merge.
+func (e *Engine) notifySourceOfEmptyPullRequest(ctx context.Context, si store.ShiftInfo, followUp work.WorkItem) {
+	reports, err := e.Store.RoundReports(ctx, si.ID)
+	if err != nil {
+		e.Log.Error("follow-up write-back: reports read failed", "shift", si.ID, "err", err)
+		return
+	}
+	if e.changesNothing(ctx, si, reports) {
+		e.commentOnSource(ctx, si, followUp, emptyPullRequestMessage(followUp))
+	}
+}
+
+func (e *Engine) commentOnSource(ctx context.Context, si store.ShiftInfo, followUp work.WorkItem, message string) {
 	sourceID, err := strconv.ParseInt(followUp.SourceWorkItemID, 10, 64)
 	if err != nil {
 		return
@@ -633,16 +673,19 @@ func (e *Engine) notifySourceOfFollowUp(ctx context.Context, si store.ShiftInfo,
 	if !ok {
 		return
 	}
-	reports, err := e.Store.RoundReports(ctx, si.ID)
-	if err != nil {
-		e.Log.Error("follow-up write-back: reports read failed", "shift", si.ID, "err", err)
-	}
-	if stuck := stuckRun(reports); stuck != nil && strings.TrimSpace(stuck.StuckReason) != "" {
-		reason = clipped(oneLine(stuck.StuckReason), maxStuckReasonRunes)
-	}
-	if err := tp.Comment(ctx, source.ExternalID, followUpStoppedMessage(followUp, reason)); err != nil {
+	if err := tp.Comment(ctx, source.ExternalID, message); err != nil {
 		e.Log.Error("follow-up write-back: tracker comment failed", "shift", si.ID, "external_id", source.ExternalID, "err", err)
 	}
+}
+
+func emptyPullRequestMessage(followUp work.WorkItem) string {
+	base := "the branch it targets"
+	if followUp.Target != nil && followUp.Target.BaseBranch != "" {
+		base = "`" + untrusted.PlainText(followUp.Target.BaseBranch) + "`"
+	}
+	return fmt.Sprintf("Pull request %d of this item changes nothing any more: nothing in it differs from %s. Nothing is left to merge.\n\n"+
+		"Close the pull request, and this task if you need nothing else. Otherwise say in a comment what you want and assign the task again.\n",
+		followUp.SourcePR, base)
 }
 
 func followUpStoppedMessage(followUp work.WorkItem, reason string) string {
