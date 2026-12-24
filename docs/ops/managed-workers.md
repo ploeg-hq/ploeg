@@ -86,6 +86,41 @@ Outside Helm, the controller reads `PLOEG_WORKER_AUTH_MODE`, `PLOEG_WORKER_SIGNI
 
 Rotate bootstrap or signing material through the same GitOps and vault process. Replacing the single signing key invalidates existing signed capabilities; this implementation does not provide overlapping signer generations. Plan rotation around active Runs or accept their explicit interruption and retained spend holds.
 
+## Run the workers in a namespace of their own
+
+By default the worker pods run beside `ploegd` and its Secrets. `executor.namespace` moves them to another namespace, and from chart 0.3.0 profile P1 requires that ([ADR-0169](../adrs/0169-worker-workloads-render-into-a-namespace-of-their-own-and-profile-p1-refuses-a-shared-one-from-chart-0-3-0.md)). The chart creates neither the namespace nor its Secrets, so do both before the upgrade.
+
+1. Create the namespace with the Pod Security level the workers fit:
+
+   ```sh
+   kubectl create namespace ploeg-workers
+   kubectl label namespace ploeg-workers pod-security.kubernetes.io/enforce=restricted
+   ```
+
+2. Put the Secrets there that the worker pods read, under the same names, from the same vault entries as their originals:
+
+   | Secret | What to put in it |
+   | --- | --- |
+   | `executor.workerAuth.bootstrapSecret.name` | Only the `<team>--<role>` keys, and `pool--<tenant>--<harness>` for a runtime pool. Never the `registryKey`: it holds every token, and only `ploegd` reads it |
+   | The forge token Secrets of the executor and its Teams | The same keys, for writing and for read-only Roles |
+   | `imagePullSecrets` | When the worker or agent image needs a login |
+   | Secrets a harness login or plugin names | The same keys |
+   | `executor.scaler.passwordSecret` | Under the `keda` and `sandbox` executors |
+
+   The signing key, the LiteLLM management key and the database password stay in the release namespace.
+
+3. [Drain the workers](../how-to/drain-workers.md). The upgrade deletes the ScaledJobs or CronJobs in the old namespace, and a Run that still works there goes with them.
+4. Set `executor.namespace: ploeg-workers` and upgrade. If you set `executor.apiUrl`, it must work from the new namespace too: use `http://<service>.<release namespace>.svc:8080`, not the short Service name.
+5. Hand Ploeg a ticket and look at the first worker pods:
+
+   ```sh
+   kubectl -n ploeg-workers get pods
+   ```
+
+   `CreateContainerConfigError` means that a Secret or a key is missing, and `kubectl -n ploeg-workers describe pod` names it. Tickets wait meanwhile and no attempt is used up. The next worker pod starts once the Secret is there.
+
+A rotated bootstrap or forge token has to reach both namespaces.
+
 ## Validate before rollout
 
 Run the repository gates through the pinned toolchain:
