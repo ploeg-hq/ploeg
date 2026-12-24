@@ -730,7 +730,7 @@ func trackerMessage(n trackerNotice) string {
 		fmt.Fprintf(&b, "**Pull request:** %s\n", n.link)
 		b.WriteString("\nPlease review and merge — the agents never merge their own work.\n")
 	case n.stuck != nil:
-		b.WriteString("\nNo pull request was opened. Solve this first or change the task, then assign it again.\n")
+		b.WriteString("\nThere is no pull request for this task. Solve this first or change the task, then assign it again.\n")
 	case len(n.questions) == 0:
 		b.WriteString("\nNo pull request was opened.\n")
 	}

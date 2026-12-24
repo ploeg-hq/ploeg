@@ -62,7 +62,7 @@ func TestStuckWriterWithoutAPullRequest_SaysItIsStuck(t *testing.T) {
 	const unmet = "The repository has no import module to extend."
 	got := stuckWriterComment(t, "3602", unmet)
 
-	for _, want := range []string{"stuck", unmet, "No pull request was opened."} {
+	for _, want := range []string{"stuck", unmet, "There is no pull request for this task."} {
 		if !strings.Contains(got, want) {
 			t.Errorf("comment missing %q:\n%s", want, got)
 		}
