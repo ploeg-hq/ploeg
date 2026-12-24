@@ -182,6 +182,15 @@ Go/SQL agreement the split rests on.
 
 ## More Information
 
+* 2026-12-24 — the missing backoff landed. Since a forge or gateway outage at
+  the start of a Run counts as infrastructure, ten attempts were gone within 41
+  seconds on a cluster that polls every five seconds, and the ticket parked for
+  a person. The first retry is still immediate. From the second failure on, the
+  engine leaves the Shift open and re-opens the Round only after 1, 5, 15 and
+  then 60 minutes, the steps `ExpireLeases` uses. No pending Run exists during
+  the wait, so `store.ClaimRole`, the KEDA predicate and the schema did not have
+  to change (`infraRetryWait` in `pkg/store/shift.go`,
+  `pkg/shiftengine/retrywait_test.go`).
 * 2026-10-25 — a worker that lost its Lease and can still reach ploegd
   reports `failed` with `lease_lost`, the sweeper's verdict, instead of
   `stuck`: it no longer parks the Work Item for a person. A Shift re-opens the

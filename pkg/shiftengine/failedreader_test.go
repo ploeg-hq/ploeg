@@ -193,6 +193,7 @@ func TestFailedReader_InfrastructureKillsSpendTheirOwnBudget(t *testing.T) {
 
 	for attempt := 1; attempt <= store.MaxInfraFailures; attempt++ {
 		expireTheRun(t, claim(t, "analyst").RunToken)
+		outwaitTheRetry(t)
 		evaluate(t, e, itemID)
 		round, closed, _ := shiftRow(t, shiftID)
 		if closed {

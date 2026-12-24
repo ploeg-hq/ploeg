@@ -114,6 +114,17 @@ Round reasons about a branch that was never written.
 - **AND** the Role's `MaxRunAttempts` budget is undiminished, because nothing
   about the work has been tried
 
+#### Scenario: An outage lasts longer than one attempt
+
+- **GIVEN** a Role of a planned Round whose newest Run failed for an
+  infrastructure reason, and not for the first time in that Round
+- **WHEN** the orchestrator evaluates the Shift
+- **THEN** the Round re-opens only once 1, 5, 15 and then 60 minutes have passed
+  since that Run finished
+- **AND** the Shift stays open and the Work Item stays `active` meanwhile
+- **AND** the first failure, and every failure the agent is answerable for, is
+  retried at once
+
 #### Scenario: The cluster keeps killing the writer
 
 - **GIVEN** a writing Role whose Runs have failed `MaxInfraFailures` times in

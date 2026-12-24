@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
@@ -100,6 +101,11 @@ type Engine struct {
 	// DependencyRecheck is how often a held Work Item's tracker is read
 	// again. Zero means DefaultDependencyRecheck.
 	DependencyRecheck time.Duration
+
+	// retryWaits remembers, per Shift, the number of failed attempts a wait
+	// was announced for, so a sweep neither logs it nor publishes its Round
+	// again. A restart forgets it, which costs one repeated look.
+	retryWaits sync.Map
 }
 
 // RoleSelections is what a Role of a team may run and call.
@@ -325,7 +331,16 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 	if err != nil {
 		return err
 	}
-	if !held {
+	// Under uniform dispatch the Shift closes and the Work Item itself waits
+	// (settleItemAfterInfraFailureTx); only a planned Round re-opens in place.
+	var failed []store.FailedRun
+	if !synthesized {
+		if failed, err = e.Store.FailedRunsInRound(ctx, si.ID, si.Round); err != nil {
+			return err
+		}
+	}
+	waiting, waitKnown := e.awaitsRetry(si, failed)
+	if !held && !waitKnown {
 		// Findings reach the pull request as soon as their Round finishes, not at
 		// close: a human watching the thread sees the review while the writer is
 		// still working on it (ADR-0011).
@@ -378,7 +393,10 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 	// run's own Outcome, and `failed` maps to queued — the attempt-capped
 	// requeue R5 requires. There is no later Round there to step over.
 	if !synthesized {
-		handled, err := e.retryFailedRuns(ctx, si, reports)
+		if waiting {
+			return nil
+		}
+		handled, err := e.retryFailedRuns(ctx, si, failed, reports)
 		if err != nil || handled {
 			return err
 		}

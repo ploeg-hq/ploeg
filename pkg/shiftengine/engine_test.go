@@ -416,6 +416,7 @@ func TestSweptReaderIsRetriedByTheSweepAndNeverBlocksTheRound(t *testing.T) {
 		if _, err := testStore.ExpireRuns(ctx); err != nil {
 			t.Fatal(err)
 		}
+		outwaitTheRetry(t)
 		e.EvaluateAll(ctx)
 		if kill == store.MaxInfraFailures {
 			break

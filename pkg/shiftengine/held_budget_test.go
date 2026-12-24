@@ -54,6 +54,7 @@ func gatewayFailedBuilders(t *testing.T, e *Engine, externalID string) (itemID, 
 			t.Fatal(err)
 		}
 		tokens = append(tokens, run.RunToken)
+		outwaitTheRetry(t)
 		e.EvaluateAll(ctx)
 	}
 	if n, _ := testStore.PendingRuns(ctx, "bronze", "builder"); n != 1 {
