@@ -35,8 +35,11 @@ const (
 	bindingTimeout      = 30 * time.Second
 )
 
-// bindingStatusStates are the states a binding's statuses may name.
-var bindingStatusStates = []string{string(work.StateAwaitingReview), string(work.StateNeedsHuman), string(work.StateDone)}
+// bindingStatusState reports whether a binding's statuses may name state: the
+// states a tracker is told, the same ones the server's own status map takes.
+func bindingStatusState(state string) bool {
+	return slices.Contains(provider.MappableStates, work.State(state))
+}
 
 var bindingRevision = regexp.MustCompile(`^"([1-9][0-9]{0,18})"$`)
 
@@ -226,8 +229,8 @@ func (f bindingFieldsRequest) fields() (store.TrackerBindingFields, string) {
 	}
 	for state, name := range f.Statuses {
 		name = strings.TrimSpace(name)
-		if !slices.Contains(bindingStatusStates, state) || name == "" || len(name) > maxBindingStatus || strings.Contains(name, ",") {
-			return out, "statuses maps awaiting_review, needs_human and done to tracker status names of 1 to 200 characters."
+		if !bindingStatusState(state) || name == "" || len(name) > maxBindingStatus || strings.Contains(name, ",") {
+			return out, "statuses maps active, awaiting_review, needs_human and done to tracker status names of 1 to 200 characters."
 		}
 		out.Statuses[state] = name
 	}
