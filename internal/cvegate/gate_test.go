@@ -80,6 +80,25 @@ func TestFindingsOverAnEnforcedBudgetFail(t *testing.T) {
 	}
 }
 
+func TestTheVerdictNamesEachCriticalAndHighFindingWithItsFix(t *testing.T) {
+	const report = `{"source":{"type":"image"},"matches":[
+ {"vulnerability":{"id":"CVE-1","severity":"Critical","fix":{"versions":["2.1","3.0"]}},"artifact":{"name":"libexample","version":"2.0"}},
+ {"vulnerability":{"id":"CVE-2","severity":"High","fix":{"versions":[]}},"artifact":{"name":"other","version":"1"}},
+ {"vulnerability":{"id":"CVE-3","severity":"Medium"},"artifact":{"name":"quiet","version":"1"}}]}`
+	verdict, err := Run(context.Background(), request(t, fakeGrype(t, report, 0), emptyVEX(t), Budget{Mode: Enforce}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, finding := range verdict.Findings {
+		got = append(got, finding.String())
+	}
+	want := "Critical CVE-1 in libexample 2.0 (fixed in 2.1, 3.0)\nHigh CVE-2 in other 1 (no fix)"
+	if strings.Join(got, "\n") != want {
+		t.Errorf("findings = %q, want %q", strings.Join(got, "\n"), want)
+	}
+}
+
 func TestFindingsWithinTheBudgetPass(t *testing.T) {
 	verdict, err := Run(context.Background(), request(t, fakeGrype(t, reportWithFindings, 0), emptyVEX(t), Budget{Mode: Enforce, Critical: 1, High: 2}))
 	if err != nil {
