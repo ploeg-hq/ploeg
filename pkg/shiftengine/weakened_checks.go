@@ -36,7 +36,7 @@ func changesToChecks(paths []provider.ChangedPath, diff []byte) []string {
 	var named []string
 	for _, p := range paths {
 		switch {
-		case ciConfiguration.MatchString(p.Path) || ciConfiguration.MatchString(p.PreviousPath):
+		case changesCIConfiguration(p):
 			named = append(named, fmt.Sprintf("%s (%s)", untrusted.MarkdownCode(p.Path), p.Status))
 		case p.Status == provider.PathDeleted && isTest(p.Path):
 			named = append(named, untrusted.MarkdownCode(p.Path)+" (deleted)")
@@ -51,6 +51,10 @@ func changesToChecks(paths []provider.ChangedPath, diff []byte) []string {
 		named = append(named[:maxNamedCheckChanges:maxNamedCheckChanges], fmt.Sprintf("and %d more", more))
 	}
 	return named
+}
+
+func changesCIConfiguration(p provider.ChangedPath) bool {
+	return ciConfiguration.MatchString(p.Path) || ciConfiguration.MatchString(p.PreviousPath)
 }
 
 func switchesOff(lines []string) int {

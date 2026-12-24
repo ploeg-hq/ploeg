@@ -330,7 +330,10 @@ SHALL NOT open a fix round: Ploeg SHALL ask the forge to re-run CI once, and
 SHALL close `ci_not_passed` when it still does not pass. On a forge
 that cannot re-run CI, Ploeg SHALL instead wait up to the route's
 `ci.waitTimeout` for every cancelled check to be reported again, and SHALL
-close `ci_not_passed` when nobody re-ran it in time (ADR-0189). A Work Item in
+close `ci_not_passed` when nobody re-ran it in time (ADR-0189). CI that the
+forge failed before it ran anything SHALL count as a failing check; when the
+pull request does not change the CI configuration, it SHALL be treated as a
+cancelled check. A Work Item in
 `awaiting_review` whose head CI stops being `success` SHALL leave
 `awaiting_review` after the same wait and re-run. A Work Item parked in
 `needs_human` with `ci_not_passed` or `ci_not_finished` SHALL reach `done` when
@@ -366,6 +369,21 @@ new Shift, when the forge's CI is `success` on the head it was delivered at.
 - **WHEN** nobody re-runs it within the route's `ci.waitTimeout`
 - **THEN** the Shift closes `ci_not_passed` and the message says nobody re-ran
   the named checks
+
+#### Scenario: Forge CI that never started
+
+- **GIVEN** a pull request that does not change the CI configuration
+- **WHEN** the forge failed its CI without creating any job
+- **THEN** no fix round runs, and Ploeg asks once on the pull request for
+  someone to start CI in the forge
+- **WHEN** a person starts it and it passes
+- **THEN** the Shift settles as if CI had passed first time
+
+#### Scenario: Forge CI that the change itself broke
+
+- **GIVEN** a pull request that changes the CI configuration
+- **WHEN** the forge failed its CI without creating any job
+- **THEN** the writing Round re-opens with that check in its briefing
 
 #### Scenario: A CI-parked Work Item's pull request moves on
 
