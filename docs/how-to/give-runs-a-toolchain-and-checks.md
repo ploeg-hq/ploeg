@@ -51,7 +51,7 @@ Image volumes need Kubernetes 1.35 or later.
 
 A check that downloads dependencies fails in the sandbox unless the worker pods can reach a source for them. Go modules come from `proxy.golang.org`, which default-deny egress blocks. Either allow egress to an in-cluster module proxy and set `GOPROXY` in the toolchain's `env`, or use an image that already carries the module cache and set `GOMODCACHE` and `GOFLAGS=-mod=mod` with `GOPROXY=off`. Without either, keep only dependency-free checks such as `gofmt` in `verify`.
 
-A Git submodule that lives in another repository is a dependency too. The worker clones the Run's own repository without its submodules, and the forge proxy refuses every other repository, so the submodule's directory stays empty and a check that needs it fails in the sandbox. The forge's CI still checks the submodule out itself. Say in the repository's `AGENTS.md` which checks to leave to CI, or put the shared code in the toolchain image.
+A Git submodule that lives in another repository is a dependency too. The worker clones the Run's own repository without its submodules, and the forge proxy refuses every other repository, so the submodule's directory stays empty and a check that needs it fails in the sandbox. Say in the repository's `AGENTS.md` which checks to leave to CI, or put the shared code in the toolchain image. On GitLab, read [what CI can reach](#what-ci-can-reach-on-gitlab) first: CI on an agent's push cannot check out a private submodule either.
 
 ## 4. Verify
 
@@ -65,7 +65,7 @@ The worker runs the checks in a fresh clone of the Run's branch, not in the agen
 
 ## The forge's CI
 
-After the worker's checks pass, the Shift does not settle until the forge reports the combined status at the pull request's head. A forge that reports no status for the commit counts as passed, so a repository without CI keeps working.
+After the worker's checks pass, the Shift does not settle until the forge reports the combined status at the pull request's head. A forge that reports no status for the commit counts as passed, so a repository without CI keeps working. A GitLab pipeline that failed before it created a job leaves no status, so Ploeg reads the newest pipeline then and counts a failed one as a failing check named `pipeline`.
 
 - **Pending.** The Shift stays open and the sweeper reads the CI again on every pass, up to the route's `ci.waitTimeout`, then the Work Item goes to `needs_human` with close reason `ci_not_finished`. Set it on a target or a project in ploegd's config file:
 
@@ -81,10 +81,21 @@ After the worker's checks pass, the Shift does not settle until the forge report
 - **Failed on a commit a person pushed.** No agent works on it, because making CI pass could undo what that person was working on. The Work Item goes to `needs_human` with close reason `ci_not_passed`, and the message says that whoever pushed the commit can finish it. On GitLab, someone who only rebased the pull request pushed nothing of their own, so its checks are still the agent's to fix.
 - **Allowed to fail.** A GitLab job with `allow_failure` may end red without holding the pull request back or opening a fix round, as in GitLab's own pipeline status.
 - **Cancelled, or failing on the base too.** Ploeg asks the forge to re-run CI on the head once, without a fix round. If it still does not pass, the Work Item goes to `needs_human` with close reason `ci_not_passed`. GitHub re-runs the failed and cancelled jobs of the commit's workflow runs. Ploeg's Forgejo and GitLab providers cannot re-run CI: Forgejo's API has no re-run call for Actions, and the GitLab provider does not call GitLab's pipeline retry yet. On them Ploeg comments on the pull request that CI was cancelled and waits, up to `ci.waitTimeout`, for someone to re-run the cancelled checks in the forge; the re-run's result is then judged like any other ([ADR-0189](../adrs/0189-a-forge-that-cannot-re-run-ci-waits-for-a-person-and-a-ci-parked-item-follows-its-pr.md)). A check that only fails because it also fails on the base commit is not waited for.
+- **Never started.** GitLab fails a pipeline without creating a job when its configuration is invalid, or includes a file that the user who pushed may not read. When the pull request changes the CI configuration, that is the writer's to fix like any failing check. When it does not, no agent works on it, because an agent could only make CI start by removing what the repository checks. Ploeg asks on the pull request for someone to start the pipeline and waits up to `ci.waitTimeout`, as for a cancelled check.
 - **After the hand-off.** When the head CI of an item already in `awaiting_review` stops being green, the review reconcile applies the same wait and re-run, then moves it to `needs_human`. The Shift that wrote the pull request has closed, so no fix round runs and no new Shift starts by itself.
 - **After the CI gate parked it.** A Work Item in `needs_human` with `ci_not_passed` or `ci_not_finished` still follows its pull request. A merge marks it `done`. CI that turns `success` on the head Ploeg delivered moves it back to `awaiting_review` without a new Shift. A close without merge leaves it in `needs_human` with close reason `pull_request_closed`.
 
 Forgejo has no cancelled state: a cancelled job reports `failure` with the description `Has been cancelled`, and that text is how Ploeg recognizes it.
+
+### What CI can reach on GitLab
+
+A GitLab pipeline has the rights of the user who pushed. With a token per Run, an agent pushes as a bot that is a member of its own project only, so CI on that push cannot read a second private project: `include: project:` leaves the pipeline without jobs, and a private submodule or a clone with `CI_JOB_TOKEN` fails with "Insufficient permissions". The same pipeline passes when a person starts it.
+
+This limit also keeps CI code that an agent wrote away from your other projects. For a repository whose CI needs a second project, choose one:
+
+- Someone with access to both projects presses **Run pipeline** on the merge request. Read the change first: that pipeline runs the agent's code with that person's rights.
+- Give the pipeline a read-only [deploy token](https://docs.gitlab.com/user/project/deploy_tokens/) of the second project as a CI/CD variable, for a submodule or a clone. An `include: project:` cannot use one.
+- On a self-managed GitLab, give the second project **Internal** visibility, if every signed-in user may read it. An `include: project:` works then too.
 
 ## Keep pull requests on top of their base
 
