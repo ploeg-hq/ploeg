@@ -235,7 +235,7 @@ func (w *ReviewWatch) gateOnForgeCI(ctx context.Context, t reviewTarget, facts p
 	if readErr != nil || t.item.Origin == work.OriginPullRequest || t.item.ShiftID == 0 || t.item.Target == nil || t.item.FollowUpOpen {
 		return
 	}
-	reading, err := sortForgeCI(ctx, t.forge, t.repo, facts, head)
+	reading, err := sortForgeCI(ctx, t.forge, t.repo, t.pr, facts, head)
 	if err != nil {
 		w.log().Warn("review reconcile: forge CI unreadable; the item stays in review until a read succeeds",
 			"work_item", t.item.WorkItemID, "repo", t.repo, "pr", t.pr, "err", err)

@@ -398,7 +398,8 @@ func changesCount(raw *string) *int {
 // a check name repeats its newest status counts. Skipped and manual jobs are
 // left out. A job with allow_failure that ended red is reported red and does
 // not count against the combined state, as in GitLab's own pipeline status. A
-// page that cannot be read fails the whole read.
+// commit without any status whose newest pipeline failed is red: GitLab made
+// no job for it. A page that cannot be read fails the whole read.
 func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider.CommitStatus, bool, error) {
 	if err := validRepo(repo); err != nil {
 		return provider.CommitStatus{}, false, err
@@ -427,7 +428,7 @@ func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider
 	}
 	combined, known := provider.CombineCommitStates(states)
 	if !known {
-		return provider.CommitStatus{}, false, nil
+		return p.unstartedPipeline(ctx, repo, sha)
 	}
 	out.State = combined
 	return out, true, nil

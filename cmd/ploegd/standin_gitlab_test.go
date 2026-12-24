@@ -485,6 +485,12 @@ func (g *standInGitLab) serveProjects(w http.ResponseWriter, r *http.Request, pa
 		return g.serveMerges(w, r, parts[3:], p, access, level, body)
 	case "repository":
 		return g.serveRepository(w, r, parts[3:], p)
+	case "pipelines":
+		if len(parts) != 3 || r.Method != http.MethodGet {
+			return false
+		}
+		answerJSON(w, 200, []any{})
+		return true
 	}
 	return false
 }

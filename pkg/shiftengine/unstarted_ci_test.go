@@ -1,0 +1,103 @@
+package shiftengine
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ploeg-hq/ploeg/pkg/provider"
+	"github.com/ploeg-hq/ploeg/pkg/work"
+)
+
+type unstartedCIForge struct {
+	*ciForge
+	paths    provider.ChangedPaths
+	pathsErr error
+}
+
+func (f *unstartedCIForge) ChangedPaths(context.Context, string, int) (provider.ChangedPaths, error) {
+	return f.paths, f.pathsErr
+}
+
+func neverStartedPipeline(at time.Time) provider.CommitCheck {
+	return provider.CommitCheck{Context: "pipeline", State: provider.CommitFailure, Description: "GitLab could not create any job for it",
+		NeverStarted: true, UpdatedAt: at}
+}
+
+func approvedWithUnstartedCI(t *testing.T, pathsErr error, changed ...string) (*Engine, *unstartedCIForge, *fakeTracker, int64) {
+	t.Helper()
+	forge := &unstartedCIForge{ciForge: newCIForge(), pathsErr: pathsErr}
+	for _, path := range changed {
+		forge.paths.Paths = append(forge.paths.Paths, provider.ChangedPath{Path: path, Status: provider.PathModified})
+	}
+	e, tracker, id := ciEngine(t, 2, forge)
+	forge.setCI(ciBase, provider.CommitCheck{Context: "test", State: provider.CommitSuccess})
+	forge.setCI(ciHead, neverStartedPipeline(time.Now().Add(-time.Minute)))
+	writeAndApprove(t, e, id, work.OutcomePROpened)
+	return e, forge, tracker, id
+}
+
+func TestCIThatNeverStartedIsAPersonsToStart(t *testing.T) {
+	ctx := context.Background()
+	e, forge, _, id := approvedWithUnstartedCI(t, nil, "src/cart.js")
+
+	if err := e.EvaluateItem(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := testStore.PendingRuns(ctx, "bronze", "builder"); n != 0 {
+		t.Errorf("CI that never started spent a fix round (pending=%d)", n)
+	}
+	if got := itemState(t, id); got == "awaiting_review" || got == "needs_human" {
+		t.Fatalf("item state = %q while CI can still be started in the forge", got)
+	}
+	asks := forge.commentsMatching("Ploeg: CI on this pull request's head")
+	if len(asks) != 1 || !strings.Contains(asks[0], "never started") || !strings.Contains(asks[0], "Start it here within") || strings.Contains(asks[0], "cancelled") {
+		t.Errorf("the pull request was not asked once to start CI: %q", asks)
+	}
+
+	forge.setCI(ciHead, provider.CommitCheck{Context: "test", State: provider.CommitSuccess, UpdatedAt: time.Now()})
+	if err := e.EvaluateItem(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if got := itemState(t, id); got != "awaiting_review" {
+		t.Errorf("item state = %q after a person started CI and it passed, want awaiting_review", got)
+	}
+}
+
+func TestCIThatNobodyStartsNeedsAPerson(t *testing.T) {
+	ctx := context.Background()
+	e, _, tracker, id := approvedWithUnstartedCI(t, nil, "src/cart.js")
+	if _, err := testPool.Exec(ctx, `UPDATE forge_ci_gates SET rerun_at = rerun_at - interval '2 hours'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.EvaluateItem(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if got := closeReason(t, id); itemState(t, id) != "needs_human" || got != reasonCINotPassed {
+		t.Errorf("state = %q, close reason = %q, want needs_human and %q", itemState(t, id), got, reasonCINotPassed)
+	}
+	if msg := lastTrackerComment(t, tracker); !strings.Contains(msg, "never started and the pull request does not change the CI configuration") {
+		t.Errorf("the message does not say why:\n%s", msg)
+	}
+}
+
+func TestCITheChangeItselfBrokeIsTheWritersToFix(t *testing.T) {
+	_, forge, _, id := approvedWithUnstartedCI(t, nil, "src/cart.js", ".gitlab-ci.yml")
+
+	if n, _ := testStore.PendingRuns(context.Background(), "bronze", "builder"); n != 1 {
+		t.Errorf("a broken CI configuration in the change opened no fix round (pending=%d, state %q)", n, itemState(t, id))
+	}
+	if asks := forge.commentsMatching("Ploeg: CI on this pull request's head"); len(asks) != 0 {
+		t.Errorf("a person was asked to start CI that the writer broke: %q", asks)
+	}
+}
+
+func TestCIThatNeverStartedWaitsWhileTheChangeIsUnreadable(t *testing.T) {
+	_, _, _, id := approvedWithUnstartedCI(t, errors.New("HTTP 502"))
+
+	if n, _ := testStore.PendingRuns(context.Background(), "bronze", "builder"); n != 0 || shiftClosed(t, id) {
+		t.Errorf("pending fix rounds = %d, shift closed = %v, want the shift held", n, shiftClosed(t, id))
+	}
+}

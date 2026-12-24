@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -86,18 +87,25 @@ func readForgeCI(ctx context.Context, fp provider.ForgeProvider, repo string, pr
 	if err != nil {
 		return ciReading{headSHA: facts.HeadSHA}, fmt.Errorf("commit status of the head: %w", err)
 	}
-	return sortForgeCI(ctx, fp, repo, facts, head)
+	return sortForgeCI(ctx, fp, repo, pr, facts, head)
 }
 
 // sortForgeCI sorts head, the CI read at facts.HeadSHA, by cause. The base
 // commit is read only when a check failed that the provider did not mark
-// cancelled.
-func sortForgeCI(ctx context.Context, fp provider.ForgeProvider, repo string, facts provider.PullRequestFacts, head *provider.CommitStatus) (ciReading, error) {
+// cancelled. CI that never started is the writer's to fix only when the pull
+// request changes the CI configuration: otherwise the forge refused the
+// account that pushed, and an agent could only make CI start by taking away
+// what the repository checks.
+func sortForgeCI(ctx context.Context, fp provider.ForgeProvider, repo string, pr int, facts provider.PullRequestFacts, head *provider.CommitStatus) (ciReading, error) {
 	r := ciReading{headSHA: facts.HeadSHA}
 	if head == nil || head.State == provider.CommitSuccess {
 		return r, nil
 	}
 	failingOnBase, err := baseFailures(ctx, fp, repo, facts, head)
+	if err != nil {
+		return r, err
+	}
+	refusedStart, err := neverStartedOverAccess(ctx, fp, repo, pr, head)
 	if err != nil {
 		return r, err
 	}
@@ -107,6 +115,8 @@ func sortForgeCI(ctx context.Context, fp provider.ForgeProvider, repo string, fa
 			r.pending = append(r.pending, c)
 		case c.Failed() && c.Cancelled:
 			r.excused = append(r.excused, excusedCheck{check: c, why: "the forge reports it cancelled"})
+		case c.Failed() && c.NeverStarted && refusedStart:
+			r.excused = append(r.excused, excusedCheck{check: c, why: "it never started and the pull request does not change the CI configuration"})
 		case c.Failed() && failingOnBase[c.Context]:
 			r.excused = append(r.excused, excusedCheck{check: c, why: "it also fails on the base commit"})
 		case c.Failed():
@@ -143,6 +153,22 @@ func baseFailures(ctx context.Context, fp provider.ForgeProvider, repo string, f
 		}
 	}
 	return failing, nil
+}
+
+func neverStartedOverAccess(ctx context.Context, fp provider.ForgeProvider, repo string, pr int, head *provider.CommitStatus) (bool, error) {
+	neverStarted := func(c provider.CommitCheck) bool { return c.Failed() && c.NeverStarted }
+	if !slices.ContainsFunc(head.Checks, neverStarted) {
+		return false, nil
+	}
+	reader, can := fp.(provider.ChangedPathsReader)
+	if !can {
+		return false, nil
+	}
+	changed, err := reader.ChangedPaths(ctx, repo, pr)
+	if err != nil {
+		return false, fmt.Errorf("paths the pull request changes: %w", err)
+	}
+	return !slices.ContainsFunc(changed.Paths, changesCIConfiguration), nil
 }
 
 type ciStepKind int
@@ -209,7 +235,7 @@ func (g ciGate) reRunOnce(ctx context.Context, shiftID int64, fp provider.ForgeP
 	_, forgeReRuns := fp.(provider.CIReRunner)
 	awaited := reading.excused
 	if !forgeReRuns {
-		awaited = cancelledChecks(reading.excused)
+		awaited = checksToRunAgain(reading.excused)
 	}
 	if wait.ReRunAt == nil {
 		err := provider.ReRunCI(ctx, fp, repo, reading.headSHA)
@@ -243,11 +269,11 @@ func (g ciGate) reRunOnce(ctx context.Context, shiftID int64, fp provider.ForgeP
 		strings.Join(quoted(checkNames(awaited)), ", "), timeout)), nil
 }
 
-// awaitReRunInForge starts the wait for someone to re-run cancelled checks
-// in the forge, which cannot re-run them on Ploeg's request, and says so once
-// on the pull request.
+// awaitReRunInForge starts the wait for someone to run CI that was cancelled
+// or never started again in the forge, which cannot do so on Ploeg's request,
+// and says so once on the pull request.
 func (g ciGate) awaitReRunInForge(ctx context.Context, shiftID int64, fp provider.ForgeProvider, repo string, pr int,
-	reading ciReading, cancelled []excusedCheck, timeout time.Duration) (ciStep, error) {
+	reading ciReading, awaited []excusedCheck, timeout time.Duration) (ciStep, error) {
 	started, err := g.store.MarkCIReRun(ctx, shiftID, reading.headSHA)
 	if err != nil {
 		return ciStep{}, err
@@ -256,22 +282,32 @@ func (g ciGate) awaitReRunInForge(ctx context.Context, shiftID int64, fp provide
 		return ciStep{kind: ciHold, reading: reading}, nil
 	}
 	g.log.Info("forge CI gate: the forge cannot re-run CI; waiting for a re-run in the forge", "shift", shiftID,
-		"repo", repo, "head", reading.headSHA, "checks", checkNames(cancelled), "timeout", timeout)
+		"repo", repo, "head", reading.headSHA, "checks", checkNames(awaited), "timeout", timeout)
 	if pr > 0 {
-		body := fmt.Sprintf("Ploeg: CI on this pull request's head %s was cancelled: %s. This forge cannot re-run CI on Ploeg's request. "+
-			"Re-run it here within %s and Ploeg carries on when it passes; otherwise a person is asked to take over.",
-			reading.headSHA, untrusted.PlainText(strings.Join(quoted(checkNames(cancelled)), ", ")), timeout)
-		if err := fp.Comment(ctx, repo, pr, body); err != nil {
+		if err := fp.Comment(ctx, repo, pr, reRunRequest(reading.headSHA, awaited, timeout)); err != nil {
 			g.log.Warn("forge CI gate: re-run request not commented on the pull request", "shift", shiftID, "repo", repo, "pr", pr, "err", err)
 		}
 	}
 	return ciStep{kind: ciHold, reading: reading}, nil
 }
 
-func cancelledChecks(excused []excusedCheck) []excusedCheck {
+func reRunRequest(headSHA string, awaited []excusedCheck, timeout time.Duration) string {
+	what := fmt.Sprintf("was cancelled: %s. This forge cannot re-run CI on Ploeg's request.",
+		untrusted.PlainText(strings.Join(quoted(checkNames(awaited)), ", ")))
+	how := "Re-run it"
+	if slices.ContainsFunc(awaited, func(e excusedCheck) bool { return e.check.NeverStarted }) {
+		what = "never started, and this pull request does not change the CI configuration. An agent's push starts CI with that agent's own account, " +
+			"which reads no other private project. When the CI configuration includes a file from one, that account cannot start it, but yours can."
+		how = "Start it"
+	}
+	return fmt.Sprintf("Ploeg: CI on this pull request's head %s %s %s here within %s and Ploeg carries on when it passes; otherwise a person is asked to take over.",
+		headSHA, what, how, timeout)
+}
+
+func checksToRunAgain(excused []excusedCheck) []excusedCheck {
 	var out []excusedCheck
 	for _, e := range excused {
-		if e.check.Cancelled {
+		if e.check.Cancelled || e.check.NeverStarted {
 			out = append(out, e)
 		}
 	}
