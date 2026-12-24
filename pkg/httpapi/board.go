@@ -46,20 +46,30 @@ func (s *Server) activeWork(ctx context.Context, workItemID string) string {
 	return report.Markdown(boardview.ActiveWorkBudget)
 }
 
-// mergedBriefing tells a Run that its Work Item came back after its pull
-// request was merged, so finding that change on the base branch does not read
-// as a finished task.
-func mergedBriefing(merged []store.MergedPullRequest) harness.Finding {
+// settledBriefing tells a Run that its Work Item came back after a person
+// merged or closed its pull request. Finding a merged change on the base
+// branch must not read as a finished task, and commits a person turned down
+// must not come back as a new pull request.
+func settledBriefing(settled []store.SettledPullRequest) harness.Finding {
 	var text strings.Builder
-	for _, m := range merged {
-		fmt.Fprintf(&text, "Pull request %d of this Work Item was merged into the base branch on %s. It may have been changed or reverted there since.\n", m.Number, m.MergedAt.UTC().Format("2006-01-02 15:04 UTC"))
+	for _, p := range settled {
+		at := p.At.UTC().Format("2006-01-02 15:04 UTC")
+		if p.Merged {
+			fmt.Fprintf(&text, "Pull request %d of this Work Item was merged into the base branch on %s. It may have been changed or reverted there since.\n", p.Number, at)
+		} else {
+			fmt.Fprintf(&text, "Pull request %d of this Work Item was closed without merging on %s. Its branch may still hold those commits.\n", p.Number, at)
+		}
 	}
-	text.WriteString("A person handed the Work Item over again after that. Compare the task as it reads now, comments included, with what is on the base branch and look for what is still missing or wrong.")
-	return harness.Finding{Role: "merged earlier", Findings: text.String()}
+	if settled[len(settled)-1].Merged {
+		text.WriteString("A person handed the Work Item over again after that. Compare the task as it reads now, comments included, with what is on the base branch and look for what is still missing or wrong.")
+		return harness.Finding{Role: "merged earlier", Findings: text.String()}
+	}
+	text.WriteString("A person handed the Work Item over again after that. The change was not taken as it was, so do not offer the same one again. Read the task and the comments on the pull request for the reason before you build on those commits.")
+	return harness.Finding{Role: "closed earlier", Findings: text.String()}
 }
 
 // shiftBriefing assembles a Shift Run's findings briefing from what the
-// Shift recorded: the restart and earlier merges first, then earlier Rounds'
+// Shift recorded: the restart and earlier pull requests first, then earlier Rounds'
 // findings, the reviews, and what changed on the board while earlier Runs
 // worked (ADR-0124).
 // Prior Rounds only: Runs in one Round never observe each other (ADR-0010).
@@ -69,8 +79,8 @@ func shiftBriefing(in store.ReplayInputs, round int) []harness.Finding {
 	if in.Restart != nil {
 		out = append(out, restartBriefing(*in.Restart))
 	}
-	if len(in.Merged) > 0 {
-		out = append(out, mergedBriefing(in.Merged))
+	if len(in.Settled) > 0 {
+		out = append(out, settledBriefing(in.Settled))
 	}
 	for _, rep := range in.Reports {
 		if rep.Round < round && rep.Findings != "" && !rep.Shadow {

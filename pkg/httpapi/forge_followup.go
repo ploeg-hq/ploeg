@@ -102,6 +102,9 @@ func (s *Server) queueRepair(ctx context.Context, owner store.BranchOwner, req s
 	if result != store.FollowUpCreated {
 		s.Log.Info("repair follow-up not created", "source", owner.WorkItemID, "branch", req.Branch,
 			"pr", req.PR, "kind", string(req.Kind), "reason", string(result))
+		if result == store.FollowUpCapped && req.Kind == store.RepairConflict {
+			s.sayConflictIsLeft(ctx, req)
+		}
 		return
 	}
 	s.Log.Info("repair follow-up queued", "id", id, "source", owner.WorkItemID, "team", item.Team,
@@ -110,6 +113,33 @@ func (s *Server) queueRepair(ctx context.Context, owner store.BranchOwner, req s
 		if err := s.Engine.EnsureShift(ctx, id, item); err != nil {
 			s.Log.Error("shift open failed; sweeper will repair", "id", id, "err", err)
 		}
+	}
+}
+
+const conflictLeftMarker = "<!-- ploeg:conflict-left -->"
+
+// sayConflictIsLeft tells the people on a pull request that nobody resolves
+// its conflict any more. Its task still asks them to merge it. It says so
+// once: every merge into the base branch can confirm the conflict again.
+func (s *Server) sayConflictIsLeft(ctx context.Context, req store.RepairRequest) {
+	fp := s.Forges[req.Provider]
+	if fp == nil {
+		return
+	}
+	comments, err := fp.Comments(ctx, req.Repo, req.PR)
+	if err != nil {
+		s.Log.Error("the pull request was not told that its conflict is left to a person: comments not read", "repo", req.Repo, "pr", req.PR, "err", err)
+		return
+	}
+	for _, c := range comments {
+		if strings.HasPrefix(strings.TrimSpace(c.Body), conflictLeftMarker) {
+			return
+		}
+	}
+	body := fmt.Sprintf(conflictLeftMarker+"\nThis pull request conflicts with `%s` again and no agent starts on it: its Team allows %d repair(s) per pull request and they are used.\n\n"+
+		"Resolve the conflict on the branch, or assign the task again to start a new attempt.\n", untrusted.PlainText(req.Base), req.Cap)
+	if err := fp.Comment(ctx, req.Repo, req.PR, body); err != nil {
+		s.Log.Error("the pull request was not told that its conflict is left to a person", "repo", req.Repo, "pr", req.PR, "err", err)
 	}
 }
 

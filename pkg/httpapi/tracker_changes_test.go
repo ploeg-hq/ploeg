@@ -500,31 +500,60 @@ func TestCommentsPloegCannotReadNeverStopTheWork(t *testing.T) {
 	}
 }
 
-func TestWorkHandedOverAgainAfterItsMergeSaysSo(t *testing.T) {
-	ctx := context.Background()
-	f := newRequeueFixture(t)
-	id := f.item(t, "merged-1")
-	mergedAt := time.Now().Add(-time.Minute)
-	if _, err := testStore.RecordPullRequestFacts(ctx, store.PullRequestFacts{Forge: "forgejo", Repo: "webgrip/ploeg", Number: 77,
-		WorkItemID: id, State: "merged", MergedAt: &mergedAt}); err != nil {
-		t.Fatal(err)
-	}
-	for _, reopen := range []string{
-		`UPDATE shifts SET closed_at = now(), close_reason = 'review_approved', opened_at = now() - interval '1 hour'`,
-		`DELETE FROM agent_runs`,
-		`UPDATE work_items SET state = 'done'`} {
-		if _, err := testPool.Exec(ctx, reopen); err != nil {
-			t.Fatal(err)
-		}
-	}
-	f.item(t, "merged-1")
-	run, err := testStore.ClaimRole(ctx, "bronze", "builder", time.Minute, 0)
-	if err != nil || run == nil {
-		t.Fatalf("claim builder: %v", err)
-	}
-	briefing, _, _ := f.server.runBriefing(ctx, run)
-	if len(briefing) != 1 || !strings.Contains(briefing[0].Findings, "Pull request 77 of this Work Item was merged into the base branch on "+mergedAt.UTC().Format("2006-01-02 15:04 UTC")+". It may have been changed or reverted there since.") {
-		t.Fatalf("the Run is briefed with %+v", briefing)
+func TestWorkHandedOverAgainSaysWhatBecameOfItsPullRequest(t *testing.T) {
+	at := time.Now().Add(-time.Minute)
+	when := at.UTC().Format("2006-01-02 15:04 UTC")
+	for name, tc := range map[string]struct {
+		facts store.PullRequestFacts
+		role  string
+		said  []string
+	}{
+		"merged": {store.PullRequestFacts{State: "merged", MergedAt: &at}, "merged earlier", []string{
+			"Pull request 77 of this Work Item was merged into the base branch on " + when + ". It may have been changed or reverted there since.",
+			"look for what is still missing or wrong"}},
+		"closed": {store.PullRequestFacts{State: "closed", ClosedAt: &at}, "closed earlier", []string{
+			"Pull request 77 of this Work Item was closed without merging on " + when + ". Its branch may still hold those commits.",
+			"do not offer the same one again"}},
+		"open": {store.PullRequestFacts{State: "open"}, "", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			f := newRequeueFixture(t)
+			id := f.item(t, "settled-1")
+			facts := tc.facts
+			facts.Forge, facts.Repo, facts.Number, facts.WorkItemID = "forgejo", "webgrip/ploeg", 77, id
+			if _, err := testStore.RecordPullRequestFacts(ctx, facts); err != nil {
+				t.Fatal(err)
+			}
+			for _, reopen := range []string{
+				`UPDATE shifts SET closed_at = now(), close_reason = 'review_approved', opened_at = now() - interval '1 hour'`,
+				`DELETE FROM agent_runs`,
+				`UPDATE work_items SET state = 'done'`} {
+				if _, err := testPool.Exec(ctx, reopen); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.item(t, "settled-1")
+			run, err := testStore.ClaimRole(ctx, "bronze", "builder", time.Minute, 0)
+			if err != nil || run == nil {
+				t.Fatalf("claim builder: %v", err)
+			}
+			briefing, _, _ := f.server.runBriefing(ctx, run)
+			if tc.role == "" {
+				if len(briefing) != 0 {
+					t.Fatalf("the Run is briefed with %+v about a pull request that is still open", briefing)
+				}
+				return
+			}
+			if len(briefing) != 1 || briefing[0].Role != tc.role {
+				t.Fatalf("the Run is briefed with %+v, want one entry %q", briefing, tc.role)
+			}
+			for _, want := range tc.said {
+				if !strings.Contains(briefing[0].Findings, want) {
+					t.Errorf("the Run is not told %q:\n%s", want, briefing[0].Findings)
+				}
+			}
+		})
 	}
 }
 

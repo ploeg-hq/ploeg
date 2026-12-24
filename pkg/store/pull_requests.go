@@ -207,27 +207,33 @@ func (s *Store) PullRequestsSettled(ctx context.Context, workItemID int64) (bool
 	return settled, err
 }
 
-// MergedPullRequest is a pull request of a Work Item that was merged.
-type MergedPullRequest struct {
-	Number   int
-	MergedAt time.Time
+// SettledPullRequest is a pull request of a Work Item that was merged, or
+// closed without merging.
+type SettledPullRequest struct {
+	Number int
+	Merged bool
+	At     time.Time
 }
 
-// MergedBeforeShift returns the pull requests of a Shift's Work Item that
-// were merged before the Shift opened, oldest first: the work a person handed
-// over again after they had taken it.
-func (s *Store) MergedBeforeShift(ctx context.Context, shiftID int64) ([]MergedPullRequest, error) {
-	rows, err := s.pool.Query(ctx, `SELECT p.number, p.merged_at FROM pull_requests p
-		JOIN shifts sh ON sh.work_item_id = p.work_item_id
-		WHERE sh.id = $1 AND p.state = 'merged' AND p.merged_at <= sh.opened_at
-		ORDER BY p.merged_at, p.id`, shiftID)
+// SettledBeforeShift returns the pull requests of a Shift's Work Item that
+// were merged or closed before the Shift opened, oldest first: the work a
+// person took or turned down before they handed the Work Item over again.
+func (s *Store) SettledBeforeShift(ctx context.Context, shiftID int64) ([]SettledPullRequest, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT number, merged, at FROM (
+			SELECT p.id, p.number, p.state = 'merged' AS merged,
+				CASE p.state WHEN 'merged' THEN p.merged_at WHEN 'closed' THEN p.closed_at END AS at, sh.opened_at
+			FROM pull_requests p JOIN shifts sh ON sh.work_item_id = p.work_item_id
+			WHERE sh.id = $1) settled
+		WHERE at <= opened_at
+		ORDER BY at, id`, shiftID)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (MergedPullRequest, error) {
-		var m MergedPullRequest
-		err := row.Scan(&m.Number, &m.MergedAt)
-		return m, err
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SettledPullRequest, error) {
+		var p SettledPullRequest
+		err := row.Scan(&p.Number, &p.Merged, &p.At)
+		return p, err
 	})
 }
 
