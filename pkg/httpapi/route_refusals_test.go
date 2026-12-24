@@ -60,7 +60,7 @@ func TestRouteRefusalsListWhatIngestRefusedWithItsCode(t *testing.T) {
 		t.Errorf("older refusal = %+v, want 5101 refused as label_unregistered with the board's labels", unregistered)
 	}
 	want := `<p>Ploeg did not queue this task: label &#34;repo/ploeg&#34; names no registered target.</p>` +
-		`<p>Nothing was sent to any repository. Give the task exactly one <code>repo/&lt;target&gt;</code> label this board allows, or ask an operator to register the target, then assign it again.</p>`
+		`<p>Nothing was sent to any repository. Give the task exactly one <code>repo/&lt;target&gt;</code> label this board allows, or ask an operator to register the target, then take Ploeg's account off the task and assign it again.</p>`
 	if comments := board.commentsOn("5101"); len(comments) != 1 || comments[0] != want {
 		t.Errorf("tracker comment = %q, want it unchanged", comments)
 	}

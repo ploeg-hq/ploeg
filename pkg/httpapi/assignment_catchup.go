@@ -64,6 +64,9 @@ func (s *Server) catchUpScope(ctx context.Context, name, scope string, tracker p
 		}
 		return s.Store.RecordAssignmentRead(ctx, name, scope, assigned)
 	}
+	if s.Connections != nil && len(fresh) > 0 {
+		s.Connections.RecordDelivery(name, scope, len(unreceived) == 0)
+	}
 	for _, ev := range events {
 		if !slices.Contains(unreceived, ev.ExternalID) {
 			continue

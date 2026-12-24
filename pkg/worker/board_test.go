@@ -75,6 +75,37 @@ func TestBoardWatch_FileCatchUpAndNextRound(t *testing.T) {
 	}
 }
 
+// An agent wrote its whole review into the board file, and the next refresh
+// wiped it: the file refuses a write, before and after a refresh, and names
+// where a report goes.
+func TestBoardFile_RefusesAnAgentsReport(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "board.md")
+	b, err := startBoardWatch(path, &fakeBoard{changes: []work.BoardChange{ticketChanged}}, "tok", nil, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	for _, moment := range []string{"at the start", "after a refresh"} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o444 {
+			t.Errorf("the board file is %v %s, want read-only", info.Mode().Perm(), moment)
+		}
+		b.refresh(context.Background())
+	}
+	if raw, _ := os.ReadFile(path); !strings.Contains(string(raw), "[tracker, tracker revision 2]") {
+		t.Errorf("the worker no longer refreshes its own file:\n%s", raw)
+	}
+	if left, _ := filepath.Glob(path + ".*"); len(left) != 0 {
+		t.Errorf("a refresh leaves files behind: %v", left)
+	}
+	if section := boardSection(work.BoardVersions{}); !strings.Contains(section, harness.DropBoxEnv) {
+		t.Errorf("the board section does not say where a report goes:\n%s", section)
+	}
+}
+
 // An older ploegd without the route switches the watch off for the Run.
 func TestBoardWatch_OffWhenPloegdServesNoBoard(t *testing.T) {
 	api := &fakeBoard{err: errBoardOff}

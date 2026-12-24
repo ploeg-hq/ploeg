@@ -35,8 +35,15 @@ func InferenceRoute(r *http.Request, root string) bool {
 	if route == "mcp" || strings.HasPrefix(route, "mcp/") {
 		return true
 	}
+	return modelCall(r, root) && unslashed == raw
+}
+
+// modelCall reports whether a request is for the model itself, not for the
+// gateway's MCP tools.
+func modelCall(r *http.Request, root string) bool {
+	route, underRoot := strings.CutPrefix(r.URL.EscapedPath(), root+"/")
 	method, known := inferenceMethods[strings.TrimPrefix(route, "v1/")]
-	return known && r.Method == method && unslashed == raw
+	return underRoot && known && r.Method == method
 }
 
 func gatewayRoot(basePath string) string {

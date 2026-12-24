@@ -524,6 +524,11 @@ and their model keys blocked, and the Work Item becomes `withdrawn`. A
 repeated call returns `withdrawn: false`. An item bound to an Operator
 Execution returns 409; cancel the execution instead.
 
+A stopped Work Item (`needs_human`, `awaiting_review` or `stale`) that a
+tracker holds is left alone: closing its task settles it. One that no tracker
+holds (provider `manual` or `ploeg`) has no task to close, so cancel withdraws
+it there too. Its pull request stays open for a person to merge or close.
+
 Cancel takes no body, or a body `{commandId, expectedShiftId}` that guards
 it. `commandId` is required in a body. A cancel whose `commandId` already
 withdrew the item answers 200 with `replayed: true` and the Shift it closed,
@@ -549,6 +554,9 @@ audited as `operator.note.added`.
 Every Run of that Work Item that ploegd hands out from then on, other than an
 Ask, is briefed with the note as a finding with role `operator note`, with its
 author and time: a reviewer that did not know it would ask for the opposite.
+Operator notes stand on top of the findings, the newest first, and the prompt
+says that they are what the person wants now: where one differs from the task's
+text or an older note, the newest counts. None changes the delivery contract.
 The first Run it reaches marks it consumed (`consumed: true` in a replayed
 answer) and audits `operator.note.consumed`. A Run already working reads the
 note on its board ([ADR-0124](../adrs/0124-agents-communicate-through-a-blackboard-of-four-owned-sources-that-ploeg-reads-at-a-version-vector.md)).
@@ -630,9 +638,9 @@ include a writing Round, an earlier Shift must have recorded `pr_opened` or
 and may not exceed the consumer's `maxBudgetUsd` (400 `pool_above_limit`). The
 item is queued with its attempt counters reset, a new Shift opens on the same
 branch at `fromRound`, its Runs are briefed with the previous Shift's close
-reason, failed Runs and the `note`, the request is audited as
-`work_item.requeued`, and the tracker task and pull request are told who
-restarted it.
+reason and failed Runs, the request is audited as `work_item.requeued`, and
+the tracker task and pull request are told who restarted it. The `note` is
+briefed as an operator note, to the Runs of this Shift and of every later one.
 
 `POST /api/v1/operator/work-items` admits a manual-origin Work Item that
 `ploeg-worker` executes ([ADR-0102](../adrs/0102-an-operator-consumer-admits-work-items-that-ploeg-worker-executes.md)).

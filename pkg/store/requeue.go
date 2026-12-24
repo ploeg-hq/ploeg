@@ -309,7 +309,6 @@ func restartableByOperator(state string) bool {
 type RestartBrief struct {
 	Actor               string
 	FromRound           int
-	Note                string
 	PreviousShiftID     int64
 	PreviousCloseReason string
 	FailedRuns          []RestartFailedRun
@@ -332,9 +331,9 @@ type RestartFailedRun struct {
 // The second result is false for any other Shift.
 func (s *Store) ShiftRestartBrief(ctx context.Context, shiftID int64) (RestartBrief, bool, error) {
 	var b RestartBrief
-	err := s.pool.QueryRow(ctx, `SELECT q.actor, q.from_round, q.note, COALESCE(q.previous_shift_id, 0), COALESCE(sh.close_reason, '')
+	err := s.pool.QueryRow(ctx, `SELECT q.actor, q.from_round, COALESCE(q.previous_shift_id, 0), COALESCE(sh.close_reason, '')
 		FROM work_item_requeues q LEFT JOIN shifts sh ON sh.id = q.previous_shift_id
-		WHERE q.shift_id = $1`, shiftID).Scan(&b.Actor, &b.FromRound, &b.Note, &b.PreviousShiftID, &b.PreviousCloseReason)
+		WHERE q.shift_id = $1`, shiftID).Scan(&b.Actor, &b.FromRound, &b.PreviousShiftID, &b.PreviousCloseReason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return b, false, nil
 	}

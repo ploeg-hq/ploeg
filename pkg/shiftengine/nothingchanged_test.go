@@ -51,7 +51,7 @@ func TestAnAnswerWithoutAChangeReachesTheTaskWhole(t *testing.T) {
 			{Round: 2, Role: "builder", Writes: true, Summary: answer},
 		})})
 	for _, want := range []string{"finished this item without a change", "The builder says:", "> - the session cookie\n> - `theme`", "> Nothing leaves our own servers.",
-		"say in a comment what is missing and assign it again", "2 agent run(s) across 2 round(s)"} {
+		"say in a comment what is missing, take Ploeg's account off the task and assign it again", "2 agent run(s) across 2 round(s)"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the comment misses %q:\n%s", want, body)
 		}

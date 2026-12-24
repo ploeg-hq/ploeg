@@ -35,6 +35,11 @@ case "$1 ${2:-}" in
 esac
 STUB
 stub cosign <<'STUB'
+trusted_keys=${TUF_ROOT:-$FAKE_LOG.sigstore}
+mkdir -p "$trusted_keys"
+mkdir "$trusted_keys/in-use" 2>/dev/null || { echo 'creating cached local store: resource temporarily unavailable' >&2; exit 1; }
+trap 'rmdir "$trusted_keys/in-use"' EXIT
+sleep 0.2
 case "$1" in
   sign-blob) while (($#)); do [[ "$1" != --bundle ]] || echo '{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json"}' > "$2"; shift; done ;;
   verify-blob) exit "${FAKE_BLOB_REFUSED:-0}" ;;

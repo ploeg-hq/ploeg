@@ -229,8 +229,17 @@ func TestExecute_ContextReachesTheHarnessOutsideTheClone(t *testing.T) {
 	if len(adapter.spec.Context) != 1 || adapter.spec.Context[0].ID != "ctx_1" || adapter.spec.Context[0].Files != 2 {
 		t.Errorf("Task Spec context %+v", adapter.spec.Context)
 	}
-	if !strings.Contains(adapter.prompt, "## Context from people") || !strings.Contains(adapter.prompt, "01-design-zip/mockup.txt") {
+	if !strings.Contains(adapter.prompt, "## Context from people") {
 		t.Error("the prompt does not carry the context index")
+	}
+	for what, path := range map[string]string{
+		"an attached file":        filepath.Join(dir, "01-design-zip", "mockup.txt"),
+		"the context directory":   dir + " (" + contextDirEnv + ")",
+		"the knowledge directory": envValue(adapter.env, knowledgeDirEnv) + " (" + knowledgeDirEnv + ")",
+	} {
+		if !strings.Contains(adapter.prompt, path) {
+			t.Errorf("the prompt does not name %s by a path the agent can open: %s", what, path)
+		}
 	}
 	k := adapter.spec.Knowledge
 	if k == nil || len(k.Concepts) != 1 || k.Concepts[0] != "context/01-design-zip/decisions/login-button.md" {

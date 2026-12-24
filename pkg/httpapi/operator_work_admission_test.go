@@ -319,6 +319,35 @@ func TestOperatorWorkAdmissionRefusesARequestIdOfAnOperatorExecution(t *testing.
 	}
 }
 
+func TestWorkNoTrackerHoldsCanBeCancelledWhileItWaitsOnAPerson(t *testing.T) {
+	for _, state := range []string{"needs_human", "awaiting_review", "stale"} {
+		t.Run(state, func(t *testing.T) {
+			f := newAdmissionFixture(t)
+			_, id := f.admit(t, admissionBody("req-parked"), http.StatusCreated)
+			tracked := requeueFixture{server: f.server, engine: f.engine}.item(t, "1909")
+			for _, item := range []int64{id, tracked} {
+				if _, err := testPool.Exec(context.Background(), `UPDATE shifts SET closed_at = now(), close_reason = 'pool_exhausted' WHERE work_item_id = $1`, item); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET state = $2 WHERE id = $1`, item, state); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			for item, want := range map[int64]string{id: "withdrawn", tracked: state} {
+				w := operatorExecutionRequest(f.server, "POST", fmt.Sprintf("%s/%d/cancel", admissionPath, item), f.token, "alice", nil)
+				if w.Code != 200 {
+					t.Fatalf("cancel: %d %s", w.Code, w.Body)
+				}
+				validOperatorResponse(t, w)
+				if got := snapshotItem(t, item); got.state != want {
+					t.Errorf("work item %d is %s after the cancel, want %s", item, got.state, want)
+				}
+			}
+		})
+	}
+}
+
 func TestOperatorWorkAdmissionCancelWithdrawsWithoutATrackerAndStaysWithdrawn(t *testing.T) {
 	f := newAdmissionFixture(t)
 	ctx := context.Background()

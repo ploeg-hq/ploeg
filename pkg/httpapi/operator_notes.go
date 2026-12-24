@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/ploeg-hq/ploeg/pkg/boardview"
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/store"
 )
@@ -111,7 +112,7 @@ func (s *Server) handleOperatorNote(w http.ResponseWriter, r *http.Request) {
 }
 
 func operatorNoteBriefing(n store.OperatorNote, round int) harness.Finding {
-	return harness.Finding{Role: "operator note", Round: round,
+	return harness.Finding{Role: boardview.OperatorNoteRole, Round: round,
 		Findings: fmt.Sprintf("A person (%s) left this instruction for the Work Item on %s:\n\n%s", n.Actor, n.CreatedAt.UTC().Format("2006-01-02 15:04Z"), n.Text)}
 }
 

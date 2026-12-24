@@ -105,9 +105,16 @@ func (e *Engine) heldForDependencies(ctx context.Context, workItemID int64, item
 	return true, nil
 }
 
+// askedByAPerson reports whether a person wrote the Work Item, on the tracker
+// or through an operator consumer. A request to prepare a repository carries
+// Ploeg's own text, so there is nothing to check in it.
+func askedByAPerson(item work.WorkItem) bool {
+	return (item.Origin == work.OriginAssignment || item.Origin == work.OriginOperator) && !item.PreparesRepository()
+}
+
 func (e *Engine) premiseAdmits(ctx context.Context, workItemID int64, item work.WorkItem, sweep *sweepAllowance) (bool, error) {
 	model, on := e.PremiseModels[item.Team]
-	if !on || e.Premise == nil || item.Origin != work.OriginAssignment {
+	if !on || e.Premise == nil || !askedByAPerson(item) {
 		return true, nil
 	}
 	check, err := e.Store.WorkItemPremiseCheck(ctx, workItemID)
@@ -183,7 +190,7 @@ func premiseMessage(check store.PremiseCheck) string {
 	if check.Reason != "" {
 		fmt.Fprintf(&b, "**Why:** %s\n\n", untrusted.PlainText(check.Reason))
 	}
-	b.WriteString("No writer ran and nothing was spent. Answer here or update the description, then assign the task again to start it; the premise check does not run a second time.\n")
+	b.WriteString("No writer ran and nothing was spent. Answer here or update the description, then take Ploeg's account off the task and assign it again to start it; the premise check does not run a second time.\n")
 	fmt.Fprintf(&b, "\n<sub>Premise check by %s.</sub>", check.Model)
 	return b.String()
 }

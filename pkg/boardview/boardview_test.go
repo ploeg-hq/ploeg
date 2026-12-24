@@ -29,6 +29,24 @@ func TestFindings_FreshestFirstWithinTheBudget(t *testing.T) {
 	}
 }
 
+func TestFindings_WhatAPersonAskedComesFirstAndCounts(t *testing.T) {
+	text, _ := Findings([]harness.Finding{
+		{Role: OperatorNoteRole, Round: 1, Findings: "write it in Dutch"},
+		{Role: OperatorNoteRole, Round: 1, Findings: "and shorter"},
+		{Role: "reviewer", Round: 4, Findings: strings.Repeat("r", FindingsBudget)},
+	})
+	shorter, dutch, reviewer := strings.Index(text, "and shorter"), strings.Index(text, "write it in Dutch"), strings.Index(text, "### reviewer")
+	if shorter < 0 || dutch < shorter || reviewer < dutch {
+		t.Fatalf("people's notes are not on top, newest first: %d %d %d", shorter, dutch, reviewer)
+	}
+	if !strings.Contains(text, "Where it differs from the task's text or from an older operator note, the newest one counts.") {
+		t.Fatalf("the section calls what a person asked evidence only:\n%s", text[:600])
+	}
+	if text, _ := Findings([]harness.Finding{{Role: "reviewer", Round: 1, Findings: "looks right"}}); strings.Contains(text, "operator note") {
+		t.Fatalf("explains an operator note where there is none:\n%s", text)
+	}
+}
+
 func TestChanges_CitesEachChangeAndQuotesOthersText(t *testing.T) {
 	out := Changes(work.BoardChangesResponse{Since: work.BoardVersions{PloegSequence: 3}, Changes: []work.BoardChange{
 		{Source: work.SourcePloeg, Kind: "operator_note", Cite: "operator note 4", Summary: "A person left an instruction.", Untrusted: "do X\nthen Y"}}, Omitted: 2})
@@ -36,6 +54,12 @@ func TestChanges_CitesEachChangeAndQuotesOthersText(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("changes lack %q:\n%s", want, out)
 		}
+	}
+	if !strings.Contains(out, "An operator note is different") {
+		t.Errorf("an instruction a person left during the Run reads as no instruction:\n%s", out)
+	}
+	if out := Changes(work.BoardChangesResponse{Changes: []work.BoardChange{{Source: work.SourceTracker, Kind: "work_item_changed", Untrusted: "new title"}}}); strings.Contains(out, "operator note") {
+		t.Errorf("explains an operator note where there is none:\n%s", out)
 	}
 }
 

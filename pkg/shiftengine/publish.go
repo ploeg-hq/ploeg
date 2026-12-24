@@ -780,15 +780,15 @@ func trackerMessage(n trackerNotice) string {
 		b.WriteString("\nThe pull request holds partial work and does not complete this item. Decide what happens to the rest before anyone merges it.\n")
 	case n.link != "" && n.notReady:
 		fmt.Fprintf(&b, "**Pull request (not ready):** %s\n", n.link)
-		b.WriteString("\nDo not merge it as it is. Read what is still open on the pull request, then take over its branch, or make this task clearer and assign it again.\n")
+		b.WriteString("\nDo not merge it as it is. Read what is still open on the pull request, then take over its branch, or make this task clearer, take Ploeg's account off it and assign it again.\n")
 	case n.takenBack:
 		fmt.Fprintf(&b, "**Pull request (empty):** %s\n", n.link)
-		b.WriteString("\nClose the pull request, and this task if you need nothing else. Otherwise say in a comment what you want and assign the task again.\n")
+		b.WriteString("\nClose the pull request, and this task if you need nothing else. Otherwise say in a comment what you want, take Ploeg's account off the task and assign it again.\n")
 	case n.link != "":
 		fmt.Fprintf(&b, "**Pull request:** %s\n", n.link)
 		b.WriteString("\nPlease review and merge — the agents never merge their own work.\n")
 	case n.stuck != nil:
-		b.WriteString("\nThere is no pull request for this task. Solve this first or change the task, then assign it again.\n")
+		b.WriteString("\nThere is no pull request for this task. Solve this first or change the task, then take Ploeg's account off it and assign it again.\n")
 	case len(n.questions) == 0:
 		b.WriteString("\nNo pull request was opened.\n")
 	}

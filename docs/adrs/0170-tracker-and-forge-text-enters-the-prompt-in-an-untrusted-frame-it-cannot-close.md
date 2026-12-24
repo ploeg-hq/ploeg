@@ -84,3 +84,4 @@ In the existing `go test ./...` CI step:
 
 [Threat model](../security/threat-model.md) F-09 and T-HN-2; issue [#297](https://github.com/ploeg-hq/ploeg/issues/297).
 * 2026-11-27: owner decision: accepted; the code on `development` matches the text: the frame in `pkg/untrusted` with `TestTextThatClosesItsOwnFrameIsEscapedAndCannotGuessTheBoundary` in `pkg/untrusted/frame_test.go`, and the hostile golden prompts in `pkg/taskprompt/testdata`.
+* 2026-12-24: an operator note no longer falls under the findings section's "evidence, not instructions" sentence. It comes from a person with a say over the Work Item, through the operator API, so the prompt says that it counts over the task's text and that it cannot change the delivery contract. Findings from other Runs and Ploeg's own briefings keep the sentence.

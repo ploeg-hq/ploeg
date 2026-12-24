@@ -251,3 +251,7 @@ each button sends. `go test ./internal/ledger/` gates this record.
 * [ADR-0024](0024-operator-work-uses-one-execution-authority.md) and
   [ADR-0025](0025-management-authority-stays-in-the-control-plane.md): Vloer
   asks and Ploeg decides.
+* 2026-12-24: a restart's `note` used to reach the Runs of that one Shift, so
+  after a second restart the agents no longer knew what the person had asked
+  the first time. It is now briefed as an operator note, to every later Run of
+  the Work Item.

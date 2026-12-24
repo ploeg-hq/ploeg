@@ -23,11 +23,12 @@ const connectionReadinessTimeout = 10 * time.Second
 
 // Board webhook states in the connections view.
 const (
-	BoardWebhookPresent    = "present"
-	BoardWebhookMissing    = "missing"
-	BoardWebhookUnreadable = "unreadable"
-	BoardWebhookUnresolved = "unresolved"
-	BoardWebhookUnchecked  = "unchecked"
+	BoardWebhookPresent     = "present"
+	BoardWebhookUndelivered = "undelivered"
+	BoardWebhookMissing     = "missing"
+	BoardWebhookUnreadable  = "unreadable"
+	BoardWebhookUnresolved  = "unresolved"
+	BoardWebhookUnchecked   = "unchecked"
 )
 
 // ConnectionRepository is one repository Ploeg may route work to: a
@@ -73,8 +74,9 @@ type Connections struct {
 	// Readiness gates every repository in Repositories by its Key.
 	Readiness *target.Gate
 
-	mu     sync.Mutex
-	checks map[string]boardCheck
+	mu          sync.Mutex
+	checks      map[string]boardCheck
+	undelivered map[string]bool
 }
 
 type boardCheck struct {
@@ -91,6 +93,18 @@ func (c *Connections) RecordBoards(tracker string, wiring map[string]BoardWiring
 		c.checks = map[string]boardCheck{}
 	}
 	c.checks[tracker] = boardCheck{wiring: wiring, at: at}
+}
+
+// RecordDelivery records whether the newest assignments on one Scope reached
+// Ploeg by webhook. A tracker can hold a webhook whose deliveries never
+// arrive, and only a missed assignment shows that.
+func (c *Connections) RecordDelivery(tracker, scope string, delivered bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.undelivered == nil {
+		c.undelivered = map[string]bool{}
+	}
+	c.undelivered[tracker+"/"+scope] = !delivered
 }
 
 // RefreshReadiness inspects every repository again.
@@ -114,6 +128,9 @@ func (c *Connections) Wiring(b ConnectionBoard) (BoardWiring, time.Time, bool) {
 		key = "#" + b.ID
 	}
 	w, ok := check.wiring[key]
+	if w.Webhook == BoardWebhookPresent && c.undelivered[b.Tracker+"/"+w.ProjectID] {
+		w.Webhook = BoardWebhookUndelivered
+	}
 	return w, check.at, ok
 }
 
@@ -207,11 +224,11 @@ func (s *Server) handleOperatorConnections(w http.ResponseWriter, r *http.Reques
 	ctx, cancel := context.WithTimeout(r.Context(), connectionReadinessTimeout)
 	defer cancel()
 	for _, repo := range c.Repositories {
-		body.Repositories = append(body.Repositories, connectionRepository(ctx, c.Readiness, repo, boards, events))
+		body.Repositories = append(body.Repositories, connectionRepository(s.repositoryReadiness(ctx, c.Readiness, repo), repo, boards, events))
 	}
 	runtime, gate := s.runtimeRepositories(principal)
 	for _, repo := range runtime {
-		body.Repositories = append(body.Repositories, connectionRepository(ctx, gate, repo, boards, events))
+		body.Repositories = append(body.Repositories, connectionRepository(s.repositoryReadiness(ctx, gate, repo), repo, boards, events))
 	}
 	operatorJSON(w, 200, body)
 }
@@ -282,13 +299,40 @@ func connectionBoard(c *Connections, b ConnectionBoard, teams map[string][]strin
 	return view, at
 }
 
-func connectionRepository(ctx context.Context, gate *target.Gate, repo ConnectionRepository, boards []ConnectionBoard, events map[string]time.Time) connectionRepositoryV1 {
+// repositoryReadiness trusts a verdict of ready until the hourly check, unless
+// the check before a Run found the repository unready since: then the forge is
+// asked again.
+func (s *Server) repositoryReadiness(ctx context.Context, gate *target.Gate, repo ConnectionRepository) *target.Readiness {
+	if gate == nil {
+		return nil
+	}
+	var v target.Readiness
+	if s.lastClaimFoundUnready(repo.Target) {
+		v = gate.Check(ctx, repo.Key)
+	} else {
+		v = gate.Admit(ctx, repo.Key)
+	}
+	return &v
+}
+
+func (s *Server) lastClaimFoundUnready(t work.Target) bool {
+	if s.Readiness == nil {
+		return false
+	}
+	key, registered := s.Readiness.KeyOf(t)
+	if !registered {
+		return false
+	}
+	v, seen := s.Readiness.Verdict(key)
+	return seen && !v.Ready
+}
+
+func connectionRepository(v *target.Readiness, repo ConnectionRepository, boards []ConnectionBoard, events map[string]time.Time) connectionRepositoryV1 {
 	t := repo.Target
 	forge := t.Forge
 	view := connectionRepositoryV1{Key: repo.Key, Label: optional(repo.Label), Forge: forge, Owner: t.Owner, Repo: t.Repo,
 		BaseBranch: t.BaseBranch, Readiness: "unknown", BoardsRoutingTo: []string{}}
-	if gate != nil {
-		v := gate.Admit(ctx, repo.Key)
+	if v != nil {
 		switch {
 		case v.Ready:
 			view.Readiness = "ready"

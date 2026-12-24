@@ -71,7 +71,8 @@ const (
 // CostStatuses lists every Cost Status from least to most settled, unknown last.
 var CostStatuses = []CostStatus{CostObserved, CostProvisional, CostSettled, CostUnknown}
 
-// Origin records whether a WorkItem came from the tracker (assignment), from
+// Origin records whether a WorkItem came from the tracker (assignment), from a
+// person who asked for it through an operator consumer (operator), from
 // other work as a follow-up: a forge event (R9) or a Run that created it
 // (Product R12), or from a pull request someone else opened that a Team
 // reads (OriginPullRequest, ADR-0109).
@@ -79,12 +80,23 @@ type Origin string
 
 const (
 	OriginAssignment Origin = "assignment"
+	OriginOperator   Origin = "operator"
 	OriginFollowUp   Origin = "follow_up"
 )
 
 // ProviderPloeg is the provider of a Work Item that exists only in Ploeg,
 // such as one a Run created. No tracker holds it, so nothing is written back.
 const ProviderPloeg = "ploeg"
+
+// ProviderManual is the provider of a Work Item a person started through an
+// operator consumer. No tracker holds it either.
+const ProviderManual = "manual"
+
+// HeldByNoTracker reports whether a provider's Work Items exist only in Ploeg,
+// so that nothing outside Ploeg can close them.
+func HeldByNoTracker(provider string) bool {
+	return provider == ProviderPloeg || provider == ProviderManual
+}
 
 // CreatedKind says why a Run created a Work Item (Product R12).
 type CreatedKind string
