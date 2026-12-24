@@ -3,8 +3,10 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/activework"
@@ -44,15 +46,31 @@ func (s *Server) activeWork(ctx context.Context, workItemID string) string {
 	return report.Markdown(boardview.ActiveWorkBudget)
 }
 
+// mergedBriefing tells a Run that its Work Item came back after its pull
+// request was merged, so finding that change on the base branch does not read
+// as a finished task.
+func mergedBriefing(merged []store.MergedPullRequest) harness.Finding {
+	var text strings.Builder
+	for _, m := range merged {
+		fmt.Fprintf(&text, "Pull request %d of this Work Item was merged on %s and is on the base branch.\n", m.Number, m.MergedAt.UTC().Format("2006-01-02 15:04 UTC"))
+	}
+	text.WriteString("A person handed the Work Item over again after that. Compare the task as it reads now, comments included, with what is on the base branch and look for what is still missing or wrong.")
+	return harness.Finding{Role: "merged earlier", Findings: text.String()}
+}
+
 // shiftBriefing assembles a Shift Run's findings briefing from what the
-// Shift recorded: the restart first, then earlier Rounds' findings, the
-// reviews, and what changed on the board while earlier Runs worked (ADR-0124).
+// Shift recorded: the restart and earlier merges first, then earlier Rounds'
+// findings, the reviews, and what changed on the board while earlier Runs
+// worked (ADR-0124).
 // Prior Rounds only: Runs in one Round never observe each other (ADR-0010).
 // The claim and the replay both build it here, so they agree.
 func shiftBriefing(in store.ReplayInputs, round int) []harness.Finding {
 	var out []harness.Finding
 	if in.Restart != nil {
 		out = append(out, restartBriefing(*in.Restart))
+	}
+	if len(in.Merged) > 0 {
+		out = append(out, mergedBriefing(in.Merged))
 	}
 	for _, rep := range in.Reports {
 		if rep.Round < round && rep.Findings != "" && !rep.Shadow {

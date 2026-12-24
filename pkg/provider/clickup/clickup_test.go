@@ -145,7 +145,7 @@ func TestParseWebhookUnassign(t *testing.T) {
 
 func TestParseWebhookUpdated(t *testing.T) {
 	p := &Provider{DefaultTeam: "default"}
-	for _, event := range []string{"taskUpdated", "taskStatusUpdated", "taskPriorityUpdated"} {
+	for _, event := range []string{"taskUpdated", "taskStatusUpdated", "taskPriorityUpdated", "taskCommentPosted"} {
 		evs, err := post(t, p, map[string]any{"event": event, "task_id": "t1"})
 		if err != nil {
 			t.Fatalf("%s: %v", event, err)
@@ -185,7 +185,7 @@ func TestParseWebhookAcceptsHistoryItemsOfEveryShape(t *testing.T) {
 
 func TestParseWebhookUnhandledEventIsDropped(t *testing.T) {
 	p := &Provider{DefaultTeam: "default"}
-	evs, err := post(t, p, map[string]any{"event": "taskCommentPosted", "task_id": "t1"})
+	evs, err := post(t, p, map[string]any{"event": "taskTimeTrackedUpdated", "task_id": "t1"})
 	if err != nil {
 		t.Fatalf("providers subscribe wider than the core consumes: %v", err)
 	}

@@ -830,13 +830,14 @@ type PoolRun struct {
 	Role   string
 }
 
-// NextPoolRun selects the oldest pending Run of an active runtime Team of
-// tenant on harness that is below its maxRunning (ADR-0198 section 7). It
-// never selects a static Team's Run.
+// NextPoolRun selects the pending Run of an active runtime Team of tenant on
+// harness that is below its maxRunning (ADR-0198 section 7): the highest
+// Work Item priority first, then the oldest. It never selects a static Team's
+// Run.
 func (s *Store) NextPoolRun(ctx context.Context, tenant, harness string) (PoolRun, error) {
 	var out PoolRun
 	err := s.pool.QueryRow(ctx, poolClaimableQuery+`
-		ORDER BY r.id LIMIT 1`, tenant, harness).Scan(&out.TeamID, &out.Team, &out.Role)
+		ORDER BY (SELECT w.priority FROM work_items w WHERE w.id = r.work_item_id) DESC, r.id LIMIT 1`, tenant, harness).Scan(&out.TeamID, &out.Team, &out.Role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrNoWork
 	}

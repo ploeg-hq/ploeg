@@ -156,6 +156,15 @@ func (u *hookUser) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+func (pl hookPayload) leavesTaskAsItWas() bool {
+	for _, h := range pl.HistoryItems {
+		if h.Field != "status" && !assigneeField(h.Field) {
+			return false
+		}
+	}
+	return len(pl.HistoryItems) > 0
+}
+
 func (pl hookPayload) changedBy() (string, time.Time) {
 	for pass := 0; pass < 2; pass++ {
 		for _, h := range pl.HistoryItems {
@@ -240,13 +249,16 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.TrackerEvent, error
 		}
 		changer, at := pl.changedBy()
 		return []provider.TrackerEvent{{Kind: kind, ExternalID: pl.TaskID, Team: team, Item: item, Actor: changer, At: at}}, nil
-	case "taskUpdated", "taskStatusUpdated", "taskPriorityUpdated":
+	case "taskUpdated", "taskStatusUpdated", "taskPriorityUpdated", "taskCommentPosted":
+		if pl.Event == "taskCommentPosted" && p.wroteComment(r.Context(), pl) {
+			return nil, nil
+		}
 		changer, at := pl.changedBy()
 		kind := provider.TrackerUpdated
 		if pl.Event == "taskStatusUpdated" && p.confirmedClosed(r.Context(), pl.TaskID) {
 			kind = provider.TrackerClosed
 		}
-		return []provider.TrackerEvent{{Kind: kind, ExternalID: pl.TaskID, Team: team, Item: item, Actor: changer, At: at}}, nil
+		return []provider.TrackerEvent{{Kind: kind, ExternalID: pl.TaskID, Team: team, Item: item, Actor: changer, At: at, SameTask: pl.leavesTaskAsItWas()}}, nil
 	default:
 		// Unhandled events are dropped, not errors: providers subscribe wider
 		// than the core consumes.

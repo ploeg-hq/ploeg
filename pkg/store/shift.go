@@ -331,10 +331,11 @@ type ClaimedRun struct {
 	Model string
 }
 
-// ClaimRole takes the oldest pending Run for a team and role.
+// ClaimRole takes the first pending Run for a team and role.
 //
-// The predicate is deliberately trivial — pending runs for (team, role),
-// oldest first — because PendingRuns below must mirror it exactly and that
+// Runs of the highest-priority Work Item go first, the oldest first among
+// equals. The predicate is deliberately trivial — pending runs for (team,
+// role) — because PendingRuns below must mirror it exactly and that
 // mirror is what KEDA scales on. A divergence there stalls work invisibly and
 // forever, which is why neither query is allowed to grow a clause the other
 // lacks.
@@ -364,7 +365,7 @@ func (s *Store) ClaimRoleWithin(ctx context.Context, team, role string, ttl time
 func (s *Store) ClaimRoleFor(ctx context.Context, team, role, harness string, ttl time.Duration, cap float64, maxRunning int) (*ClaimedRun, error) {
 	unfundedShifts := []int64{}
 	for {
-		claimed, shiftID, err := s.claimOldestRunOutside(ctx, unfundedShifts, team, role, harness, ttl, cap, maxRunning)
+		claimed, shiftID, err := s.claimFirstRunOutside(ctx, unfundedShifts, team, role, harness, ttl, cap, maxRunning)
 		switch {
 		case errors.Is(err, ErrBudgetExhausted):
 			unfundedShifts = append(unfundedShifts, shiftID)
@@ -376,11 +377,16 @@ func (s *Store) ClaimRoleFor(ctx context.Context, team, role, harness string, tt
 	}
 }
 
-// claimOldestRunOutside claims the oldest pending Run of any Shift not in
-// passedOver, in a transaction of its own. A claim that held one Shift's row
+// firstPriority orders pending Runs by their Work Item's priority, so an
+// urgent Work Item passes the ones that were waiting before it.
+const firstPriority = `(SELECT w.priority FROM work_items w WHERE w.id = agent_runs.work_item_id) DESC`
+
+// claimFirstRunOutside claims the first pending Run, by its Work Item's
+// priority and then the oldest, of any Shift not in passedOver, in a
+// transaction of its own. A claim that held one Shift's row
 // lock while it waited for the next could deadlock with another claim. It
 // returns the Shift of the Run it tried.
-func (s *Store) claimOldestRunOutside(ctx context.Context, passedOver []int64, team, role, harness string, ttl time.Duration, cap float64, maxRunning int) (*ClaimedRun, int64, error) {
+func (s *Store) claimFirstRunOutside(ctx context.Context, passedOver []int64, team, role, harness string, ttl time.Duration, cap float64, maxRunning int) (*ClaimedRun, int64, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, 0, err
@@ -398,7 +404,7 @@ func (s *Store) claimOldestRunOutside(ctx context.Context, passedOver []int64, t
 		SELECT id, shift_id, work_item_id, run_token, round, writes, COALESCE(model_selected, '') FROM agent_runs
 		WHERE team = $1 AND role = $2 AND state = 'pending' AND `+harnessPredicate+` AND `+teamSourcePredicate(ctx)+`
 		  AND NOT (shift_id = ANY($4))
-		ORDER BY id
+		ORDER BY `+firstPriority+`, id
 		FOR UPDATE SKIP LOCKED
 		LIMIT 1`, team, role, harness, passedOver).Scan(&p.runID, &p.shiftID, &p.workItemID, &p.token, &p.round, &p.writes, &p.model)
 	if errors.Is(err, pgx.ErrNoRows) {
