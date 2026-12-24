@@ -193,6 +193,17 @@ func (e *Engine) forgeOf(target work.Target) (provider.ForgeProvider, string) {
 	return fp, ""
 }
 
+// stoppedBeforeReady reports whether a close reason says that the Shift ran
+// out of money, tries or passing checks, so that its pull request is not one
+// to merge as it stands.
+func stoppedBeforeReady(closeReason string) bool {
+	switch closeReason {
+	case reasonFixCap, reasonLoopBudget, reasonChecksNotPassed, reasonCINotPassed:
+		return true
+	}
+	return strings.HasPrefix(closeReason, reasonPoolExhausted) || strings.HasPrefix(closeReason, reasonPoolHeld)
+}
+
 // budgetExhausted reports whether a close reason says the Shift's pool could
 // not fund another Round.
 func budgetExhausted(closeReason string) bool {
@@ -449,7 +460,11 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	}
 
 	notice := trackerNotice{settled: settled, reason: reason, link: link, runs: len(reports), rounds: si.Round, budget: budget,
-		reviewMissing: closeReason == reasonReviewFailed, stuck: stuckRun(reports), doneOnMerge: e.TrackerDoneOnMerge}
+		reviewMissing: closeReason == reasonReviewFailed, stuck: stuckRun(reports), doneOnMerge: e.TrackerDoneOnMerge,
+		notReady: stoppedBeforeReady(closeReason)}
+	if lastReviewRequestsChanges(reports) {
+		notice.notReady, notice.rejection = true, lastReview(reports)
+	}
 	if closeReason == reasonQuestionForPerson {
 		if notice.questions, err = e.Store.QuestionsForPerson(ctx, si.WorkItemID, si.ID, si.Round); err != nil {
 			e.Log.Error("tracker write-back: questions read failed", "shift", si.ID, "err", err)
@@ -506,9 +521,13 @@ type trackerNotice struct {
 	budget        *store.ShiftLedger
 	reviewMissing bool
 	stuck         *store.RunReport
-	questions     []harness.BriefedQuestion
-	answerHere    bool
-	doneOnMerge   bool
+	// notReady is a pull request nobody should merge as it stands, and
+	// rejection the last review when that is what asked for changes.
+	notReady    bool
+	rejection   *store.RunReport
+	questions   []harness.BriefedQuestion
+	answerHere  bool
+	doneOnMerge bool
 }
 
 // trackerMessage is what the board is told, per terminal state. Pure so the
@@ -526,6 +545,10 @@ func trackerMessage(n trackerNotice) string {
 		b.WriteString("Ploeg finished this item. Its pull request is ready for review.\n\n")
 	case n.stuck != nil:
 		fmt.Fprintf(&b, "Ploeg is stuck on this item: %s could not finish it in round %d.\n\n", n.stuck.Role, n.stuck.Round)
+	case n.link != "" && n.rejection != nil:
+		b.WriteString("Ploeg stopped working on this item, and the last review of its pull request still asks for changes.\n\n")
+	case n.link != "" && n.notReady:
+		b.WriteString("Ploeg stopped working on this item before its pull request was ready.\n\n")
 	case n.link != "":
 		// A pull request exists, so the Shift produced work — say so, whatever
 		// state the item settled in.
@@ -551,12 +574,18 @@ func trackerMessage(n trackerNotice) string {
 	if n.stuck != nil && strings.TrimSpace(n.stuck.StuckReason) != "" {
 		fmt.Fprintf(&b, "**Could not be done:** %s\n", untrusted.PlainText(clipped(oneLine(n.stuck.StuckReason), maxStuckReasonRunes)))
 	}
+	if n.stuck == nil && len(n.questions) == 0 && n.rejection != nil && strings.TrimSpace(n.rejection.Summary) != "" {
+		fmt.Fprintf(&b, "**The review says:** %s\n", untrusted.PlainText(clipped(oneLine(n.rejection.Summary), maxStuckReasonRunes)))
+	}
 	switch {
 	case n.link != "" && len(n.questions) > 0:
 		fmt.Fprintf(&b, "\n**Pull request (not finished):** %s\n", n.link)
 	case n.link != "" && n.stuck != nil:
 		fmt.Fprintf(&b, "**Pull request (partial work):** %s\n", n.link)
 		b.WriteString("\nThe pull request holds partial work and does not complete this item. Decide what happens to the rest before anyone merges it.\n")
+	case n.link != "" && n.notReady:
+		fmt.Fprintf(&b, "**Pull request (not ready):** %s\n", n.link)
+		b.WriteString("\nDo not merge it as it is. Read what is still open on the pull request, then take over its branch, or make this task clearer and assign it again.\n")
 	case n.link != "":
 		fmt.Fprintf(&b, "**Pull request:** %s\n", n.link)
 		b.WriteString("\nPlease review and merge — the agents never merge their own work.\n")
