@@ -11,6 +11,7 @@ bash scripts/license-check.sh
 bash scripts/test-release-policy.sh
 bash scripts/test-package-chart.sh
 bash scripts/test-push-chart.sh
+bash scripts/test-cosign-verify.sh
 bash scripts/test-contract-bundle.sh
 bash scripts/test-go-module-published.sh
 bash scripts/test-release-consumers.sh

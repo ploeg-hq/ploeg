@@ -44,9 +44,9 @@ A candidate needs no hand step. Merge a pull request with a releasable conventio
       - builds and pushes each image by digest, untagged, with BuildKit SBOM and `mode=max` provenance
       - runs the CVE gate on each digest (enforce: zero Critical and High after OpenVEX) and checks its Go toolchain
       - only when every image passed, tags them with the version
+      - signs each image with cosign, attests OpenVEX and the CVE budget verdict on it, and verifies each through [scripts/cosign-verify.sh](../../scripts/cosign-verify.sh), which looks again, at most 10 times 15 seconds apart, while GHCR does not show the signature or attestation it just accepted. A signature by anyone else stops the release at once
       - packages the chart with the three digests and pushes it through [scripts/push-chart.sh](../../scripts/push-chart.sh), which pushes again, at most 10 times 15 seconds apart, while GHCR answers `not found` for the manifest it just accepted. Any other refusal stops the release at once
-      - signs the chart and each image with cosign and verifies each signature
-      - attests and verifies OpenVEX and the CVE budget verdict on each image
+      - signs the chart last and verifies it. A cluster that follows candidates and checks the chart's signature therefore never gets a chart whose images are unsigned or not attested
       - writes `SHA256SUMS` and the other assets, uploads them to the draft and publishes it as a pre-release
 3. `contract-bundle` publishes the contract bundle ([ADR 0117](../adrs/0117-every-release-publishes-a-contract-bundle-for-consumers.md)).
 4. `consumers` opens each consumer's update when the `RELEASE_CONSUMERS` variable is set ([ADR 0127](../adrs/0127-a-release-opens-each-consumers-update-by-running-the-consumers-own-recipe.md)).
@@ -110,7 +110,7 @@ Published tags and artifacts never move. Find where the run stopped (`gh run vie
 | `cut`, before semantic-release tagged | nothing | `gh run rerun <run-id> --failed` |
 | `release`, in `validate`, `verify` or `docs-check` | the tag and an empty draft | A flaky step: `gh workflow run release.yml -R ploeg-hq/ploeg --ref development -f tag=<tag>`. A real failure: fix it in a new pull request; its merge cuts the next candidate. Leave the failed tag and its draft. |
 | `publish`, before the images were tagged (binary build, image build, CVE gate, toolchain check) | untagged image digests in GHCR, the tag and an empty draft | As above. An image over its CVE budget needs a fixed dependency or a reviewed OpenVEX statement first ([ops/vex](../../ops/vex/README.md)). |
-| `publish`, after the images were tagged (chart push, signing, attestations, asset upload) | version tags in GHCR, possibly an unsigned chart or images | The version is spent: a re-dispatch refuses with `Refusing to overwrite`. Do not delete or re-tag anything. Add a line to the draft saying the version is incomplete and must not be used, and release the next version: for a candidate, the next releasable merge; for a stable, `v0.x.(y+1)` through [Make a stable release](#make-a-stable-release). |
+| `publish`, after the images were tagged (signing, attestations, chart push, asset upload) | version tags in GHCR and possibly unsigned images or an unsigned chart. A signed chart means every image is signed and attested, and only the GitHub release is missing | The version is spent: a re-dispatch refuses with `Refusing to overwrite`. Do not delete or re-tag anything. Add a line to the draft saying the version is incomplete and must not be used, and release the next version: for a candidate, the next releasable merge; for a stable, `v0.x.(y+1)` through [Make a stable release](#make-a-stable-release). |
 | `contract-bundle` | the complete release | `gh workflow run contract-bundle.yml -R ploeg-hq/ploeg -f tag=<tag>` |
 | `consumers` | the complete release and bundle | `gh workflow run release-consumers.yml -R ploeg-hq/ploeg -f tag=<tag>`; it runs the script from `development`, so a script fix reaches the failed release |
 
@@ -133,6 +133,7 @@ git worktree remove ../ploeg-stable
 mise exec -- bash scripts/test-release-policy.sh
 mise exec -- bash scripts/test-package-chart.sh
 mise exec -- bash scripts/test-push-chart.sh
+mise exec -- bash scripts/test-cosign-verify.sh
 mise run verify
 mise run docs-check
 ```
