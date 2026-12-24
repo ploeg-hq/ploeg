@@ -166,14 +166,19 @@ Ploeg's maintainer is today the only owner of the `ploeg-hq` GitHub organisation
 | Domains | Ploeg uses no domain of its own today; the docs use example domains | Nothing. A domain the project registers gets a row here. |
 | Consumer update token `RELEASE_CONSUMER_TOKEN_FORGEJO` | The maintainer's own credential, stored as an Actions secret ([releases](docs/ops/release-versioning.md#consumer-pull-requests)) | Consumer update pull requests stop once it lapses. Releases are unaffected. |
 | Consumer update app `RELEASE_CONSUMER_GITHUB_APP_ID` and `RELEASE_CONSUMER_GITHUB_APP_PRIVATE_KEY` | A GitHub App owned by the consumer and installed on its repository; its ID and key are stored as Actions secrets ([releases](docs/ops/release-versioning.md#consumer-pull-requests)) | GitHub consumer update pull requests stop once the key is revoked or the app is uninstalled. Releases are unaffected. |
+| Renovate app `RENOVATE_APP_ID` and `RENOVATE_APP_PRIVATE_KEY` | A GitHub App; its ID and key are stored as Actions secrets ([the workflow](.github/workflows/renovate.yml)) | Dependency and security updates stop when the key is missing or revoked, and a failed scheduled run opens an issue. Nobody else can set a new key. |
+| Release tooling `ghcr.io/webgrip/semantic-release` | An image of another GitHub organisation, pinned by digest ([the workflow](.github/workflows/release-candidate.yml)) | If that organisation removes the image, no new candidate is cut until the workflow uses another one. |
 | Private security advisories | GitHub; visible to organisation owners and repository admins | Nobody can read or answer them. |
+
+A new account, app, domain or stored credential gets a row here in the same pull request that starts using it. Accounts, apps and credentials belong to the project's organisation at each provider, never to a person's own account, wherever the provider offers that. `RELEASE_CONSUMER_TOKEN_FORGEJO` does not meet this yet.
 
 ### What happens and when
 
-1. **While there is one maintainer**, the maintainer keeps their own account recoverable. Gaining a second organisation owner is the work of issue #7.
-2. **Within 30 days of a second maintainer joining**, they become an owner of the `ploeg-hq` organisation, the organisation turns on required two-factor authentication, and both maintainers check this table together and record the result in the next decision issue.
-3. **Every January**, the maintainers check this table against the live settings and record the result in that month's decision issue.
-4. **When the maintainers are unavailable**, meaning no public activity from any of them and no answer to an issue that mentions them for 60 days, the project is stalled. Contributors may say so in an issue. Apache-2.0 lets anyone continue the code in a fork under another name, with its own signing identity. Ploeg under its own name cannot continue without someone who can administer `ploeg-hq`. That gap is the main reason Ploeg needs a second maintainer.
+1. **While there is one maintainer**, the maintainer keeps their own account recoverable. Gaining a second organisation owner is the work of issue #7. The organisation requires two-factor authentication and accepts only secure methods, so no text messages.
+2. **Within 30 days of a second maintainer joining**, they become an owner of the `ploeg-hq` organisation and of every other account in this table, and both maintainers check the table together and record the result in the next decision issue.
+3. **Within 60 days of a second maintainer joining, and once a year after that**, the project runs a drill. For one day one maintainer uses none of their access. Another ships a release, answers a test security report and renews a credential. A public issue records the date, what worked and what did not.
+4. **Every January**, the maintainers check this table against the live settings and record the result in that month's decision issue.
+5. **When the maintainers are unavailable**, meaning no public activity from any of them and no answer to an issue that mentions them for 60 days, the project is stalled. Contributors may say so in an issue. Apache-2.0 lets anyone continue the code in a fork under another name, with its own signing identity. Ploeg under its own name cannot continue without someone who can administer `ploeg-hq`. That gap is the main reason Ploeg needs a second maintainer.
 
 ## The monthly decision cycle
 

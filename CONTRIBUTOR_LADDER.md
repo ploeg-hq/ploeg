@@ -59,7 +59,7 @@ A maintainer is responsible for the whole project.
 3. At least ten non-trivial pull requests merged, and at least twenty substantive reviews, across at least two areas.
 4. At least one piece of operating work: running or co-running a [monthly decision cycle](GOVERNANCE.md#the-monthly-decision-cycle); carrying out the gate checks on a release issue ([ADR 0158](docs/adrs/0158-a-stable-release-is-a-soaked-candidate-promoted-by-fast-forwarding-main.md)); handling a security report together with a maintainer; or running the restore or attack drill and recording the result.
 5. Time to give: at least eight hours a month on Ploeg.
-6. Two-factor authentication, and willingness to become an owner of the `ploeg-hq` organisation ([continuity](GOVERNANCE.md#continuity-and-succession)).
+6. Two-factor authentication with a secure method (no text messages), and willingness to become an owner of the `ploeg-hq` organisation ([continuity](GOVERNANCE.md#continuity-and-succession)).
 7. Their affiliation and any conflicts of interest disclosed in the nomination, and agreement to publish their name, handle and affiliation.
 8. Judgment for the good of the project, independent of their employer, clients or friends. The other maintainers assess this from the nominee's public record.
 
