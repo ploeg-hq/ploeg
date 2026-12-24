@@ -9,8 +9,9 @@ writing Runs take the Shift's Lease. Archived from the change
 ### Requirement: A worker claims work for its Role only
 
 `POST /api/v1/claim` SHALL accept an optional `role`. With a role, the claim
-returns the oldest pending Run for that `(team, role)` whose Shift's pool can
-fund it; without a role, behaviour is unchanged. A Shift whose pool cannot fund
+returns the pending Run for that `(team, role)` whose Work Item has the highest
+priority, the oldest first among equals, and whose Shift's pool can fund it;
+without a role, behaviour is unchanged. A Shift whose pool cannot fund
 its Run SHALL NOT keep a claim from a funded Shift behind it. The response SHALL carry `shift`, `role`, `round`, `branch`,
 `writes` and the authorized budget.
 
@@ -20,6 +21,13 @@ its Run SHALL NOT keep a claim from a funded Shift behind it. The response SHALL
 - **WHEN** a worker with `PLOEG_ROLE=reviewer` claims
 - **THEN** it receives the reviewer Run
 - **AND** the builder Run remains pending
+
+#### Scenario: An urgent Work Item goes first
+
+- **GIVEN** two Shifts with a pending `builder` Run
+- **AND** the later Shift's Work Item has the higher priority
+- **WHEN** a worker with `PLOEG_ROLE=builder` claims
+- **THEN** it receives the later Shift's Run
 
 #### Scenario: A held pool does not block the queue
 
