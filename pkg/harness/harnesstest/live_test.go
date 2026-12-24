@@ -19,6 +19,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/claudecode"
 	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/openhands"
 	"github.com/ploeg-hq/ploeg/pkg/harness/harnesstest"
+	"github.com/ploeg-hq/ploeg/pkg/transcript"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -175,6 +176,27 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
+func agentMessagesInto(out *lockedBuffer) *transcript.Recorder {
+	return transcript.New(func(_ context.Context, entries []transcript.Entry) error {
+		for _, e := range entries {
+			if e.Kind == transcript.KindMessage {
+				_, _ = out.Write([]byte(e.Text + "\n"))
+			}
+		}
+		return nil
+	}, transcript.Options{})
+}
+
+func TestLiveEnvHearsAnAgentThatAnswersOnlyInItsTranscript(t *testing.T) {
+	var out lockedBuffer
+	env := liveEnv(t, t.TempDir(), harnesstest.CanaryPrompt, &out)
+	env.Transcript.Message(harnesstest.CanaryRoot)
+	env.Transcript.Close(t.Context())
+	if !harnesstest.SeenCanaries(out.String()).Root {
+		t.Error("an ACP agent's answer reaches only the transcript, and the live suite did not hear it")
+	}
+}
+
 func liveEnv(t *testing.T, repo, prompt string, out *lockedBuffer) harness.RunEnv {
 	t.Helper()
 	home := t.TempDir()
@@ -209,6 +231,7 @@ func liveEnv(t *testing.T, repo, prompt string, out *lockedBuffer) harness.RunEn
 		LLM:         llm,
 		Stdout:      out,
 		Stderr:      out,
+		Transcript:  agentMessagesInto(out),
 		Log:         slog.New(slog.DiscardHandler),
 		IdleTimeout: 5 * time.Minute,
 	}
@@ -247,6 +270,7 @@ func TestLiveCanaries(t *testing.T) {
 					ctx, cancel := context.WithTimeout(context.Background(), liveRunDeadline)
 					defer cancel()
 					report, runErr := ad.Run(ctx, liveSpec(env.LLM.TraceID), env)
+					env.Transcript.Close(ctx)
 					if runErr != nil {
 						t.Fatalf("run failed, so nothing was measured: %v\noutput tail:\n%s", runErr, tail(out.String(), 4000))
 					}
