@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
 	"os"
@@ -107,6 +108,19 @@ func TestTheGatewayRefusesAPrepareRunsPushOutsideItsDeliverable(t *testing.T) {
 				t.Fatal("the forge has the run branch after a refused push")
 			}
 		})
+	}
+}
+
+func TestTheGatewayRefusesAPrepareRunsPushWithPushOptions(t *testing.T) {
+	rig := newGatewayPrepareRig(t, map[string]string{"main.go": "package main\n"})
+	body := pushBodyWithOption(oldID+" "+newID+" refs/heads/"+writerBranch, "merge_request.create")
+	resp, err := http.Post(rig.remote+"/git-receive-pack", "application/x-git-receive-pack-request", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got := resp.Header.Get(RefusalHeader); resp.StatusCode != http.StatusForbidden || got != string(refusalPushOptions) {
+		t.Fatalf("status %d reason %q, want 403 %s", resp.StatusCode, got, refusalPushOptions)
 	}
 }
 

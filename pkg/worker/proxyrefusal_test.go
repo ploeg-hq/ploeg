@@ -170,6 +170,8 @@ func TestForgeProxyLogsEachRefusalWithItsReason(t *testing.T) {
 			body: pushBody(oldID + " " + newID + " refs/heads/main")},
 		{reason: refusalBranchDeletion, method: http.MethodPost, path: receivePack, header: gitHeader,
 			body: pushBody(oldID + " " + zeroID + " refs/heads/" + writerBranch)},
+		{reason: refusalPushOptions, method: http.MethodPost, path: receivePack, header: gitHeader,
+			body: pushBodyWithOption(oldID+" "+newID+" refs/heads/"+writerBranch, "ci.skip")},
 		{reason: refusalUninspectablePush, method: http.MethodPost, path: receivePack, header: gitHeader,
 			body: packTag},
 		{reason: refusalUninspectableBody, method: http.MethodPost, path: apiPulls,

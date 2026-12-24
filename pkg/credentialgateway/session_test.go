@@ -129,6 +129,12 @@ func newSessionFixture(t *testing.T) *sessionFixture {
 	return f
 }
 
+func jsonRequest(token string) map[string]string {
+	header := bearer(token)
+	header["Content-Type"] = "application/json"
+	return header
+}
+
 func bearer(token string) map[string]string {
 	return map[string]string{"Authorization": "Bearer " + token}
 }
@@ -314,12 +320,24 @@ func TestARoutineSessionWritesOnlyItsOwnRunBranchsMergeRequestOnGitLab(t *testin
 		{http.MethodPut, project + "/merge_requests/1", `{"description":"x"}`},
 		{http.MethodPost, project + "/merge_requests/1/notes", `{"body":"x"}`},
 	} {
-		if got := do(t, tc.method, f.url+tc.path, strings.NewReader(tc.body), bearer(gitlabToken)); got.StatusCode != http.StatusOK {
+		if got := do(t, tc.method, f.url+tc.path, strings.NewReader(tc.body), jsonRequest(gitlabToken)); got.StatusCode != http.StatusOK {
 			t.Fatalf("%s %s on the Run's own merge request = %d %q", tc.method, tc.path, got.StatusCode, got.Header.Get(gatewaycontract.RefusalHeader))
 		}
 	}
 	if w := writes(); len(w) != 3 {
 		t.Fatalf("the Run's own merge request writes reaching the forge = %v, want 3", w)
+	}
+	for _, tc := range []struct{ name, method, path, body string }{
+		{"a quick action in a note", http.MethodPost, project + "/merge_requests/1/notes", `{"body":"Done.\n/approve"}`},
+		{"a quick action in a description", http.MethodPut, project + "/merge_requests/1", `{"description":"/target_branch release"}`},
+	} {
+		got := do(t, tc.method, f.url+tc.path, strings.NewReader(tc.body), jsonRequest(gitlabToken))
+		if got.StatusCode != http.StatusForbidden || got.Header.Get(gatewaycontract.RefusalHeader) != "quick_action" {
+			t.Fatalf("%s = %d %q, want 403 quick_action", tc.name, got.StatusCode, got.Header.Get(gatewaycontract.RefusalHeader))
+		}
+	}
+	if w := writes(); len(w) != 3 {
+		t.Fatalf("a quick action reached the forge: %v", w)
 	}
 	if last := f.forge.last(); last == nil || last.Header.Get("PRIVATE-TOKEN") != realForgeToken && last.Header.Get("Authorization") != "Bearer "+realForgeToken {
 		t.Fatalf("the forge saw %v, want the minted credential", last)

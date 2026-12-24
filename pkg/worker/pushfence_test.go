@@ -146,6 +146,23 @@ func TestForgeProxyRefusesAnUnparseablePush(t *testing.T) {
 	}
 }
 
+func pushBodyWithOption(command, option string) string {
+	return pktLine(command+"\x00report-status side-band-64k push-options object-format=sha1 agent=git/2.43.0") +
+		flushPkt + pktLine(option) + flushPkt + packTag
+}
+
+func TestForgeProxyRefusesAPushWithPushOptions(t *testing.T) {
+	forge, seen := bodyRecordingForge(t)
+	p := startTestForgeProxy(t, harness.RepoRef{Forge: harness.ForgeGitLab, ForgeURL: forge.URL, Owner: "webgrip", Name: "example"})
+	body := pushBodyWithOption(oldID+" "+newID+" refs/heads/"+writerBranch, "merge_request.create")
+	if status := pushThrough(t, p, strings.NewReader(body), nil); status != http.StatusForbidden {
+		t.Errorf("status %d, want 403", status)
+	}
+	if got := seen.received(); len(got) != 0 {
+		t.Fatalf("a push with push options reached the forge: %q", got)
+	}
+}
+
 func TestForgeProxyInspectsAGzippedPush(t *testing.T) {
 	forge, seen := bodyRecordingForge(t)
 	p := startTestForgeProxy(t, harness.RepoRef{ForgeURL: forge.URL, Owner: "webgrip", Name: "example"})
@@ -230,6 +247,7 @@ func TestGitCanPushOnlyTheRunBranchThroughTheProxy(t *testing.T) {
 	bare := filepath.Join(projects, "webgrip", "example.git")
 	gitIn(t, "", "init", "--bare", bare)
 	gitIn(t, bare, "config", "http.receivepack", "true")
+	gitIn(t, bare, "config", "receive.advertisePushOptions", "true")
 	forge := httptest.NewServer(&cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + projects, "GIT_HTTP_EXPORT_ALL=1"}})
 	t.Cleanup(forge.Close)
 	repo := harness.RepoRef{ForgeURL: forge.URL, Owner: "webgrip", Name: "example"}
@@ -243,8 +261,8 @@ func TestGitCanPushOnlyTheRunBranchThroughTheProxy(t *testing.T) {
 	gitIn(t, work, "init")
 	gitIn(t, work, "add", ".")
 	gitIn(t, work, "commit", "-m", "work")
-	push := func(refspec string) error {
-		cmd := exec.Command("git", "push", remote, refspec)
+	push := func(refspec string, options ...string) error {
+		cmd := exec.Command("git", append(append([]string{"push"}, options...), remote, refspec)...)
 		cmd.Dir = work
 		cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir()}, p.gitEnvironment()...)
 		out, err := cmd.CombinedOutput()
@@ -258,6 +276,17 @@ func TestGitCanPushOnlyTheRunBranchThroughTheProxy(t *testing.T) {
 	}
 	if got := gitIn(t, bare, "rev-parse", "refs/heads/"+writerBranch); got != gitIn(t, work, "rev-parse", "HEAD") {
 		t.Fatalf("the forge's run branch is at %s", got)
+	}
+	pushed := gitIn(t, bare, "rev-parse", "refs/heads/"+writerBranch)
+	gitIn(t, work, "commit", "--allow-empty", "-m", "more work")
+	if err := push("HEAD:refs/heads/"+writerBranch, "-o", "merge_request.create"); err == nil || !strings.Contains(err.Error(), "403") {
+		t.Fatalf("pushing with a push option answered %v, want the proxy's 403", err)
+	}
+	if got := gitIn(t, bare, "rev-parse", "refs/heads/"+writerBranch); got != pushed {
+		t.Fatalf("a push with a push option moved the forge's run branch to %s", got)
+	}
+	if err := push("HEAD:refs/heads/" + writerBranch); err != nil {
+		t.Fatalf("pushing the same commit without the push option: %v", err)
 	}
 	if err := push("HEAD:refs/heads/development"); err == nil {
 		t.Fatal("git pushed the base branch through the proxy")

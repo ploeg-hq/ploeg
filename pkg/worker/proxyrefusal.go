@@ -17,8 +17,10 @@ const (
 	refusalForbiddenEndpoint   refusalReason = "forbidden_endpoint"
 	refusalPushToOtherBranch   refusalReason = "push_to_other_branch"
 	refusalBranchDeletion      refusalReason = "branch_deletion"
+	refusalPushOptions         refusalReason = "push_options"
 	refusalUninspectablePush   refusalReason = "uninspectable_push"
 	refusalUninspectableBody   refusalReason = "uninspectable_body"
+	refusalQuickAction         refusalReason = "quick_action"
 	refusalCredentialInRequest refusalReason = "credential_in_request"
 	refusalWritesStoppedByLeak refusalReason = "writes_stopped_by_leak"
 )

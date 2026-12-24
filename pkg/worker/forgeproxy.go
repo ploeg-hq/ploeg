@@ -128,6 +128,12 @@ func fencedForgeHandler(repo harness.RepoRef, target *url.URL, tokens forgeToken
 				refusals.refuse(w, r, reason, err.Error())
 				return
 			}
+			if repo.Dialect() == harness.ForgeGitLab && writesToTheForge(kind, r) {
+				if reason, err := refuseQuickActions(r); err != nil {
+					refusals.refuse(w, r, reason, err.Error())
+					return
+				}
+			}
 			for _, content := range fence.content {
 				if api, ok := content.(interface {
 					admitAPI(*http.Request) (refusalReason, error)

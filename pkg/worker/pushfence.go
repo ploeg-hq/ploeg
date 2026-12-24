@@ -19,9 +19,20 @@ const (
 	maxFencedPushBytes  = 64 << 20
 	pushCertificate     = "push-cert"
 	shallowAdvertised   = "shallow "
+	pushOptions         = "push-options"
 )
 
-var errUnparseablePush = errors.New("the push's ref update list is not a well-formed pkt-line command list")
+var (
+	errUnparseablePush = errors.New("the push's ref update list is not a well-formed pkt-line command list")
+	errPushOptions     = errors.New("this Run may push commits only: repeat the push without push options (git push -o)")
+)
+
+func refusedCommandList(err error) refusalReason {
+	if errors.Is(err, errPushOptions) {
+		return refusalPushOptions
+	}
+	return refusalUninspectablePush
+}
 
 type pushFence struct {
 	runBranchRef string
@@ -60,7 +71,7 @@ func (f pushFence) admit(r *http.Request) (refusalReason, error) {
 	var inspected bytes.Buffer
 	updates, err := readRefUpdates(io.LimitReader(io.TeeReader(body, &inspected), maxCommandListBytes))
 	if err != nil {
-		return refusalUninspectablePush, err
+		return refusedCommandList(err), err
 	}
 	for _, u := range updates {
 		if reason, err := f.permits(u); err != nil {
@@ -112,7 +123,7 @@ func (f pushFence) admitWithPack(r *http.Request, body io.Reader) (refusalReason
 	commands := bytes.NewReader(raw)
 	updates, err := readRefUpdates(commands)
 	if err != nil {
-		return refusalUninspectablePush, err
+		return refusedCommandList(err), err
 	}
 	pack := raw[len(raw)-commands.Len():]
 	for _, u := range updates {
@@ -157,6 +168,9 @@ func (f pushFence) permitsBranch(u refUpdate) (refusalReason, error) {
 	return "", nil
 }
 
+// readRefUpdates reads a push's command list. It refuses a push that carries
+// push options, because a forge acts on them as the pusher: GitLab opens,
+// retargets and auto-merges a merge request and skips checks that way.
 func readRefUpdates(r io.Reader) ([]refUpdate, error) {
 	var updates []refUpdate
 	for {
@@ -172,7 +186,10 @@ func readRefUpdates(r io.Reader) ([]refUpdate, error) {
 			continue
 		}
 		if len(updates) == 0 {
-			if command, _, hasCapabilities := strings.Cut(line, "\x00"); hasCapabilities {
+			if command, capabilities, found := strings.Cut(line, "\x00"); found {
+				if strings.Contains(capabilities, pushOptions) {
+					return nil, errPushOptions
+				}
 				line = command
 			}
 		}
