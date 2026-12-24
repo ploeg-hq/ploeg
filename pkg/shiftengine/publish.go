@@ -607,7 +607,7 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	}
 	notice.takenBack = settled == work.StateAwaitingReview && link != "" && e.takenBack(ctx, si, reports)
 	if settled == work.StateAwaitingReview {
-		notice.readCommit, notice.newerCommit = e.changedSinceReview(ctx, si, reports)
+		e.describeHandover(ctx, si, delivered, &notice)
 	}
 	if lastReviewRequestsChanges(reports) {
 		notice.notReady, notice.rejection = true, lastReview(reports)
@@ -740,6 +740,8 @@ type trackerNotice struct {
 	// readCommit is what the last review read, and newerCommit what the pull
 	// request changed to after it. Both are empty when the review covers it.
 	readCommit, newerCommit string
+	// draft is a pull request the forge lets nobody merge yet.
+	draft bool
 }
 
 // trackerMessage is what the board is told, per terminal state. Pure so the
@@ -812,6 +814,9 @@ func trackerMessage(n trackerNotice) string {
 		b.WriteString("\nClose the pull request, and this task if you need nothing else. Otherwise say in a comment what you want, take Ploeg's account off the task and assign it again.\n")
 	case n.link != "":
 		fmt.Fprintf(&b, "**Pull request:** %s\n", n.link)
+		if n.draft {
+			b.WriteString("\nIt is a draft, so nobody can merge it yet. Mark it as ready when it is.\n")
+		}
 		b.WriteString("\nPlease review and merge — the agents never merge their own work.\n")
 	case n.stuck != nil:
 		b.WriteString("\nThere is no pull request for this task. Solve this first or change the task, then take Ploeg's account off it and assign it again.\n")

@@ -424,7 +424,8 @@ func updateChangeRequestInstruction(repo harness.RepoRef, number, ref string) st
   either no longer says what the branch does, for example because the request
   changed, rewrite it after your last push: %[2]s.
   Describe the whole change under "Problem" and "Solution", not only what
-  this Run did. Keep "%[3]s" in it, and what a person added.
+  this Run did. Keep "%[3]s" in it, and what a person added. Keep "Draft:" or
+  "WIP:" in front of the title: only a person takes that off.
 `
 	switch repo.Dialect() {
 	case harness.ForgeGitLab:

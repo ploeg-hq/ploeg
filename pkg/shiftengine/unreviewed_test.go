@@ -95,9 +95,29 @@ func TestAForgeThatDoesNotAnswerStillNamesTheHeadTheReviewEndedOn(t *testing.T) 
 		Links:    []string{"https://forgejo/o/r/pulls/1"},
 		Delivery: &harness.Delivery{Repository: "o/r", Number: 1, URL: "https://forgejo/o/r/pulls/1", Head: pushedAfter, HeadBefore: reviewedHead}}
 
-	read, now := e.changedSinceReview(context.Background(), *si, []store.RunReport{review})
+	var n trackerNotice
+	e.describeHandover(context.Background(), *si, []store.RunReport{review}, &n)
 
-	if read != reviewedHead || now != pushedAfter {
-		t.Errorf("changed since review = (%q, %q), want what the worker saw", read, now)
+	if n.readCommit != reviewedHead || n.newerCommit != pushedAfter || n.draft {
+		t.Errorf("handover = %+v, want what the worker saw", n)
+	}
+}
+
+func TestTheTaskSaysThatADraftCannotBeMergedYet(t *testing.T) {
+	yes, no := true, false
+	for name, tc := range map[string]struct {
+		draft *bool
+		says  bool
+	}{"a draft": {&yes, true}, "ready": {&no, false}, "a forge that does not say": {nil, false}} {
+		t.Run(name, func(t *testing.T) {
+			forge := &fakeForge{prFacts: map[int]provider.PullRequestFacts{1: {HeadSHA: reviewedHead, Draft: tc.draft}}}
+			e, tracker, id := ciEngine(t, 2, forge)
+
+			writeAndApprove(t, e, id, work.OutcomePROpened)
+
+			if told := lastTrackerComment(t, tracker); strings.Contains(told, "It is a draft") != tc.says {
+				t.Errorf("the task mentions a draft = %v, want %v:\n%s", !tc.says, tc.says, told)
+			}
+		})
 	}
 }
