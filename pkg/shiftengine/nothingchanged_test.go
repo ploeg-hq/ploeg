@@ -8,6 +8,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/plan"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
+	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -42,7 +43,7 @@ func TestAWriterThatChangedNothingEndsTheShiftWithItsReason(t *testing.T) {
 	}
 }
 
-func TestAWriterThatChangedNothingIsStillReviewedWhenThereIsSomethingToRead(t *testing.T) {
+func TestAWriterThatChangedNothingIsReviewedOnlyWhenThereIsSomethingToRead(t *testing.T) {
 	t.Run("an earlier Shift delivered", func(t *testing.T) {
 		e := newEngine(reviewPlan())
 		id := startLoopShift(t, e, "9102")
@@ -58,6 +59,28 @@ func TestAWriterThatChangedNothingIsStillReviewedWhenThereIsSomethingToRead(t *t
 		runRound(t, e, id, "builder", work.OutcomeNoChangeNeeded, "")
 		if n := openRuns(t, id); n != 1 {
 			t.Errorf("open Runs = %d, want the reviewer of the pull request that exists", n)
+		}
+	})
+	t.Run("the earlier Shift's pull request was merged", func(t *testing.T) {
+		ctx := context.Background()
+		e := newEngine(reviewPlan())
+		id := startLoopShift(t, e, "9104")
+		runRound(t, e, id, "builder", work.OutcomePROpened, "")
+		runRound(t, e, id, "reviewer", work.OutcomeNoChangeNeeded, harness.VerdictApprove)
+		if _, err := testStore.RecordPullRequestFacts(ctx, store.PullRequestFacts{Forge: "forgejo", Repo: "webgrip/ploeg", Number: 7,
+			WorkItemID: id, State: "merged"}); err != nil {
+			t.Fatal(err)
+		}
+		again := work.WorkItem{Provider: "vikunja", ExternalID: "9104", Team: "bronze", Title: "t"}
+		if _, _, err := testStore.IngestAssigned(ctx, again); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.EnsureShift(ctx, id, again); err != nil {
+			t.Fatal(err)
+		}
+		runRound(t, e, id, "builder", work.OutcomeNoChangeNeeded, "")
+		if _, closed, reason := shiftRowForItem(t, id); !closed || reason != reasonNothingChanged {
+			t.Errorf("shift closed=%v reason=%q, want %q: the merged pull request is not up for review", closed, reason, reasonNothingChanged)
 		}
 	})
 	t.Run("another writer follows", func(t *testing.T) {

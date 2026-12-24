@@ -12,10 +12,11 @@ import (
 const reasonNothingChanged = "nothing_changed"
 
 // nothingToReview returns the writing Run after which the rest of the plan
-// has nothing to read: the Round that just ended changed nothing, no Shift of
-// the Work Item ever delivered a pull request, and only reading Roles are
-// left. Each of those would find no branch and report stuck, and the person
-// would read that instead of why the writer changed nothing.
+// has nothing to read: the Round that just ended changed nothing, only
+// reading Roles are left, and the Work Item has no pull request to review,
+// because no Shift delivered one or each was merged or closed. A reviewer
+// would report stuck or approve, and the person would read that instead of
+// why the writer changed nothing.
 func (e *Engine) nothingToReview(ctx context.Context, si store.ShiftInfo, tp plan.TeamPlan, reports []store.RunReport) (store.RunReport, bool, error) {
 	if si.Round >= len(tp.Rounds) || writesIn(tp.Rounds[si.Round:]) {
 		return store.RunReport{}, false, nil
@@ -37,10 +38,14 @@ func (e *Engine) nothingToReview(ctx context.Context, si store.ShiftInfo, tp pla
 		return store.RunReport{}, false, nil
 	}
 	delivered, err := e.Store.LastDelivery(ctx, si.WorkItemID, si.ID)
-	if err != nil || len(delivered) > 0 {
+	if err != nil {
 		return store.RunReport{}, false, err
 	}
-	return writer, true, nil
+	if len(delivered) == 0 {
+		return writer, true, nil
+	}
+	settled, err := e.Store.PullRequestsSettled(ctx, si.WorkItemID)
+	return writer, settled, err
 }
 
 func writesIn(rounds []plan.Round) bool {

@@ -34,8 +34,9 @@ func (s *Store) FollowsTracker(ctx context.Context, provider, externalID string)
 // RefreshFromTracker stores the title and description a person gave a
 // tracker item after Ploeg took it in, and reports whether either changed. The
 // revision moves only with them, so a status, priority or assignee change
-// never tells a running agent that its task changed. State, Team and Work
-// Target stay as they are.
+// never tells a running agent that its task changed. A changed priority is
+// stored too and decides which pending Run is claimed next. State, Team and
+// Work Target stay as they are.
 func (s *Store) RefreshFromTracker(ctx context.Context, item work.WorkItem) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -44,13 +45,18 @@ func (s *Store) RefreshFromTracker(ctx context.Context, item work.WorkItem) (boo
 	defer tx.Rollback(ctx) //nolint:errcheck
 	var id int64
 	var state string
+	if _, err := tx.Exec(ctx, `UPDATE work_items SET priority = $3, updated_at = now()
+		WHERE provider = $1 AND external_id = $2 AND NOT operator_owned AND state NOT IN ('done', 'withdrawn')
+		  AND priority <> $3`, item.Provider, item.ExternalID, item.Priority); err != nil {
+		return false, err
+	}
 	err = tx.QueryRow(ctx, `UPDATE work_items SET title = $3, description = $4, revision = $5, updated_at = now()
 		WHERE provider = $1 AND external_id = $2 AND NOT operator_owned AND state NOT IN ('done', 'withdrawn')
 		  AND (title, description) IS DISTINCT FROM ($3, $4)
 		RETURNING id, state`,
 		item.Provider, item.ExternalID, item.Title, item.Description, item.Revision).Scan(&id, &state)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+		return false, tx.Commit(ctx)
 	}
 	if err != nil {
 		return false, err

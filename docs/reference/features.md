@@ -111,7 +111,7 @@ Dispatch decides what work runs and when it is finished. It mirrors a Tracker It
 
 #### Claim, Lease and recovery
 
-- **Claim** — One transaction leases the highest-priority queued Work Item, or the next pending Role Run; the Lease is recorded in columns, never as a held transaction. — `shipped` — [pkg/store/store.go](../../pkg/store/store.go), [pkg/store/shift.go](../../pkg/store/shift.go)
+- **Claim** — One transaction leases the highest-priority queued Work Item, or the next pending Role Run, by its Work Item's priority and then the oldest; the Lease is recorded in columns, never as a held transaction. — `shipped` — [pkg/store/store.go](../../pkg/store/store.go), [pkg/store/shift.go](../../pkg/store/shift.go)
 - **Claim by Harness** — Each allowed (Team, Role, Harness) has its own workload and a claim selects on its Harness; pending counts are reported per Harness for the scaler (ADR-0098, ADR-0099 accepted). — `shipped` — [pkg/store/shift.go](../../pkg/store/shift.go), [pkg/store/run_selection.go](../../pkg/store/run_selection.go)
 - **Lease renewal** — The Lease and the Run's deadline move together; a renewal answer can say the Lease is gone (`Gone`) or carry a take-over request (R2). — `shipped` — [pkg/store/store.go](../../pkg/store/store.go), [pkg/worker/lease.go](../../pkg/worker/lease.go)
 - **Expiry sweep** — Expired Leases and Runs are reclaimed without the dying pod's help and their gateway keys revoked, in four independent loops (R2, R3). — `shipped` — [pkg/store/shift.go](../../pkg/store/shift.go), [cmd/ploegd/sweep.go](../../cmd/ploegd/sweep.go)

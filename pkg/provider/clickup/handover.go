@@ -43,6 +43,19 @@ func (p *Provider) ownAssignment(ctx context.Context, pl hookPayload) (handedOve
 	return p.handOver(ctx, pl)
 }
 
+// wroteComment reports whether the account Ploeg comments with wrote the
+// comments a delivery announces. PeopleComments leaves those out, so reading
+// the task again would find nothing.
+func (p *Provider) wroteComment(ctx context.Context, pl hookPayload) bool {
+	self := p.via(ctx, pl.TaskID).ownID(ctx)
+	for _, h := range pl.HistoryItems {
+		if h.User.ID != self {
+			return false
+		}
+	}
+	return self != "" && len(pl.HistoryItems) > 0
+}
+
 func assigneeField(field string) bool {
 	return field == "assignee" || field == "assignee_add" || field == "assignee_rem"
 }

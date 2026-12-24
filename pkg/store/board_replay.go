@@ -100,13 +100,14 @@ type ReplayInputs struct {
 	Reports  []RunReport
 	Reviews  []ReviewNote
 	Restart  *RestartBrief
+	Merged   []MergedPullRequest
 	CatchUps []CatchUpBrief
 	Operator []OperatorNote
 }
 
 // BriefingReplayInputs reads the records rec's claim briefed it from: the
 // earlier Rounds' reports finished by the claim, the reviews received by it,
-// the Shift's restart, the catch-ups left for the next Round by then, and
+// the Shift's restart, the pull requests merged before the Shift, the catch-ups left for the next Round by then, and
 // the people's notes the claim consumed. These records are append-only, so
 // what is read now is what the claim read.
 func (s *Store) BriefingReplayInputs(ctx context.Context, rec BriefingRecord) (ReplayInputs, error) {
@@ -144,6 +145,9 @@ func (s *Store) BriefingReplayInputs(ctx context.Context, rec BriefingRecord) (R
 		}
 		if restarted {
 			in.Restart = &brief
+		}
+		if in.Merged, err = s.MergedBeforeShift(ctx, rec.ShiftID); err != nil {
+			return in, err
 		}
 		if in.CatchUps, err = s.PriorRoundCatchUps(ctx, rec.ShiftID, rec.Round, at); err != nil {
 			return in, err

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -28,6 +29,14 @@ func (s *Server) claimDelivery(w http.ResponseWriter, r *http.Request, key, deli
 		return claim, false
 	}
 	return claim, true
+}
+
+// outlivingSender is r whose context no longer ends when the sender hangs up.
+// A claimed delivery is acted on to its end: a sender that waited too long
+// sends it again, and until the claim's lease expires every copy is refused,
+// so stopping half way would lose the event.
+func outlivingSender(r *http.Request) *http.Request {
+	return r.WithContext(context.WithoutCancel(r.Context()))
 }
 
 func (s *Server) completeDelivery(r *http.Request, claim store.DeliveryClaim) {
