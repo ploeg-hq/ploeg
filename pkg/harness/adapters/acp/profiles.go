@@ -206,6 +206,7 @@ func opencodeConfigDoc(l harness.LLMEnv, repoDir string) (string, error) {
 		"model":             "litellm/" + model,
 		"enabled_providers": []string{"litellm"},
 		"instructions":      []string{filepath.Join(repoDir, "AGENTS.md")},
+		"agent":             map[string]any{"title": map[string]any{"disable": true}},
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	return string(b), err

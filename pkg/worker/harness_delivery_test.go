@@ -105,6 +105,7 @@ type scriptedModel struct {
 	commands     int
 	toolResults  []string
 	instructed   bool
+	sideCalls    []string
 }
 
 type chatMessage struct {
@@ -172,6 +173,8 @@ func (m *scriptedModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(offered) > 0 {
 		m.offeredTools = offered
+	} else {
+		m.sideCalls = append(m.sideCalls, prompt.String())
 	}
 	callShell := shell.Name != "" && !answered
 	if callShell {
@@ -519,6 +522,13 @@ func (run deliveryRun) assertModelGotTheRepositorysInstructions(t *testing.T) {
 	}
 }
 
+func (run deliveryRun) assertEveryModelCallWasForTheWork(t *testing.T) {
+	t.Helper()
+	for _, prompt := range run.model.script.sideCalls {
+		t.Errorf("the agent paid for a model call without tools, which cannot be work on the ticket: %.200q", prompt)
+	}
+}
+
 func (run deliveryRun) diagnose(t *testing.T) {
 	t.Helper()
 	if t.Failed() {
@@ -555,6 +565,7 @@ func TestHarnessDelivery_AWriterOpensItsPullRequestThroughBothProxies(t *testing
 			run.assertNothingEscapedTheWorker(t)
 			run.assertPullRequestDelivered(t)
 			run.assertModelGotTheRepositorysInstructions(t)
+			run.assertEveryModelCallWasForTheWork(t)
 			if run.model.script.commands != 1 {
 				t.Errorf("the model asked for %d commands, want one", run.model.script.commands)
 			}
@@ -573,6 +584,7 @@ func TestHarnessDelivery_AReviewerReturnsItsVerdictWithoutAForgeToken(t *testing
 			defer run.diagnose(t)
 			run.assertNothingEscapedTheWorker(t)
 			run.assertModelGotTheRepositorysInstructions(t)
+			run.assertEveryModelCallWasForTheWork(t)
 			for _, c := range run.commands {
 				if v := envValue(c.Env, "AGENT_BUILDER_TOKEN"); v != "" {
 					t.Errorf("a reviewer was started with AGENT_BUILDER_TOKEN=%q", v)
