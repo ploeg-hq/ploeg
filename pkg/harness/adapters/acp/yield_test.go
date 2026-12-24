@@ -5,11 +5,32 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
+	"github.com/ploeg-hq/ploeg/pkg/transcript"
 )
+
+// yieldOnceAToolRuns asks env's Run to yield when the adapter has seen the
+// agent's first tool call, however long the agent took to start, and hands
+// back the moment it asked.
+func yieldOnceAToolRuns(env *harness.RunEnv) <-chan time.Time {
+	yield := make(chan struct{})
+	asked := make(chan time.Time, 1)
+	var once sync.Once
+	env.Yield = yield
+	env.Transcript = transcript.New(func(_ context.Context, entries []transcript.Entry) error {
+		for _, e := range entries {
+			if e.Kind == transcript.KindToolCall {
+				once.Do(func() { asked <- time.Now(); close(yield) })
+			}
+		}
+		return nil
+	}, transcript.Options{FlushInterval: 10 * time.Millisecond})
+	return asked
+}
 
 // fakeAgentMidTool starts an edit when prompted, finishes it on its own
 // after a second, and answers a session/cancel with the cancelled stop
@@ -61,12 +82,10 @@ func TestRun_YieldWaitsForTheRunningToolThenCancelsTheTurn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	yield := make(chan struct{})
 	env := testEnv(t)
-	env.Yield = yield
+	yieldOnceAToolRuns(&env)
 	catchUps := 0
 	env.CatchUp = func(context.Context) string { catchUps++; return "changed" }
-	go func() { time.Sleep(300 * time.Millisecond); close(yield) }()
 
 	start := time.Now()
 	_, err = a.Run(context.Background(), testSpec(), env)
@@ -97,15 +116,12 @@ func TestRun_YieldCancelsAfterItsGraceWhenAToolNeverFinishes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	yield := make(chan struct{})
-	go func() { time.Sleep(300 * time.Millisecond); close(yield) }()
 	env := testEnv(t)
-	env.Yield = yield
-	start := time.Now()
+	asked := yieldOnceAToolRuns(&env)
 	if _, err := a.Run(context.Background(), testSpec(), env); !errors.Is(err, harness.ErrYielded) {
 		t.Fatalf("err = %v, want ErrYielded", err)
 	}
-	if took := time.Since(start); took < 800*time.Millisecond {
+	if took := time.Since(<-asked); took < 500*time.Millisecond {
 		t.Fatalf("yield took %s, less than the tool's grace", took)
 	}
 	raw, _ := os.ReadFile(log)
