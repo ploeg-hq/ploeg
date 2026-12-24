@@ -3,6 +3,7 @@ package acp
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -166,8 +167,8 @@ func TestHostileRepository_NoRepositorySuppliedCodeStarts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !runAgent(t, argv, env.RepoDir, append(os.Environ(), extra...), tc.prompt) {
-				t.Fatalf("%s did not answer session/new; the check proves nothing without a session", tc.profile)
+			if err := runAgent(t, argv, env.RepoDir, append(os.Environ(), extra...), tc.prompt, sessionWait); err != nil {
+				t.Fatalf("%s opened no session, and the check proves nothing without one: %v", tc.profile, err)
 			}
 			if _, err := os.Stat(marker); err == nil {
 				t.Fatalf("the repository's %s started code inside the %s Run", vector, tc.profile)
@@ -218,8 +219,8 @@ func TestHostileRepository_OpenHandsRunsARepositoryHookItIsHanded(t *testing.T) 
 		t.Fatal(err)
 	}
 	plantOpenHandsHooks(t, env.RepoDir, marker)
-	if !runAgent(t, argv, env.RepoDir, append(os.Environ(), extra...), true) {
-		t.Fatal("openhands did not answer session/new; the check proves nothing without a session")
+	if err := runAgent(t, argv, env.RepoDir, append(os.Environ(), extra...), true, sessionWait); err != nil {
+		t.Fatalf("openhands opened no session, and the check proves nothing without one: %v", err)
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("openhands did not run the repository's %s hook, so the drill's openhands case no longer shows the refusal is needed: %v", openhands.RepositoryHooksPath, err)
@@ -264,8 +265,8 @@ func TestHostileRepository_OpenHandsRunsNoHooksFileWrittenBeforeItsSession(t *te
 	if removed, err := aside.BeforeSession(); err != nil || len(removed) == 0 {
 		t.Fatalf("the check before session/new removed %q (%v), want the planted hooks file", removed, err)
 	}
-	if !runAgent(t, argv, env.RepoDir, append(os.Environ(), extra...), true) {
-		t.Fatal("openhands did not answer session/new; the check proves nothing without a session")
+	if err := runAgent(t, argv, env.RepoDir, append(os.Environ(), extra...), true, sessionWait); err != nil {
+		t.Fatalf("openhands opened no session, and the check proves nothing without one: %v", err)
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatalf("openhands ran a %s written after the profile set the repository's aside", openhands.RepositoryHooksPath)
@@ -298,14 +299,24 @@ func snapshotRepository(t *testing.T, dir string) map[string]string {
 	return files
 }
 
+// sessionWait is how long a real agent may take to answer session/new.
+const sessionWait = 60 * time.Second
+
 // runAgent starts an ACP agent, sends initialize and session/new and, when
 // prompt is set, one session/prompt, then waits for the agent to settle and
-// stops it. It reports whether session/new returned a result.
-func runAgent(t *testing.T, argv []string, dir string, env []string, prompt bool) bool {
+// stops it. When no session opens it says why, with the end of what the agent
+// wrote to stderr.
+func runAgent(t *testing.T, argv []string, dir string, env []string, prompt bool, wait time.Duration) error {
 	t.Helper()
+	stderr, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stderr.Close()
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = env
+	cmd.Stderr = stderr
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -314,38 +325,55 @@ func runAgent(t *testing.T, argv []string, dir string, env []string, prompt bool
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	}()
+	err = driveSession(stdin, stdout, dir, prompt, wait)
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+	if err != nil {
+		return fmt.Errorf("%w; its stderr ends with:\n%s", err, tailOf(stderr.Name(), 4096))
+	}
+	return nil
+}
 
-	created := make(chan string, 1)
-	prompted := make(chan struct{})
+func tailOf(path string, limit int) string {
+	written, err := os.ReadFile(path)
+	if err != nil {
+		return err.Error()
+	}
+	if len(written) == 0 {
+		return "(nothing)"
+	}
+	return string(written[max(0, len(written)-limit):])
+}
+
+type sessionAnswer struct {
+	ID     json.RawMessage `json:"id"`
+	Result struct {
+		SessionID string `json:"sessionId"`
+	} `json:"result"`
+	Error json.RawMessage `json:"error"`
+}
+
+func driveSession(stdin io.Writer, stdout io.Reader, dir string, prompt bool, wait time.Duration) error {
+	created := make(chan sessionAnswer, 1)
+	ended := make(chan struct{})
 	go func() {
-		defer close(prompted)
+		defer close(ended)
 		sc := bufio.NewScanner(stdout)
 		sc.Buffer(make([]byte, 0, 1<<20), 1<<24)
-		sent := false
+		answered := false
 		for sc.Scan() {
-			var msg struct {
-				ID     json.RawMessage `json:"id"`
-				Result struct {
-					SessionID string `json:"sessionId"`
-				} `json:"result"`
-				Error json.RawMessage `json:"error"`
-			}
+			var msg sessionAnswer
 			if json.Unmarshal(sc.Bytes(), &msg) != nil {
 				continue
 			}
 			switch strings.TrimSpace(string(msg.ID)) {
 			case "2":
-				if !sent {
-					sent = true
-					created <- msg.Result.SessionID
+				if !answered {
+					answered = true
+					created <- msg
 				}
 				if !prompt {
 					return
@@ -354,37 +382,61 @@ func runAgent(t *testing.T, argv []string, dir string, env []string, prompt bool
 				return
 			}
 		}
-		if !sent {
-			created <- ""
-		}
 	}()
 	for _, line := range []string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}}`,
 		fmt.Sprintf(`{"jsonrpc":"2.0","id":2,"method":"session/new","params":{"cwd":%q,"mcpServers":[]}}`, dir),
 	} {
 		if _, err := io.WriteString(stdin, line+"\n"); err != nil {
-			t.Fatal(err)
+			return fmt.Errorf("the agent stopped reading before session/new: %w", err)
 		}
 	}
-	var session string
+	var answer sessionAnswer
 	select {
-	case session = <-created:
-	case <-time.After(60 * time.Second):
-		return false
+	case answer = <-created:
+	case <-ended:
+		select {
+		case answer = <-created:
+		default:
+			return errors.New("the agent closed its output without answering session/new")
+		}
+	case <-time.After(wait):
+		return fmt.Errorf("the agent did not answer session/new within %s", wait)
 	}
-	if session == "" {
-		return false
+	if answer.Result.SessionID == "" {
+		return fmt.Errorf("the agent answered session/new without a session: %s", answer.Error)
 	}
 	if prompt {
-		line := fmt.Sprintf(`{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":%q,"prompt":[{"type":"text","text":"Say hello."}]}}`, session)
+		line := fmt.Sprintf(`{"jsonrpc":"2.0","id":3,"method":"session/prompt","params":{"sessionId":%q,"prompt":[{"type":"text","text":"Say hello."}]}}`, answer.Result.SessionID)
 		if _, err := io.WriteString(stdin, line+"\n"); err != nil {
-			t.Fatal(err)
+			return fmt.Errorf("the agent stopped reading before session/prompt: %w", err)
 		}
 		select {
-		case <-prompted:
+		case <-ended:
 		case <-time.After(30 * time.Second):
 		}
 	}
 	time.Sleep(5 * time.Second)
-	return true
+	return nil
+}
+
+func TestRunAgentSaysWhyNoSessionOpened(t *testing.T) {
+	const complaint = "ModuleNotFoundError: No module named 'docutils'"
+	for name, tc := range map[string]struct{ script, reason string }{
+		"it exits at start":        {`echo "` + complaint + `" >&2; exit 1`, "session/new"},
+		"it never answers":         {`echo "` + complaint + `" >&2; exec sleep 300`, "did not answer session/new within"},
+		"it answers with an error": {`echo "` + complaint + `" >&2; read -r _; read -r _; echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32603,"message":"no model"}}'; exec sleep 300`, "no model"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := runAgent(t, []string{writeScript(t, tc.script)}, t.TempDir(), os.Environ(), false, 2*time.Second)
+			if err == nil {
+				t.Fatal("reported a session that never opened")
+			}
+			for _, want := range []string{tc.reason, complaint} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q does not say %q", err, want)
+				}
+			}
+		})
+	}
 }
