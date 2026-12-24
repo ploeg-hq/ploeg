@@ -24,7 +24,12 @@ func (s *Server) actOnForgeEvent(ctx context.Context, providerName string, ev pr
 			s.reworkOnChangesRequested(ctx, providerName, ev)
 		case provider.ForgeReviewCommented:
 			s.keepPersonsComment(ctx, providerName, ev)
+			if !s.isForgeBot(ev.Actor) {
+				s.HearRequestsForChanges(ctx, providerName, ev.Repo, ev.Branch, ev.PR, ev.PullRequest.HeadSHA)
+			}
 		}
+	case provider.ForgeReviewerUpdated:
+		s.HearRequestsForChanges(ctx, providerName, ev.Repo, ev.Branch, ev.PR, ev.PullRequest.HeadSHA)
 	case provider.ForgePROpened, provider.ForgePRSynchronized:
 		if s.PullRequestReads != nil && ev.PR > 0 && ev.Repo != "" {
 			s.PullRequestReads.Consider(ctx, providerName, ev.Repo, ev.PR, ev.Actor)
@@ -64,7 +69,7 @@ func (s *Server) repairFailedCheck(ctx context.Context, providerName string, ev 
 	}
 	s.queueRepair(ctx, owner, store.RepairRequest{
 		SourceWorkItemID: owner.WorkItemID, Provider: providerName, Repo: ev.Repo,
-		Branch: ev.Branch, PR: ev.PR, Detail: ev.Body, Cap: policy.RepairCap(),
+		Branch: ev.Branch, PR: ev.PR, HeadSHA: ev.PullRequest.HeadSHA, Detail: ev.Body, Cap: policy.RepairCap(),
 	})
 }
 
@@ -113,31 +118,42 @@ func (s *Server) queueRepair(ctx context.Context, owner store.BranchOwner, req s
 // the delivery of a webhook and clocks that differ.
 const sameRequestWithin = time.Minute
 
-// repeatedRequestForChanges is ev as the review it stands for when its
-// reviewer asked for changes again, and false when they did something else.
-func (s *Server) repeatedRequestForChanges(ctx context.Context, fp provider.ForgeProvider, ev provider.ForgeEvent) (provider.ForgeEvent, bool) {
+// HearRequestsForChanges acts on the requests for changes that stand on a pull
+// request and that no webhook named, on a forge that lets Ploeg read them back.
+func (s *Server) HearRequestsForChanges(ctx context.Context, forge, repo, branch string, pr int, head string) {
+	fp := s.Forges[forge]
 	reader, can := fp.(provider.ChangesRequestReader)
-	if !can || ev.Actor == "" || s.isForgeBot(ev.Actor) {
-		return ev, false
+	if !can {
+		return
 	}
-	recorded, owned, err := s.Store.LastChangesRequested(ctx, fp.Name(), ev.Repo, ev.PR, ev.Actor)
-	if err != nil || !owned {
-		if err != nil {
-			s.Log.Error("last request for changes not read; a repeated one is missed", "repo", ev.Repo, "pr", ev.PR, "err", err)
-		}
-		return ev, false
+	owner, ok := s.forgeEventOwner(ctx, forge, provider.ForgeEvent{Kind: provider.ForgeReviewerUpdated, Repo: repo, Branch: branch, PR: pr})
+	if !ok || !s.FollowUps[owner.Team].ReworkOnChangesRequested {
+		return
 	}
-	request, err := reader.LastRequestForChanges(ctx, ev.Repo, ev.PR, ev.Actor)
+	requests, err := reader.OpenRequestsForChanges(ctx, repo, pr)
 	if err != nil {
-		s.Log.Error("newest request for changes not read from the forge; a repeated one is missed",
-			"provider", fp.Name(), "repo", ev.Repo, "pr", ev.PR, "err", err)
-		return ev, false
+		s.Log.Warn("requests for changes not read from the forge; one without a webhook waits for the next check",
+			"provider", forge, "repo", repo, "pr", pr, "err", err)
+		return
 	}
-	if request == nil || !request.At.After(recorded.Add(sameRequestWithin)) {
-		return ev, false
+	for _, request := range requests {
+		if s.isForgeBot(request.Reviewer) {
+			continue
+		}
+		recorded, owned, err := s.Store.LastChangesRequested(ctx, fp.Name(), repo, pr, request.Reviewer)
+		if err != nil {
+			s.Log.Error("last request for changes not read", "repo", repo, "pr", pr, "err", err)
+			return
+		}
+		if !owned || !request.At.After(recorded.Add(sameRequestWithin)) {
+			continue
+		}
+		ev := provider.ForgeEvent{Kind: provider.ForgeReviewSubmitted, Review: provider.ForgeReviewChangesRequested, ReviewID: request.ID,
+			Repo: repo, PR: pr, Branch: branch, Actor: request.Reviewer, PullRequest: provider.PullRequestFacts{HeadSHA: head}}
+		if s.recordForgeEvent(ctx, fp, forge, ev) {
+			s.reworkOnChangesRequested(ctx, forge, ev)
+		}
 	}
-	ev.Kind, ev.Review, ev.ReviewID = provider.ForgeReviewSubmitted, provider.ForgeReviewChangesRequested, request.ID
-	return ev, true
 }
 
 func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName string, ev provider.ForgeEvent) {
@@ -182,6 +198,12 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 	case store.ReviewCapped:
 		s.Log.Warn("changes requested but the Work Item reached its rework cap; a person decides what happens next",
 			"work_item", owner.WorkItemID, "team", owner.Team, "pr", ev.PR, "max_reworks", policy.ReworkCap())
+		s.answerUnstartedRequest(ctx, providerName, ev, fmt.Sprintf(
+			"requests for changes already sent this work back %d times, the most its Team allows", policy.ReworkCap()))
+	case store.ReviewRecorded:
+		if owner.State == work.StateNeedsHuman || owner.State == work.StateStale {
+			s.answerUnstartedRequest(ctx, providerName, ev, "this work already waits for a person")
+		}
 	case store.ReviewLiveShift:
 		if err := s.Engine.EvaluateItem(ctx, owner.WorkItemID); err != nil {
 			s.Log.Error("shift evaluate failed; sweeper will repair", "work_item", owner.WorkItemID, "err", err)
@@ -195,6 +217,20 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 		if err := s.Engine.EnsureShift(ctx, owner.WorkItemID, item); err != nil {
 			s.Log.Error("shift open failed; sweeper will repair", "work_item", owner.WorkItemID, "err", err)
 		}
+	}
+}
+
+// answerUnstartedRequest tells the reviewer on the pull request that their
+// request for changes put nobody to work, and what does.
+func (s *Server) answerUnstartedRequest(ctx context.Context, providerName string, ev provider.ForgeEvent, why string) {
+	fp := s.Forges[providerName]
+	if fp == nil {
+		return
+	}
+	body := fmt.Sprintf("No agent starts on the changes `%s` asked for: %s.\n\n"+
+		"Ploeg kept the request. Assign the task again to start a new attempt; its agents get the request with it.\n", untrusted.PlainText(ev.Actor), why)
+	if err := fp.Comment(ctx, ev.Repo, ev.PR, body); err != nil {
+		s.Log.Error("the reviewer was not told that no agent starts", "repo", ev.Repo, "pr", ev.PR, "err", err)
 	}
 }
 
@@ -279,7 +315,7 @@ func reviewBriefing(notes []store.ReviewNote) []harness.Finding {
 		}
 		out = append(out, harness.Finding{Role: role, Round: n.Round, Findings: body})
 	}
-	if quoted := quoteComments(comments, "What people wrote on the pull request without requesting changes, oldest first."); quoted != "" {
+	if quoted := quoteComments(comments, "What people wrote on the pull request, oldest first."); quoted != "" {
 		out = append(out, harness.Finding{Role: fmt.Sprintf("human comments on pull request #%d", newest.PR), Round: newest.Round,
 			Findings: untrusted.Frame(untrusted.SourceForgeReview, quoted)})
 	}

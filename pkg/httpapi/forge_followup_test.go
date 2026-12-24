@@ -336,3 +336,42 @@ func TestFailedCheckOnAnUnknownBranchDoesNothing(t *testing.T) {
 		t.Errorf("a failure on a human branch created %d follow-ups", n)
 	}
 }
+
+func recordDelivery(t *testing.T, item int64, role, outcome, head string, writes bool) {
+	t.Helper()
+	if _, err := testPool.Exec(context.Background(), `
+		INSERT INTO agent_runs (work_item_id, team, run_token, shift_id, role, round, writes, state, finished_at, outcome, delivery)
+		SELECT $1, 'bronze', gen_random_uuid()::text, max(id), $2, 1, $3, 'finished', now(), $4, jsonb_build_object('head', $5::text)
+		FROM shifts WHERE work_item_id = $1`, item, role, writes, outcome, head); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAFailedCheckIsRepairedOnlyOnACommitARunDelivered(t *testing.T) {
+	for name, tc := range map[string]struct {
+		failedOn string
+		repairs  int
+	}{
+		"the agent's commit":            {"aaaa1111", 1},
+		"the agent's commit, uppercase": {"AAAA1111", 1},
+		"a person's commit after it":    {"bbbb2222", 0},
+		"the forge names no commit":     {"", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := followUpServer(t, enabled(2))
+			item := awaitingReviewItem(t, "791")
+			recordDelivery(t, item, "builder", "pr_opened", "aaaa1111", true)
+			recordDelivery(t, item, "reviewer", "no_change_needed", "bbbb2222", false)
+			failed := checkFailed("agent/vik-791")
+			failed["sha"] = tc.failedOn
+
+			if code := forgeEvent(t, h, "person-1", failed); code != http.StatusAccepted {
+				t.Fatalf("status webhook returned %d", code)
+			}
+
+			if got := followUps(t, item); len(got) != tc.repairs {
+				t.Errorf("repairs = %+v, want %d", got, tc.repairs)
+			}
+		})
+	}
+}

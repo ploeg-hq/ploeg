@@ -134,6 +134,9 @@ func (s *Store) LeaveReviewForCI(ctx context.Context, workItemID int64, closeRea
 	err = tx.QueryRow(ctx, `
 		UPDATE work_items SET state = $2, updated_at = now()
 		WHERE id = $1 AND state = 'awaiting_review' AND NOT operator_owned
+		  AND NOT EXISTS (SELECT 1 FROM work_items f WHERE f.source_work_item_id = $1
+		    AND f.source_branch = (SELECT sh.branch FROM shifts sh WHERE sh.work_item_id = $1 ORDER BY sh.id DESC LIMIT 1)
+		    AND f.state IN ('ingested', 'queued', 'active'))
 		RETURNING id`, workItemID, string(work.StateNeedsHuman)).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil

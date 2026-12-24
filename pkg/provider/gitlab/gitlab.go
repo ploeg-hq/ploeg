@@ -560,6 +560,7 @@ type hook struct {
 		Note           string     `json:"note"`
 		Status         string     `json:"status"`
 		Ref            string     `json:"ref"`
+		SHA            string     `json:"sha"`
 		MergeCommitSHA string     `json:"merge_commit_sha"`
 		MergedAt       string     `json:"merged_at"`
 		ClosedAt       string     `json:"closed_at"`
@@ -747,6 +748,7 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.ForgeEvent, error) 
 		return []provider.ForgeEvent{{
 			Kind: provider.ForgeCheckFailed, Repo: repo, PR: h.MergeRequest.IID,
 			Branch: branch, Body: h.ObjectAttributes.Status, Actor: h.actor(),
+			PullRequest: provider.PullRequestFacts{HeadSHA: h.ObjectAttributes.SHA},
 		}}, nil
 	}
 	return nil, nil

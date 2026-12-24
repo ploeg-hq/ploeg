@@ -72,6 +72,9 @@ const (
 	// FollowUpSourceNotInReview means the source Work Item is not awaiting
 	// review: it was merged, withdrawn or handed to a person.
 	FollowUpSourceNotInReview FollowUpResult = "source_not_in_review"
+	// FollowUpHeadNotOurs means the check failed on a commit no Run
+	// delivered: a person pushed it, and it is theirs to finish.
+	FollowUpHeadNotOurs FollowUpResult = "head_not_delivered_by_a_run"
 )
 
 // RepairKind says what a repair Follow-Up repairs.
@@ -93,17 +96,42 @@ type RepairRequest struct {
 	Repo             string
 	Branch           string
 	PR               int
-	Detail           string
-	Cap              int
-	Kind             RepairKind
+	// HeadSHA is the commit the check failed on, empty when the forge did
+	// not say.
+	HeadSHA string
+	Detail  string
+	Cap     int
+	Kind    RepairKind
 	// Base is the branch the pull request conflicts with; read for
 	// RepairConflict only.
 	Base string
 }
 
+// PushedByAPerson reports whether head is on a branch Runs delivered to, and
+// is none of the commits they delivered. An unknown head, or a branch whose
+// Runs recorded no commit, is not called a person's.
+func (s *Store) PushedByAPerson(ctx context.Context, repo, branch, head string) (bool, error) {
+	return pushedByAPerson(ctx, s.pool, repo, branch, head)
+}
+
+func pushedByAPerson(ctx context.Context, q rowQuerier, repo, branch, head string) (bool, error) {
+	if head == "" || branch == "" {
+		return false, nil
+	}
+	var delivered, ours bool
+	err := q.QueryRow(ctx, `
+		SELECT count(*) > 0, COALESCE(bool_or(lower(r.delivery->>'head') = lower($3)), false)
+		FROM agent_runs r JOIN shifts sh ON sh.id = r.shift_id JOIN work_items i ON i.id = r.work_item_id
+		WHERE sh.branch = $1 AND i.target_owner || '/' || i.target_repo = $2
+		  AND r.writes AND r.outcome IN ('pr_opened', 'pr_updated') AND COALESCE(r.delivery->>'head', '') <> ''`,
+		branch, repo, head).Scan(&delivered, &ours)
+	return delivered && !ours, err
+}
+
 // CreateRepairFollowUp creates a queued Follow-Up Work Item that repairs the
 // source Work Item's pull request branch, routed to the source's Team and
-// carrying its Work Target. Only a source awaiting review is repaired. At most
+// carrying its Work Target. Only a source awaiting review is repaired, and a
+// failed check only on a commit a Run delivered. At most
 // one repair Follow-Up per pull request is
 // open at a time, and at most req.Cap are ever created for it. The returned
 // item is set only when the result is FollowUpCreated.
@@ -153,6 +181,15 @@ func (s *Store) CreateRepairFollowUp(ctx context.Context, req RepairRequest) (in
 		result = FollowUpDuplicate
 	case forPR >= req.Cap:
 		result = FollowUpCapped
+	}
+	if result == "" && req.Kind == RepairFailedCheck {
+		byPerson, err := pushedByAPerson(ctx, tx, req.Repo, req.Branch, req.HeadSHA)
+		if err != nil {
+			return 0, work.WorkItem{}, "", err
+		}
+		if byPerson {
+			result = FollowUpHeadNotOurs
+		}
 	}
 	if result != "" {
 		if err := audit(ctx, tx, "webhook:"+req.Provider, "follow_up.skipped", &req.SourceWorkItemID, map[string]any{
