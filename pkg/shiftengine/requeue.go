@@ -12,8 +12,9 @@ import (
 // starting Round is checked against the Team's current plan, the pool
 // defaults to the plan's and may not exceed poolLimitUSD, and the store
 // requeues the item and opens a Shift positioned before cmd.FromRound. The
-// Shift is then evaluated so that Round materialises, and the pull request,
-// if the item has one, is told who restarted it. actor is recorded in the
+// Shift is then evaluated so that Round materialises, the item's tracker is
+// moved back to its started status, and the pull request, if the item has
+// one, is told who restarted it. actor is recorded in the
 // audit row; requester names the person in the comment. A replay of a
 // command id changes nothing and comments nowhere.
 func (e *Engine) Requeue(ctx context.Context, workItemID int64, teams []string, actor, requester string,
@@ -65,6 +66,9 @@ func (e *Engine) Requeue(ctx context.Context, workItemID int64, teams []string, 
 	e.Log.Info("work item requeued", "work_item", workItemID, "team", res.Team, "from_round", res.FromRound,
 		"pool", res.PoolUSD, "shift", res.ShiftID, "previous_shift", res.PreviousShiftID)
 	if res.ShiftID != 0 {
+		if tp, ok := e.Trackers[item.Provider]; ok && item.ExternalID != "" {
+			e.moveToStarted(ctx, tp, item)
+		}
 		if err := e.EvaluateItem(ctx, workItemID); err != nil {
 			e.Log.Error("requeued shift evaluation failed; sweeper will repair", "work_item", workItemID, "shift", res.ShiftID, "err", err)
 		}

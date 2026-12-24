@@ -190,15 +190,19 @@ func (e *Engine) markStarted(ctx context.Context, workItemID int64, item work.Wo
 	if !ok || item.ExternalID == "" {
 		return
 	}
-	if err := tp.SetStatus(ctx, item.ExternalID, work.StateActive); err != nil {
-		e.Log.Warn("tracker status write failed; the Shift goes on", "external_id", item.ExternalID, "state", string(work.StateActive), "err", err)
-	}
+	e.moveToStarted(ctx, tp, item)
 	body, ok := startedMessage(item.Team, workItemLink(e.ReportLinks, workItemID))
 	if !ok {
 		return
 	}
 	if err := tp.Comment(ctx, item.ExternalID, body); err != nil {
 		e.Log.Warn("tracker comment failed; the Shift goes on", "external_id", item.ExternalID, "work_item", workItemID, "err", err)
+	}
+}
+
+func (e *Engine) moveToStarted(ctx context.Context, tp provider.TrackerProvider, item work.WorkItem) {
+	if err := tp.SetStatus(ctx, item.ExternalID, work.StateActive); err != nil {
+		e.Log.Warn("tracker status write failed; the Shift goes on", "external_id", item.ExternalID, "state", string(work.StateActive), "err", err)
 	}
 }
 
