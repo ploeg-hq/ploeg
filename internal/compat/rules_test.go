@@ -260,16 +260,21 @@ func TestARemovedSchemaFileBreaks(t *testing.T) {
 	}
 }
 
-func TestARecordedExceptionExcusesOnlyItsBaseAndPointer(t *testing.T) {
+func TestARecordedExceptionExcusesItsPointerUntilAReleaseCarriesIt(t *testing.T) {
 	b := surfaceBreak{surface: "docs/contracts/operator-api.v1.schema.json", pointer: "/$defs/card/properties/grade", reason: "removed"}
-	exceptions := []exception{{Base: "v0.2.0-rc.47", Surface: b.surface, Pointer: "/$defs/card", ADR: "0080"}}
-	if !excused(b, "v0.2.0-rc.47", exceptions) {
-		t.Error("a break under the recorded pointer and base is not excused")
+	recorded := exception{Base: "v0.2.0-rc.47", Surface: b.surface, Pointer: "/$defs/card", ADR: "0080"}
+	current := []exception{recorded}
+	if !excused(b, addedSince(nil, current)) {
+		t.Error("a break under the recorded pointer is not excused before a release carries the entry")
 	}
-	if excused(b, "v0.2.0-rc.48", exceptions) {
-		t.Error("an exception recorded for an older base still excuses")
+	if excused(b, addedSince(current, current)) {
+		t.Error("an exception that a release already carried still excuses")
 	}
-	if excused(surfaceBreak{surface: b.surface, pointer: "/$defs/cardinal", reason: "removed"}, "v0.2.0-rc.47", exceptions) {
+	again := exception{Base: "v0.2.0-rc.60", Surface: b.surface, Pointer: "/$defs/card", ADR: "0091"}
+	if !excused(b, addedSince(current, []exception{recorded, again})) {
+		t.Error("a second break in the same place cannot be recorded")
+	}
+	if excused(surfaceBreak{surface: b.surface, pointer: "/$defs/cardinal", reason: "removed"}, addedSince(nil, current)) {
 		t.Error("a pointer that only shares a prefix string is excused")
 	}
 }
