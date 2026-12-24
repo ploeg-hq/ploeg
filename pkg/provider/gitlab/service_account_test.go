@@ -185,7 +185,12 @@ func (f *serviceAccountGitLab) serve(w http.ResponseWriter, r *http.Request) {
 		key := parts[1] + "/" + parts[3]
 		switch r.Method {
 		case "GET":
-			answer(200, map[string]any{"access_level": f.members[key]})
+			level, ok := f.members[key]
+			if !ok {
+				answer(404, map[string]string{"message": "404 Not found"})
+				return
+			}
+			answer(200, map[string]any{"access_level": level})
 		case "PUT":
 			f.members[key] = int(body["access_level"].(float64))
 			answer(200, map[string]any{})

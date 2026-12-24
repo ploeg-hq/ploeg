@@ -87,6 +87,11 @@ func (c Connector) BootstrapServiceAccount(ctx context.Context, inst provider.Co
 	if err != nil {
 		return grant, err
 	}
+	if !found && req.FormerUsername != "" {
+		if user, found, err = findMember(ctx, api, accounts, req.OwnerToken, req.FormerUsername, grant.GroupID); err != nil {
+			return grant, err
+		}
+	}
 	if !found {
 		err := rest(ctx, http.MethodPost, accounts, req.OwnerToken, map[string]string{"name": req.Name, "username": req.Username}, &user)
 		switch statusOf(err) {
@@ -144,6 +149,20 @@ func findServiceAccount(ctx context.Context, accounts, token, username string) (
 		}
 	}
 	return gitlabUser{}, false, nil
+}
+
+// findMember finds the service account username only when it is a direct
+// member of the group groupID.
+func findMember(ctx context.Context, api, accounts, token, username, groupID string) (gitlabUser, bool, error) {
+	user, found, err := findServiceAccount(ctx, accounts, token, username)
+	if err != nil || !found {
+		return gitlabUser{}, false, err
+	}
+	err = rest(ctx, http.MethodGet, api+"/groups/"+groupID+"/members/"+strconv.FormatInt(user.ID, 10), token, nil, nil)
+	if statusOf(err) == http.StatusNotFound {
+		return gitlabUser{}, false, nil
+	}
+	return user, err == nil, err
 }
 
 func (Connector) ensureMaintainer(ctx context.Context, api, token string, grant *provider.ServiceAccountGrant) error {
