@@ -30,7 +30,7 @@ Every column is written once and is `NULL` for a Run claimed before migration `0
 
 ## Catch-up per harness
 
-The worker keeps `PLOEG_BOARD_FILE` current every two minutes and the prompt tells the agent to read it before it pushes and before it gives its findings or verdict. When the agent's turn ends the worker asks once more (`before_finish`):
+The worker keeps `PLOEG_BOARD_FILE` current every two minutes and the prompt tells the agent to read it before it pushes and before it gives its findings or verdict. The file is read-only for the agent: a report written there would be lost at the next refresh. When the agent's turn ends the worker asks once more (`before_finish`):
 
 | Harness | Board file | Before finish |
 | --- | --- | --- |

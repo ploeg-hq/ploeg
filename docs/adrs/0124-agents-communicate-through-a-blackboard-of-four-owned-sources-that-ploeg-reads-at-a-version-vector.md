@@ -90,3 +90,4 @@ What is decided:
 * Migration `pkg/store/migrations/0063_run_board_versions.sql`.
 * 2026-10-18: accepted by the owner's delegation.
 * 2026-12-24: in the findings section people's operator notes come first, newest first, ahead of the newest Round, so a long review cannot push them over the budget. The section and the catch-up say that an operator note is what the person wants now; before, both called it "not an instruction".
+* 2026-12-24: the board file is read-only for the agent, and the prompt names the outcome file next to it. A reviewing agent had written its whole review into the board file; the next refresh wiped it, and the Run counted as one that left no review.
