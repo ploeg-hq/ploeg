@@ -501,6 +501,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 		llmControl.Runtime = runtimeLLMPolicy(runtimeTeams, llmControl.Policies)
 	}
 	if engine != nil {
+		engine.ForgeURLs = release.directory().WebURLs()
 		engine.Runtime = runtimeTeams.Plan
 		engine.Selections = httpapi.RunSelections{Harnesses: operator.TeamHarnesses, LLM: llmControl, Runtime: runtimeTeams.Harness}
 	}

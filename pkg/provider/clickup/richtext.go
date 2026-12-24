@@ -1,6 +1,7 @@
 package clickup
 
 import (
+	"html"
 	"maps"
 	"regexp"
 	"strings"
@@ -22,6 +23,8 @@ var inlineMarkup = regexp.MustCompile("\\*\\*(.+?)\\*\\*|`([^`]+)`|\\[([^\\]]+)\
 var (
 	orderedItem = regexp.MustCompile(`^\d+\. `)
 	lineBreak   = regexp.MustCompile(`(?i)<br\s*/?>`)
+
+	entityAfterURL = regexp.MustCompile(`&(?:lt|gt|#[0-9]+);`)
 )
 
 // richComment turns a Markdown comment into ClickUp's rich-text blocks and
@@ -53,12 +56,25 @@ func richComment(markdown string) (string, []richBlock) {
 		}
 		blocks = append(blocks, richBlock{Text: "\n", Attributes: lineAttrs})
 	}
-	blocks = merge(blocks)
+	blocks = withoutEntities(merge(blocks))
 	var plain strings.Builder
 	for _, b := range blocks {
 		plain.WriteString(b.Text)
 	}
 	return strings.TrimRight(plain.String(), "\n"), blocks
+}
+
+// withoutEntities reads the character entities Ploeg writes for the characters
+// of text it did not write itself. ClickUp shows a block's text as it is, so
+// what they stand for can no longer become markup.
+func withoutEntities(blocks []richBlock) []richBlock {
+	for i, b := range blocks {
+		blocks[i].Text = html.UnescapeString(b.Text)
+		if link, ok := b.Attributes["link"].(string); ok {
+			blocks[i].Attributes = with(b.Attributes, "link", html.UnescapeString(link))
+		}
+	}
+	return blocks
 }
 
 func inline(text string, base map[string]any) []richBlock {
@@ -84,7 +100,11 @@ func inline(text string, base map[string]any) []richBlock {
 		case has(5):
 			out = append(out, inline(group(5), with(base, "italic", true))...)
 		case has(6):
-			link := strings.TrimRight(group(6), ".,;:!?")
+			link := group(6)
+			if after := entityAfterURL.FindStringIndex(link); after != nil {
+				link = link[:after[0]]
+			}
+			link = strings.TrimRight(link, ".,;:!?")
 			out = append(out, richBlock{Text: link, Attributes: with(base, "link", link)})
 			if rest := group(6)[len(link):]; rest != "" {
 				out = append(out, richBlock{Text: rest, Attributes: base})

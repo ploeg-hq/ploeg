@@ -9,6 +9,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/premise"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/store"
+	"github.com/ploeg-hq/ploeg/pkg/untrusted"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -162,13 +163,13 @@ func premiseMessage(check store.PremiseCheck) string {
 	var b strings.Builder
 	if check.Verdict == store.PremiseTooBig {
 		b.WriteString("Ploeg did not start this item: its premise check thinks it is too big for one pull request.\n\n")
-		fmt.Fprintf(&b, "**Suggested split:**\n> %s\n\n", quoteLines(check.Question))
+		fmt.Fprintf(&b, "**Suggested split:**\n> %s\n\n", quoteLines(untrusted.PlainText(check.Question)))
 	} else {
 		b.WriteString("Ploeg did not start this item: its premise check needs an answer first.\n\n")
-		fmt.Fprintf(&b, "**Question:**\n> %s\n\n", quoteLines(check.Question))
+		fmt.Fprintf(&b, "**Question:**\n> %s\n\n", quoteLines(untrusted.PlainText(check.Question)))
 	}
 	if check.Reason != "" {
-		fmt.Fprintf(&b, "**Why:** %s\n\n", check.Reason)
+		fmt.Fprintf(&b, "**Why:** %s\n\n", untrusted.PlainText(check.Reason))
 	}
 	b.WriteString("No writer ran and nothing was spent. Answer here or update the description, then assign the task again to start it; the premise check does not run a second time.\n")
 	fmt.Fprintf(&b, "\n<sub>Premise check by %s.</sub>", check.Model)

@@ -12,6 +12,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/plan"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/store"
+	"github.com/ploeg-hq/ploeg/pkg/untrusted"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -259,7 +260,7 @@ func (g ciGate) awaitReRunInForge(ctx context.Context, shiftID int64, fp provide
 	if pr > 0 {
 		body := fmt.Sprintf("Ploeg: CI on this pull request's head %s was cancelled: %s. This forge cannot re-run CI on Ploeg's request. "+
 			"Re-run it here within %s and Ploeg carries on when it passes; otherwise a person is asked to take over.",
-			reading.headSHA, strings.Join(quoted(checkNames(cancelled)), ", "), timeout)
+			reading.headSHA, untrusted.PlainText(strings.Join(quoted(checkNames(cancelled)), ", ")), timeout)
 		if err := fp.Comment(ctx, repo, pr, body); err != nil {
 			g.log.Warn("forge CI gate: re-run request not commented on the pull request", "shift", shiftID, "repo", repo, "pr", pr, "err", err)
 		}

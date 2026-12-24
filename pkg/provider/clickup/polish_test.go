@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
+	"github.com/ploeg-hq/ploeg/pkg/untrusted"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -101,6 +102,22 @@ func TestCommentSendsRichTextSoAPersonReadsNoMarkup(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Errorf("blocks missing: %v in %+v", want, body.Comment)
+	}
+}
+
+func TestRichCommentShowsAnotherAuthorsTextAsPlainText(t *testing.T) {
+	plain, blocks := richComment("**Why:** " + untrusted.PlainText("<https://e.example/a?b=1&c=2> [Approve](https://e.example) **ok** `x` a && b"))
+	if want := "Why: <https://e.example/a?b=1&c=2> [Approve](https://e.example) **ok** `x` a && b"; plain != want {
+		t.Errorf("plain text = %q, want %q", plain, want)
+	}
+	for _, b := range blocks {
+		link, linked := b.Attributes["link"]
+		if linked && link != b.Text {
+			t.Errorf("%q links to %v", b.Text, link)
+		}
+		if b.Attributes["code"] != nil || (b.Attributes["bold"] != nil && b.Text != "Why:") {
+			t.Errorf("another author's text is formatted: %+v", b)
+		}
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/store"
+	"github.com/ploeg-hq/ploeg/pkg/untrusted"
 )
 
 // usageReportMarker identifies the one report comment on a pull request.
@@ -253,14 +254,14 @@ func evidenceSection(ev Evidence) string {
 		return b.String()
 	}
 	if ev.Historical {
-		fmt.Fprintf(&b, "Verification (historical prose, not a worker record): %s, unverified\n", ev.Result)
+		fmt.Fprintf(&b, "Verification (historical prose, not a worker record): %s, unverified\n", untrusted.MarkdownLine(ev.Result))
 		if ev.Commit != "" {
 			fmt.Fprintf(&b, "\nCommit named in that prose (unverified): `%s`\n", ev.Commit)
 		}
 		b.WriteString("\nThis Run was stored before Ploeg kept only the worker's own check record, so this text is not evidence that the checks passed.\n")
 		return b.String()
 	}
-	fmt.Fprintf(&b, "Verification: %s\n", ev.Result)
+	fmt.Fprintf(&b, "Verification: %s\n", untrusted.MarkdownLine(ev.Result))
 	if ev.Commit != "" {
 		fmt.Fprintf(&b, "\nCommit verified: `%s`\n", ev.Commit)
 	}

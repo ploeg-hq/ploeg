@@ -52,6 +52,22 @@ func (d *ForgeDirectory) Resolve(id string) (ClaimForge, bool) {
 	return f, ok
 }
 
+// WebURLs lists the distinct URLs of every forge d knows, as ploegd and as
+// the workers reach it.
+func (d *ForgeDirectory) WebURLs() []string {
+	if d == nil {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, forges := range []map[string]ClaimForge{d.Forges, d.Runtime} {
+		for _, f := range forges {
+			known[f.URL], known[f.PloegdURL] = true, true
+		}
+	}
+	delete(known, "")
+	return slices.Sorted(maps.Keys(known))
+}
+
 // servesOneForge reports whether every id in the registry names the same
 // forge: a single-forge release, whose workers ignored a Work Target's forge
 // id before ADR-0192.
