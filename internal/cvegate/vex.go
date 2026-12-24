@@ -31,7 +31,8 @@ type VEXProduct struct {
 }
 
 type VEXVulnerability struct {
-	Name string `json:"name"`
+	Name    string   `json:"name"`
+	Aliases []string `json:"aliases,omitempty"`
 }
 
 type VEXStatement struct {

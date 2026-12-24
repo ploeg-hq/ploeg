@@ -2,8 +2,8 @@
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "https://github.com/ploeg-hq/ploeg/blob/development/ops/vex/statements/agent-runner.openvex.json",
   "author": "Ploeg maintainers",
-  "timestamp": "2026-12-19T00:00:00Z",
-  "version": 3,
+  "timestamp": "2026-12-24T00:00:00Z",
+  "version": 4,
   "statements": [
     {
       "vulnerability": {
@@ -43,7 +43,10 @@
     },
     {
       "vulnerability": {
-        "name": "CVE-2026-120506"
+        "name": "CVE-2026-120506",
+        "aliases": [
+          "GHSA-x24x-6cph-g679"
+        ]
       },
       "products": [
         {
@@ -61,7 +64,10 @@
     },
     {
       "vulnerability": {
-        "name": "CVE-2026-111186"
+        "name": "CVE-2026-111186",
+        "aliases": [
+          "GHSA-gxwc-9pfr-x84p"
+        ]
       },
       "products": [
         {
@@ -79,7 +85,10 @@
     },
     {
       "vulnerability": {
-        "name": "CVE-2026-111182"
+        "name": "CVE-2026-111182",
+        "aliases": [
+          "GHSA-8w9h-qcf8-jg86"
+        ]
       },
       "products": [
         {
