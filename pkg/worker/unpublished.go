@@ -106,6 +106,18 @@ func capList(xs []string) []string {
 	return append(append([]string{}, xs[:maxNamedUnpublished]...), fmt.Sprintf("and %d more", len(xs)-maxNamedUnpublished))
 }
 
+func creditPushToOpenPullRequest(ctx context.Context, report harness.OutcomeReport, c deliveryCheck, updated harness.OutcomeReport) harness.OutcomeReport {
+	if !c.writes || report.Outcome != work.OutcomeNoChangeNeeded || c.baseline.branch.err != nil {
+		return report
+	}
+	head := readBranchHeadOutsideAnyRepository(ctx, c.cloneURL, c.token, c.branch)
+	if head.err != nil || head.commit == "" || head.commit == c.baseline.branch.commit {
+		return report
+	}
+	report.Outcome, report.Summary, report.Links, report.Checkpoint = updated.Outcome, updated.Summary, updated.Links, updated.Checkpoint
+	return report
+}
+
 func guardUnpublishedWork(ctx context.Context, report harness.OutcomeReport, c deliveryCheck) harness.OutcomeReport {
 	if !c.writes {
 		return report

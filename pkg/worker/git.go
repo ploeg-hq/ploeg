@@ -36,6 +36,28 @@ func fetchBranchArgs(branch string) []string {
 	return []string{"fetch", "--depth", "50", "origin", branch + ":" + branch}
 }
 
+func writerBranchRefspec(branch string) string {
+	return "+refs/heads/" + branch + "*:refs/remotes/origin/" + branch + "*"
+}
+
+// trackWriterBranch makes a clone of the base branch also track the writer's
+// own branch. The clone follows one branch only, and git refuses every
+// "push --force-with-lease" to a branch it does not track, which is the push
+// the delivery contract asks for. The refspec ends in a wildcard, so a plain
+// "git fetch" still succeeds while the branch is not on the forge yet.
+func trackWriterBranch(ctx context.Context, cloneDir, cloneURL, token, branch string) error {
+	if branch == "" {
+		return nil
+	}
+	if out, err := runGit(ctx, cloneDir, "", "", "config", "--add", "remote.origin.fetch", writerBranchRefspec(branch)); err != nil {
+		return fmt.Errorf("git config remote.origin.fetch: %v: %s", err, tail(out, 400))
+	}
+	if out, err := runGit(ctx, cloneDir, cloneURL, token, "fetch", "--depth", "50", "origin"); err != nil {
+		return fmt.Errorf("git fetch origin: %v: %s", err, tail(out, 400))
+	}
+	return nil
+}
+
 func plainURL(base, owner, repo string) (string, error) {
 	u, err := url.Parse(base)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {

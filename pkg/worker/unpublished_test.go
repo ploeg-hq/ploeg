@@ -274,6 +274,53 @@ func TestWriterThatPushedToItsOpenPullRequestIsUpdated(t *testing.T) {
 	}
 }
 
+func TestWriterThatPushedToItsOpenPullRequestThroughAShellIsUpdated(t *testing.T) {
+	forge := newWriterForge(t, true, pullsForPushedBranch)
+	adapter := acpAgentDuringPrompt(t, shellToolCall+`
+      git fetch -q origin `+writerBranch+` >&2 && git checkout -q -b `+writerBranch+` FETCH_HEAD >&2
+      printf 'func main() {}\n' >> main.go && git commit -qam 'fix it' >&2 && git push -q origin `+writerBranch+` >&2`)
+	report := runWriterAgainst(t, forge, adapter)
+	if report.Outcome != work.OutcomePRUpdated || len(report.Links) != 1 || report.Checkpoint == nil || report.Checkpoint.Phase != "pr_updated" {
+		t.Fatalf("report = %+v, want pr_updated: the forge shows the push, whichever tool made the edit", report)
+	}
+}
+
+func TestWriterCanPushTheWayTheDeliveryContractAsks(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		branchExists bool
+		pushed       string
+		steps        string
+	}{
+		{"a second push of a new branch", false, "// two", `
+      git checkout -q -b ` + writerBranch + ` >&2
+      printf '// one\n' >> main.go && git commit -qam 'step one' >&2 && git push --force-with-lease origin ` + writerBranch + ` >&2
+      printf '// two\n' >> main.go && git commit -q --amend -am 'step one, rebased' >&2 && git push --force-with-lease origin ` + writerBranch + ` >&2`},
+		{"the first push to a branch an earlier attempt left", true, "// more", `
+      git checkout -q -b ` + writerBranch + ` origin/` + writerBranch + ` >&2
+      printf '// more\n' >> main.go && git commit -q --amend -am 'earlier work, rebased' >&2 && git push --force-with-lease origin ` + writerBranch + ` >&2`},
+		{"a plain fetch while the branch is not on the forge", false, "// one", `
+      git fetch -q origin >&2 && git checkout -q -b ` + writerBranch + ` >&2
+      printf '// one\n' >> main.go && git commit -qam 'step one' >&2 && git push --force-with-lease origin ` + writerBranch + ` >&2`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			forge := newWriterForge(t, tc.branchExists, pullsForPushedBranch)
+			report := runWriterAgainst(t, forge, acpAgentDuringPrompt(t, editToolCall+tc.steps))
+			want := work.OutcomePROpened
+			if tc.branchExists {
+				want = work.OutcomePRUpdated
+			}
+			if report.Outcome != want {
+				t.Fatalf("report = %+v, want %s", report, want)
+			}
+			onForge, err := exec.Command("git", "--git-dir", forge.bare, "show", writerBranch+":main.go").CombinedOutput()
+			if err != nil || !strings.Contains(string(onForge), tc.pushed) {
+				t.Errorf("main.go on the forge = %q (%v), want %q: git refused the push the delivery contract asks for", onForge, err, tc.pushed)
+			}
+		})
+	}
+}
+
 func TestWriterThatOpenedAPullRequestKeepsIt(t *testing.T) {
 	forge := newWriterForge(t, false, pullsForPushedBranch)
 	adapter := acpAgentDuringPrompt(t, editToolCall+`
