@@ -69,7 +69,7 @@ func startForgeTokenProxy(repo harness.RepoRef, tokens forgeTokenSource, access 
 		}
 		if !presentsForgePlaceholder(r.Header, placeholder) {
 			refusals.refuse(w, r, placeholderRefusal(carriesForgeCredential(r.Header)),
-				"this Run's forge proxy serves only requests that present the Run's placeholder")
+				placeholderMessage(access))
 			return false
 		}
 		return true
@@ -232,6 +232,14 @@ func inspectAPIRequestForLeaks(r *http.Request, leaks leakScope) (refusalReason,
 
 func carriesForgeCredential(h http.Header) bool {
 	return h.Get("Authorization") != "" || h.Get("Private-Token") != ""
+}
+
+func placeholderMessage(access forgeAccess) string {
+	message := "this Run's forge proxy serves only requests that present the Run's placeholder"
+	if access == forgeWriter {
+		message += ", which is the value of AGENT_BUILDER_TOKEN"
+	}
+	return message
 }
 
 func placeholderRefusal(presentedACredential bool) refusalReason {

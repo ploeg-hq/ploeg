@@ -387,7 +387,8 @@ func openChangeRequestInstruction(repo harness.RepoRef, base, ref string) string
 	}
 	return fmt.Sprintf(`- When the work is complete: push the branch and open a pull request with base
   branch %[4]s via the Forgejo API (%[1]s/api/v1/repos/%[2]s/%[3]s/pulls)
-  authenticated as agent-builder. Put "%[5]s" in the PR body.
+  authenticated as agent-builder: send the header
+  "Authorization: token $AGENT_BUILDER_TOKEN". Put "%[5]s" in the PR body.
 `, repo.ForgeURL, repo.Owner, repo.Name, base, ref)
 }
 

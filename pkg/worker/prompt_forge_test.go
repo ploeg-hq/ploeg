@@ -59,6 +59,25 @@ func TestComposePrompt_ForgejoWriterUnchanged(t *testing.T) {
 	}
 }
 
+func TestComposePrompt_AWriterIsToldWhereItsForgeTokenIsOnEveryForge(t *testing.T) {
+	for forge, header := range map[string]string{
+		harness.ForgeForgejo: "Authorization: token $AGENT_BUILDER_TOKEN",
+		harness.ForgeGitLab:  "PRIVATE-TOKEN",
+		harness.ForgeGitHub:  "Authorization: Bearer",
+	} {
+		t.Run(forge, func(t *testing.T) {
+			spec := gitlabSpec("builder")
+			spec.Repo = harness.RepoRef{Forge: forge, ForgeURL: "https://forge.example", Owner: "acme", Name: "widgets", BaseBranch: "main"}
+			task := ComposePrompt(spec, true, "", true)
+			for _, want := range []string{"AGENT_BUILDER_TOKEN", header} {
+				if !strings.Contains(task, want) {
+					t.Errorf("the writer prompt never says %q, so an agent has to search for its credential:\n%s", want, task)
+				}
+			}
+		})
+	}
+}
+
 func TestComposePrompt_GitLabReaderUsesMergeRequestVocabulary(t *testing.T) {
 	task := ComposePrompt(gitlabSpec("reviewer"), false, "https://gitlab.com/acme/internal/widgets/-/merge_requests/4", true)
 
