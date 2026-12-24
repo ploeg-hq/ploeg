@@ -129,7 +129,7 @@ worker_digest=${digests[ploeg-worker]}
 bash scripts/package-chart.sh "$version" "$image_digest" "$runner_digest" "$worker_digest" dist
 printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 sbom chart "dist/$chart_archive" > "dist/$chart_archive.spdx.json"
-bash scripts/push-chart.sh "dist/$chart_archive" oci://ghcr.io/ploeg-hq/charts dist/chart-push.txt
+bash scripts/push-chart.sh "dist/ploeg-$version.tgz" oci://ghcr.io/ploeg-hq/charts dist/chart-push.txt
 chart_artifact="ghcr.io/ploeg-hq/charts/ploeg@$(sed -n 's/^Digest: *//p' dist/chart-push.txt)"
 sign_and_verify "$chart_artifact"
 signed_artifacts=("$chart_artifact")
