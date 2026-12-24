@@ -245,3 +245,44 @@ func TestHumanReview_StaysOpenUntilAWriterFinishedOnIt(t *testing.T) {
 		})
 	}
 }
+
+func commentOnPullRequest(t *testing.T, id int64, body string) {
+	t.Helper()
+	if err := testStore.RecordReviewComment(context.Background(), store.ReviewComment{
+		WorkItemID: id, Provider: "forgejo", Repo: "webgrip/ploeg", PR: 7, Author: "ryan", Body: body,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAPersonsComment_WaitsForTheNextWriterAndStartsNothing(t *testing.T) {
+	e := reworkEngine(t)
+	id := startLoopShift(t, e, "985")
+	runRound(t, e, id, "tests", work.OutcomeNoChangeNeeded, "")
+	runRound(t, e, id, "builder", work.OutcomePROpened, "")
+
+	commentOnPullRequest(t, id, "count in whole cents")
+	commentOnPullRequest(t, id, "count in whole cents")
+
+	if again, err := testStore.RequeueForPendingReview(context.Background(), id, nil); err != nil || again {
+		t.Fatalf("a comment queued the work again: %v, %v", again, err)
+	}
+	if n, err := testStore.PendingReviews(context.Background(), id); err != nil || n != 0 {
+		t.Errorf("a comment counts as %d requests for changes, err %v", n, err)
+	}
+
+	assignAgain(t, e, id)
+	if got := briefedReviews(t, id); !slices.Equal(got, []string{"count in whole cents"}) {
+		t.Errorf("the next Shift is briefed with %q, want the comment once", got)
+	}
+	runRound(t, e, id, "tests", work.OutcomeNoChangeNeeded, "")
+	if got := briefedReviews(t, id); !slices.Equal(got, []string{"count in whole cents"}) {
+		t.Errorf("the writer is briefed with %q, want the comment", got)
+	}
+	finishBuilder(t, e, id, work.OutcomePRUpdated)
+
+	assignAgain(t, e, id)
+	if got := briefedReviews(t, id); len(got) != 0 {
+		t.Errorf("a comment a writer finished on is briefed again: %q", got)
+	}
+}

@@ -17,8 +17,11 @@ func (s *Server) actOnForgeEvent(ctx context.Context, providerName string, ev pr
 	case provider.ForgeCheckFailed:
 		s.repairFailedCheck(ctx, providerName, ev)
 	case provider.ForgeReviewSubmitted:
-		if ev.Review == provider.ForgeReviewChangesRequested {
+		switch ev.Review {
+		case provider.ForgeReviewChangesRequested:
 			s.reworkOnChangesRequested(ctx, providerName, ev)
+		case provider.ForgeReviewCommented:
+			s.keepPersonsComment(ctx, providerName, ev)
 		}
 	case provider.ForgePROpened, provider.ForgePRSynchronized:
 		if s.PullRequestReads != nil && ev.PR > 0 && ev.Repo != "" {
@@ -161,6 +164,34 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 	}
 }
 
+// keepPersonsComment stores a comment for the next Run that works on the pull
+// request, from the same people whose request for changes sends work back
+// (ADR-0151). A comment by anyone else is left on the forge.
+func (s *Server) keepPersonsComment(ctx context.Context, providerName string, ev provider.ForgeEvent) {
+	if ev.Actor == "" || s.isForgeBot(ev.Actor) || strings.TrimSpace(ev.Body) == "" {
+		return
+	}
+	owner, ok := s.forgeEventOwner(ctx, providerName, ev)
+	if !ok {
+		return
+	}
+	policy := s.FollowUps[owner.Team]
+	if !policy.ReworkOnChangesRequested {
+		return
+	}
+	if refusal, refused := s.reworkRefusal(ctx, providerName, policy, ev); refused {
+		s.Log.Info("comment on the pull request left out of the next Run's briefing", "work_item", owner.WorkItemID,
+			"pr", ev.PR, "author", ev.Actor, "reason", string(refusal))
+		return
+	}
+	if err := s.Store.RecordReviewComment(ctx, store.ReviewComment{
+		WorkItemID: owner.WorkItemID, Provider: providerName, Repo: ev.Repo, PR: ev.PR,
+		Author: ev.Actor, Body: ev.Body, HeadSHA: ev.PullRequest.HeadSHA, CommentID: ev.ReviewID,
+	}); err != nil {
+		s.Log.Error("recording a comment failed; the next Run is not told about it", "work_item", owner.WorkItemID, "pr", ev.PR, "err", err)
+	}
+}
+
 func (s *Server) reworkRefusal(ctx context.Context, providerName string, policy work.ForgeFollowUps, ev provider.ForgeEvent) (store.ReworkRefusal, bool) {
 	if policy.ListsReworkReviewer(ev.Actor) {
 		return "", false
@@ -197,7 +228,13 @@ func (s *Server) isForgeBot(login string) bool {
 
 func reviewBriefing(notes []store.ReviewNote) []harness.Finding {
 	out := make([]harness.Finding, 0, len(notes))
+	var comments []provider.BoardComment
+	var newest store.ReviewNote
 	for _, n := range notes {
+		if n.Comment {
+			comments, newest = append(comments, provider.BoardComment{Author: n.Reviewer, At: n.ReceivedAt, Text: n.Body}), n
+			continue
+		}
 		body := "(the review requested changes without a summary; read the pull request's review comments)"
 		if text := strings.TrimSpace(n.Body); text != "" {
 			body = untrusted.Frame(untrusted.SourceForgeReview, text)
@@ -207,6 +244,10 @@ func reviewBriefing(notes []store.ReviewNote) []harness.Finding {
 			role = fmt.Sprintf("human review by %s on pull request #%d", n.Reviewer, n.PR)
 		}
 		out = append(out, harness.Finding{Role: role, Round: n.Round, Findings: body})
+	}
+	if quoted := quoteComments(comments, "What people wrote on the pull request without requesting changes, oldest first."); quoted != "" {
+		out = append(out, harness.Finding{Role: fmt.Sprintf("human comments on pull request #%d", newest.PR), Round: newest.Round,
+			Findings: untrusted.Frame(untrusted.SourceForgeReview, quoted)})
 	}
 	return out
 }

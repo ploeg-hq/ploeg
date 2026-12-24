@@ -10,9 +10,9 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
-// maxTaskCommentsRunes caps what comments add to a task's description, so a
-// long discussion does not crowd the rest of a Run's briefing out.
-const maxTaskCommentsRunes = 6000
+// maxCommentsRunes caps what people's comments add to a Run's briefing, so a
+// long discussion does not crowd the rest of it out.
+const maxCommentsRunes = 6000
 
 // readPeopleComments adds what people wrote in comments on a tracker item to
 // its description, so a Run reads the whole task and work sent back with a
@@ -27,18 +27,18 @@ func readPeopleComments(ctx context.Context, tp provider.TrackerProvider, item *
 	if err != nil {
 		return err
 	}
-	if section := commentsSection(comments); section != "" {
-		item.Description = strings.TrimSpace(strings.TrimRight(item.Description, "\n") + "\n\n" + section)
+	if quoted := quoteComments(comments, "What people wrote on the task, oldest first."); quoted != "" {
+		item.Description = strings.TrimSpace(strings.TrimRight(item.Description, "\n") + "\n\n## Comments on the task\n\n" + quoted)
 	}
 	return nil
 }
 
-// commentsSection quotes the comments oldest first. When they do not all
-// fit, the oldest are left out and the section says how many; the newest one
-// is cut rather than left out.
-func commentsSection(comments []provider.BoardComment) string {
+// quoteComments quotes the comments oldest first under lead. When they do not
+// all fit, the oldest are left out and lead is followed by how many; the
+// newest one is cut rather than left out.
+func quoteComments(comments []provider.BoardComment, lead string) string {
 	var quoted []string
-	room, omitted := maxTaskCommentsRunes, 0
+	room, omitted := maxCommentsRunes, 0
 	for i := len(comments) - 1; i >= 0; i-- {
 		text := strings.TrimSpace(comments[i].Text)
 		if text == "" {
@@ -60,7 +60,7 @@ func commentsSection(comments []provider.BoardComment) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("## Comments on the task\n\nWhat people wrote on the task, oldest first.")
+	b.WriteString(lead)
 	if omitted > 0 {
 		fmt.Fprintf(&b, " %d earlier comment(s) are left out.", omitted)
 	}
