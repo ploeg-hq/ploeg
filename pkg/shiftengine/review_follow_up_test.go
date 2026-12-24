@@ -128,15 +128,33 @@ func deliverAt(t *testing.T, id int64, head string) {
 	}
 }
 
+type rebaseTeller struct {
+	*ciForge
+	rebased bool
+}
+
+func (f rebaseTeller) SameChange(context.Context, string, int, string, []string) (bool, error) {
+	return f.rebased, nil
+}
+
 func TestARedCheckNamesWhosePushItIs(t *testing.T) {
-	for name, tc := range map[string]struct{ delivered, said string }{
-		"the agent's":  {ciHead, "a person is asked to take over"},
-		"a person's":   {"2222222222222222222222222222222222222222", "failed on a commit a person pushed after the pull request was handed to review"},
-		"not recorded": {"", "a person is asked to take over"},
+	const earlier = "2222222222222222222222222222222222222222"
+	for name, tc := range map[string]struct {
+		delivered string
+		rebased   bool
+		said      string
+	}{
+		"the agent's":                    {ciHead, false, "a person is asked to take over"},
+		"a person's":                     {earlier, false, "failed on a commit a person pushed after the pull request was handed to review"},
+		"the agent's, rebased by person": {earlier, true, "a person is asked to take over"},
+		"not recorded":                   {"", false, "a person is asked to take over"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, tracker, id := handedToReviewWithARedCheck(t)
 			deliverAt(t, id, tc.delivered)
+			for name, forge := range w.Forges {
+				w.Forges[name] = rebaseTeller{forge.(*ciForge), tc.rebased}
+			}
 
 			w.Reconcile(context.Background())
 

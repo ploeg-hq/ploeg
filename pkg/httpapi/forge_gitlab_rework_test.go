@@ -27,6 +27,7 @@ type gitlabReview struct {
 	told     []string
 	requests []time.Time
 	written  []map[string]any
+	versions []map[string]any
 }
 
 func newGitLabReview(t *testing.T, branch string) *gitlabReview {
@@ -42,6 +43,10 @@ func newGitLabReview(t *testing.T, branch string) *gitlabReview {
 			_ = json.NewDecoder(r.Body).Decode(&sent)
 			review.told = append(review.told, sent.Body)
 			w.WriteHeader(http.StatusCreated)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/merge_requests/7/versions") {
+			_ = json.NewEncoder(w).Encode(review.versions)
 			return
 		}
 		if !strings.HasSuffix(r.URL.Path, "/merge_requests/7/notes") {
@@ -302,5 +307,39 @@ func TestTheFirstAgentOfAReworkGetsWhatTheReviewerWroteAndWhere(t *testing.T) {
 	delivered("update", id, "Leave it on Sunday.", 4)
 	if edited := briefed(); strings.Contains(edited, text) || !strings.Contains(edited, "Leave it on Sunday.") {
 		t.Errorf("after the reviewer edited the comment the Run is briefed with\n%s\nwant the new text only", edited)
+	}
+}
+
+func TestARedPipelineAfterAPersonsRebaseIsStillTheAgentsToRepair(t *testing.T) {
+	const delivered, pushed = "aaaa1111", "bbbb2222"
+	version := func(head, patch string) map[string]any {
+		return map[string]any{"head_commit_sha": head, "patch_id_sha": patch}
+	}
+	for name, tc := range map[string]struct {
+		versions []map[string]any
+		repairs  int
+	}{
+		"only rebased":               {[]map[string]any{version(pushed, "p1"), version(delivered, "p1")}, 1},
+		"changed as well":            {[]map[string]any{version(pushed, "p2"), version(delivered, "p1")}, 0},
+		"undone to a person's own":   {[]map[string]any{version(pushed, "p2"), version("cccc3333", "p2"), version(delivered, "p1")}, 0},
+		"a GitLab without patch ids": {[]map[string]any{version(pushed, ""), version(delivered, "")}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newGitLabReview(t, "agent/vik-775")
+			g.server.FollowUps = enabled(2)
+			item := awaitingReviewItem(t, "775")
+			recordDelivery(t, item, "builder", "pr_opened", delivered, true)
+			g.versions = tc.versions
+
+			g.post(map[string]any{
+				"object_kind": "pipeline", "project": map[string]any{"path_with_namespace": "webgrip/ploeg"}, "user": map[string]any{"username": "dana"},
+				"object_attributes": map[string]any{"id": 1, "status": "failed", "ref": g.branch, "sha": pushed},
+				"merge_request":     map[string]any{"iid": 7, "source_branch": g.branch},
+			})
+
+			if got := followUps(t, item); len(got) != tc.repairs {
+				t.Errorf("repairs = %+v, want %d", got, tc.repairs)
+			}
+		})
 	}
 }

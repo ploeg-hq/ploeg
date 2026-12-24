@@ -49,6 +49,8 @@ type refusalLog struct {
 	run     string
 	log     *slog.Logger
 	secrets func() []string
+	// pushes hears how the forge answered this Run's pushes; nil hears none.
+	pushes *pushAnswers
 }
 
 // RefusalHeader names the reason on every response a credential proxy or the
@@ -70,6 +72,7 @@ func (l refusalLog) refusePush(w http.ResponseWriter, r *http.Request, push push
 		return
 	}
 	l.record(r, reason)
+	l.pushes.settled("Ploeg refused it: " + message)
 	_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, maxFencedPushBytes))
 	report := pktLine("unpack ok\n")
 	for _, u := range push.updates {

@@ -704,6 +704,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		hooksFence = &repositoryHooksFence{dir: cloneDir, cloneURL: cloneURL, branch: branch, base: ref.BaseBranch, start: baseline.start, token: forgeCred.current}
 	}
 	endHarnessForgeAccess := func() {}
+	var pushes *pushAnswers
 	if writes && forgeToken != "" && w.Cfg.ForgeTokenIsolation == ForgeTokenIsolationProxy {
 		var fences []contentFence
 		if deliverable != nil {
@@ -719,6 +720,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		}
 		defer forgeProxy.close()
 		endHarnessForgeAccess = forgeProxy.endHarnessAccess
+		pushes = forgeProxy.pushes
 		harnessSpec.Repo.ForgeURL = forgeProxy.baseURL
 		harnessForgeToken = forgeProxy.placeholder
 		gitEnv = forgeProxy.gitEnvironment()
@@ -796,6 +798,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		item.Title, branch, redactedOutput(logTail.Bytes(), leaks.watch), w.Adapter.ExpectsLLM(), writes)
 	delivery := deliveryCheck{
 		writes: writes, dir: cloneDir, cloneURL: cloneURL, token: forgeToken, branch: branch, baseline: baseline, prErr: prErr,
+		pushRefusal: string(redactedOutput([]byte(pushes.lastRefusal()), leaks.watch)),
 	}
 	if writes && prErr == nil && prURL == "" {
 		if elsewhere, err := openOntoAnotherBase(ref, forgeToken, branch); err == nil && elsewhere.URL != "" {

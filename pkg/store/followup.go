@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -99,6 +100,9 @@ type RepairRequest struct {
 	// HeadSHA is the commit the check failed on, empty when the forge did
 	// not say.
 	HeadSHA string
+	// Rebased is set when a person put a commit a Run delivered on a newer
+	// base and HeadSHA is the result: the change on it is still the Run's.
+	Rebased bool
 	Detail  string
 	Cap     int
 	Kind    RepairKind
@@ -114,24 +118,36 @@ func (s *Store) PushedByAPerson(ctx context.Context, repo, branch, head string) 
 	return pushedByAPerson(ctx, s.pool, repo, branch, head)
 }
 
-func pushedByAPerson(ctx context.Context, q rowQuerier, repo, branch, head string) (bool, error) {
-	if head == "" || branch == "" {
-		return false, nil
-	}
-	var delivered, ours bool
-	err := q.QueryRow(ctx, `
-		SELECT count(*) > 0, COALESCE(bool_or(lower(r.delivery->>'head') = lower($3)), false)
+// DeliveredHeads returns the commits Runs delivered on a branch.
+func (s *Store) DeliveredHeads(ctx context.Context, repo, branch string) ([]string, error) {
+	return deliveredHeads(ctx, s.pool, repo, branch)
+}
+
+func deliveredHeads(ctx context.Context, q querier, repo, branch string) ([]string, error) {
+	rows, err := q.Query(ctx, `
+		SELECT DISTINCT lower(r.delivery->>'head')
 		FROM agent_runs r JOIN shifts sh ON sh.id = r.shift_id JOIN work_items i ON i.id = r.work_item_id
 		WHERE sh.branch = $1 AND i.target_owner || '/' || i.target_repo = $2
 		  AND r.writes AND r.outcome IN ('pr_opened', 'pr_updated') AND COALESCE(r.delivery->>'head', '') <> ''`,
-		branch, repo, head).Scan(&delivered, &ours)
-	return delivered && !ours, err
+		branch, repo)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+func pushedByAPerson(ctx context.Context, q querier, repo, branch, head string) (bool, error) {
+	if head == "" || branch == "" {
+		return false, nil
+	}
+	delivered, err := deliveredHeads(ctx, q, repo, branch)
+	return len(delivered) > 0 && !slices.Contains(delivered, strings.ToLower(head)), err
 }
 
 // CreateRepairFollowUp creates a queued Follow-Up Work Item that repairs the
 // source Work Item's pull request branch, routed to the source's Team and
 // carrying its Work Target. Only a source awaiting review is repaired, and a
-// failed check only on a commit a Run delivered. At most
+// failed check only on a commit a Run delivered or a person's rebase of one. At most
 // one repair Follow-Up per pull request is
 // open at a time, and at most req.Cap are ever created for it. The returned
 // item is set only when the result is FollowUpCreated.
@@ -182,7 +198,7 @@ func (s *Store) CreateRepairFollowUp(ctx context.Context, req RepairRequest) (in
 	case forPR >= req.Cap:
 		result = FollowUpCapped
 	}
-	if result == "" && req.Kind == RepairFailedCheck {
+	if result == "" && req.Kind == RepairFailedCheck && !req.Rebased {
 		byPerson, err := pushedByAPerson(ctx, tx, req.Repo, req.Branch, req.HeadSHA)
 		if err != nil {
 			return 0, work.WorkItem{}, "", err

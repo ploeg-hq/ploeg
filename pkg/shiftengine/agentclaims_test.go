@@ -83,3 +83,29 @@ func TestOnlyAWriterThatUpdatedAPullRequestGivesAnAccountOfIt(t *testing.T) {
 		}
 	}
 }
+
+func TestTheUsageReportSaysHowToSendTheWorkBack(t *testing.T) {
+	const howTo = "choose \"Request changes\" on this pull request"
+	for name, tc := range map[string]struct {
+		sentBack func(team string) bool
+		said     bool
+	}{
+		"a Team that acts on reviews":        {func(team string) bool { return team == "bronze" }, true},
+		"another Team":                       {func(team string) bool { return team == "silver" }, false},
+		"an installation without Follow-Ups": {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			forge := newCIForge()
+			e, _, id := ciEngine(t, 2, forge)
+			e.UsageReport, e.SentBackByReview = true, tc.sentBack
+			forge.setCI(ciHead, provider.CommitCheck{Context: "ci/test", State: provider.CommitSuccess})
+
+			writeAndApprove(t, e, id, work.OutcomePROpened)
+
+			reports := forge.commentsMatching(usageReportMarker)
+			if len(reports) != 1 || strings.Contains(reports[0], howTo) != tc.said {
+				t.Errorf("usage report = %q, want how to send the work back: %v", reports, tc.said)
+			}
+		})
+	}
+}

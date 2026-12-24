@@ -393,6 +393,15 @@ type ReviewCommentReader interface {
 	ReviewCommentsBy(ctx context.Context, repo string, pr int, login string) ([]ReviewComment, error)
 }
 
+// SameChangeReader is implemented by a ForgeProvider that can tell a rebase
+// from new work: a person who presses the forge's rebase button becomes the
+// one who pushed, and the change stays what it was.
+type SameChangeReader interface {
+	// SameChange reports whether head, on whatever base it stands, changes
+	// exactly what one of the earlier heads of the pull request changed.
+	SameChange(ctx context.Context, repo string, pr int, head string, earlier []string) (bool, error)
+}
+
 // AncestryReader is implemented by a ForgeProvider that can tell, through
 // its compare API, whether one commit is in the history of another
 // (ADR-0047). A forge without it never marks a pull request as deployed.

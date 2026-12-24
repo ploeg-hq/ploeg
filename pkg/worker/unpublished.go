@@ -82,6 +82,9 @@ type deliveryCheck struct {
 	// otherBase says which open pull request of the branch targets another
 	// branch than the Work Item's base; empty when none does.
 	otherBase string
+	// pushRefusal says who refused the Run's newest push and why; empty when
+	// it arrived, or when there was none.
+	pushRefusal string
 }
 
 type checkoutChanges struct {
@@ -174,12 +177,16 @@ func guardUnpublishedWork(ctx context.Context, report harness.OutcomeReport, c d
 	if !changes.any() {
 		return report
 	}
-	claim := "reported no change needed"
+	claim := "opened no pull request"
 	if report.Outcome == work.OutcomePRUpdated {
 		claim = "pushed nothing to its open pull request"
 	}
-	return stuck("the writer changed the checkout but delivered none of it",
-		"the writer "+claim+", but its checkout differs from "+shortCommit(c.baseline.start)+
+	summary, writer := "the writer changed the checkout but delivered none of it", "the writer "
+	if c.pushRefusal != "" {
+		summary, writer = "the writer's push was refused", "the writer's last push did not arrive, "+c.pushRefusal+". The writer "
+	}
+	return stuck(summary,
+		writer+claim+", but its checkout differs from "+shortCommit(c.baseline.start)+
 			" and branch "+c.branch+" on the forge did not move. "+changes.describe())
 }
 
