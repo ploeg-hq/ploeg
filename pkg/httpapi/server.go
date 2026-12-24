@@ -1136,10 +1136,16 @@ func (s *Server) stopUnreadyTarget(ctx context.Context, team, runToken string, i
 		return false
 	}
 	key, registered := s.Readiness.KeyOf(*item.Target)
-	if !registered {
-		return false
+	var v target.Readiness
+	if registered {
+		v = s.Readiness.Check(ctx, key)
+	} else {
+		var renamed bool
+		if v, renamed = s.Readiness.Renamed(ctx, *item.Target); !renamed {
+			return false
+		}
+		key = item.Target.Owner + "/" + item.Target.Repo
 	}
-	v := s.Readiness.Check(ctx, key)
 	if item.PreparesRepository() {
 		switch {
 		case v.PrepareAvailable():

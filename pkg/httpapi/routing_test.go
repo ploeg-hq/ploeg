@@ -329,6 +329,31 @@ func TestClaimStopsARunWhoseTargetBecameUnready(t *testing.T) {
 	}
 }
 
+func TestClaimStopsARunWhoseRepositoryWasRenamed(t *testing.T) {
+	renamed := provider.RepositoryState{AgentsFile: true, MovedTo: "webgrip/app-2"}
+	for name, reconfigure := range map[string]bool{"before the configuration follows": false, "after the configuration follows": true} {
+		t.Run(name, func(t *testing.T) {
+			reset(t)
+			forge := readyForge()
+			srv := routingServer(t, newBoard(t), forge, nil)
+			h := srv.Handler()
+			assign(t, h, "5009")
+			forge.set("webgrip/app", renamed)
+			if reconfigure {
+				srv.Readiness = target.NewGate(map[string]work.Target{"app": {Forge: "forgejo", Owner: "webgrip", Repo: "app-2", BaseBranch: "development"}},
+					map[string]provider.RepositoryInspector{"forgejo": forge})
+			}
+			if status, _ := postClaim(t, h, `{"team":"bronze","harness":"openhands","forgeTokenIsolation":"proxy","llmKeyIsolation":"proxy"}`); status != http.StatusNoContent {
+				t.Fatalf("claim = %d, want no run started", status)
+			}
+			outcome, stuckReason, _, state := finishedRun(t, "5009")
+			if outcome != string(work.OutcomeStuck) || !strings.Contains(stuckReason, "webgrip/app is now webgrip/app-2") || state != string(work.StateNeedsHuman) {
+				t.Errorf("outcome %q reason %q state %q, want needs_human with the new name", outcome, stuckReason, state)
+			}
+		})
+	}
+}
+
 func TestClaimRetriesWhenReadinessCannotBeChecked(t *testing.T) {
 	reset(t)
 	board := newBoard(t)
