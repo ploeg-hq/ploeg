@@ -22,6 +22,7 @@ type fakeTokenForge struct {
 	tokens       map[string]int64
 	refuseRevoke bool
 	unrestricted bool
+	refuseMint   bool
 	beforeMint   func()
 	srv          *httptest.Server
 }
@@ -44,6 +45,11 @@ func (f *fakeTokenForge) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && r.URL.Path == base:
 		if f.beforeMint != nil {
 			f.beforeMint()
+		}
+		if f.refuseMint {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte("words of the forge"))
+			return
 		}
 		var body struct {
 			Name         string           `json:"name"`
@@ -181,6 +187,24 @@ func TestClaim_ATokenTheForgeDidNotRestrictIsRevokedAndTheRunReleased(t *testing
 	}
 	if state, outcome, reason := runState(t); state != "finished" || outcome != "failed" || reason != "infra_node" {
 		t.Errorf("Run = %s/%s/%s, want finished/failed/infra_node", state, outcome, reason)
+	}
+}
+
+func TestClaim_ARunWhoseMintTheForgeRefusedReportsWhy(t *testing.T) {
+	reset(t)
+	targetedWriterShift(t, "998")
+	forge := newFakeTokenForge(t)
+	forge.refuseMint = true
+
+	if code, resp := postClaim(t, forgeClaimServer(forge.broker()), `{"team":"bronze","role":"builder","harness":"openhands","forgeTokenIsolation":"proxy","llmKeyIsolation":"proxy"}`); code != http.StatusNoContent || resp.ForgeToken != "" {
+		t.Fatalf("claim = %d with token %q, want 204 and no token", code, resp.ForgeToken)
+	}
+	var summary string
+	if err := testPool.QueryRow(context.Background(), `SELECT summary FROM agent_runs WHERE outcome = 'failed'`).Scan(&summary); err != nil {
+		t.Fatal(err)
+	}
+	if want := "could not mint a push credential: the forge refused the account ploegd mints with (HTTP 401)"; summary != want {
+		t.Errorf("the Run reports %q, want %q", summary, want)
 	}
 }
 

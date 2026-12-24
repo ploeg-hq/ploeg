@@ -92,16 +92,6 @@ func (g *GitLab) now() time.Time {
 	return time.Now()
 }
 
-type gitLabStatusError struct {
-	method, path string
-	status       int
-	reason       string
-}
-
-func (e *gitLabStatusError) Error() string {
-	return fmt.Sprintf("gitlab token API: %s %s: HTTP %d: %s", e.method, e.path, e.status, e.reason)
-}
-
 func (g *GitLab) do(ctx context.Context, method, path string, body, out any) error {
 	var rdr io.Reader
 	if body != nil {
@@ -127,7 +117,7 @@ func (g *GitLab) do(ctx context.Context, method, path string, body, out any) err
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return &gitLabStatusError{method: method, path: req.URL.Path, status: resp.StatusCode, reason: string(bytes.TrimSpace(snippet))}
+		return &statusError{api: "gitlab", method: method, path: req.URL.Path, status: resp.StatusCode, reason: string(bytes.TrimSpace(snippet))}
 	}
 	if out == nil {
 		return nil
@@ -136,7 +126,7 @@ func (g *GitLab) do(ctx context.Context, method, path string, body, out any) err
 }
 
 func gitLabStatus(err error) int {
-	var se *gitLabStatusError
+	var se *statusError
 	if errors.As(err, &se) {
 		return se.status
 	}
