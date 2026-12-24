@@ -31,6 +31,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -549,6 +550,25 @@ type hook struct {
 		Username string `json:"username"`
 		Name     string `json:"name"`
 	} `json:"user"`
+	Changes struct {
+		Reviewers struct {
+			Previous []hookReviewer `json:"previous"`
+			Current  []hookReviewer `json:"current"`
+		} `json:"reviewers"`
+	} `json:"changes"`
+}
+
+type hookReviewer struct {
+	Username string `json:"username"`
+	State    string `json:"state"`
+}
+
+// requestsChanges reports whether this delivery is its user's own request
+// for changes. GitLab sends no review object for one: the merge request is
+// updated and that reviewer's state becomes requested_changes.
+func (h hook) requestsChanges() bool {
+	request := hookReviewer{Username: h.User.Username, State: "requested_changes"}
+	return slices.Contains(h.Changes.Reviewers.Current, request) && !slices.Contains(h.Changes.Reviewers.Previous, request)
 }
 
 // projectBotUsername is the username GitLab gives the bot user of a
@@ -634,6 +654,12 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.ForgeEvent, error) 
 			return []provider.ForgeEvent{{
 				Kind: provider.ForgeReviewSubmitted, Repo: repo, PR: iid, Branch: branch,
 				Body: h.ObjectAttributes.Action, Actor: h.actor(), Review: approvalState(h.ObjectAttributes.Action),
+				PullRequest: provider.PullRequestFacts{HeadSHA: head},
+			}}, nil
+		case h.requestsChanges():
+			return []provider.ForgeEvent{{
+				Kind: provider.ForgeReviewSubmitted, Repo: repo, PR: iid, Branch: branch,
+				Actor: h.actor(), Review: provider.ForgeReviewChangesRequested,
 				PullRequest: provider.PullRequestFacts{HeadSHA: head},
 			}}, nil
 		// The branch stopped being mergeable — conflicts, usually.
