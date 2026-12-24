@@ -243,8 +243,18 @@ type BriefedAnswer struct {
 	Round  int    `json:"round"`
 }
 
+// AnsweredByPerson and AnsweredOnTracker are who answered a question to a
+// person: a person Ploeg's operator API authenticated, or people in comments
+// on the tracker item, whose text is the tracker's and so untrusted
+// (ADR-0170).
+const (
+	AnsweredByPerson  = "person"
+	AnsweredOnTracker = "tracker"
+)
+
 // BriefedQuestion is a question a Run of the Work Item asked, with its answer
-// once someone gave one. AnsweredBy is "person" or the answering Run's Role.
+// once someone gave one. AnsweredBy is AnsweredByPerson, AnsweredOnTracker or
+// the answering Run's Role.
 type BriefedQuestion struct {
 	ID         string `json:"id"`
 	To         string `json:"to"`

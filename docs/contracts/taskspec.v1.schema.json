@@ -149,7 +149,7 @@
           "role": { "type": "string", "description": "the Role of the Run that asked" },
           "round": { "type": "integer", "minimum": 1 },
           "answer": { "type": "string" },
-          "answeredBy": { "type": "string", "description": "person, or the Role of the Run that answered; absent while unanswered" }
+          "answeredBy": { "type": "string", "description": "person, tracker for people's comments on the tracker item (untrusted text), or the Role of the Run that answered; absent while unanswered" }
         },
         "required": ["id", "to", "text", "role", "round"],
         "additionalProperties": false

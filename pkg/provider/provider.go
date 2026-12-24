@@ -81,6 +81,15 @@ type BoardReader interface {
 	BoardComments(ctx context.Context, externalID string) ([]BoardComment, error)
 }
 
+// ReplyReader is implemented by a TrackerProvider that can tell what people
+// wrote on an item from what Ploeg wrote, so a comment can answer the
+// question a Run asked (ADR-0121). PeopleComments returns the comments people
+// made after since, oldest first, and fails rather than return one it cannot
+// attribute. Without it a question is answered on the operator API only.
+type ReplyReader interface {
+	PeopleComments(ctx context.Context, externalID string, since time.Time) ([]BoardComment, error)
+}
+
 // Scope is a provider-scoped container id: the vendor's own answer to "which
 // body of work does this belong to". Ploeg compares Scopes; it never parses
 // them.

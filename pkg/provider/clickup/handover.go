@@ -204,8 +204,12 @@ func (p *Provider) through(c Connection) *Provider {
 	if c.ScopeStatuses != nil {
 		statuses = c.ScopeStatuses
 	}
-	return &Provider{DefaultTeam: p.DefaultTeam, TeamMap: p.TeamMap, BaseURL: c.BaseURL, Token: c.Token, DoneStatus: p.DoneStatus,
+	own := &Provider{DefaultTeam: p.DefaultTeam, TeamMap: p.TeamMap, Agents: p.Agents, BaseURL: c.BaseURL, Token: c.Token, DoneStatus: p.DoneStatus,
 		Statuses: p.Statuses, ScopeStatuses: statuses, HC: p.HC, Log: p.Log}
+	if c.Agent != "" {
+		own.self.Store(&c.Agent)
+	}
+	return own
 }
 
 // ConnectionBaseURL is the API root a store-backed connection of inst reads
