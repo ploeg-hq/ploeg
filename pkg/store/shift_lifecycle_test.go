@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -449,6 +450,86 @@ func TestShiftsBelowFloorWaitsForHoldsAwaitingSettlement(t *testing.T) {
 	if run.Authorized != 2 {
 		t.Errorf("authorized = %v, want 2", run.Authorized)
 	}
+}
+
+func TestClaimPassesOverAShiftWhosePoolIsHeldAndReturnsToItOnceSettled(t *testing.T) {
+	ctx := context.Background()
+	heldID, runs := heldShift(t)
+	fundedID := openBuilderShift(t, "586")
+
+	run, err := testStore.ClaimRole(ctx, "silver", "builder", time.Minute, 2)
+	if err != nil {
+		t.Fatalf("claim behind a held pool: %v", err)
+	}
+	if run.ShiftID != fundedID {
+		t.Fatalf("claimed Shift %d, want the funded Shift %d", run.ShiftID, fundedID)
+	}
+	if _, err := testStore.ClaimRole(ctx, "silver", "builder", time.Minute, 2); !errors.Is(err, ErrBudgetExhausted) {
+		t.Fatalf("claim with only a held pool left = %v, want ErrBudgetExhausted", err)
+	}
+	if n, err := testStore.PendingRuns(ctx, "silver", "builder"); err != nil || n != 1 {
+		t.Fatalf("pending = %d, %v; want the held Shift's Run still waiting", n, err)
+	}
+
+	laterID := openBuilderShift(t, "587")
+	settleRuns(t, runs, 0)
+	for _, want := range []int64{heldID, laterID} {
+		run, err := testStore.ClaimRole(ctx, "silver", "builder", time.Minute, 2)
+		if err != nil {
+			t.Fatalf("claim after settlement: %v", err)
+		}
+		if run.ShiftID != want {
+			t.Fatalf("claimed Shift %d, want %d: the oldest funded Run goes first", run.ShiftID, want)
+		}
+	}
+}
+
+func TestConcurrentClaimsBehindHeldPoolsEachTakeAFundedShift(t *testing.T) {
+	ctx := context.Background()
+	heldShift(t)
+	const funded = 4
+	for i := range funded {
+		openBuilderShift(t, fmt.Sprintf("60%d", i))
+	}
+
+	const claims = 8
+	results := make(chan error, claims)
+	for range claims {
+		go func() {
+			_, err := testStore.ClaimRole(ctx, "silver", "builder", time.Minute, 2)
+			results <- err
+		}()
+	}
+	granted := 0
+	for range claims {
+		switch err := <-results; {
+		case err == nil:
+			granted++
+		case errors.Is(err, ErrBudgetExhausted), errors.Is(err, ErrNoWork):
+		default:
+			t.Errorf("ClaimRole: %v", err)
+		}
+	}
+	if granted != funded {
+		t.Errorf("granted %d claims, want %d: one per funded Shift", granted, funded)
+	}
+}
+
+func openBuilderShift(t *testing.T, externalID string) int64 {
+	t.Helper()
+	ctx := context.Background()
+	itemID, _, err := testStore.IngestAssigned(ctx, work.WorkItem{Provider: "vikunja", ExternalID: externalID, Team: "silver", Title: "t"})
+	if err != nil {
+		t.Fatalf("IngestAssigned: %v", err)
+	}
+	shiftID, err := testStore.OpenShift(ctx, itemID, "silver", "agent/vik-"+externalID, 8)
+	if err != nil {
+		t.Fatalf("OpenShift: %v", err)
+	}
+	if _, err := testStore.OpenRound(ctx, shiftID, 0, []Role{{Name: "builder", Writes: true, Cap: 2}}); err != nil {
+		t.Fatalf("OpenRound: %v", err)
+	}
+	return shiftID
 }
 
 func TestShiftsBelowFloorParksHoldsUnsettledPastPatience(t *testing.T) {

@@ -3,8 +3,9 @@
 ### Requirement: A worker claims work for its Role only
 
 `POST /api/v1/claim` SHALL accept an optional `role`. With a role, the claim
-returns the oldest pending Run for that `(team, role)`; without one, behaviour
-is unchanged. When the claim request names a `harness` (and `harnessProfile`),
+returns the oldest pending Run for that `(team, role)` whose Shift's pool can
+fund it; without a role, behaviour is unchanged. A Shift whose pool cannot fund
+its Run SHALL NOT keep a claim from a funded Shift behind it. When the claim request names a `harness` (and `harnessProfile`),
 the claim SHALL return only a pending Run whose stored Harness equals it or
 that stores none, comparing the key derived from `harness` and
 `harnessProfile` as the chart derives it (an empty `acp` profile is `opencode`). The response SHALL carry `shift`, `role`, `round`, `branch`,
@@ -17,6 +18,16 @@ that stores none, comparing the key derived from `harness` and
 - **WHEN** a worker with `PLOEG_ROLE=reviewer` claims
 - **THEN** it receives the reviewer Run
 - **AND** the builder Run remains pending
+
+#### Scenario: A held pool does not block the queue
+
+- **GIVEN** a Shift whose pool is held until its finished Runs settle, with the
+  oldest pending `builder` Run
+- **AND** a later Shift with a funded pool and a pending `builder` Run
+- **WHEN** a worker with `PLOEG_ROLE=builder` claims
+- **THEN** it receives the later Shift's Run
+- **AND** the held Shift's Run remains pending and is claimed first once its
+  pool is funded again
 
 #### Scenario: An empty queue is not an error
 
