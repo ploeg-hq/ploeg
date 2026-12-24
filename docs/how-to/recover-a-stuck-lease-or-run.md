@@ -124,6 +124,8 @@ A harness that loops on requests its credential proxies refuse shows it in the w
 | `outside_repository` | A path outside the Run's repository |
 | `forbidden_endpoint` | An endpoint or method in the repository that the Run's Role does not need, such as a merge |
 | `unsafe_path` | Dot segments, encoded separators or control characters in the path |
+| `not_the_runs_pull_request` | An edit of, or a comment on, a pull request whose head is not the Run's branch in the Run's repository, or an issue |
+| `unverified_pull_request` | The same, when the forge gave no usable answer about whose pull request it is; the agent can try again |
 | `push_to_other_branch` | A push to any ref other than the Run's branch |
 | `branch_deletion` | A push that deletes the Run's branch |
 | `repository_hooks` | A push from an OpenHands Run whose diff against the base branch changes `.openhands/hooks.json` or `.openhands` ([ADR-0148](../adrs/0148-every-acp-profile-asks-before-a-mutation-outside-allow-always-and-openhands-refuses-a-repository-that-ships-hooks.md)); the Run ends `stuck` with `repository_hooks` |

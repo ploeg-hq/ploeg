@@ -52,13 +52,15 @@ func newSessionFixture(t *testing.T) *sessionFixture {
 		f.forge.add(r)
 		switch {
 		case r.Method == http.MethodGet && r.URL.EscapedPath() == "/api/v4/projects/acme%2Fwidgets/merge_requests/1":
-			_, _ = io.WriteString(w, `{"iid":1,"source_branch":"agent/vik-9"}`)
+			_, _ = io.WriteString(w, `{"iid":1,"source_branch":"agent/vik-9","source_project_id":4,"target_project_id":4}`)
 		case r.Method == http.MethodGet && r.URL.EscapedPath() == "/api/v4/projects/acme%2Fwidgets/merge_requests/2":
-			_, _ = io.WriteString(w, `{"iid":2,"source_branch":"someone-elses-branch"}`)
+			_, _ = io.WriteString(w, `{"iid":2,"source_branch":"someone-elses-branch","source_project_id":4,"target_project_id":4}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/acme/widgets/pulls/1":
-			_, _ = io.WriteString(w, `{"number":1,"head":{"ref":"agent/vik-9"}}`)
+			_, _ = io.WriteString(w, `{"number":1,"head":{"ref":"agent/vik-9","repo":{"id":4}},"base":{"ref":"main","repo":{"id":4}}}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/repos/acme/widgets/pulls/2":
-			_, _ = io.WriteString(w, `{"number":2,"head":{"ref":"someone-elses-branch"}}`)
+			_, _ = io.WriteString(w, `{"number":2,"head":{"ref":"someone-elses-branch","repo":{"id":4}},"base":{"ref":"main","repo":{"id":4}}}`)
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/repos/acme/widgets/pulls/"):
+			http.NotFound(w, r)
 		default:
 			_, _ = io.WriteString(w, "[]")
 		}
@@ -307,7 +309,7 @@ func TestARoutineSessionWritesOnlyItsOwnRunBranchsMergeRequestOnGitLab(t *testin
 		{"a note on another merge request", http.MethodPost, project + "/merge_requests/2/notes", `{"body":"x"}`},
 		{"a note on an issue", http.MethodPost, project + "/issues/1/notes", `{"body":"x"}`},
 	} {
-		got := do(t, tc.method, f.url+tc.path, strings.NewReader(tc.body), bearer(gitlabToken))
+		got := do(t, tc.method, f.url+tc.path, strings.NewReader(tc.body), jsonRequest(gitlabToken))
 		if got.StatusCode != http.StatusForbidden || got.Header.Get(gatewaycontract.RefusalHeader) != gatewaycontract.RefusedPullRequest {
 			t.Fatalf("%s = %d %q, want 403 %s", tc.name, got.StatusCode, got.Header.Get(gatewaycontract.RefusalHeader), gatewaycontract.RefusedPullRequest)
 		}

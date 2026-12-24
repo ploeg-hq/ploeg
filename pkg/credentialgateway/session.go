@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -116,7 +115,7 @@ func (g *Gateway) SessionHandler() http.Handler {
 				BaseBranch: grant.BaseBranch, Title: grant.Title, Reference: grant.Reference, Dialect: grant.ForgeDialect})
 			return
 		}
-		if reason, ok := g.routineWrite(r, grant); !ok {
+		if reason, ok := routineWrite(r, grant); !ok {
 			refuse(rec, http.StatusForbidden, gatewaycontract.RefusedPullRequest, "credential gateway: a routine session writes only its own Run branch's pull request: "+reason)
 			return
 		}
@@ -138,13 +137,15 @@ func sessionToken(h http.Header) (string, bool) {
 	return token, ok && strings.HasPrefix(token, claudesession.TokenPrefix) && len(token) <= 16<<10
 }
 
-func (g *Gateway) routineWrite(r *http.Request, grant gatewaycontract.Grant) (string, bool) {
+// routineWrite narrows what a routine session may write beyond the forge
+// family's own fences, which already hold it to its Run's pull request.
+func routineWrite(r *http.Request, grant gatewaycontract.Grant) (string, bool) {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return "", true
 	}
 	if grant.ForgeDialect == harness.ForgeGitLab {
-		return g.routineWriteGitLab(r, grant)
+		return routineWriteGitLab(r, grant)
 	}
 	rest, api := apiRoute(r.URL.EscapedPath(), grant.Owner, grant.Repo)
 	if !api {
@@ -173,17 +174,13 @@ func (g *Gateway) routineWrite(r *http.Request, grant gatewaycontract.Grant) (st
 		if grant.ForgeDialect != "forgejo" {
 			return "only on Forgejo", false
 		}
-		head, err := g.pullRequestHead(r.Context(), grant, parts[1])
-		if err != nil || head != grant.Branch {
-			return "pull request " + parts[1] + " is not the Run branch's", false
-		}
 		return "", true
 	default:
 		return "no other write", false
 	}
 }
 
-func (g *Gateway) routineWriteGitLab(r *http.Request, grant gatewaycontract.Grant) (string, bool) {
+func routineWriteGitLab(r *http.Request, grant gatewaycontract.Grant) (string, bool) {
 	rest, api := gitlabAPIRoute(r.URL.EscapedPath(), grant.Owner, grant.Repo)
 	if !api {
 		if strings.HasPrefix(r.URL.EscapedPath(), "/api/") {
@@ -208,10 +205,6 @@ func (g *Gateway) routineWriteGitLab(r *http.Request, grant gatewaycontract.Gran
 		return "", true
 	case r.Method == http.MethodPut && len(parts) == 2 && parts[0] == "merge_requests",
 		r.Method == http.MethodPost && len(parts) == 3 && parts[0] == "merge_requests" && parts[2] == "notes":
-		source, err := g.mergeRequestSource(r.Context(), grant, parts[1])
-		if err != nil || source != grant.Branch {
-			return "merge request " + parts[1] + " is not the Run branch's", false
-		}
 		return "", true
 	default:
 		return "no other write", false
@@ -250,70 +243,4 @@ func gitlabAPIRoute(escaped, owner, repo string) (string, bool) {
 		return "", false
 	}
 	return strings.Trim(rest, "/"), true
-}
-
-func (g *Gateway) mergeRequestSource(ctx context.Context, grant gatewaycontract.Grant, number string) (string, error) {
-	if !digits(number) {
-		return "", errors.New("not a merge request number")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(grant.ForgeURL, "/")+"/api/v4/projects/"+url.PathEscape(grant.Owner+"/"+grant.Repo)+"/merge_requests/"+number, nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("PRIVATE-TOKEN", grant.ForgeToken)
-	resp, err := g.cfg.HTTP.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", errors.New("the forge does not know the merge request")
-	}
-	var merge struct {
-		Source string `json:"source_branch"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxRoutineWriteBody)).Decode(&merge); err != nil {
-		return "", err
-	}
-	return merge.Source, nil
-}
-
-func digits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, c := range s {
-		if c < '0' || c > '9' {
-			return false
-		}
-	}
-	return true
-}
-
-func (g *Gateway) pullRequestHead(ctx context.Context, grant gatewaycontract.Grant, number string) (string, error) {
-	if !digits(number) {
-		return "", errors.New("not a pull request number")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(grant.ForgeURL, "/")+"/api/v1/repos/"+url.PathEscape(grant.Owner)+"/"+url.PathEscape(grant.Repo)+"/pulls/"+number, nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Authorization", "token "+grant.ForgeToken)
-	resp, err := g.cfg.HTTP.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", errors.New("the forge does not know the pull request")
-	}
-	var pull struct {
-		Head struct {
-			Ref string `json:"ref"`
-		} `json:"head"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxRoutineWriteBody)).Decode(&pull); err != nil {
-		return "", err
-	}
-	return pull.Head.Ref, nil
 }

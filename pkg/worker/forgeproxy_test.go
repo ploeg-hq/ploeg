@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -29,6 +30,13 @@ func (f *forgeSeen) last() *http.Request {
 	return f.requests[len(f.requests)-1]
 }
 
+var ownPullRequestPath = regexp.MustCompile(`/(pulls|merge_requests)/\d+$`)
+
+const ownPullRequestAnswer = `{"head":{"ref":"` + writerBranch + `","repo":{"id":4}},"base":{"ref":"main","repo":{"id":4}},
+	"source_branch":"` + writerBranch + `","source_project_id":4,"target_project_id":4}`
+
+// fakeForge answers every pull request number but 99 as one from the Run's
+// branch.
 func fakeForge(t *testing.T) (*httptest.Server, *forgeSeen) {
 	t.Helper()
 	seen := &forgeSeen{}
@@ -36,6 +44,10 @@ func fakeForge(t *testing.T) (*httptest.Server, *forgeSeen) {
 		seen.mu.Lock()
 		seen.requests = append(seen.requests, r.Clone(r.Context()))
 		seen.mu.Unlock()
+		if r.Method == http.MethodGet && ownPullRequestPath.MatchString(r.URL.Path) && !strings.HasSuffix(r.URL.Path, "/99") {
+			_, _ = io.WriteString(w, ownPullRequestAnswer)
+			return
+		}
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	t.Cleanup(srv.Close)
@@ -198,7 +210,7 @@ func assertForwardedWithToken(t *testing.T, p *forgeTokenProxy, seen *forgeSeen,
 	t.Helper()
 	before := seen.count()
 	send(t, p, method, path, http.Header{"Authorization": {"token " + p.placeholder}})
-	if seen.count() != before+1 {
+	if seen.count() == before || seen.last().Method != method {
 		t.Errorf("%s %s was not forwarded to the forge", method, path)
 		return
 	}

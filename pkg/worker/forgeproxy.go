@@ -89,6 +89,7 @@ type forgePresentation func(w http.ResponseWriter, r *http.Request, kind forgeRe
 
 func fencedForgeHandler(repo harness.RepoRef, target *url.URL, tokens forgeTokenSource, scope forgeScope, fence pushFence,
 	leaks leakScope, refusals refusalLog, presented forgePresentation) http.Handler {
+	ownPullRequest := newOwnPullRequestFence(repo, fence, tokens)
 	publicGitHubAPI := repo.Dialect() == harness.ForgeGitHub && strings.EqualFold(target.Host, "github.com")
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
@@ -143,6 +144,10 @@ func fencedForgeHandler(repo harness.RepoRef, target *url.URL, tokens forgeToken
 						return
 					}
 				}
+			}
+			if reason, err := ownPullRequest.admit(r, scope); err != nil {
+				refusals.refuse(w, r, reason, err.Error())
+				return
 			}
 		}
 		if isReceivePack(r) {
@@ -321,7 +326,6 @@ var gitlabReaderEndpoints = []forgeEndpoint{
 	{readMethods, []string{"merge_requests", anyNumber, "notes"}},
 	{postMethod, []string{"merge_requests", anyNumber, "notes"}},
 	{readMethods, []string{"issues", anyNumber, "notes"}},
-	{postMethod, []string{"issues", anyNumber, "notes"}},
 	{readMethods, []string{"repository", "commits", anySegment, "statuses"}},
 }
 

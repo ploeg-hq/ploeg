@@ -20,6 +20,7 @@ const (
 	pushCertificate     = "push-cert"
 	shallowAdvertised   = "shallow "
 	pushOptions         = "push-options"
+	branchRefPrefix     = "refs/heads/"
 )
 
 var (
@@ -53,7 +54,7 @@ type packedContentFence interface {
 }
 
 func newPushFence(runBranch string) pushFence {
-	return pushFence{runBranchRef: "refs/heads/" + runBranch}
+	return pushFence{runBranchRef: branchRefPrefix + runBranch}
 }
 
 func isReceivePack(r *http.Request) bool {
