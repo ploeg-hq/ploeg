@@ -461,7 +461,7 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 
 	notice := trackerNotice{settled: settled, reason: reason, link: link, runs: len(reports), rounds: si.Round, budget: budget,
 		reviewMissing: closeReason == reasonReviewFailed, stuck: stuckRun(reports), doneOnMerge: e.TrackerDoneOnMerge,
-		notReady: stoppedBeforeReady(closeReason)}
+		notReady: stoppedBeforeReady(closeReason), answer: answeringRun(closeReason, reports)}
 	if lastReviewRequestsChanges(reports) {
 		notice.notReady, notice.rejection = true, lastReview(reports)
 	}
@@ -528,11 +528,16 @@ type trackerNotice struct {
 	questions   []harness.BriefedQuestion
 	answerHere  bool
 	doneOnMerge bool
+	// answer is the Run that changed nothing and says why.
+	answer *store.RunReport
 }
 
 // trackerMessage is what the board is told, per terminal state. Pure so the
 // wording is table-testable without an embedded Postgres.
 func trackerMessage(n trackerNotice) string {
+	if n.answer != nil {
+		return answerMessage(*n.answer) + runsFooter(n)
+	}
 	var b strings.Builder
 	switch {
 	case len(n.questions) > 0:
@@ -603,10 +608,14 @@ func trackerMessage(n trackerNotice) string {
 	default:
 		b.WriteString("\nThis task stays open until it is in production and its first telemetry has been seen.\n")
 	}
-	if n.runs > 0 {
-		fmt.Fprintf(&b, "\n<sub>%d agent run(s) across %d round(s).</sub>", n.runs, n.rounds)
+	return b.String() + runsFooter(n)
+}
+
+func runsFooter(n trackerNotice) string {
+	if n.runs == 0 {
+		return ""
 	}
-	return b.String()
+	return fmt.Sprintf("\n<sub>%d agent run(s) across %d round(s).</sub>", n.runs, n.rounds)
 }
 
 func writeQuestions(b *strings.Builder, n trackerNotice) {

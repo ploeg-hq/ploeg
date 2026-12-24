@@ -30,12 +30,17 @@ var (
 // richComment turns a Markdown comment into ClickUp's rich-text blocks and
 // the same text with its markup removed. ClickUp shows comment_text
 // verbatim, so without this a person reads the asterisks instead of bold.
+// Quoted lines, which are an agent's own words, become italic.
 // What it does not recognise stays as written.
 func richComment(markdown string) (string, []richBlock) {
 	var blocks []richBlock
 	inFence := false
 	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(markdown, "\r\n", "\n"), "\n"), "\n")
 	for _, line := range lines {
+		var said map[string]any
+		if quoted, ok := strings.CutPrefix(line, "> "); ok {
+			line, said = quoted, map[string]any{"italic": true}
+		}
 		if strings.HasPrefix(strings.TrimSpace(line), "```") {
 			inFence = !inFence
 			continue
@@ -46,13 +51,13 @@ func richComment(markdown string) (string, []richBlock) {
 			blocks = append(blocks, richBlock{Text: line})
 			lineAttrs = map[string]any{"code-block": map[string]any{"code-block": "plain"}}
 		case strings.HasPrefix(line, "- ") || strings.HasPrefix(line, "* "):
-			blocks = append(blocks, inline(line[2:], nil)...)
+			blocks = append(blocks, inline(line[2:], said)...)
 			lineAttrs = map[string]any{"list": map[string]any{"list": "bullet"}}
 		case orderedItem.MatchString(line):
-			blocks = append(blocks, inline(orderedItem.ReplaceAllString(line, ""), nil)...)
+			blocks = append(blocks, inline(orderedItem.ReplaceAllString(line, ""), said)...)
 			lineAttrs = map[string]any{"list": map[string]any{"list": "ordered"}}
 		default:
-			blocks = append(blocks, inline(lineBreak.ReplaceAllString(line, " "), nil)...)
+			blocks = append(blocks, inline(lineBreak.ReplaceAllString(line, " "), said)...)
 		}
 		blocks = append(blocks, richBlock{Text: "\n", Attributes: lineAttrs})
 	}
