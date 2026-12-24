@@ -32,6 +32,7 @@ Use these sources for the current implementation. The [architecture](architectur
 - [Accounting invariants](reference/accounting-invariants.md): the rules Ploeg keeps for inference budgets, holds and settlement, and the tests that check them
 - [Leases and cancellation](reference/leases-and-cancellation.md): the Lease lifecycle, fencing, the three-strike rule and timing bounds, with the tests that prove them
 - [CI and infrastructure](ops/ci-and-infra.md)
+- [Credentials](ops/credentials.md): every secret the workflows read, what stops without it, who can replace it, when it ends and how to replace it
 - [Experimental releases](ops/release-versioning.md)
 - [Verify a release](ops/verify-a-release.md): check a release's checksums, signatures, attestations, SBOM and provenance without an account
 - [Release runbook](ops/release-runbook.md): cut, publish, check, recover and rehearse a release

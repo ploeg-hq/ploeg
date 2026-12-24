@@ -17,6 +17,8 @@ bash scripts/test-go-module-published.sh
 bash scripts/test-release-consumers.sh
 bash scripts/test-dco-check.sh
 bash scripts/test-check-migration-order.sh
+bash scripts/test-check-credentials.sh
+bash scripts/check-credentials.sh listed
 bash scripts/test-claude-code-install.sh
 bash scripts/test-check-go-toolchain.sh
 bash scripts/test-quickstart.sh
