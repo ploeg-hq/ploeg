@@ -293,6 +293,13 @@ type WorkItem struct {
 	Closed bool `json:"-"`
 }
 
+// RepairsPullRequest reports whether the Work Item is a Follow-Up on another
+// Work Item's pull request: a repair or a rebase. Work an agent proposed is a
+// Follow-Up too, but it gets a branch and a pull request of its own.
+func (w WorkItem) RepairsPullRequest() bool {
+	return w.Origin == OriginFollowUp && w.SourcePR != 0
+}
+
 // Target is where a Work Item's changes land: the forge coordinates a Run
 // reads, writes, and opens a PR in. It belongs to the Work Item, never to the
 // Team — a Team is a capability manifest (roles, harness, model, budget) and

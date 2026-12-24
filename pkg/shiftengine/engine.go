@@ -413,7 +413,7 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 			return err
 		}
 		if found {
-			return e.close(ctx, si, reasonNothingChanged, nothingChangedMessage(writer), false, reports)
+			return e.closeUnchanged(ctx, si, writer, reports)
 		}
 	}
 
@@ -561,6 +561,9 @@ func settleState(si store.ShiftInfo, closeReason string, synthesized bool, repor
 	}
 	if settled, ok := settledByPerson(closeReason); ok {
 		return settled
+	}
+	if closeReason == reasonNothingLeftToRepair {
+		return work.StateDone
 	}
 	if si.Kind == work.KindPrepareRepository {
 		reports = verdictsRecordedOnly(reports)

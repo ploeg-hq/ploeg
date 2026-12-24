@@ -185,6 +185,83 @@ func TestAFollowUpThatStopsTellsTheTaskItCameFrom(t *testing.T) {
 	}
 }
 
+type rebasedForge struct {
+	*ciForge
+	mergeable *bool
+}
+
+func (f *rebasedForge) PullRequestMergeability(ctx context.Context, repo string, pr int) (provider.PullRequestMergeability, error) {
+	facts, err := f.PullRequestFacts(ctx, repo, pr)
+	return provider.PullRequestMergeability{Facts: facts, Mergeable: f.mergeable, BaseBranch: "main"}, err
+}
+
+func TestAFollowUpWithNothingLeftToRepairEndsWithoutAPerson(t *testing.T) {
+	yes, no := true, false
+	for name, tc := range map[string]struct {
+		mergeable *bool
+		check     provider.CommitState
+		state     string
+	}{
+		"the conflict is gone":           {&yes, provider.CommitSuccess, "done"},
+		"the conflict is still there":    {&no, provider.CommitSuccess, "needs_human"},
+		"the forge has not computed it":  {nil, provider.CommitSuccess, "needs_human"},
+		"the checks fail on this commit": {&yes, provider.CommitFailure, "needs_human"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			forge := newCIForge()
+			e, tracker, id := ciEngine(t, 2, forge)
+			forge.setCI(ciHead, provider.CommitCheck{Context: "ci/test", State: provider.CommitSuccess})
+			writeAndApprove(t, e, id, work.OutcomePROpened)
+			e.Forges["webgrip"] = &rebasedForge{ciForge: forge, mergeable: tc.mergeable}
+			forge.setCI(ciHead, provider.CommitCheck{Context: "ci/test", State: tc.check, UpdatedAt: time.Now()})
+			followUp := queueRebase(t, id, shiftBranch(t, id))
+			item, err := testStore.WorkItem(ctx, followUp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := e.EnsureShift(ctx, followUp, item); err != nil {
+				t.Fatal(err)
+			}
+			told := len(tracker.comments)
+
+			runRound(t, e, followUp, "builder", work.OutcomeNoChangeNeeded, "")
+
+			if got := itemState(t, followUp); got != tc.state {
+				t.Fatalf("follow-up state = %q, want %q", got, tc.state)
+			}
+			if tc.state == "done" {
+				if len(tracker.comments) != told {
+					t.Errorf("the task was told %q about work that needed nobody", lastTrackerComment(t, tracker))
+				}
+				return
+			}
+			if got := lastTrackerComment(t, tracker); !strings.Contains(got, "builder changed nothing in round 1 and reported: “builder done”") {
+				t.Errorf("the task was told %q, want what the agent reported", got)
+			}
+		})
+	}
+}
+
+func TestWorkAnAgentProposedDoesNotSpeakForTheTaskItCameFrom(t *testing.T) {
+	ctx := context.Background()
+	forge := newCIForge()
+	e, tracker, id := ciEngine(t, 2, forge)
+	forge.setCI(ciHead, provider.CommitCheck{Context: "ci/test", State: provider.CommitSuccess})
+	writeAndApprove(t, e, id, work.OutcomePROpened)
+	told := len(tracker.comments)
+	proposed := queueRebase(t, id, shiftBranch(t, id))
+	if _, err := testPool.Exec(ctx, `UPDATE work_items SET source_pr = 0, source_branch = '' WHERE id = $1`, proposed); err != nil {
+		t.Fatal(err)
+	}
+
+	e.notifyTracker(ctx, store.ShiftInfo{WorkItemID: proposed}, work.StateNeedsHuman, "stuck", "it needs a key", nil)
+
+	if len(tracker.comments) != told {
+		t.Errorf("the task was told %q about a pull request it does not have", lastTrackerComment(t, tracker))
+	}
+}
+
 type heardRequests struct{ calls []string }
 
 func (h *heardRequests) HearRequestsForChanges(_ context.Context, forge, repo, branch string, pr int, head string) {
