@@ -390,6 +390,9 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 			if checksHoldBackReview(reports) {
 				reason, message = checksCloseReason(reason, message, reports)
 			}
+			if synthesized {
+				message = planlessCloseMessage(message, reports)
+			}
 			if settleState(si, reason, synthesized, reports) == work.StateAwaitingReview && si.Origin != work.OriginPullRequest {
 				if handled, err := e.gateOnForgeCI(ctx, si, tp, reports); err != nil || handled {
 					return err
@@ -438,8 +441,7 @@ func (e *Engine) storeRoles(team string, r plan.Round) []store.Role {
 // the forge's CI passed on its head (ADR-0119).
 func (e *Engine) close(ctx context.Context, si store.ShiftInfo, closeReason, humanReason string,
 	synthesized bool, reports []store.RunReport) error {
-	next := settleState(si, closeReason, synthesized, reports)
-	closed, settled, err := e.Store.CloseShiftAndSettle(ctx, si.ID, closeReason, next, humanReason)
+	closed, settled, err := e.closeAndSettle(ctx, si, closeReason, humanReason, synthesized, reports)
 	if err != nil {
 		return err
 	}
@@ -493,6 +495,15 @@ func (e *Engine) close(ctx context.Context, si store.ShiftInfo, closeReason, hum
 	return nil
 }
 
+func (e *Engine) closeAndSettle(ctx context.Context, si store.ShiftInfo, closeReason, humanReason string,
+	synthesized bool, reports []store.RunReport) (closed bool, settled work.State, err error) {
+	next := settleState(si, closeReason, synthesized, reports)
+	if last, ok := lastReportedRun(reports); ok && next == work.StateQueued && failedOnInfrastructure(last) {
+		return e.Store.CloseShiftAfterInfraFailure(ctx, si.ID, closeReason, humanReason)
+	}
+	return e.Store.CloseShiftAndSettle(ctx, si.ID, closeReason, next, humanReason)
+}
+
 // settleState is the state close moves the Work Item to.
 func settleState(si store.ShiftInfo, closeReason string, synthesized bool, reports []store.RunReport) work.State {
 	next := work.StateNeedsHuman
@@ -503,8 +514,8 @@ func settleState(si store.ShiftInfo, closeReason string, synthesized bool, repor
 		reports = verdictsRecordedOnly(reports)
 	}
 	if synthesized {
-		if outcome, ok := terminalOutcome(reports); ok {
-			next = work.StateForOutcome(outcome)
+		if last, ok := lastReportedRun(reports); ok {
+			next = work.StateForOutcome(work.Outcome(last.Outcome))
 		}
 	} else if readyForReview(closeReason, reports) || (si.Origin == work.OriginPullRequest && readingPublished(closeReason, reports)) {
 		next = work.StateAwaitingReview
@@ -584,15 +595,33 @@ func lastReviewRequestsChanges(reports []store.RunReport) bool {
 	return false
 }
 
-// terminalOutcome is the last Outcome any Run of the Shift reported — what a
-// single-writer Shift's whole engagement amounts to.
-func terminalOutcome(reports []store.RunReport) (work.Outcome, bool) {
+// lastReportedRun is the last Run of the Shift that reported an Outcome — what
+// a single-writer Shift's whole engagement amounts to.
+func lastReportedRun(reports []store.RunReport) (store.RunReport, bool) {
 	for i := len(reports) - 1; i >= 0; i-- {
 		if reports[i].Outcome != "" {
-			return work.Outcome(reports[i].Outcome), true
+			return reports[i], true
 		}
 	}
-	return "", false
+	return store.RunReport{}, false
+}
+
+func failedOnInfrastructure(r store.RunReport) bool {
+	return r.Outcome == string(work.OutcomeFailed) && work.FailureReason(r.FailureReason).IsInfra()
+}
+
+// planlessCloseMessage is message, or what failed when a plan-less Team's
+// single Run did: that Shift is over with nothing for a person to review.
+func planlessCloseMessage(message string, reports []store.RunReport) string {
+	last, ok := lastReportedRun(reports)
+	switch {
+	case ok && failedOnInfrastructure(last):
+		return "the last run failed on the platform and not on the work: look at the forge, the model gateway and the cluster, not at the ticket"
+	case ok && last.Outcome == string(work.OutcomeFailed):
+		return "the last run failed before it finished the work: a person should look at why"
+	default:
+		return message
+	}
 }
 
 // EvaluateAll is the sweeper's repair pass: open the Shifts crashes left

@@ -972,15 +972,11 @@ func (s *Store) SettleItem(ctx context.Context, workItemID int64, next work.Stat
 }
 
 func settleItemTx(ctx context.Context, tx pgx.Tx, workItemID int64, next work.State, reason string) (work.State, error) {
-	var operatorOwned bool
-	var current string
-	if err := tx.QueryRow(ctx, `SELECT operator_owned, state FROM work_items WHERE id=$1 FOR UPDATE`, workItemID).Scan(&operatorOwned, &current); err != nil {
+	withdrawn, err := lockItemToSettle(ctx, tx, workItemID)
+	if err != nil {
 		return "", err
 	}
-	if operatorOwned {
-		return "", ErrExecutionConflict
-	}
-	if work.State(current) == work.StateWithdrawn {
+	if withdrawn {
 		return work.StateWithdrawn, nil
 	}
 
@@ -1003,6 +999,44 @@ func settleItemTx(ctx context.Context, tx pgx.Tx, workItemID int64, next work.St
 		return "", err
 	}
 	return work.State(written), nil
+}
+
+// settleItemAfterInfraFailureTx re-queues a Work Item whose Run failed without
+// saying anything about the work: the attempt its claim charged is refunded,
+// the failure counts against MaxInfraFailures and the item waits out a backoff
+// before its next Shift (R5, ADR-0021).
+func settleItemAfterInfraFailureTx(ctx context.Context, tx pgx.Tx, workItemID int64, reason string) (work.State, error) {
+	withdrawn, err := lockItemToSettle(ctx, tx, workItemID)
+	if err != nil {
+		return "", err
+	}
+	if withdrawn {
+		return work.StateWithdrawn, nil
+	}
+	written, infraFailures, err := requeueAfterInfraFailure(ctx, tx, workItemID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return settleItemTx(ctx, tx, workItemID, work.StateQueued, reason)
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := audit(ctx, tx, "ploegd:shift-engine", "work_item."+written, &workItemID,
+		map[string]any{"reason": reason, "infra_failures": infraFailures}); err != nil {
+		return "", err
+	}
+	return work.State(written), nil
+}
+
+func lockItemToSettle(ctx context.Context, tx pgx.Tx, workItemID int64) (withdrawn bool, err error) {
+	var operatorOwned bool
+	var current string
+	if err := tx.QueryRow(ctx, `SELECT operator_owned, state FROM work_items WHERE id=$1 FOR UPDATE`, workItemID).Scan(&operatorOwned, &current); err != nil {
+		return false, err
+	}
+	if operatorOwned {
+		return false, ErrExecutionConflict
+	}
+	return work.State(current) == work.StateWithdrawn, nil
 }
 
 // ExpireLeases releases every overdue lease: the run is recorded as failed

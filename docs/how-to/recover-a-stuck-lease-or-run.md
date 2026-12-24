@@ -22,6 +22,7 @@ You rarely need this runbook, because the sweeper in `ploegd` does the work ever
 - `ExpireRuns` finishes every `running` Run whose `expires_at` has passed: outcome `failed`, `failure_reason = 'lease_lost'`. It drops the writer's Lease, blocks the Run's gateway key and revokes its push credential ([shift.go](../../pkg/store/shift.go)). Runs that belong to an operator execution (an operator consumer's session) are skipped here; operator execution reconciliation handles them.
 - `ExpireLeases` does the same for Leases outside a Shift (`shift_id IS NULL`), then re-queues the Work Item with backoff, or marks it `stale` after repeated infrastructure failures ([store.go](../../pkg/store/store.go)).
 - The Shift engine then advances the Round. A failed writer re-opens its own Round, up to a cap ([ADR-0019](../adrs/0019-a-failed-writing-run-reopens-its-round.md)).
+- A Team without a plan has one Run per Shift, so its Shift closes and the Work Item is queued again. A failure of the forge, the model gateway or the cluster spends no attempt and waits out a backoff of 1, 5, 15 and then 60 minutes; `next_eligible_at` says until when. To retry sooner, once the cause is fixed, re-assign the ticket.
 
 So a "stuck" Run usually means one of three things: the sweeper is not running, the worker is alive and still renewing, or nothing ever claimed a `pending` Run.
 
@@ -223,7 +224,7 @@ The Shift engine opens a Shift for it on its next pass.
 
 ### A Work Item at `stale` or `needs_human`
 
-These are end states, not stuck states. `stale` means the attempt or infrastructure-failure cap was reached ([ADR-0021](../adrs/0021-infra-failures-and-agent-failures-get-separate-retry-budgets.md)); `needs_human` means a Run reported `stuck`, the plan ran out, or the budget did. Read the reason, fix the cause, then re-assign the ticket in the tracker. Re-assignment re-queues the item and resets its attempt counters ([store.go](../../pkg/store/store.go)).
+These are end states, not stuck states. `stale` means the attempt or infrastructure-failure cap was reached ([ADR-0021](../adrs/0021-infra-failures-and-agent-failures-get-separate-retry-budgets.md)); `needs_human` means a Run reported `stuck`, the plan ran out, or the budget did. Read the reason, fix the cause, then re-assign the ticket in the tracker. Re-assignment re-queues the item and resets its attempt counters ([store.go](../../pkg/store/store.go)). Without a tracker, use `POST /api/v1/operator/work-items/{id}/requeue` ([operator API](../contracts/README.md)).
 
 ## Verify
 

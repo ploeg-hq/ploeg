@@ -812,7 +812,8 @@ func (s *Store) LiveShifts(ctx context.Context) ([]ShiftInfo, error) {
 
 // QueuedWithoutShift lists queued Work Items that have no live Shift — the
 // sweeper's repair worklist for the window between IngestAssigned committing
-// and EnsureShift running.
+// and EnsureShift running. An item in backoff after an infrastructure failure
+// is listed once that ends.
 //
 // Asked of the database rather than by iterating configured teams, because
 // under uniform dispatch every team is in scope, including one whose plan was
@@ -821,6 +822,7 @@ func (s *Store) QueuedWithoutShift(ctx context.Context) ([]int64, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT w.id FROM work_items w
 		WHERE w.state = 'queued' AND NOT w.operator_owned
+		  AND (w.next_eligible_at IS NULL OR w.next_eligible_at <= now())
 		  AND NOT EXISTS (
 		      SELECT 1 FROM shifts sh
 		      WHERE sh.work_item_id = w.id AND sh.closed_at IS NULL)
@@ -914,6 +916,22 @@ func (s *Store) CloseShift(ctx context.Context, shiftID int64, reason string) (b
 // is already closed — by the other evaluator, a withdrawal or an operator —
 // changes nothing and reports closed false with the item's current state.
 func (s *Store) CloseShiftAndSettle(ctx context.Context, shiftID int64, closeReason string, next work.State, settleReason string) (bool, work.State, error) {
+	return s.closeShiftThen(ctx, shiftID, closeReason, func(tx pgx.Tx, workItemID int64) (work.State, error) {
+		return settleItemTx(ctx, tx, workItemID, next, settleReason)
+	})
+}
+
+// CloseShiftAfterInfraFailure is CloseShiftAndSettle for a Shift whose only
+// Run failed without saying anything about the work. The Work Item is queued
+// again under the infrastructure budget (ADR-0021): the attempt is refunded and
+// a backoff holds back its next Shift, until MaxInfraFailures makes it stale.
+func (s *Store) CloseShiftAfterInfraFailure(ctx context.Context, shiftID int64, closeReason, settleReason string) (bool, work.State, error) {
+	return s.closeShiftThen(ctx, shiftID, closeReason, func(tx pgx.Tx, workItemID int64) (work.State, error) {
+		return settleItemAfterInfraFailureTx(ctx, tx, workItemID, settleReason)
+	})
+}
+
+func (s *Store) closeShiftThen(ctx context.Context, shiftID int64, closeReason string, settle func(tx pgx.Tx, workItemID int64) (work.State, error)) (bool, work.State, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, "", err
@@ -932,7 +950,7 @@ func (s *Store) CloseShiftAndSettle(ctx context.Context, shiftID int64, closeRea
 		}
 		return false, work.State(current), nil
 	}
-	settled, err := settleItemTx(ctx, tx, workItemID, next, settleReason)
+	settled, err := settle(tx, workItemID)
 	if err != nil {
 		return false, "", err
 	}
