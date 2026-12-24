@@ -48,6 +48,10 @@ type TrackerEvent struct {
 	// At is when the tracker says the change happened; zero when the
 	// payload does not say.
 	At time.Time
+	// SameTask is true when the payload says the change left the item's
+	// title, description, priority and comments as they were, so there is
+	// nothing to read again.
+	SameTask bool
 }
 
 // BoardStatus is where a tracker item sits on its board when read

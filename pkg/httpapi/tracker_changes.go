@@ -10,11 +10,11 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/store"
 )
 
-// followEdit stores the title and description a person changed on a
-// tracker item Ploeg already took in. The next Run is briefed with them and a
-// running one reads on its board that its task changed (ADR-0124). A failed
-// read leaves the Work Item as it was; the next change or assignment reads
-// the item again.
+// followEdit stores the priority, title and description a person changed on a
+// tracker item Ploeg already took in, and the comments people wrote on it.
+// The next Run is briefed with them and a running one reads on its board that
+// its task changed (ADR-0124). A failed read leaves the Work Item as it was;
+// the next change or assignment reads the item again.
 func (s *Server) followEdit(ctx context.Context, name string, tp provider.TrackerProvider, ev provider.TrackerEvent) {
 	follows, err := s.Store.FollowsTracker(ctx, name, ev.ExternalID)
 	if err != nil {
@@ -27,6 +27,10 @@ func (s *Server) followEdit(ctx context.Context, name string, tp provider.Tracke
 	item, err := tp.FetchItem(ctx, ev.ExternalID)
 	if err != nil {
 		s.Log.Warn("tracker edit not followed: tracker item read failed", "provider", name, "external_id", ev.ExternalID, "err", err)
+		return
+	}
+	if err := readPeopleComments(ctx, tp, &item); err != nil {
+		s.Log.Warn("tracker edit not followed: comments read failed", "provider", name, "external_id", ev.ExternalID, "err", err)
 		return
 	}
 	changed, err := s.Store.RefreshFromTracker(ctx, item)

@@ -450,6 +450,7 @@ func (s *Server) handleTrackerWebhook(w http.ResponseWriter, r *http.Request) {
 	if !proceed {
 		return
 	}
+	r = outlivingSender(r)
 	if !s.applyTrackerEvents(w, r, name, tp, events) {
 		s.releaseDelivery(r, claim)
 		return
@@ -480,7 +481,7 @@ func (s *Server) applyTrackerEvents(w http.ResponseWriter, r *http.Request, name
 			}
 			continue
 		}
-		if ev.Kind == provider.TrackerUpdated {
+		if ev.Kind == provider.TrackerUpdated && !ev.SameTask {
 			s.followEdit(r.Context(), name, tp, ev)
 		}
 		if ev.Kind != provider.TrackerAssigned {
@@ -562,6 +563,7 @@ func (s *Server) handleForgeWebhook(w http.ResponseWriter, r *http.Request) {
 	if !proceed {
 		return
 	}
+	r = outlivingSender(r)
 
 	for _, ev := range events {
 		if ev.Kind == provider.ForgeGrantChanged && ev.Grant != nil {
@@ -597,6 +599,10 @@ func (s *Server) handleForgeWebhook(w http.ResponseWriter, r *http.Request) {
 // authoritative read succeeded, which is the only source of labels.
 func (s *Server) mirror(ctx context.Context, tp provider.TrackerProvider, ev provider.TrackerEvent) (work.WorkItem, bool) {
 	if item, err := tp.FetchItem(ctx, ev.ExternalID); err == nil {
+		if err := readPeopleComments(ctx, tp, &item); err != nil {
+			s.logger().Warn("comments on the tracker item not read; its Runs are briefed without them",
+				"provider", tp.Name(), "external_id", ev.ExternalID, "err", err)
+		}
 		item.Team = ev.Team
 		if item.ExternalScope == "" {
 			item.ExternalScope = ev.Scope.ID

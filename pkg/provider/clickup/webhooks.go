@@ -24,7 +24,7 @@ var DispatchEvents = []string{"taskAssigneeUpdated", "taskStatusUpdated", "taskU
 
 // registeredEvents are the events RegisterWebhook subscribes to: the
 // dispatch events plus every other event ParseWebhook reads.
-var registeredEvents = []string{"taskAssigneeUpdated", "taskStatusUpdated", "taskUpdated", "taskPriorityUpdated"}
+var registeredEvents = []string{"taskAssigneeUpdated", "taskStatusUpdated", "taskUpdated", "taskPriorityUpdated", "taskCommentPosted"}
 
 // webhookSuspended is the health status ClickUp gives a webhook it stopped
 // delivering after repeated failures.

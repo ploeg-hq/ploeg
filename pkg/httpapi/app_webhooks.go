@@ -34,6 +34,7 @@ func (s *Server) handleAppWebhook(w http.ResponseWriter, r *http.Request, key, n
 	if !proceed {
 		return
 	}
+	r = outlivingSender(r)
 	for _, ev := range events {
 		if ev.Kind == provider.ForgeGrantChanged && ev.Grant != nil {
 			s.handleGrant(r, name, *ev.Grant)

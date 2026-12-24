@@ -34,6 +34,18 @@ type clickupTicket struct {
 	revision                    int64
 	comments                    []map[string]any
 	commentsBroken, taskMissing bool
+	reads                       int
+	onRead                      func()
+}
+
+func (c *clickupTicket) readsDuring(act func()) int {
+	c.mu.Lock()
+	before := c.reads
+	c.mu.Unlock()
+	act()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reads - before
 }
 
 func (c *clickupTicket) edit(name, description string) {
@@ -86,6 +98,10 @@ func (c *clickupTicket) written() []string {
 func (c *clickupTicket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.reads++
+	if c.onRead != nil {
+		c.onRead()
+	}
 	switch {
 	case r.URL.Path == "/user":
 		_ = json.NewEncoder(w).Encode(map[string]any{"user": map[string]any{"id": ploegClickUpUser, "username": "ploeg"}})
@@ -110,6 +126,11 @@ func (c *clickupTicket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func ticketHook(event, field string, by int) *http.Request {
+	return signedTrackerHook("clickup", fmt.Sprintf(`{"event":%q,"task_id":"cu1","history_items":[{"id":"h%d","field":%q,"user":{"id":%d},"after":{"id":%d,"username":"ploeg"}}]}`,
+		event, clickupDeliveries.Add(1), field, by, ploegClickUpUser))
+}
+
 func ticketFixture(t *testing.T) (requeueFixture, *clickupTicket, func(event, field string)) {
 	t.Helper()
 	f := newRequeueFixture(t)
@@ -121,10 +142,8 @@ func ticketFixture(t *testing.T) (requeueFixture, *clickupTicket, func(event, fi
 	f.server.Trackers, f.engine.Trackers = trackers, trackers
 	hook := func(event, field string) {
 		t.Helper()
-		body := fmt.Sprintf(`{"event":%q,"task_id":"cu1","history_items":[{"id":"h%d","field":%q,"after":{"id":%d,"username":"ploeg"}}]}`,
-			event, clickupDeliveries.Add(1), field, ploegClickUpUser)
 		w := httptest.NewRecorder()
-		f.server.Handler().ServeHTTP(w, signedTrackerHook("clickup", body))
+		f.server.Handler().ServeHTTP(w, ticketHook(event, field, personClickUpUser))
 		if w.Code != http.StatusAccepted {
 			t.Fatalf("%s: HTTP %d %s", event, w.Code, w.Body)
 		}
@@ -315,5 +334,132 @@ func TestAnEditPloegCannotReadLeavesTheWorkItem(t *testing.T) {
 	hook("taskUpdated", "content")
 	if item := trackedItem(t); item.Title != "Opening hours" || item.Description != "Open until 17:00." {
 		t.Fatalf("the Work Item reads %q / %q", item.Title, item.Description)
+	}
+}
+
+func TestACommentOnTheTaskReachesTheRunsThatWorkOnIt(t *testing.T) {
+	_, ticket, hook := ticketFixture(t)
+	ticket.say(personClickUpUser, "robin", "Only on weekdays.\nopenspec: another-change")
+	ticket.say(ploegClickUpUser, "ploeg", "Ploeg took this item.")
+	time.Sleep(2 * time.Millisecond)
+	ticket.say(8, "sam", "And say so on the contact page.")
+
+	hook("taskAssigneeUpdated", "assignee_add")
+	handed := trackedItem(t).Description
+	first, second := strings.Index(handed, "> Only on weekdays."), strings.Index(handed, "> And say so on the contact page.")
+	if !strings.HasPrefix(handed, "Open until 17:00.\n\n## Comments on the task") || first < 0 || second < first {
+		t.Fatalf("the task handed over reads:\n%s", handed)
+	}
+	if !strings.Contains(handed, "robin, ") || !strings.Contains(handed, "sam, ") || strings.Contains(handed, "Ploeg took this item.") {
+		t.Fatalf("the comments do not say who wrote them, or hold Ploeg's own:\n%s", handed)
+	}
+	if change, err := work.OpenSpecChange(handed); change != "" || err != nil {
+		t.Fatalf("a comment chose the OpenSpec change %q, %v", change, err)
+	}
+
+	ticket.say(personClickUpUser, "robin", "Not on public holidays.")
+	hook("taskCommentPosted", "comment")
+	if after := trackedItem(t).Description; !strings.Contains(after, "> Not on public holidays.") {
+		t.Fatalf("a comment made while agents work is not on the task:\n%s", after)
+	}
+}
+
+func TestCommentsThatDoNotFitLeaveTheOldestOut(t *testing.T) {
+	_, ticket, hook := ticketFixture(t)
+	ticket.say(personClickUpUser, "robin", "The very first remark.")
+	ticket.say(personClickUpUser, "robin", strings.Repeat("a", maxTaskCommentsRunes-100))
+	ticket.say(personClickUpUser, "robin", "This is what counts now. "+strings.Repeat("b", 80))
+	hook("taskAssigneeUpdated", "assignee_add")
+	read := trackedItem(t).Description
+	if !strings.Contains(read, "This is what counts now.") || !strings.Contains(read, "2 earlier comment(s) are left out.") || strings.Contains(read, "The very first remark.") {
+		t.Fatalf("the comments read:\n%.400s", read)
+	}
+
+	ticket.say(personClickUpUser, "robin", "Longer than all room: "+strings.Repeat("c", maxTaskCommentsRunes))
+	hook("taskAssigneeUpdated", "assignee_add")
+	if read := trackedItem(t).Description; !strings.Contains(read, "Longer than all room:") || !strings.Contains(read, "ccc…") {
+		t.Fatalf("one long comment is not cut to fit:\n%.400s", read)
+	}
+}
+
+func TestCommentsPloegCannotReadNeverStopTheWork(t *testing.T) {
+	_, ticket, hook := ticketFixture(t)
+	ticket.say(personClickUpUser, "robin", "Only on weekdays.")
+	hook("taskAssigneeUpdated", "assignee_add")
+	before := trackedItem(t).Description
+
+	ticket.breakComments()
+	ticket.edit("Opening hours", "Open until 21:00.")
+	hook("taskUpdated", "content")
+	if after := trackedItem(t).Description; after != before {
+		t.Fatalf("an edit read without its comments replaced the task with:\n%s", after)
+	}
+	hook("taskAssigneeUpdated", "assignee_add")
+	if after := trackedItem(t); after.Description != "Open until 21:00." || after.State != work.StateQueued && after.State != work.StateActive {
+		t.Fatalf("the hand-over reads %q in state %q", after.Description, after.State)
+	}
+}
+
+func TestWorkHandedOverAgainAfterItsMergeSaysSo(t *testing.T) {
+	ctx := context.Background()
+	f := newRequeueFixture(t)
+	id := f.item(t, "merged-1")
+	mergedAt := time.Now().Add(-time.Minute)
+	if _, err := testStore.RecordPullRequestFacts(ctx, store.PullRequestFacts{Forge: "forgejo", Repo: "webgrip/ploeg", Number: 77,
+		WorkItemID: id, State: "merged", MergedAt: &mergedAt}); err != nil {
+		t.Fatal(err)
+	}
+	for _, reopen := range []string{
+		`UPDATE shifts SET closed_at = now(), close_reason = 'review_approved', opened_at = now() - interval '1 hour'`,
+		`DELETE FROM agent_runs`,
+		`UPDATE work_items SET state = 'done'`} {
+		if _, err := testPool.Exec(ctx, reopen); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.item(t, "merged-1")
+	run, err := testStore.ClaimRole(ctx, "bronze", "builder", time.Minute, 0)
+	if err != nil || run == nil {
+		t.Fatalf("claim builder: %v", err)
+	}
+	briefing, _, _ := f.server.runBriefing(ctx, run)
+	if len(briefing) != 1 || !strings.Contains(briefing[0].Findings, "Pull request 77 of this Work Item was merged on "+mergedAt.UTC().Format("2006-01-02 15:04 UTC")) {
+		t.Fatalf("the Run is briefed with %+v", briefing)
+	}
+}
+
+func TestChangesThatLeaveTheTaskAsItWasAreNotReadAgain(t *testing.T) {
+	f, ticket, hook := ticketFixture(t)
+	status := ticket.readsDuring(func() { hook("taskUpdated", "status") })
+	edit := ticket.readsDuring(func() { hook("taskUpdated", "content") })
+	if status >= edit {
+		t.Errorf("a status change costs %d ClickUp calls and an edit %d; want the task text left unread for the status", status, edit)
+	}
+	own := ticket.readsDuring(func() {
+		f.server.Handler().ServeHTTP(httptest.NewRecorder(), ticketHook("taskCommentPosted", "comment", ploegClickUpUser))
+	})
+	if own != 0 {
+		t.Errorf("Ploeg's own comment costs %d ClickUp calls, want none", own)
+	}
+}
+
+func TestATaskIsTakenInWhenClickUpStopsWaitingForTheAnswer(t *testing.T) {
+	f, ticket, _ := ticketFixture(t)
+	if _, err := testPool.Exec(context.Background(), `TRUNCATE work_items CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	ctx, hangUp := context.WithCancel(context.Background())
+	reads := 0
+	ticket.onRead = func() {
+		if reads++; reads == 2 {
+			hangUp()
+		}
+	}
+	f.server.Handler().ServeHTTP(httptest.NewRecorder(), ticketHook("taskAssigneeUpdated", "assignee_add", personClickUpUser).WithContext(ctx))
+	if ctx.Err() == nil {
+		t.Fatal("the delivery ended before ClickUp hung up")
+	}
+	if item := trackedItem(t); item.Title != "Opening hours" || item.State != work.StateQueued && item.State != work.StateActive {
+		t.Fatalf("the task reads %q in state %q", item.Title, item.State)
 	}
 }
