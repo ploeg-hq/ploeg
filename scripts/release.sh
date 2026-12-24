@@ -26,6 +26,7 @@ fi
 : "${GITHUB_REPOSITORY:?}"
 : "${GITHUB_ACTOR:?}"
 : "${GH_TOKEN:?}"
+: "${GITHUB_REF:?}"
 [[ "$GITHUB_REPOSITORY" == ploeg-hq/ploeg ]] || exit 1
 mkdir -p dist
 status=$(curl --silent --show-error --output dist/release-check.json --write-out '%{http_code}' --header "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/$tag")
@@ -60,9 +61,15 @@ for binary in ploegd ploeg-worker; do
 done
 notices=(LICENSE NOTICE THIRD-PARTY-NOTICES)
 cp "${notices[@]}" dist/
-tar -czf "dist/ploeg_${version}_linux_amd64.tar.gz" -C dist ploegd ploeg-worker "${notices[@]}"
-rm dist/ploegd dist/ploeg-worker "${notices[@]/#/dist/}"
+signer_identity="^https://github\.com/ploeg-hq/ploeg/\.github/workflows/release\.yml@refs/(heads/development|heads/main|tags/v0\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?)$"
 created=$(git show -s --format=%cI HEAD)
+binaries="ploeg_${version}_linux_amd64.tar.gz"
+chart_archive="ploeg-$version.tgz"
+sbom() { go run ./internal/releasesbom/cmd/release-sbom -repository "$GITHUB_REPOSITORY" -version "$version" -commit "$commit" -created "$created" "$@"; }
+tar -czf "dist/$binaries" -C dist ploegd ploeg-worker "${notices[@]}"
+sbom binaries "dist/$binaries" dist/ploegd dist/ploeg-worker > "dist/$binaries.spdx.json"
+rm dist/ploegd dist/ploeg-worker "${notices[@]/#/dist/}"
+bash scripts/sign-release-file.sh "dist/$binaries" "$signer_identity"
 metadata_file() { if [[ "$1" == ploegd ]]; then echo dist/image-metadata.json; else echo "dist/$1-image-metadata.json"; fi; }
 # renovate: image
 buildkit_image=moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
@@ -90,7 +97,6 @@ done
 for name in "${names[@]}"; do
   oras tag "${repositories[$name]}@${digests[$name]}" "$version"
 done
-signer_identity="^https://github\.com/ploeg-hq/ploeg/\.github/workflows/release\.yml@refs/(heads/development|heads/main|tags/v0\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?)$"
 sign_and_verify() {
   [[ "$1" =~ @sha256:[a-f0-9]{64}$ ]] || { echo "No digest resolved for $1; refusing to publish unsigned" >&2; exit 1; }
   cosign sign --yes "$1"
@@ -122,7 +128,8 @@ runner_digest=${digests[claude-runner]}
 worker_digest=${digests[ploeg-worker]}
 bash scripts/package-chart.sh "$version" "$image_digest" "$runner_digest" "$worker_digest" dist
 printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-bash scripts/push-chart.sh "dist/ploeg-$version.tgz" oci://ghcr.io/ploeg-hq/charts dist/chart-push.txt
+sbom chart "dist/$chart_archive" > "dist/$chart_archive.spdx.json"
+bash scripts/push-chart.sh "dist/$chart_archive" oci://ghcr.io/ploeg-hq/charts dist/chart-push.txt
 chart_artifact="ghcr.io/ploeg-hq/charts/ploeg@$(sed -n 's/^Digest: *//p' dist/chart-push.txt)"
 sign_and_verify "$chart_artifact"
 signed_artifacts=("$chart_artifact")
@@ -131,9 +138,12 @@ printf '%s\n' "${signed_artifacts[@]}" > dist/signed-artifacts.txt
 printf '%s\n' "$commit" > dist/source-commit.txt
 cp PROVENANCE.md dist/PROVENANCE.md
 printf 'image:\n  repository: ghcr.io/ploeg-hq/ploegd\n  tag: %s\n' "$version" > dist/registry-values.yaml
-(cd dist && sha256sum "ploeg_${version}_linux_amd64.tar.gz" "ploeg-$version.tgz" "${metadata_files[@]#dist/}" signed-artifacts.txt source-commit.txt PROVENANCE.md registry-values.yaml "${attestation_assets[@]}" > SHA256SUMS)
-printf 'Ploeg %s\n\nIndependent release from commit %s. Experimental: qualification is limited to the paths docs/reference/support-matrix.md lists at that commit.\n\nController and worker: %s (Linux amd64). Self-hosted Claude runner and dispatch image (ADR-0084): ghcr.io/ploeg-hq/claude-runner:%s. Worker image, the worker container of a Run whose harness runs in its own container (ADR-0138): ghcr.io/ploeg-hq/ploeg-worker:%s. Agent image with the OpenHands, OpenCode, Qwen Code and goose harnesses, for Linux amd64 and arm64 (ADR-0200): ghcr.io/ploeg-hq/agent-runner:%s. Helm chart: oci://ghcr.io/ploeg-hq/charts/ploeg, version %s. BuildKit publishes image SBOM and build provenance attestations. Every image passed the CVE gate (zero Critical and High findings after reviewed OpenVEX statements, ops/security/cve-budgets.yaml) before it was tagged, and carries its OpenVEX document and its CVE budget verdict as signed cosign attestations (verify with cosign verify-attestation --type openvex, or --type https://github.com/ploeg-hq/ploeg/attestations/cve-budget/v1); the same documents are the <image>.openvex.json and <image>.cve-budget.json release assets, for grype --vex and trivy --vex. Every image and the chart are signed keyless with cosign by the ploeg-hq/ploeg release workflow (GitHub Actions OIDC, public Rekor log); verify with cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity-regexp '^https://github.com/ploeg-hq/ploeg/.github/workflows/release.yml@'. Release assets include binaries, chart, checksums, the signed digests and source provenance.\n\nThis starts the new github.com/ploeg-hq/ploeg module; old webgrip/ploeg versions remain unchanged. No latest alias or deployment is updated. See PROVENANCE.md and the managed-worker migration guide before adoption.\n' "$version" "$commit" "ghcr.io/ploeg-hq/ploegd:$version" "$version" "$version" "$version" "$version" > dist/release-notes.md
-assets=("dist/ploeg_${version}_linux_amd64.tar.gz" "dist/ploeg-$version.tgz" "${metadata_files[@]}" dist/signed-artifacts.txt dist/source-commit.txt dist/PROVENANCE.md dist/registry-values.yaml "${attestation_assets[@]/#/dist/}" dist/SHA256SUMS)
+listed=("$binaries" "$binaries.sigstore.json" "$binaries.spdx.json" "$chart_archive" "$chart_archive.spdx.json" "${metadata_files[@]#dist/}" signed-artifacts.txt source-commit.txt PROVENANCE.md registry-values.yaml "${attestation_assets[@]}")
+(cd dist && sha256sum "${listed[@]}" > SHA256SUMS)
+bash scripts/sign-release-file.sh dist/SHA256SUMS "$signer_identity"
+signed_as="https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF"
+printf 'Ploeg %s\n\nIndependent release from commit %s. Experimental: qualification is limited to the paths docs/reference/support-matrix.md lists at that commit.\n\nController and worker: %s (Linux amd64). Self-hosted Claude runner and dispatch image (ADR-0084): ghcr.io/ploeg-hq/claude-runner:%s. Worker image, the worker container of a Run whose harness runs in its own container (ADR-0138): ghcr.io/ploeg-hq/ploeg-worker:%s. Agent image with the OpenHands, OpenCode, Qwen Code and goose harnesses, for Linux amd64 and arm64 (ADR-0200): ghcr.io/ploeg-hq/agent-runner:%s. Helm chart: oci://ghcr.io/ploeg-hq/charts/ploeg, version %s. BuildKit publishes image SBOM and build provenance attestations. Every image passed the CVE gate (zero Critical and High findings after reviewed OpenVEX statements, ops/security/cve-budgets.yaml) before it was tagged, and carries its OpenVEX document and its CVE budget verdict as signed cosign attestations (verify with cosign verify-attestation --type openvex, or --type https://github.com/ploeg-hq/ploeg/attestations/cve-budget/v1); the same documents are the <image>.openvex.json and <image>.cve-budget.json release assets, for grype --vex and trivy --vex. Every image and the chart are signed keyless with cosign by the ploeg-hq/ploeg release workflow (GitHub Actions OIDC, public Rekor log); verify with cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com --certificate-identity %s. Release assets include binaries, chart, their SPDX SBOMs, checksums, the signed digests and source provenance. SHA256SUMS lists every other asset and is signed by the same workflow; verify it with cosign verify-blob --bundle SHA256SUMS.sigstore.json, the same two certificate options and the file. docs/ops/verify-a-release.md has every step.\n\nThis starts the new github.com/ploeg-hq/ploeg module; old webgrip/ploeg versions remain unchanged. No latest alias or deployment is updated. See PROVENANCE.md and the managed-worker migration guide before adoption.\n' "$version" "$commit" "ghcr.io/ploeg-hq/ploegd:$version" "$version" "$version" "$version" "$version" "$signed_as" > dist/release-notes.md
+assets=("${listed[@]/#/dist/}" dist/SHA256SUMS dist/SHA256SUMS.sigstore.json)
 prerelease=false
 [[ "$tag" != *-rc.* ]] || prerelease=true
 if [[ "$draft" == none ]]; then
