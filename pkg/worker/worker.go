@@ -794,11 +794,13 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		w.Log.Warn("PR lookup failed", "err", prErr)
 	}
 	prURL := after.URL
+	headByOther := prErr == nil && writes && pushes.headByOther(after.HeadSHA, prior.HeadSHA, baseline.branch.commit)
 	final := resolveOutcome(w.Adapter.Name(), report, runErr, context.Cause(ctx), prURL, samePullRequest(prior, after),
 		item.Title, branch, redactedOutput(logTail.Bytes(), leaks.watch), w.Adapter.ExpectsLLM(), writes)
 	delivery := deliveryCheck{
 		writes: writes, dir: cloneDir, cloneURL: cloneURL, token: forgeToken, branch: branch, baseline: baseline, prErr: prErr,
-		pushRefusal: string(redactedOutput([]byte(pushes.lastRefusal()), leaks.watch)),
+		pushRefusal:      string(redactedOutput([]byte(pushes.lastRefusal()), leaks.watch)),
+		onlyOthersPushed: headByOther && pushes.sentNothing(),
 	}
 	if writes && prErr == nil && prURL == "" {
 		if elsewhere, err := openOntoAnotherBase(ref, forgeToken, branch); err == nil && elsewhere.URL != "" {
@@ -841,6 +843,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		}
 	}
 	final.Delivery = observedDelivery(ref, branch, prior, after, errors.Join(priorErr, prErr))
+	final.Delivery.HeadByOther = headByOther
 	if writes && len(verifyCommands) > 0 && verifiesOutcome(final.Outcome) && ctx.Err() == nil {
 		v := verifyPushedCommit(ctx, w.side(), pushedCandidate{
 			dir: filepath.Join(w.Cfg.WorkDir, "verify-vik-"+item.ExternalID), cloneURL: cloneURL, token: forgeToken,

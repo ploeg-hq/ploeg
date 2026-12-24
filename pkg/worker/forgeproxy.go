@@ -172,10 +172,12 @@ func fencedForgeHandler(repo harness.RepoRef, target *url.URL, tokens forgeToken
 			}
 		}
 		if isReceivePack(r) {
-			if push, reason, err := fence.admit(r); err != nil {
+			push, reason, err := fence.admit(r)
+			if err != nil {
 				refusals.refusePush(w, r, push, reason, err.Error())
 				return
 			}
+			refusals.pushes.sending(push)
 		}
 		proxy.ServeHTTP(w, r)
 	})

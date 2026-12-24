@@ -85,6 +85,9 @@ type deliveryCheck struct {
 	// pushRefusal says who refused the Run's newest push and why; empty when
 	// it arrived, or when there was none.
 	pushRefusal string
+	// onlyOthersPushed is set when the branch moved during the Run and the
+	// Run pushed nothing.
+	onlyOthersPushed bool
 }
 
 type checkoutChanges struct {
@@ -159,6 +162,12 @@ func guardUnpublishedWork(ctx context.Context, report harness.OutcomeReport, c d
 	}
 	moved := after.commit != c.baseline.branch.commit
 	if moved && report.Outcome == work.OutcomePRUpdated {
+		if c.onlyOthersPushed {
+			report.Summary = "someone else pushed to the open pull request while this agent worked; the agent pushed nothing"
+			if left, err := repo.inspect(ctx, c.baseline.start, after.commit); err == nil && left.any() {
+				report.Summary += ", and left its own work behind: " + left.describe()
+			}
+		}
 		return report
 	}
 	if moved && c.otherBase != "" {

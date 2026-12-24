@@ -346,7 +346,7 @@ func TestOutcomeReport_MatchesSchema(t *testing.T) {
 		{Forge: "forgejo", Repository: "webgrip/example", Branch: "agent/vik-596", Observed: DeliveryOpened, Number: 7,
 			URL: "https://forgejo.example/webgrip/example/pulls/7", Base: "main", Head: "2222222222222222222222222222222222222222"},
 		{Repository: "webgrip/example", Branch: "agent/vik-596", Observed: DeliveryUpdated, Number: 7, URL: "https://forgejo.example/webgrip/example/pulls/7",
-			Base: "main", Head: "2222222222222222222222222222222222222222", HeadBefore: "1111111111111111111111111111111111111111"},
+			Base: "main", Head: "2222222222222222222222222222222222222222", HeadBefore: "1111111111111111111111111111111111111111", HeadByOther: true},
 		{Repository: "webgrip/example", Branch: "agent/vik-596", Observed: DeliveryNone},
 		{Repository: "webgrip/example", Branch: "agent/vik-596", Observed: DeliveryUnknown, Reason: "GET /api/v1/repos/webgrip/example/pulls: HTTP 500"},
 	} {

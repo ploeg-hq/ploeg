@@ -440,18 +440,20 @@ const (
 // worker read it from. Number, URL, Head and Base describe the pull request
 // open after the Run, and are empty when there is none or the read failed.
 // HeadBefore is that pull request's head commit before the harness ran, when
-// it was already open then.
+// it was already open then. HeadByOther is set when Ploeg saw every push of the
+// Run and Head came from none of them: someone else pushed during the Run.
 type Delivery struct {
-	Forge      string              `json:"forge,omitempty"`
-	Repository string              `json:"repository"`
-	Branch     string              `json:"branch"`
-	Observed   DeliveryObservation `json:"observed"`
-	Number     int                 `json:"number,omitempty"`
-	URL        string              `json:"url,omitempty"`
-	Base       string              `json:"base,omitempty"`
-	Head       string              `json:"head,omitempty"`
-	HeadBefore string              `json:"headBefore,omitempty"`
-	Reason     string              `json:"reason,omitempty"`
+	Forge       string              `json:"forge,omitempty"`
+	Repository  string              `json:"repository"`
+	Branch      string              `json:"branch"`
+	Observed    DeliveryObservation `json:"observed"`
+	Number      int                 `json:"number,omitempty"`
+	URL         string              `json:"url,omitempty"`
+	Base        string              `json:"base,omitempty"`
+	Head        string              `json:"head,omitempty"`
+	HeadBefore  string              `json:"headBefore,omitempty"`
+	HeadByOther bool                `json:"headByOther,omitempty"`
+	Reason      string              `json:"reason,omitempty"`
 }
 
 // CreatedWorkItem is one Work Item a Run proposes. Team is a request, not a
