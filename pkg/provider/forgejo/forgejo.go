@@ -424,6 +424,7 @@ type hook struct {
 	} `json:"review"`
 	// Check/status events name their state and the branches they ran on.
 	State       string     `json:"state"`
+	SHA         string     `json:"sha"`
 	Branches    branchList `json:"branches"`
 	Context     string     `json:"context"`
 	Description string     `json:"description"`
@@ -569,6 +570,7 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.ForgeEvent, error) 
 		return []provider.ForgeEvent{{
 			Kind: provider.ForgeCheckFailed, Repo: repo, PR: pr,
 			Branch: branch, Body: checkDetail(h), Actor: h.Sender.Login,
+			PullRequest: provider.PullRequestFacts{HeadSHA: h.SHA},
 		}}, nil
 
 	// The branch stopped being mergeable — conflicts, usually.

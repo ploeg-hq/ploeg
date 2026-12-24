@@ -52,7 +52,7 @@ func (s *Server) activeWork(ctx context.Context, workItemID string) string {
 func mergedBriefing(merged []store.MergedPullRequest) harness.Finding {
 	var text strings.Builder
 	for _, m := range merged {
-		fmt.Fprintf(&text, "Pull request %d of this Work Item was merged on %s and is on the base branch.\n", m.Number, m.MergedAt.UTC().Format("2006-01-02 15:04 UTC"))
+		fmt.Fprintf(&text, "Pull request %d of this Work Item was merged into the base branch on %s. It may have been changed or reverted there since.\n", m.Number, m.MergedAt.UTC().Format("2006-01-02 15:04 UTC"))
 	}
 	text.WriteString("A person handed the Work Item over again after that. Compare the task as it reads now, comments included, with what is on the base branch and look for what is still missing or wrong.")
 	return harness.Finding{Role: "merged earlier", Findings: text.String()}

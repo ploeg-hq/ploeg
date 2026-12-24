@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -147,15 +149,16 @@ notes:
 	return out, nil
 }
 
-// LastRequestForChanges reads reviewer's newest request for changes from the
-// system notes on a merge request, newest first. GitLab keeps the state of a
-// reviewer but not when it was given again, and only the note says that.
-func (p *Provider) LastRequestForChanges(ctx context.Context, repo string, mr int, reviewer string) (*provider.RequestForChanges, error) {
+// OpenRequestsForChanges reads the requests for changes from the system notes
+// on a merge request, back to its last push. Only the notes name them all:
+// GitLab keeps one state per reviewer and not when it was given again, and
+// without multiple reviewers a second person's request changes no reviewer.
+func (p *Provider) OpenRequestsForChanges(ctx context.Context, repo string, mr int) ([]provider.RequestForChanges, error) {
 	base, err := p.mergeRequestBase(repo, mr)
 	if err != nil {
 		return nil, err
 	}
-	var notes []struct {
+	var newestFirst []struct {
 		ID        int64  `json:"id"`
 		Body      string `json:"body"`
 		CreatedAt string `json:"created_at"`
@@ -164,18 +167,30 @@ func (p *Provider) LastRequestForChanges(ctx context.Context, repo string, mr in
 			Username string `json:"username"`
 		} `json:"author"`
 	}
-	if err := p.getJSON(ctx, fmt.Sprintf("%s/notes?sort=desc&order_by=created_at&per_page=%d", base, activityPageSize), &notes); err != nil {
+	if err := p.getJSON(ctx, fmt.Sprintf("%s/notes?sort=desc&order_by=created_at&per_page=%d", base, activityPageSize), &newestFirst); err != nil {
 		return nil, fmt.Errorf("gitlab: newest notes of %s!%d: %w", repo, mr, err)
 	}
-	for _, n := range notes {
-		_, verdict, known := systemNote(n.Body)
-		at := provider.ParseForgeTime(n.CreatedAt)
-		if n.System && known && verdict == provider.ForgeReviewChangesRequested && n.Author.Username == reviewer && at != nil {
-			return &provider.RequestForChanges{ID: noteID(n.ID), At: *at}, nil
+	var open []provider.RequestForChanges
+	asked := map[string]bool{}
+	for _, n := range newestFirst {
+		if !n.System {
+			continue
 		}
+		if pushedNote.MatchString(n.Body) {
+			break
+		}
+		at := provider.ParseForgeTime(n.CreatedAt)
+		if _, verdict, _ := systemNote(n.Body); verdict != provider.ForgeReviewChangesRequested || at == nil || asked[n.Author.Username] {
+			continue
+		}
+		asked[n.Author.Username] = true
+		open = append(open, provider.RequestForChanges{ID: noteID(n.ID), Reviewer: n.Author.Username, At: *at})
 	}
-	return nil, nil
+	slices.Reverse(open)
+	return open, nil
 }
+
+var pushedNote = regexp.MustCompile(`^added \d+ commits?\b`)
 
 func systemNote(body string) (provider.ActivityKind, provider.ForgeReviewState, bool) {
 	text := strings.ToLower(strings.TrimSpace(body))

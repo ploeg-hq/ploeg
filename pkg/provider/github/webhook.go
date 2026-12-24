@@ -130,6 +130,7 @@ type hook struct {
 		} `json:"check_suite"`
 	} `json:"check_run"`
 	State       string `json:"state"`
+	SHA         string `json:"sha"`
 	Context     string `json:"context"`
 	Description string `json:"description"`
 	TargetURL   string `json:"target_url"`
@@ -222,7 +223,8 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.ForgeEvent, error) 
 			branch = h.Branches[0].Name
 		}
 		return []provider.ForgeEvent{{Kind: provider.ForgeCheckFailed, Repo: repo, Branch: branch,
-			Body: detail(h.Context, h.Description, h.TargetURL), Actor: actor}}, nil
+			Body: detail(h.Context, h.Description, h.TargetURL), Actor: actor,
+			PullRequest: provider.PullRequestFacts{HeadSHA: h.SHA}}}, nil
 	}
 	return nil, nil
 }

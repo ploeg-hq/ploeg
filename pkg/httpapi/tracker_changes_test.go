@@ -523,7 +523,7 @@ func TestWorkHandedOverAgainAfterItsMergeSaysSo(t *testing.T) {
 		t.Fatalf("claim builder: %v", err)
 	}
 	briefing, _, _ := f.server.runBriefing(ctx, run)
-	if len(briefing) != 1 || !strings.Contains(briefing[0].Findings, "Pull request 77 of this Work Item was merged on "+mergedAt.UTC().Format("2006-01-02 15:04 UTC")) {
+	if len(briefing) != 1 || !strings.Contains(briefing[0].Findings, "Pull request 77 of this Work Item was merged into the base branch on "+mergedAt.UTC().Format("2006-01-02 15:04 UTC")+". It may have been changed or reverted there since.") {
 		t.Fatalf("the Run is briefed with %+v", briefing)
 	}
 }

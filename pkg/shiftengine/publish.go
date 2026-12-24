@@ -378,13 +378,26 @@ func (e *Engine) forgeChecks(ctx context.Context, si store.ShiftInfo, t prThread
 	if ci == nil {
 		return ForgeChecks{}
 	}
-	checks := ForgeChecks{State: ci.State, Commit: facts.HeadSHA}
+	checks := ForgeChecks{State: ci.State, Commit: facts.HeadSHA, Weakened: e.weakenedChecks(ctx, si, t)}
 	for _, c := range ci.Checks {
 		if c.Failed() {
 			checks.Failing = append(checks.Failing, c.Context)
 		}
 	}
 	return checks
+}
+
+func (e *Engine) weakenedChecks(ctx context.Context, si store.ShiftInfo, t prThread) []string {
+	reader, ok := t.forge.(provider.ChangedPathsReader)
+	if !ok {
+		return nil
+	}
+	changed, err := reader.ChangedPaths(ctx, t.repo, t.pr)
+	if err != nil {
+		e.Log.Warn("usage report without changes to the checks: changed paths", "shift", si.ID, "repo", t.repo, "pr", t.pr, "err", err)
+		return nil
+	}
+	return changesToChecks(changed.Paths)
 }
 
 // RefreshUsageReport re-renders and updates the usage report after a late
@@ -504,6 +517,10 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 		e.Log.Error("tracker write-back skipped: work item read failed", "shift", si.ID, "err", err)
 		return
 	}
+	if item.Origin == work.OriginFollowUp && settled == work.StateNeedsHuman {
+		e.notifySourceOfFollowUp(ctx, si, item, reason)
+		return
+	}
 	if item.Provider == work.ProviderPloeg {
 		e.Log.Info("tracker write-back skipped: the work item exists only in Ploeg", "shift", si.ID)
 		return
@@ -575,6 +592,42 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	if err := tp.SetStatus(ctx, item.ExternalID, status); err != nil {
 		e.Log.Error("tracker status write failed", "shift", si.ID, "external_id", item.ExternalID, "err", err)
 	}
+}
+
+// notifySourceOfFollowUp tells the task a Follow-Up came from that the
+// Follow-Up stopped for a person. The Follow-Up has no task of its own, and
+// the source's last message still asks for a review and a merge.
+func (e *Engine) notifySourceOfFollowUp(ctx context.Context, si store.ShiftInfo, followUp work.WorkItem, reason string) {
+	sourceID, err := strconv.ParseInt(followUp.SourceWorkItemID, 10, 64)
+	if err != nil {
+		return
+	}
+	source, err := e.Store.WorkItem(ctx, sourceID)
+	if err != nil {
+		e.Log.Error("follow-up write-back skipped: source work item read failed", "shift", si.ID, "source", sourceID, "err", err)
+		return
+	}
+	tp, ok := e.Trackers[source.Provider]
+	if !ok {
+		return
+	}
+	reports, err := e.Store.RoundReports(ctx, si.ID)
+	if err != nil {
+		e.Log.Error("follow-up write-back: reports read failed", "shift", si.ID, "err", err)
+	}
+	if stuck := stuckRun(reports); stuck != nil && strings.TrimSpace(stuck.StuckReason) != "" {
+		reason = clipped(oneLine(stuck.StuckReason), maxStuckReasonRunes)
+	}
+	if err := tp.Comment(ctx, source.ExternalID, followUpStoppedMessage(followUp, reason)); err != nil {
+		e.Log.Error("follow-up write-back: tracker comment failed", "shift", si.ID, "external_id", source.ExternalID, "err", err)
+	}
+}
+
+func followUpStoppedMessage(followUp work.WorkItem, reason string) string {
+	return fmt.Sprintf("An agent worked on pull request %d of this item and stopped before it was done, so the pull request is not ready to merge.\n\n"+
+		"**It worked on:** %s\n**Why it stopped:** %s\n\n"+
+		"Finish it on the pull request's own branch, or assign this item again to start a new attempt.\n",
+		followUp.SourcePR, untrusted.PlainText(followUp.Title), untrusted.PlainText(reason))
 }
 
 // trackerNotice is what a closed Shift tells its tracker item. A non-nil

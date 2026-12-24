@@ -66,6 +66,8 @@ type ForgeChecks struct {
 	State   provider.CommitState
 	Commit  string
 	Failing []string
+	// Weakened names what the pull request itself changes about these checks.
+	Weakened []string
 }
 
 // money formats a US dollar amount for the report:
@@ -303,7 +305,11 @@ func forgeChecksSection(c ForgeChecks) string {
 		}
 		said += ", red: " + strings.Join(names, ", ")
 	}
-	return fmt.Sprintf("\nChecks on the forge: %s at `%s` when this report was last updated.\n", said, short(c.Commit))
+	section := fmt.Sprintf("\nChecks on the forge: %s at `%s` when this report was last updated.\n", said, short(c.Commit))
+	if len(c.Weakened) > 0 {
+		section += "\nThis pull request also changes what those checks cover. Read this before you trust them: " + strings.Join(c.Weakened, ", ") + ".\n"
+	}
+	return section
 }
 
 // linksSection renders the configured report links. It returns "" (omitting

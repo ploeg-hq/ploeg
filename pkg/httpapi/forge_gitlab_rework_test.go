@@ -21,8 +21,10 @@ import (
 
 type gitlabReview struct {
 	t        *testing.T
+	server   *Server
 	ploeg    http.Handler
 	branch   string
+	told     []string
 	requests []time.Time
 }
 
@@ -34,6 +36,13 @@ func newGitLabReview(t *testing.T, branch string) *gitlabReview {
 	}
 	review := &gitlabReview{t: t, branch: branch}
 	forge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			var sent struct{ Body string }
+			_ = json.NewDecoder(r.Body).Decode(&sent)
+			review.told = append(review.told, sent.Body)
+			w.WriteHeader(http.StatusCreated)
+			return
+		}
 		if !strings.HasSuffix(r.URL.Path, "/merge_requests/7/notes") {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -47,12 +56,13 @@ func newGitLabReview(t *testing.T, branch string) *gitlabReview {
 	}))
 	t.Cleanup(forge.Close)
 	log := slog.New(slog.DiscardHandler)
-	review.ploeg = (&Server{
+	review.server = &Server{
 		Store: testStore, Log: log, LeaseTTL: time.Minute, WorkerSecurity: &WorkerSecurity{AllowLegacy: true},
 		Forges:    map[string]provider.ForgeProvider{"gitlab": &gitlab.Provider{BaseURL: forge.URL, Token: "tok", Secret: followUpSecret, HC: forge.Client()}},
 		Engine:    &shiftengine.Engine{Store: testStore, Plans: plan.Plans{}, Uniform: true, Log: log},
 		FollowUps: reworkOnly(0, "dana"),
-	}).Handler()
+	}
+	review.ploeg = review.server.Handler()
 	return review
 }
 
@@ -65,11 +75,24 @@ func (g *gitlabReview) deliver(previousState string) {
 	if previousState != "requested_changes" {
 		changes["reviewers"] = map[string]any{"previous": reviewer(previousState), "current": reviewer("requested_changes")}
 	}
-	body, err := json.Marshal(map[string]any{
+	g.post(map[string]any{
 		"object_kind": "merge_request", "project": map[string]any{"path_with_namespace": "webgrip/ploeg"},
 		"user": map[string]any{"username": "dana"}, "changes": changes, "reviewers": reviewer("requested_changes"),
 		"object_attributes": map[string]any{"iid": 7, "action": "update", "source_branch": g.branch, "last_commit": map[string]any{"id": "1111aaaa"}},
 	})
+}
+
+func (g *gitlabReview) deliverOpened() {
+	g.t.Helper()
+	g.post(map[string]any{
+		"object_kind": "merge_request", "project": map[string]any{"path_with_namespace": "webgrip/ploeg"}, "user": map[string]any{"username": "project_1_bot"},
+		"object_attributes": map[string]any{"iid": 7, "action": "open", "source_branch": g.branch, "last_commit": map[string]any{"id": "1111aaaa"}},
+	})
+}
+
+func (g *gitlabReview) post(payload map[string]any) {
+	g.t.Helper()
+	body, err := json.Marshal(payload)
 	if err != nil {
 		g.t.Fatal(err)
 	}
@@ -138,5 +161,82 @@ func TestASecondRequestForChangesOnGitLabSendsTheWorkBackAgain(t *testing.T) {
 	g.deliver("requested_changes")
 	if g.reworks(item) {
 		t.Fatal("resolving a thread after the second rework sent the work back a third time")
+	}
+}
+
+func (g *gitlabReview) comment(user, text string) {
+	g.t.Helper()
+	g.post(map[string]any{
+		"object_kind": "note", "project": map[string]any{"path_with_namespace": "webgrip/ploeg"}, "user": map[string]any{"username": user},
+		"object_attributes": map[string]any{"id": time.Now().UnixNano(), "action": "create", "note": text, "noteable_type": "MergeRequest"},
+		"merge_request":     map[string]any{"iid": 7, "source_branch": g.branch, "last_commit": map[string]any{"id": "1111aaaa"}},
+	})
+}
+
+func TestARequestForChangesByASecondReviewerIsHeardThroughTheirComment(t *testing.T) {
+	g := newGitLabReview(t, "agent/vik-771")
+	item := awaitingReviewItem(t, "771")
+
+	g.comment("dana", "Just looking.")
+	if g.reworks(item) {
+		t.Fatal("a comment alone sent the work back")
+	}
+
+	g.requests = append(g.requests, time.Now().Add(time.Second))
+	g.comment("dana", "The surcharge must be 9.50.")
+	if !g.reworks(item) {
+		t.Fatal("GitLab named no reviewer in a webhook, and the request in its notes was not heard")
+	}
+}
+
+func TestARequestForChangesWhoseWebhookNeverCameIsReadBack(t *testing.T) {
+	g := newGitLabReview(t, "agent/vik-772")
+	item := awaitingReviewItem(t, "772")
+	g.deliverOpened()
+	g.requests = append(g.requests, time.Now())
+
+	g.server.HearRequestsForChanges(context.Background(), "gitlab", "webgrip/ploeg", g.branch, 7, "1111aaaa")
+	if !g.reworks(item) {
+		t.Fatal("the request was not read back from the forge")
+	}
+	g.handBack(item)
+
+	g.server.HearRequestsForChanges(context.Background(), "gitlab", "webgrip/ploeg", g.branch, 7, "1111aaaa")
+	if g.reworks(item) {
+		t.Fatal("the same request sent the work back twice")
+	}
+}
+
+func TestAReviewerIsToldWhenTheirRequestForChangesStartsNobody(t *testing.T) {
+	for name, tc := range map[string]struct {
+		arrange func(t *testing.T, item int64)
+		said    string
+	}{
+		"the work was sent back as often as its Team allows": {func(t *testing.T, item int64) {
+			if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET review_requeues = 3 WHERE id = $1`, item); err != nil {
+				t.Fatal(err)
+			}
+		}, "already sent this work back 3 times"},
+		"a person has the work": {func(t *testing.T, item int64) {
+			if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET state = 'needs_human' WHERE id = $1`, item); err != nil {
+				t.Fatal(err)
+			}
+		}, "already waits for a person"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newGitLabReview(t, "agent/vik-773")
+			item := awaitingReviewItem(t, "773")
+			tc.arrange(t, item)
+			g.requests = append(g.requests, time.Now())
+
+			g.deliver("unreviewed")
+
+			if g.reworks(item) {
+				t.Fatal("the request started a rework")
+			}
+			if len(g.told) != 1 || !strings.Contains(g.told[0], tc.said) || !strings.Contains(g.told[0], "Assign the task again") {
+				t.Errorf("the pull request was told %q, want once why nobody starts and what does start an agent", g.told)
+			}
+		})
 	}
 }

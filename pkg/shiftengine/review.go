@@ -42,6 +42,9 @@ type ReviewWatch struct {
 	// conflicted, so the Team that owns it can rebase it (ADR-0146). Nil
 	// records the merge state and nothing else.
 	Conflicts ConflictFollowUps
+	// Requests hears a request for changes whose webhook never came. Nil
+	// leaves it to the webhooks.
+	Requests RequestsForChanges
 	// ClaimFor is how long Reconcile claims each pull request it checks, so
 	// another ploegd replica's Reconcile skips it meanwhile. Set it a little
 	// under the reconcile interval; zero claims only for the call itself.
@@ -64,6 +67,12 @@ type ReadinessRecheck interface {
 // conflicting with its base branch while its Work Item awaits review.
 type ConflictFollowUps interface {
 	RebaseConflicted(ctx context.Context, forge, repo, branch string, pr int, base string)
+}
+
+// RequestsForChanges acts on the requests for changes that stand on an open
+// pull request and that Ploeg has not acted on yet.
+type RequestsForChanges interface {
+	HearRequestsForChanges(ctx context.Context, forge, repo, branch string, pr int, head string)
 }
 
 type reviewTarget struct {
@@ -133,6 +142,9 @@ func (w *ReviewWatch) Reconcile(ctx context.Context) {
 		} else if facts.State == provider.PullRequestOpen {
 			if reportsMergeability {
 				w.recordMergeCheck(ctx, t, read)
+			}
+			if w.Requests != nil && t.item.Origin != work.OriginPullRequest && t.item.Branch != "" {
+				w.Requests.HearRequestsForChanges(ctx, t.forge.Name(), t.repo, t.item.Branch, t.pr, facts.HeadSHA)
 			}
 			w.gateOnForgeCI(ctx, t, facts, ci, ciErr)
 			continue
@@ -242,6 +254,12 @@ func (w *ReviewWatch) gateOnForgeCI(ctx context.Context, t reviewTarget, facts p
 		reason = reasonCINotPassed
 		message = "the forge's CI failed on the pull request's head after it was handed to review, and the Shift that wrote it has closed, so no fix round runs: " +
 			checkList(step.reading.failing) + ". The pull request stays open and a person is asked to take over"
+		if byPerson, err := w.Store.PushedByAPerson(ctx, t.repo, t.item.Branch, facts.HeadSHA); err != nil {
+			w.log().Warn("review reconcile: who pushed the head is unknown", "work_item", t.item.WorkItemID, "head", facts.HeadSHA, "err", err)
+		} else if byPerson {
+			message = "the forge's CI failed on a commit a person pushed after the pull request was handed to review: " +
+				checkList(step.reading.failing) + ". No agent works on it, so whoever pushed it can finish it"
+		}
 	}
 	moved, err := w.Store.LeaveReviewForCI(ctx, t.item.WorkItemID, reason, message)
 	if err != nil || !moved {
