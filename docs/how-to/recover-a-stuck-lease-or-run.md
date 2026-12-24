@@ -137,6 +137,7 @@ A harness that loops on requests its credential proxies refuse shows it in the w
 | `quick_action` | A GitLab write whose text holds a line GitLab would run as a [quick action](https://docs.gitlab.com/user/project/quick_actions/) |
 | `credential_in_request` | A forge API request that carries one of the Run's credentials |
 | `writes_stopped_by_leak` | A forge write after the Run leaked a credential |
+| `harness_finished` | Any forge request after the harness finished, from a verification command or a process the agent left running |
 
 A separate WARN line, `the forge refused the Run's credential behind the proxy`, means the forge answered 401 to the token the worker holds, for example because the Run's push credential was revoked. These lines are only in the worker log; ploegd's audit log does not record them.
 

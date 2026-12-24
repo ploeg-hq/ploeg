@@ -329,7 +329,7 @@ func validateOpenSpecChange(ctx context.Context, side harnessSide, root, id, hom
 	return openSpecGate{Ran: true, Output: capText(b.String(), maxOpenSpecGateBytes)}
 }
 
-func runOpenSpecGate(ctx context.Context, side harnessSide, ch openSpecChange, cloneURL, token, branch, home string) openSpecGate {
+func runOpenSpecGate(ctx context.Context, side harnessSide, ch openSpecChange, cloneURL, token, branch string) openSpecGate {
 	gateCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), openSpecTimeout+30*time.Second)
 	defer cancel()
 	repo, err := openWorkerRepository(gateCtx, ch.repo, cloneURL, token)
@@ -341,8 +341,12 @@ func runOpenSpecGate(ctx context.Context, side harnessSide, ch openSpecChange, c
 	if err != nil {
 		return openSpecGate{Output: "could not check out the pushed branch " + branch + " to validate it: " + err.Error()}
 	}
+	home, err := newCheckHome(repo.gitDir)
+	if err != nil {
+		return openSpecGate{Output: "could not prepare an empty home directory to validate " + branch + ": " + err.Error()}
+	}
 	root := filepath.Join(tree, filepath.FromSlash(ch.RelRoot))
-	return validateOpenSpecChange(gateCtx, side, root, ch.ID, home)
+	return validateOpenSpecChange(gateCtx, side, root, ch.ID, home.home())
 }
 
 func openSpecGateApplies(report harness.OutcomeReport, writes, onReviewBranch bool) bool {

@@ -230,8 +230,16 @@ func objectName(s string) bool {
 
 // runVerification runs cmds in order in dir with env, stopping at the first
 // failure. The worker runs it after the harness exits, so what it reports is
-// Ploeg's observation, not the agent's claim.
+// Ploeg's observation, not the agent's claim. The commands get an empty home
+// and temporary directory of their own, so nothing the agent configured or
+// cached in the Run's decides their result.
 func runVerification(ctx context.Context, side harnessSide, dir string, env, cmds []string, limit time.Duration) verification {
+	home, err := newCheckHome(filepath.Dir(dir))
+	if err != nil {
+		return notVerified(gitOutput(ctx, dir, "rev-parse", "HEAD"), cmds, "Ploeg could not prepare an empty home directory for the checks: "+err.Error())
+	}
+	defer home.remove()
+	env = home.environment(env)
 	v := verification{StartedAt: time.Now(), Commit: gitOutput(ctx, dir, "rev-parse", "HEAD")}
 	v.Dirty = gitOutput(ctx, dir, "status", "--porcelain") != ""
 	if limit <= 0 {
