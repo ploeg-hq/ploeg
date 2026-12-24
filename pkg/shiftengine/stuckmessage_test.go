@@ -77,7 +77,7 @@ func TestStuckWriterWithoutAPullRequest_SaysItIsStuck(t *testing.T) {
 func TestTrackerMessage_ClipsALongStuckReasonToOneLine(t *testing.T) {
 	stuck := &store.RunReport{Role: "builder", Round: 2, Outcome: string(work.OutcomeStuck),
 		StuckReason: "first line\n" + strings.Repeat("x", 2000)}
-	got := trackerMessage(work.StateNeedsHuman, "run stuck", "", 1, 2, nil, false, stuck)
+	got := trackerMessage(trackerNotice{settled: work.StateNeedsHuman, reason: "run stuck", runs: 1, rounds: 2, stuck: stuck})
 
 	line := ""
 	for _, l := range strings.Split(got, "\n") {

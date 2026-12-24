@@ -1011,17 +1011,17 @@ func TestTrackerMessage_PerTerminalState(t *testing.T) {
 		{"ready for review", work.StateAwaitingReview, link, "pull request is ready for review", "stopped working this item"},
 		{"done with a PR", work.StateDone, link, "opened a pull request", "No pull request"},
 		{"done with nothing to change", work.StateDone, "", "without needing to change anything", "Please review"},
-		{"gave up", work.StateStale, "", "gave up on this item", "Please review"},
+		{"gave up", work.StateStale, "", "gave up on this item", "stays open until it is in production"},
 		// The regression: a CONFIGURED plan settles needs_human on SUCCESS —
 		// the last word is "a person is asked to merge". Keying the opening
 		// line on the state alone meant every successful multi-Round Shift
 		// announced "Ploeg stopped working this item" directly above the pull
 		// request it had just produced. A PR existing outranks the state.
 		{"reviewed and waiting on a human", work.StateNeedsHuman, link, "opened a pull request", "stopped working this item"},
-		{"parked with nothing to show", work.StateNeedsHuman, "", "without opening a pull request", "opened a pull request.\n"},
+		{"parked with nothing to show", work.StateNeedsHuman, "", "without opening a pull request", "stays open until it is in production"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := trackerMessage(tc.settled, "plan_exhausted", tc.link, 1, 1, nil, false, nil)
+			got := trackerMessage(trackerNotice{settled: tc.settled, reason: "plan_exhausted", link: tc.link, runs: 1, rounds: 1})
 			if strings.Contains(got, "Budget exhausted") {
 				t.Errorf("message claims budget exhaustion without a ledger:\n%s", got)
 			}
@@ -1031,8 +1031,47 @@ func TestTrackerMessage_PerTerminalState(t *testing.T) {
 			if tc.absent != "" && strings.Contains(got, tc.absent) {
 				t.Errorf("message should not contain %q:\n%s", tc.absent, got)
 			}
-			if !strings.Contains(got, "stays open until it is in production") {
-				t.Errorf("message drops the definition-of-done note:\n%s", got)
+			if delivered := tc.link != "" || tc.settled == work.StateDone; strings.Contains(got, "stays open until it is in production") != delivered {
+				t.Errorf("the definition-of-done note belongs under delivered work only (delivered: %v):\n%s", delivered, got)
+			}
+		})
+	}
+}
+
+func TestTrackerMessage_AMergeThatClosesTheTaskIsAnnounced(t *testing.T) {
+	const link = "https://forge.example/o/r/pulls/30"
+	got := trackerMessage(trackerNotice{settled: work.StateAwaitingReview, reason: "plan_exhausted", link: link, runs: 1, rounds: 1, doneOnMerge: true})
+	if !strings.Contains(got, "marks this task done when the pull request is merged") || strings.Contains(got, "stays open") {
+		t.Errorf("message contradicts what a merge does to the task:\n%s", got)
+	}
+}
+
+func TestTrackerMessage_AQuestionAsksAndSaysWhereToAnswer(t *testing.T) {
+	asked := trackerNotice{settled: work.StateNeedsHuman, reason: "a Run asked a person", runs: 2, rounds: 1, questions: []harness.BriefedQuestion{
+		{ID: "q12-1", Role: "tests", Round: 1, To: harness.AskPerson, Text: "Which day do we close early?"},
+		{ID: "q12-2", Role: "tests", Round: 1, To: harness.AskPerson, Text: "Until <b>when</b>?"}}}
+	onTheTask, withLink := asked, asked
+	onTheTask.answerHere = true
+	withLink.link = "https://forge.example/o/r/pulls/30"
+	for name, tc := range map[string]struct {
+		notice       trackerNotice
+		want, absent string
+	}{
+		"a tracker whose comments Ploeg reads":   {onTheTask, "Answer in a comment on this task", "operator API"},
+		"a tracker whose comments it cannot":     {asked, "A comment on this task is not read as an answer", "Answer in a comment"},
+		"a question after a pull request opened": {withLink, "**Pull request (not finished):** https://forge.example/o/r/pulls/30", "Please review and merge"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := trackerMessage(tc.notice)
+			for _, want := range []string{"needs an answer", "q12-1", "Which day do we close early?", "q12-2", tc.want} {
+				if !strings.Contains(got, want) {
+					t.Errorf("message misses %q:\n%s", want, got)
+				}
+			}
+			for _, absent := range []string{"stopped working", "finished this item", "stays open", "<b>", tc.absent} {
+				if strings.Contains(got, absent) {
+					t.Errorf("message should not contain %q:\n%s", absent, got)
+				}
 			}
 		})
 	}
