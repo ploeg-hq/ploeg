@@ -189,7 +189,7 @@ func (s *Server) notifyRequeued(ctx context.Context, workItemID int64, fromRound
 	if !ok {
 		return
 	}
-	if err := tp.Comment(ctx, item.ExternalID, fmt.Sprintf("Restarted from Round %d by %s.", fromRound, actor)); err != nil {
+	if err := tp.Comment(ctx, item.ExternalID, fmt.Sprintf("Restarted from Round %d by %s.", fromRound, work.PersonName(actor))); err != nil {
 		s.Log.Error("tracker comment failed", "work_item", workItemID, "err", err)
 	}
 }

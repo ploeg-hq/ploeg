@@ -29,7 +29,7 @@ func (e *Engine) parkForTakeOver(ctx context.Context, si store.ShiftInfo, report
 }
 
 func takeOverMessage(t store.TakeOver) string {
-	msg := fmt.Sprintf("a person (%s) took over the Run in round %d, so the Work Item waits for them. ", t.Actor, t.Round)
+	msg := fmt.Sprintf("%s took over the Run in round %d, so the Work Item waits for them. ", work.APerson(t.Actor), t.Round)
 	switch {
 	case t.YieldedAt == nil:
 		msg += fmt.Sprintf("The Run finished before it reached a safe point; branch %s is as it left it. ", t.Branch)

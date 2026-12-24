@@ -74,7 +74,7 @@ func (e *Engine) Requeue(ctx context.Context, workItemID int64, teams []string, 
 }
 
 func restartComment(fromRound int, requester string) string {
-	return fmt.Sprintf("Restarted from Round %d by %s.", fromRound, requester)
+	return fmt.Sprintf("Restarted from Round %d by %s.", fromRound, work.PersonName(requester))
 }
 
 func (e *Engine) commentRestart(ctx context.Context, res store.Requeued, requester string) {
