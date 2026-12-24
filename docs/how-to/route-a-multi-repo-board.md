@@ -123,4 +123,5 @@ The Forgejo, GitLab and GitHub forges report readiness. On GitLab, a pull mirror
 | Ticket comment: `requires a repository label` | Hint-required board and no `repo/*` label | Add one label and assign again |
 | Ticket comment: `labels could not be read` | ploegd has no Vikunja API credentials, or the read failed | Set `PLOEG_VIKUNJA_URL` and `PLOEG_VIKUNJA_TOKEN`, then assign again |
 | Ticket comment: `is not ready` | Target archived, a mirror, or no `AGENTS.md` on its base branch | Fix the repository or the target's `branch`, then assign again |
+| `is not ready: … is now …` | The repository was renamed or moved. The forge still shows it under the old name but refuses tokens and changes for that name, so Ploeg does not follow it | Give the target its new `owner` and `repo`, then assign again |
 | Work Item in `needs_human` with a run `stuck` on `is not ready` | The target became unready after the ticket was queued | Fix the repository, then assign the ticket again |

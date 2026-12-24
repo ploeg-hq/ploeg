@@ -39,6 +39,7 @@ func TestGateLoadsEachUnreadyReasonAndAReadyTarget(t *testing.T) {
 		"webgrip/mirror":   {Mirror: true, AgentsFile: true},
 		"webgrip/bare":     {},
 		"webgrip/app":      {AgentsFile: true},
+		"webgrip/old-name": {AgentsFile: true, MovedTo: "webgrip/new-name"},
 	}}
 	target := func(repo string) work.Target {
 		return work.Target{Forge: "forgejo", Owner: "webgrip", Repo: repo, BaseBranch: "main"}
@@ -48,6 +49,7 @@ func TestGateLoadsEachUnreadyReasonAndAReadyTarget(t *testing.T) {
 		"mirror":   target("mirror"),
 		"bare":     target("bare"),
 		"app":      target("app"),
+		"renamed":  target("old-name"),
 		"missing":  target("missing"),
 		"gitlab":   {Forge: "gitlab", Owner: "acme", Repo: "app"},
 	})
@@ -57,6 +59,7 @@ func TestGateLoadsEachUnreadyReasonAndAReadyTarget(t *testing.T) {
 		"mirror":   "is a mirror",
 		"bare":     `has no AGENTS.md on branch "main"`,
 		"gitlab":   `forge "gitlab" cannot report`,
+		"renamed":  "webgrip/old-name is now webgrip/new-name",
 	} {
 		v := verdicts[key]
 		if v.Ready || v.Unknown || !strings.Contains(v.Reason, reason) {

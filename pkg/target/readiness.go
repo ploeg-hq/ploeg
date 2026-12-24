@@ -12,8 +12,9 @@ import (
 )
 
 // Readiness is the readiness gate's verdict on one registered target
-// (ADR-0038): archived repositories, mirrors and repositories without an
-// AGENTS.md on their base branch are not ready.
+// (ADR-0038): archived repositories, mirrors, repositories without an
+// AGENTS.md on their base branch and repositories that have another name now
+// are not ready.
 type Readiness struct {
 	Ready bool
 	// Unknown means the forge could not be asked. It is not a verdict on the
@@ -22,7 +23,8 @@ type Readiness struct {
 	// Reasons are the structured reasons a target that the forge described
 	// is not ready, in the order ReasonArchived, ReasonMirror,
 	// ReasonInstructionFileMissing (ADR-0194). Empty when Ready or Unknown,
-	// and when the target is not registered or its forge cannot describe it.
+	// when the repository has another name now, and when the target is not
+	// registered or its forge cannot describe it.
 	Reasons []string
 	// Reason is the sentence Ploeg comments and answers with.
 	Reason string
@@ -176,6 +178,9 @@ func inspectWith(ctx context.Context, inspector provider.RepositoryInspector, t 
 	state, err := inspector.InspectRepository(ctx, t.Owner, t.Repo, t.BaseBranch)
 	if err != nil {
 		return Readiness{Unknown: true, Reason: fmt.Sprintf("could not read %s/%s from forge %q: %v", t.Owner, t.Repo, t.Forge, err)}
+	}
+	if state.MovedTo != "" {
+		return Readiness{Reason: fmt.Sprintf("%s/%s is now %s on forge %q; give the target its new name", t.Owner, t.Repo, state.MovedTo, t.Forge)}
 	}
 	var reasons, sentences []string
 	if state.Archived {

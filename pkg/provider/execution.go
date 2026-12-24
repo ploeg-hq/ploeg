@@ -40,6 +40,11 @@ func RepositoryURL(base, owner, repository string) (string, error) {
 // RepositoryState is what a forge reports about a repository that decides
 // whether agent work may target it (ADR-0038's readiness gate).
 type RepositoryState struct {
+	// MovedTo is the owner/name the forge shows the repository under when that
+	// is not the one asked for: a forge answers a read of a renamed or moved
+	// repository under its new name, but refuses a token or a change for the
+	// old one. Empty when the names match or the forge did not say.
+	MovedTo  string
 	Archived bool
 	Mirror   bool
 	// Branch is the branch that was inspected: the requested base branch, or
@@ -47,6 +52,15 @@ type RepositoryState struct {
 	Branch string
 	// AgentsFile reports an AGENTS.md at the root of Branch.
 	AgentsFile bool
+}
+
+// MovedTo returns shown when it names another repository than asked, for
+// RepositoryState. Forges compare names without regard to case.
+func MovedTo(asked, shown string) string {
+	if shown == "" || strings.EqualFold(asked, shown) {
+		return ""
+	}
+	return shown
 }
 
 // RepositoryInspector is implemented by a ForgeProvider that can read

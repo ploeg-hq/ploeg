@@ -270,6 +270,19 @@ func TestInspectRepository(t *testing.T) {
 	}
 }
 
+func TestInspectRepositoryNamesTheNewNameOfARenamedRepository(t *testing.T) {
+	f, p := newFake(t)
+	f.json("GET /repos/acme/widgets", http.StatusOK, `{"full_name":"acme/gadgets","default_branch":"main"}`)
+	f.json("GET /repos/acme/widgets/contents/AGENTS.md", http.StatusOK, `{"type":"file"}`)
+	state, err := p.InspectRepository(context.Background(), "acme", "widgets", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.MovedTo != "acme/gadgets" {
+		t.Fatalf("state = %+v, want moved to acme/gadgets", state)
+	}
+}
+
 func signed(t *testing.T, p *Provider, event, delivery string, payload any) *http.Request {
 	t.Helper()
 	body, err := json.Marshal(payload)

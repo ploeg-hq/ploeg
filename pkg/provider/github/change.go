@@ -218,6 +218,7 @@ func (p *Provider) InspectRepository(ctx context.Context, owner, repository, bra
 		return provider.RepositoryState{}, err
 	}
 	var repo struct {
+		FullName      string  `json:"full_name"`
 		Archived      bool    `json:"archived"`
 		MirrorURL     *string `json:"mirror_url"`
 		DefaultBranch string  `json:"default_branch"`
@@ -225,7 +226,7 @@ func (p *Provider) InspectRepository(ctx context.Context, owner, repository, bra
 	if err := p.call(ctx, http.MethodGet, base, owner, repository, nil, &repo); err != nil {
 		return provider.RepositoryState{}, fmt.Errorf("github: repository %s/%s: %w", owner, repository, err)
 	}
-	state := provider.RepositoryState{Archived: repo.Archived, Mirror: repo.MirrorURL != nil && *repo.MirrorURL != "", Branch: branch}
+	state := provider.RepositoryState{MovedTo: provider.MovedTo(owner+"/"+repository, repo.FullName), Archived: repo.Archived, Mirror: repo.MirrorURL != nil && *repo.MirrorURL != "", Branch: branch}
 	if state.Branch == "" {
 		state.Branch = repo.DefaultBranch
 	}

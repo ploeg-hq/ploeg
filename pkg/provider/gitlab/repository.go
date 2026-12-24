@@ -30,6 +30,7 @@ func (p *Provider) InspectRepository(ctx context.Context, owner, repository, bra
 	}
 	base := fmt.Sprintf("%s/api/v4/projects/%s", strings.TrimRight(p.BaseURL, "/"), url.PathEscape(path))
 	var project struct {
+		Path          string `json:"path_with_namespace"`
 		Archived      bool   `json:"archived"`
 		Mirror        bool   `json:"mirror"`
 		DefaultBranch string `json:"default_branch"`
@@ -41,7 +42,7 @@ func (p *Provider) InspectRepository(ctx context.Context, owner, repository, bra
 	if status != http.StatusOK {
 		return provider.RepositoryState{}, fmt.Errorf("gitlab: project %s: HTTP %d", path, status)
 	}
-	state := provider.RepositoryState{Archived: project.Archived, Mirror: project.Mirror, Branch: branch}
+	state := provider.RepositoryState{MovedTo: provider.MovedTo(path, project.Path), Archived: project.Archived, Mirror: project.Mirror, Branch: branch}
 	if state.Branch == "" {
 		state.Branch = project.DefaultBranch
 	}
