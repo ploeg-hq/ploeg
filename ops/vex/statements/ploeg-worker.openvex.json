@@ -2,8 +2,8 @@
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "https://github.com/ploeg-hq/ploeg/blob/development/ops/vex/statements/ploeg-worker.openvex.json",
   "author": "Ploeg maintainers",
-  "timestamp": "2026-12-19T00:00:00Z",
-  "version": 5,
+  "timestamp": "2026-12-24T00:00:00Z",
+  "version": 6,
   "statements": [
     {
       "vulnerability": {
@@ -40,6 +40,42 @@
       "status": "not_affected",
       "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
       "impact_statement": "CVE-2026-146837 lets whoever sets LANG make glibc's catopen load a message catalog from an arbitrary path, per glibc's advisory GLIBC-SA-2026-0035; glibc ignores such entries for setuid and setgid programs (AT_SECURE). In this image the environment of every process is set by Ploeg, and the only other party that can set LANG is the agent, which already runs arbitrary code as the same unprivileged user inside the Run's sandbox. Loading a crafted catalog therefore gives it nothing it does not have, and crosses no privilege boundary. This is the reasoning that held for CVE-2026-84243, which the advisory calls similar in impact. The advisory names no fix commit and Wolfi publishes no fixed glibc build yet (read 2026-12-19); the subcomponent carries no version because Wolfi rebuilds glibc-2.44 every few days and the reasoning does not depend on the build. Drop this statement once a fixed build exists."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-154740"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/ploeg-worker?repository_url=ghcr.io%2Fploeg-hq%2Fploeg-worker",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/wolfi/sqlite-libs"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "CVE-2026-154740 is a heap buffer overflow in SQLite's FTS5 full-text index when it merges prefix lists. It needs a crafted FTS5 index and a prefix MATCH query on it, per VulnCheck (CVSS 4.0 8.5). SQLite 3.55.0 is the newest release and both fixes are only in its source tree (read 2026-12-24), so no rebuild removes the finding. This image installs sqlite-libs only as a dependency of the Kerberos library that git's HTTP stack pulls in, which keeps credentials in SQLite and has no full-text index. Ploeg's own binaries are static Go and do not load it. The image installs no sqlite3 shell and no language runtime, so nothing in it runs an FTS5 query through this library. Drop this statement when Wolfi publishes a sqlite build with the fix."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-154739"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/ploeg-worker?repository_url=ghcr.io%2Fploeg-hq%2Fploeg-worker",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/wolfi/sqlite-libs"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "CVE-2026-154739 is a heap buffer overflow in SQLite's FTS5 full-text index when it evaluates a NEAR query. It needs SQL run against an FTS5 table with pgsz=65536, per VulnCheck (CVSS 4.0 8.5). SQLite 3.55.0 is the newest release and both fixes are only in its source tree (read 2026-12-24), so no rebuild removes the finding. This image installs sqlite-libs only as a dependency of the Kerberos library that git's HTTP stack pulls in, which keeps credentials in SQLite and has no full-text index. Ploeg's own binaries are static Go and do not load it. The image installs no sqlite3 shell and no language runtime, so nothing in it runs an FTS5 query through this library. Drop this statement when Wolfi publishes a sqlite build with the fix."
     }
   ]
 }

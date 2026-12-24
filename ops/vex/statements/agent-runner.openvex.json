@@ -2,8 +2,8 @@
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "https://github.com/ploeg-hq/ploeg/blob/development/ops/vex/statements/agent-runner.openvex.json",
   "author": "Ploeg maintainers",
-  "timestamp": "2026-12-19T00:00:00Z",
-  "version": 3,
+  "timestamp": "2026-12-24T00:00:00Z",
+  "version": 5,
   "statements": [
     {
       "vulnerability": {
@@ -43,7 +43,10 @@
     },
     {
       "vulnerability": {
-        "name": "CVE-2026-120506"
+        "name": "CVE-2026-120506",
+        "aliases": [
+          "GHSA-x24x-6cph-g679"
+        ]
       },
       "products": [
         {
@@ -61,7 +64,10 @@
     },
     {
       "vulnerability": {
-        "name": "CVE-2026-111186"
+        "name": "CVE-2026-111186",
+        "aliases": [
+          "GHSA-gxwc-9pfr-x84p"
+        ]
       },
       "products": [
         {
@@ -79,7 +85,10 @@
     },
     {
       "vulnerability": {
-        "name": "CVE-2026-111182"
+        "name": "CVE-2026-111182",
+        "aliases": [
+          "GHSA-8w9h-qcf8-jg86"
+        ]
       },
       "products": [
         {
@@ -94,6 +103,42 @@
       "status": "not_affected",
       "justification": "inline_mitigations_already_exist",
       "impact_statement": "CVE-2026-111182 lets a crafted JSON document poison the key cache of orjson.loads(), so that a later value in the same process lands under the wrong key, per NVD. orjson 3.13.0 is the newest release and no release fixes it (read 2026-12-19), so no rebuild or override removes the finding. In this image orjson is installed only in the OpenHands tool environment, where the tracing library lmnr requires it; it handles data from the model and from the repository a Run works on, so a hostile repository or model response could reach it. This statement bounds the impact rather than removing it: the process that would be corrupted is the harness of one Run, running as uid 1000 inside that Run's own sandboxed container, and the model and the repository already direct arbitrary commands as that user in that container. The worst case is therefore a crashed Run or code execution the agent already has: no path out of the container, to another Run, or to a credential the harness does not already hold, and the harness makes no authorization decision from JSON it parses. Drop this statement when orjson publishes a fixed release and raise the override (ADR-0200)."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-154740"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/agent-runner?repository_url=ghcr.io%2Fploeg-hq%2Fagent-runner",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/wolfi/sqlite-libs"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "inline_mitigations_already_exist",
+      "impact_statement": "CVE-2026-154740 is a heap buffer overflow in SQLite's FTS5 full-text index when it merges prefix lists. It needs a crafted FTS5 index and a prefix MATCH query on it, per VulnCheck (CVSS 4.0 8.5). SQLite 3.55.0 is the newest release and both fixes are only in its source tree (read 2026-12-24), so no rebuild removes the finding. This image also has Python, whose sqlite3 module loads the library, so code or a database file from the repository a Run works on could reach the flaw. This statement bounds the impact rather than removing it: the process that would be corrupted runs as uid 1000 inside that Run's own sandboxed container, where the model and the repository already direct arbitrary commands as that user. The worst case is a crashed Run or code execution the agent already has: no path out of the container, to another Run, or to a credential the harness does not already hold. Drop this statement when Wolfi publishes a sqlite build with the fix."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-154739"
+      },
+      "products": [
+        {
+          "@id": "pkg:oci/agent-runner?repository_url=ghcr.io%2Fploeg-hq%2Fagent-runner",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/wolfi/sqlite-libs"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "inline_mitigations_already_exist",
+      "impact_statement": "CVE-2026-154739 is a heap buffer overflow in SQLite's FTS5 full-text index when it evaluates a NEAR query. It needs SQL run against an FTS5 table with pgsz=65536, per VulnCheck (CVSS 4.0 8.5). SQLite 3.55.0 is the newest release and both fixes are only in its source tree (read 2026-12-24), so no rebuild removes the finding. This image also has Python, whose sqlite3 module loads the library, so code or a database file from the repository a Run works on could reach the flaw. This statement bounds the impact rather than removing it: the process that would be corrupted runs as uid 1000 inside that Run's own sandboxed container, where the model and the repository already direct arbitrary commands as that user. The worst case is a crashed Run or code execution the agent already has: no path out of the container, to another Run, or to a credential the harness does not already hold. Drop this statement when Wolfi publishes a sqlite build with the fix."
     }
   ]
 }

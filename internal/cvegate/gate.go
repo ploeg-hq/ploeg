@@ -51,6 +51,23 @@ type Verdict struct {
 	Critical   int
 	High       int
 	Suppressed int
+	Findings   []Finding
+}
+
+type Finding struct {
+	ID       string
+	Severity string
+	Package  string
+	Version  string
+	FixedIn  []string
+}
+
+func (f Finding) String() string {
+	fix := "no fix"
+	if len(f.FixedIn) > 0 {
+		fix = "fixed in " + strings.Join(f.FixedIn, ", ")
+	}
+	return fmt.Sprintf("%s %s in %s %s (%s)", f.Severity, f.ID, f.Package, f.Version, fix)
 }
 
 func (v Verdict) Over() bool {
@@ -69,7 +86,14 @@ type grypeReport struct {
 		Vulnerability struct {
 			ID       string `json:"id"`
 			Severity string `json:"severity"`
+			Fix      struct {
+				Versions []string `json:"versions"`
+			} `json:"fix"`
 		} `json:"vulnerability"`
+		Artifact struct {
+			Name    string `json:"name"`
+			Version string `json:"version"`
+		} `json:"artifact"`
 	} `json:"matches"`
 	IgnoredMatches []struct {
 		AppliedIgnoreRules []struct {
@@ -139,7 +163,13 @@ func Run(ctx context.Context, r Request) (Verdict, error) {
 			verdict.Critical++
 		case "High":
 			verdict.High++
+		default:
+			continue
 		}
+		verdict.Findings = append(verdict.Findings, Finding{
+			ID: m.Vulnerability.ID, Severity: m.Vulnerability.Severity,
+			Package: m.Artifact.Name, Version: m.Artifact.Version, FixedIn: m.Vulnerability.Fix.Versions,
+		})
 	}
 	for _, m := range report.IgnoredMatches {
 		for _, rule := range m.AppliedIgnoreRules {

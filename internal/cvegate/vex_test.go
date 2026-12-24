@@ -69,7 +69,9 @@ func TestStatementsThatWouldSuppressBlindlyAreRefused(t *testing.T) {
 
 func TestTheReleaseDocumentNamesThePublishedDigest(t *testing.T) {
 	digest := "sha256:" + strings.Repeat("b", 64)
-	release := document(notAffected()).ForRelease(testImage, digest, "https://example.invalid/release.openvex.json", "2026-10-25T00:00:00Z")
+	statement := notAffected()
+	statement.Vulnerability.Aliases = []string{"GHSA-fixture"}
+	release := document(statement).ForRelease(testImage, digest, "https://example.invalid/release.openvex.json", "2026-10-25T00:00:00Z")
 	if release.ID != "https://example.invalid/release.openvex.json" || release.Timestamp != "2026-10-25T00:00:00Z" {
 		t.Fatalf("release document %s at %s", release.ID, release.Timestamp)
 	}
@@ -80,6 +82,9 @@ func TestTheReleaseDocumentNamesThePublishedDigest(t *testing.T) {
 	}
 	if product.Subcomponents[0].ID != "pkg:deb/debian/libexpat1@2.5.0-1" {
 		t.Fatalf("subcomponents changed: %+v", product.Subcomponents)
+	}
+	if aliases := release.Statements[0].Vulnerability.Aliases; len(aliases) != 1 || aliases[0] != "GHSA-fixture" {
+		t.Fatalf("the release document dropped the aliases: %v", aliases)
 	}
 	if document(notAffected()).Statements[0].Products[0].ID != ProductID(testImage) {
 		t.Fatal("rendering the release changed the source document")
