@@ -58,6 +58,9 @@ func TestAPullRequestAPersonSettledDuringTheReviewIsNotOfferedAgain(t *testing.T
 			if got := lastTrackerComment(t, tracker); !strings.Contains(got, tc.wantComment) {
 				t.Errorf("the tracker reads %q, want %q", got, tc.wantComment)
 			}
+			if got := lastTrackerComment(t, tracker); strings.Contains(got, "needs_human") {
+				t.Errorf("the tracker names one of Ploeg's own states to a person: %q", got)
+			}
 			if !slices.Equal(tracker.statuses, tc.wantStatus) {
 				t.Errorf("the task was moved to %v, want %v", tracker.statuses, tc.wantStatus)
 			}
