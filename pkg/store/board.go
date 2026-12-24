@@ -317,7 +317,7 @@ func (s *Store) boardOperatorNotes(ctx context.Context, run boardRun) ([]work.Bo
 		}
 		out = append(out, work.BoardChange{Source: work.SourcePloeg, Kind: "operator_note", At: at.UTC(),
 			Cite:      "operator note " + strconv.FormatInt(id, 10),
-			Summary:   "A person (" + actor + ") left an instruction for this Work Item after your briefing. The next Run is given it too.",
+			Summary:   "A person (" + actor + ") left an instruction for this Work Item after your briefing. Every later Run is given it too.",
 			Untrusted: clipRunes(text, boardTextLimit)})
 	}
 	return out, rows.Err()

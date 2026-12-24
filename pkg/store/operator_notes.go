@@ -1,10 +1,8 @@
 package store
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -24,8 +22,8 @@ var (
 	ErrNoteConflict     = errors.New("command id was used for a different note")
 )
 
-// OperatorNoteCommand is one operator instruction for the next Run of a
-// running Work Item. ExpectedShiftID zero accepts whichever Shift is open.
+// OperatorNoteCommand is one operator instruction for the Runs that follow of
+// a running Work Item. ExpectedShiftID zero accepts whichever Shift is open.
 type OperatorNoteCommand struct {
 	Consumer        string
 	CommandID       string
@@ -35,7 +33,7 @@ type OperatorNoteCommand struct {
 }
 
 // OperatorNote is a stored instruction. ShiftID is the Shift open when it was
-// added, zero for none; ConsumedByRun is the Run whose briefing carried it.
+// added, zero for none; ConsumedByRun is the first Run whose briefing carried it.
 type OperatorNote struct {
 	ID            int64
 	WorkItemID    int64
@@ -57,8 +55,8 @@ func scanOperatorNote(row pgx.Row) (OperatorNote, error) {
 	return n, err
 }
 
-// AddOperatorNote stores cmd for the next claimed Run of a live Work Item in
-// teams. A repeated (consumer, command id) returns the first note with
+// AddOperatorNote stores cmd for the Runs claimed from now on of a live Work
+// Item in teams. A repeated (consumer, command id) returns the first note with
 // Replayed set; the same id with another body is ErrNoteConflict.
 func (s *Store) AddOperatorNote(ctx context.Context, workItemID int64, teams []string, cmd OperatorNoteCommand) (OperatorNote, error) {
 	tx, err := s.pool.Begin(ctx)
@@ -125,10 +123,11 @@ func (s *Store) AddOperatorNote(ctx context.Context, workItemID int64, teams []s
 	return note, tx.Commit(ctx)
 }
 
-// ConsumeOperatorNotes hands every unconsumed note of workItemID to the Run
-// holding runToken, oldest first, and marks them consumed in the same
-// transaction, so a note reaches exactly one Run.
-func (s *Store) ConsumeOperatorNotes(ctx context.Context, workItemID int64, runToken string) ([]OperatorNote, error) {
+// OperatorNotesForRun returns every note people left on workItemID, oldest
+// first, for the briefing of the Run holding runToken. A note counts for all
+// the work that follows it: a reviewer that does not know it would ask for the
+// opposite. The first Run a note reaches marks it consumed.
+func (s *Store) OperatorNotesForRun(ctx context.Context, workItemID int64, runToken string) ([]OperatorNote, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -139,8 +138,12 @@ func (s *Store) ConsumeOperatorNotes(ctx context.Context, workItemID int64, runT
 	if err := tx.QueryRow(ctx, `SELECT id FROM agent_runs WHERE run_token = $1 AND work_item_id = $2`, runToken, workItemID).Scan(&runID); err != nil {
 		return nil, err
 	}
-	rows, err := tx.Query(ctx, `UPDATE operator_notes SET consumed_at = now(), consumed_by_run = $2
-		WHERE work_item_id = $1 AND consumed_at IS NULL RETURNING `+operatorNoteColumns, workItemID, runID)
+	if _, err := tx.Exec(ctx, `UPDATE operator_notes SET consumed_at = now(), consumed_by_run = $2
+		WHERE work_item_id = $1 AND consumed_at IS NULL`, workItemID, runID); err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `SELECT `+operatorNoteColumns+` FROM operator_notes
+		WHERE work_item_id = $1 ORDER BY id`, workItemID)
 	if err != nil {
 		return nil, err
 	}
@@ -148,8 +151,10 @@ func (s *Store) ConsumeOperatorNotes(ctx context.Context, workItemID int64, runT
 	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(notes, func(a, b OperatorNote) int { return cmp.Compare(a.ID, b.ID) })
 	for _, n := range notes {
+		if n.ConsumedByRun != runID {
+			continue
+		}
 		if err := audit(ctx, tx, "ploegd", AuditOperatorNoteConsumed, &workItemID, map[string]any{"note": n.ID, "command_id": n.CommandID, "run": runID}); err != nil {
 			return nil, err
 		}

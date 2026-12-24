@@ -108,3 +108,22 @@ func TestMergeDropBox_ProblemAndSolutionSurviveTheAdapter(t *testing.T) {
 		t.Errorf("the writer's account was dropped: %+v", got)
 	}
 }
+
+func TestMergeDropBox_TheAgentsSummaryStandsWhereBothSayNothingHadToChange(t *testing.T) {
+	const lastWords = "The review is written."
+	for name, tc := range map[string]struct {
+		base, box OutcomeReport
+		want      string
+	}{
+		"both say so":              {OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: lastWords}, OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: "The price matches the task."}, "The price matches the task."},
+		"the agent gave no line":   {OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: lastWords}, OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: " "}, lastWords},
+		"the agent says otherwise": {OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: lastWords}, OutcomeReport{Outcome: work.OutcomePROpened, Summary: "Opened it."}, lastWords},
+		"the adapter saw it fail":  {OutcomeReport{Outcome: work.OutcomeFailed, Summary: "acp run cancelled"}, OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: "All good."}, "acp run cancelled"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := MergeDropBox(tc.base, tc.box); got.Summary != tc.want || got.Outcome != tc.base.Outcome {
+				t.Fatalf("MergeDropBox = %q (%s), want %q (%s)", got.Summary, got.Outcome, tc.want, tc.base.Outcome)
+			}
+		})
+	}
+}

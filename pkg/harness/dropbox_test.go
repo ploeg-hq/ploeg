@@ -170,14 +170,49 @@ func TestReadDropBox_ACodeFenceAroundTheReportIsIgnored(t *testing.T) {
 	}
 }
 
+// ploegd refuses a verdict outside the contract, and the whole review with it:
+// the reviewer then starts again and is paid twice.
+func TestReadDropBox_AVerdictInOtherWordsCountsAsTheOneItMeans(t *testing.T) {
+	for written, want := range map[string]string{
+		"approve":           VerdictApprove,
+		"Approved":          VerdictApprove,
+		"request_changes":   VerdictRequestChanges,
+		"REQUEST CHANGES":   VerdictRequestChanges,
+		"changes_requested": VerdictRequestChanges,
+		"changes-requested": VerdictRequestChanges,
+		"requested_changes": VerdictRequestChanges,
+		"rejected":          VerdictRequestChanges,
+	} {
+		got := readWritten(t, `{"verdict":"`+written+`","findings":"The total is wrong."}`)
+		if got.Verdict != want || got.Findings != "The total is wrong." {
+			t.Errorf("verdict %q was read as %q with findings %q", written, got.Verdict, got.Findings)
+		}
+	}
+}
+
+func TestReadDropBox_AnUnknownVerdictGoesToAPersonWithTheReview(t *testing.T) {
+	got := readWritten(t, `{"verdict":"needs work","findings":"The total is wrong."}`)
+	if got.Verdict != "" || got.Findings != "The agent gave the verdict \"needs work\", which Ploeg does not know, so a person decides.\n\nThe total is wrong." {
+		t.Fatalf("report = %+v", got)
+	}
+	long := readWritten(t, `{"verdict":"`+strings.Repeat("é", 5_000)+`"}`)
+	if n := len([]rune(long.Findings)); long.Verdict != "" || n > 300 {
+		t.Fatalf("an unknown verdict of 5,000 characters gives verdict %q and %d characters of findings", long.Verdict, n)
+	}
+	if none := readWritten(t, `{"verdict":" ","findings":"Good."}`); none.Verdict != "" || none.Findings != "Good." {
+		t.Fatalf("an empty verdict is no verdict: %+v", none)
+	}
+}
+
 // A review that vanishes reads as a review with no remarks, so a report whose
 // JSON is broken keeps its words. A rejection in it counts, an approval does
 // not.
 func TestReadDropBox_ABrokenReportKeepsItsWords(t *testing.T) {
 	for name, tc := range map[string]struct{ written, verdict string }{
-		"rejection": {`{"verdict": "request_changes", "findings": "The text says "open" too early"}`, VerdictRequestChanges},
-		"approval":  {`{"verdict": "approve", "findings": "The text says "open" on time"}`, ""},
-		"cut off":   {`{"findings": "The text says`, ""},
+		"rejection":  {`{"verdict": "request_changes", "findings": "The text says "open" too early"}`, VerdictRequestChanges},
+		"other word": {`{"verdict": "changes_requested", "findings": "The text says "open" too early"}`, VerdictRequestChanges},
+		"approval":   {`{"verdict": "approve", "findings": "The text says "open" on time"}`, ""},
+		"cut off":    {`{"findings": "The text says`, ""},
 	} {
 		got := readWritten(t, tc.written)
 		if got.Verdict != tc.verdict || !strings.HasSuffix(got.Findings, tc.written) || got.Outcome != "" {

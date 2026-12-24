@@ -266,8 +266,8 @@ func FinalMessageReport(message string) (harness.OutcomeReport, error) {
 	if obj == "" {
 		return harness.OutcomeReport{}, errors.New("no JSON object in the final message")
 	}
-	var box harness.OutcomeReport
-	if err := json.Unmarshal([]byte(obj), &box); err != nil {
+	box, err := harness.DecodeReport([]byte(obj))
+	if err != nil {
 		return harness.OutcomeReport{}, err
 	}
 	return harness.MergeDropBox(harness.OutcomeReport{}, box), nil

@@ -160,7 +160,7 @@ func TestOperatorNoteRefusesAStaleShiftSettledWorkAndBadInput(t *testing.T) {
 	}
 }
 
-func TestOperatorNoteIsInjectedIntoTheNextClaimedRunExactlyOnce(t *testing.T) {
+func TestAnOperatorNoteReachesEveryRunClaimedAfterIt(t *testing.T) {
 	s, token := notesServer(t)
 	id, _ := shiftFixtureItem(t, "5301", []store.Role{{Name: "reviewer", Cap: 1}, {Name: "security", Cap: 1}, {Name: "docs", Cap: 1}})
 	for i, text := range []string{"First instruction.", "Second instruction."} {
@@ -187,8 +187,11 @@ func TestOperatorNoteIsInjectedIntoTheNextClaimedRunExactlyOnce(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("second claim: %d", status)
 	}
-	if notes := operatorNotes(second.Briefing); len(notes) != 0 {
-		t.Fatalf("a consumed note reached a second Run: %+v", notes)
+	if notes := operatorNotes(second.Briefing); len(notes) != 2 || !strings.Contains(notes[0].Findings, "First instruction.") || !strings.Contains(notes[1].Findings, "Second instruction.") {
+		t.Fatalf("second claim briefing: %+v; want both notes, or this Run argues against them", second.Briefing)
+	}
+	if n := countRows(t, `SELECT count(*) FROM audit_log WHERE work_item_id=$1 AND action='operator.note.consumed'`, id); n != 2 {
+		t.Fatalf("operator.note.consumed events after a second Run = %d; want one for each note", n)
 	}
 	if w := operatorExecutionRequest(s, "POST", notesPath(id), token, "alice", map[string]any{"commandId": "n2", "text": "Third instruction."}); w.Code != 201 {
 		t.Fatalf("third note: %d %s", w.Code, w.Body)
@@ -197,7 +200,7 @@ func TestOperatorNoteIsInjectedIntoTheNextClaimedRunExactlyOnce(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("third claim: %d", status)
 	}
-	if notes := operatorNotes(third.Briefing); len(notes) != 1 || !strings.Contains(notes[0].Findings, "Third instruction.") {
+	if notes := operatorNotes(third.Briefing); len(notes) != 3 || !strings.Contains(notes[2].Findings, "Third instruction.") {
 		t.Fatalf("third claim briefing: %+v", third.Briefing)
 	}
 	w := operatorExecutionRequest(s, "POST", notesPath(id), token, "alice", map[string]any{"commandId": "n0", "text": "First instruction."})

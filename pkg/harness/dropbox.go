@@ -96,14 +96,14 @@ func ReadDropBox(path string) (OutcomeReport, error) {
 		return refusedDropBox(fmt.Sprintf("it is larger than %d bytes", MaxDropBoxBytes)), nil
 	}
 	b = withoutCodeFence(b)
-	report, err := decodeReport(b)
+	report, err := DecodeReport(b)
 	if err == nil {
 		return report, nil
 	}
 	if !bytes.HasPrefix(b, []byte("{")) {
 		return OutcomeReport{}, fmt.Errorf("decode %s: %w", path, err)
 	}
-	if repaired, err := decodeReport(escapeLineBreaksInStrings(b)); err == nil {
+	if repaired, err := DecodeReport(escapeLineBreaksInStrings(b)); err == nil {
 		return repaired, nil
 	}
 	return brokenReport(b), nil
@@ -119,8 +119,8 @@ func withoutCodeFence(b []byte) []byte {
 	return bytes.TrimSpace(bytes.TrimSuffix(body, []byte("```")))
 }
 
-// asksForChanges finds a rejection in a report that is not valid JSON.
-var asksForChanges = regexp.MustCompile(`"verdict"\s*:\s*"` + VerdictRequestChanges + `"`)
+// verdictInText finds the verdict in a report that is not valid JSON.
+var verdictInText = regexp.MustCompile(`"verdict"\s*:\s*"([^"]*)"`)
 
 // maxBrokenReport bounds what a person and the next Run are shown of a report
 // Ploeg could not read.
@@ -136,7 +136,7 @@ func brokenReport(b []byte) OutcomeReport {
 		text = append(text[:maxBrokenReport-1], '…')
 	}
 	report := OutcomeReport{Findings: "The agent's report is not valid JSON, so Ploeg shows it as the agent wrote it:\n\n" + string(text)}
-	if asksForChanges.Match(b) {
+	if m := verdictInText.FindSubmatch(b); m != nil && writtenVerdict(string(m[1])) == VerdictRequestChanges {
 		report.Verdict = VerdictRequestChanges
 	}
 	return report
@@ -173,17 +173,50 @@ func escapeLineBreaksInStrings(b []byte) []byte {
 	return out
 }
 
-// decodeReport reads what an agent wrote. A value of the wrong type, such as
+// writtenVerdict reads the verdict an agent wrote. The forges call the same
+// two decisions "approved" and "changes requested", so an agent writes those
+// words too. It returns "" for a word that is neither.
+func writtenVerdict(word string) string {
+	switch strings.NewReplacer("-", "_", " ", "_").Replace(strings.ToLower(strings.TrimSpace(word))) {
+	case VerdictApprove, "approved":
+		return VerdictApprove
+	case VerdictRequestChanges, "requested_changes", "changes_requested", "reject", "rejected":
+		return VerdictRequestChanges
+	}
+	return ""
+}
+
+// maxQuotedVerdict bounds how much of an unknown verdict a person is shown.
+const maxQuotedVerdict = 100
+
+// withKnownVerdict keeps a review whose verdict is a word Ploeg does not
+// know. The findings then say so and a person decides, because ploegd refuses
+// a report with such a verdict and the whole review would be lost with it.
+func withKnownVerdict(report OutcomeReport) OutcomeReport {
+	written := []rune(strings.TrimSpace(report.Verdict))
+	report.Verdict = writtenVerdict(report.Verdict)
+	if report.Verdict != "" || len(written) == 0 {
+		return report
+	}
+	if len(written) > maxQuotedVerdict {
+		written = append(written[:maxQuotedVerdict-1], '…')
+	}
+	report.Findings = strings.TrimSpace(fmt.Sprintf("The agent gave the verdict %q, which Ploeg does not know, so a person decides.\n\n%s", string(written), report.Findings))
+	return report
+}
+
+// DecodeReport reads what an agent wrote. A value of the wrong type, such as
 // a line written as "14-20", costs that value and nothing else: a reviewer's
-// verdict beside it must not be lost with it (ADR-0121).
-func decodeReport(b []byte) (OutcomeReport, error) {
+// verdict beside it must not be lost with it (ADR-0121). A verdict in other
+// words counts as the one it means.
+func DecodeReport(b []byte) (OutcomeReport, error) {
 	var report OutcomeReport
 	var mistyped *json.UnmarshalTypeError
 	if err := json.Unmarshal(b, &report); err != nil && (!errors.As(err, &mistyped) || mistyped.Field == "") {
 		return OutcomeReport{}, err
 	}
 	report.Questions = writtenQuestions(b)
-	return report, nil
+	return withKnownVerdict(report), nil
 }
 
 // writtenQuestions reads the questions of a report whose JSON is sound. An
@@ -248,7 +281,9 @@ func refusedDropBox(reason string) OutcomeReport {
 //     then failed its shutdown handshake still did the review, and dropping
 //     it loses work that was actually done.
 //   - Outcome and Summary fill in only where the adapter concluded nothing,
-//     and never with pr_opened or pr_updated.
+//     and never with pr_opened or pr_updated. Where both conclude that nothing
+//     had to change, the agent's summary says why, and the adapter knows only
+//     the agent's last words.
 //     An adapter that classified a launch failure, a lost lease or a watchdog
 //     timeout has structured evidence the agent does not, and an agent must
 //     never be able to overwrite that by writing a cheerful file.
@@ -298,6 +333,9 @@ func MergeDropBox(base, box OutcomeReport) OutcomeReport {
 		if base.StuckReason == "" {
 			base.StuckReason = box.StuckReason
 		}
+	}
+	if agreed := base.Outcome == work.OutcomeNoChangeNeeded && box.Outcome == base.Outcome; agreed && strings.TrimSpace(box.Summary) != "" {
+		base.Summary = box.Summary
 	}
 	if base.Usage == nil && box.Usage != nil {
 		base.Usage = box.Usage
