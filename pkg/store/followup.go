@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -467,26 +468,45 @@ type ReviewNote struct {
 	Body     string
 }
 
-// ShiftReviews returns the requests for changes that a Shift's writing
-// Rounds up to and including round received, oldest first.
+// reviewsBriefedToRun selects the requests for changes a Run of Shift $1 at
+// round $2 is briefed with, oldest first: those received by $3, or by now
+// without it. A request an earlier Shift received stays open until a writing
+// Run finished on it: one that ended stuck, failed or yielded left it for the
+// next Shift. The round it reports does not depend on a request being bound
+// after the claim, so the claim and its replay read the same.
+const reviewsBriefedToRun = `
+	SELECT rv.reviewer, rv.pr,
+	       CASE WHEN rv.shift_id < sh.id THEN 1
+	            WHEN rv.shift_id = sh.id THEN LEAST(rv.round, $2::int)
+	            ELSE $2::int END,
+	       rv.body
+	FROM shifts sh
+	JOIN work_item_reviews rv ON rv.work_item_id = sh.work_item_id
+	WHERE sh.id = $1 AND rv.received_at <= COALESCE($3, now())
+	  AND NOT EXISTS (
+	      SELECT 1 FROM agent_runs r
+	      WHERE r.work_item_id = sh.work_item_id AND r.writes AND r.state = 'finished'
+	        AND r.outcome NOT IN ('stuck', 'failed', 'yielded')
+	        AND r.shift_id < sh.id
+	        AND (r.shift_id > rv.shift_id OR (r.shift_id = rv.shift_id AND r.round >= rv.round)))
+	ORDER BY rv.id`
+
+// ShiftReviews returns the requests for changes people made that a Run of
+// the Shift at round is briefed with now, oldest first.
 func (s *Store) ShiftReviews(ctx context.Context, shiftID int64, round int) ([]ReviewNote, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT reviewer, pr, round, body FROM work_item_reviews
-		WHERE shift_id = $1 AND round <= $2
-		ORDER BY id`, shiftID, round)
+	return s.reviewsBriefedToRun(ctx, shiftID, round, nil)
+}
+
+func (s *Store) reviewsBriefedToRun(ctx context.Context, shiftID int64, round int, receivedBy *time.Time) ([]ReviewNote, error) {
+	rows, err := s.pool.Query(ctx, reviewsBriefedToRun, shiftID, round, receivedBy)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []ReviewNote
-	for rows.Next() {
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ReviewNote, error) {
 		var n ReviewNote
-		if err := rows.Scan(&n.Reviewer, &n.PR, &n.Round, &n.Body); err != nil {
-			return nil, err
-		}
-		out = append(out, n)
-	}
-	return out, rows.Err()
+		err := row.Scan(&n.Reviewer, &n.PR, &n.Round, &n.Body)
+		return n, err
+	})
 }
 
 func bindPendingReviews(ctx context.Context, tx pgx.Tx, workItemID, shiftID int64, round int) error {

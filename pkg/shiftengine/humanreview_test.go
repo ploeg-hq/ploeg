@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -131,5 +132,116 @@ func TestHumanReview_AShiftClosingAtTheReworkCapQueuesNothing(t *testing.T) {
 	}
 	if got := itemState(t, id); got != string(work.StateAwaitingReview) {
 		t.Errorf("item state = %q, want it left awaiting review", got)
+	}
+}
+
+func reworkEngine(t *testing.T) *Engine {
+	t.Helper()
+	plans, err := plan.Parse(`{"bronze": {"pool": 10, "rounds": [
+		{"roles": [{"name": "tests", "writes": false, "cap": 1}]},
+		{"roles": [{"name": "builder", "writes": true, "cap": 1}]}
+	]}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return newEngine(plans)
+}
+
+func briefedReviews(t *testing.T, id int64) []string {
+	t.Helper()
+	ctx := context.Background()
+	si, err := testStore.LiveShiftForItem(ctx, id)
+	if err != nil || si == nil {
+		t.Fatalf("no live shift: %v", err)
+	}
+	notes, err := testStore.ShiftReviews(ctx, si.ID, si.Round)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bodies := make([]string, 0, len(notes))
+	for _, n := range notes {
+		bodies = append(bodies, n.Body)
+	}
+	return bodies
+}
+
+func finishBuilder(t *testing.T, e *Engine, id int64, outcome work.Outcome) {
+	t.Helper()
+	ctx := context.Background()
+	run, err := testStore.ClaimRole(ctx, "bronze", "builder", time.Minute, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stuckReason string
+	if outcome == work.OutcomeStuck {
+		stuckReason = "the rebase conflicts"
+	}
+	if _, err := testStore.ReportOutcome(ctx, run.RunToken,
+		store.Report(outcome, "builder done", stuckReason, []string{"https://forgejo/o/r/pulls/1"}, nil, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.EvaluateItem(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assignAgain(t *testing.T, e *Engine, id int64) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := testPool.Exec(ctx, `UPDATE work_items SET state = 'queued', attempts = 0 WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	item, err := testStore.WorkItem(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.EnsureShift(ctx, id, item); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHumanReview_EveryRunOfTheReworkShiftIsBriefedOnIt(t *testing.T) {
+	e := reworkEngine(t)
+	id := startLoopShift(t, e, "983")
+	runRound(t, e, id, "tests", work.OutcomeNoChangeNeeded, "")
+	runRound(t, e, id, "builder", work.OutcomePROpened, "")
+	if got := requestChanges(t, id, "rename the flag"); got != store.ReviewRequeued {
+		t.Fatalf("setup: action = %q, want %q", got, store.ReviewRequeued)
+	}
+	assignAgain(t, e, id)
+
+	for _, role := range []string{"tests", "builder"} {
+		if got := briefedReviews(t, id); !slices.Equal(got, []string{"rename the flag"}) {
+			t.Errorf("%s is briefed with reviews %q, want the request for changes", role, got)
+		}
+		runRound(t, e, id, role, work.OutcomeNoChangeNeeded, "")
+	}
+}
+
+func TestHumanReview_StaysOpenUntilAWriterFinishedOnIt(t *testing.T) {
+	for _, tt := range []struct {
+		outcome work.Outcome
+		want    []string
+	}{
+		{work.OutcomeStuck, []string{"rename the flag"}},
+		{work.OutcomePRUpdated, []string{}},
+		{work.OutcomeNoChangeNeeded, []string{}},
+	} {
+		t.Run(string(tt.outcome), func(t *testing.T) {
+			e := reworkEngine(t)
+			id := startLoopShift(t, e, "984")
+			runRound(t, e, id, "tests", work.OutcomeNoChangeNeeded, "")
+			runRound(t, e, id, "builder", work.OutcomePROpened, "")
+			requestChanges(t, id, "rename the flag")
+			assignAgain(t, e, id)
+			runRound(t, e, id, "tests", work.OutcomeNoChangeNeeded, "")
+			finishBuilder(t, e, id, tt.outcome)
+
+			assignAgain(t, e, id)
+
+			if got := briefedReviews(t, id); !slices.Equal(got, tt.want) {
+				t.Errorf("after a writer ended %s the next Shift is briefed with reviews %q, want %q", tt.outcome, got, tt.want)
+			}
+		})
 	}
 }
