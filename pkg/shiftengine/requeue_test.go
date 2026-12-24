@@ -217,3 +217,19 @@ func builderStuck(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestThePullRequestNeverShowsAnInternalID(t *testing.T) {
+	const internalID = "26f4b63fffd2ff0755e36948"
+	for name, text := range map[string]string{
+		"a restart":          restartComment(2, internalID),
+		"a take-over":        takeOverMessage(store.TakeOver{Actor: internalID, Round: 2}),
+		"a cancelled change": preparedCancelledComment(internalID),
+	} {
+		if strings.Contains(text, internalID) || !strings.Contains(text, "a person") {
+			t.Errorf("%s says %q, want \"a person\" and no internal id", name, text)
+		}
+	}
+	if got := takeOverMessage(store.TakeOver{Actor: "alice", Round: 2}); !strings.HasPrefix(got, "a person (alice) took over") {
+		t.Errorf("take-over message = %q, want the name kept", got)
+	}
+}

@@ -204,7 +204,7 @@ const bindingsPath = "/api/v1/operator/teams/silver/tracker-bindings"
 
 func TestTrackerBindingCreateRepeatConflictReplaceAndRemove(t *testing.T) {
 	f := newBindingFixture(t, nil, true, false)
-	body := `{"connection":"clickup","scope":{"id":"901"},"default":"app","statuses":{"awaiting_review":"in review"},"label":"Sprint board"}`
+	body := `{"connection":"clickup","scope":{"id":"901"},"default":"app","statuses":{"active":"open","awaiting_review":"in review"},"label":"Sprint board"}`
 
 	w := f.do(t, "POST", bindingsPath, body)
 	if w.Code != 201 {
@@ -239,6 +239,9 @@ func TestTrackerBindingCreateRepeatConflictReplaceAndRemove(t *testing.T) {
 	route, ok, err := f.registry.Live.Route(target.Request{Scope: "901", Team: "silver", LabelsRead: true})
 	if err != nil || !ok || route.Key != "app" {
 		t.Fatalf("bound Scope routes %+v ok %v err %v, want target app", route, ok, err)
+	}
+	if names := f.registry.ScopeStatuses("clickup")("901"); names[work.StateActive] != "open" || names[work.StateAwaitingReview] != "in review" {
+		t.Errorf("status names of the bound Scope = %v, want one for work in progress and one for review", names)
 	}
 	if team, pinned := f.registry.ScopeTeam("901"); !pinned || team != "silver" {
 		t.Errorf("Scope pin = %q %v, want silver", team, pinned)
@@ -321,6 +324,26 @@ func TestTrackerBindingDryRunWritesNothing(t *testing.T) {
 		t.Fatalf("dry run of a Scope the agent cannot see: %d %s", w.Code, w.Body)
 	}
 	validateOperatorSchema(t, w.Body.Bytes())
+}
+
+func TestTrackerBindingDryRunQuotesTheStatusesTheScopeLacks(t *testing.T) {
+	f := newBindingFixture(t, nil, true, true)
+	w := f.do(t, "POST", bindingsPath+"?dryRun=true", `{"connection":"clickup","scope":{"id":"901"},"default":"app",
+		"statuses":{"active":"in progress","awaiting_review":"In Review","needs_human":"blocked","done":"complete"}}`)
+	if w.Code != 200 {
+		t.Fatalf("dry run: %d %s", w.Code, w.Body)
+	}
+	validateOperatorSchema(t, w.Body.Bytes())
+	for _, entry := range bindingBody(t, w)["checks"].([]any) {
+		check := entry.(map[string]any)
+		if check["check"] == "statuses_exist" {
+			if check["ok"] != false || check["message"] != `the Scope has no status "blocked", "in progress"` {
+				t.Errorf("check = %v, want the two absent statuses quoted", check)
+			}
+			return
+		}
+	}
+	t.Error("the dry run has no statuses_exist check")
 }
 
 func TestTrackerBindingRegistersAndRemovesItsOwnWebhook(t *testing.T) {

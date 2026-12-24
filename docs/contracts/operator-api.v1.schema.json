@@ -9774,7 +9774,7 @@
       }
     },
     "trackerBindingCheck": {
-      "description": "One check of a binding probe (ADR-0186 section 3). Every check runs; code names the refusal a failed check answers with.",
+      "description": "One check of a binding probe (ADR-0186 section 3). Every check runs; code names the refusal a failed check answers with. The message of a failed statuses_exist check quotes every named status the Scope lacks, so a consumer can match a Scope's statuses by name with dry runs.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -9941,6 +9941,9 @@
           ],
           "additionalProperties": false,
           "properties": {
+            "active": {
+              "type": "string"
+            },
             "awaiting_review": {
               "type": "string"
             },
@@ -10189,6 +10192,11 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "active": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
             "awaiting_review": {
               "type": "string",
               "minLength": 1,
@@ -10233,6 +10241,11 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "active": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
             "awaiting_review": {
               "type": "string",
               "minLength": 1,

@@ -266,6 +266,26 @@ func TestOperatorRequeueReRunsTheReviewWithABriefing(t *testing.T) {
 	}
 }
 
+func TestTheTaskNamesAPersonAndNeverTheirInternalID(t *testing.T) {
+	const internalID = "26f4b63fffd2ff0755e36948"
+	f := newRequeueFixture(t)
+	id := f.reviewFailed(t, "1731")
+	if w := operatorExecutionRequest(f.server, "POST", requeuePath(id), f.token, internalID, nil); w.Code != 200 {
+		t.Fatalf("requeue: %d %s", w.Code, w.Body)
+	}
+	if w := operatorExecutionRequest(f.server, "POST", fmt.Sprintf("/api/v1/operator/work-items/%d/cancel", id), f.token, internalID, nil); w.Code != 200 {
+		t.Fatalf("cancel: %d %s", w.Code, w.Body)
+	}
+	for _, want := range []string{"Restarted from Round 1 by a person.", "Ploeg stopped working this item: a person cancelled it."} {
+		if comments := f.comments.matching(want); len(comments) != 1 {
+			t.Errorf("task comments with %q = %d, want 1", want, len(comments))
+		}
+	}
+	if comments := f.comments.matching(internalID); len(comments) != 0 {
+		t.Errorf("task comments = %v, want none with an internal id", comments)
+	}
+}
+
 func TestOperatorRequeueWithoutABodyStartsAgainFromRoundOne(t *testing.T) {
 	f := newRequeueFixture(t)
 	id := f.stuckBuilder(t, "1702")

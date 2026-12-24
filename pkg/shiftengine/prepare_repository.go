@@ -111,10 +111,7 @@ func (e *Engine) ClosePreparePullRequest(ctx context.Context, workItemID int64, 
 }
 
 func preparedCancelledComment(actor string) string {
-	if actor == "" {
-		actor = "a person"
-	}
-	return fmt.Sprintf(preparePullRequestCancelledComment, actor)
+	return fmt.Sprintf(preparePullRequestCancelledComment, work.PersonName(actor))
 }
 
 // PullRequestStateOf reads a prepare pull request's state from the forge
