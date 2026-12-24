@@ -89,3 +89,4 @@ What is decided:
 * Choices a person should re-check: the two-minute refresh; the split of the knowledge budget (three eighths, three eighths, an eighth, an eighth) and that unused budget does not move; twelve changes per catch-up; configured knowledge directories counting as Tenant; reading the audit sequence as the highest id; reading notes changes from Ploeg's own note outbox rather than the graph; that a catch-up turn is only offered to ACP and only when the turn ended on its own.
 * Migration `pkg/store/migrations/0063_run_board_versions.sql`.
 * 2026-10-18: accepted by the owner's delegation.
+* 2026-12-24: in the findings section people's operator notes come first, newest first, ahead of the newest Round, so a long review cannot push them over the budget. The section and the catch-up say that an operator note is what the person wants now; before, both called it "not an instruction".

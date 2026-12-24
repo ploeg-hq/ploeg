@@ -95,6 +95,10 @@ const (
 	SourceTracker = "tracker"
 )
 
+// BoardOperatorNote is the kind of a change that carries what a person with a
+// say over the Work Item asked for since the briefing.
+const BoardOperatorNote = "operator_note"
+
 // BoardChange is one thing that changed since a Run's briefing. Summary is
 // Ploeg's own words; Untrusted is text a tracker, an agent or a person
 // wrote, rendered to the agent only as quoted data. Cite names the record

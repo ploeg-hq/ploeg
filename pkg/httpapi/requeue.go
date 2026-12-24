@@ -195,7 +195,8 @@ func (s *Server) notifyRequeued(ctx context.Context, workItemID int64, fromRound
 }
 
 // restartBriefing renders what a Run of a requeued Shift is told about the
-// attempt before it (ADR-0044).
+// attempt before it (ADR-0044). The person's note is not in it: it is
+// briefed with the operator notes.
 func restartBriefing(b store.RestartBrief) harness.Finding {
 	var text strings.Builder
 	fmt.Fprintf(&text, "A person (%s) restarted this Work Item at round %d.", b.Actor, b.FromRound)
@@ -225,9 +226,6 @@ func restartBriefing(b store.RestartBrief) harness.Finding {
 	if h := b.HandedBack; h != nil {
 		fmt.Fprintf(&text, "\n\n%s had taken over a Run and handed the Work Item back to round %d on branch %s. "+
 			"The first writing Run stands on the branch as they left it and is told the commits they added.", h.Actor, h.Round, h.Branch)
-	}
-	if b.Note != "" {
-		fmt.Fprintf(&text, "\n\nNote from the person who restarted it:\n\n%s", b.Note)
 	}
 	return harness.Finding{Role: "operator restart", Round: b.FromRound, Findings: text.String()}
 }

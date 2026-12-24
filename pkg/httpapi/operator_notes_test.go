@@ -209,6 +209,51 @@ func TestAnOperatorNoteReachesEveryRunClaimedAfterIt(t *testing.T) {
 	}
 }
 
+// Someone who sends work back twice still wants what they asked the first
+// time: the agents of the second attempt read both notes, and a note left in
+// between.
+func TestWhatAPersonAskedWithARestartReachesEveryLaterAttempt(t *testing.T) {
+	f := newRequeueFixture(t)
+	id := f.stuckBuilder(t, "5501")
+	sendBack := func(command, note string) {
+		t.Helper()
+		if w := operatorExecutionRequest(f.server, "POST", requeuePath(id), f.token, "alice", map[string]any{"commandId": command, "note": note}); w.Code != 200 {
+			t.Fatalf("requeue: %d %s", w.Code, w.Body)
+		}
+	}
+	sendBack("back-1", "Write the sentence in Dutch.")
+	if w := operatorExecutionRequest(f.server, "POST", notesPath(id), f.token, "alice", map[string]any{"commandId": "note-1", "text": "Keep the total last."}); w.Code != 201 {
+		t.Fatalf("note: %d %s", w.Code, w.Body)
+	}
+	f.run(t, id, "builder", work.OutcomeStuck, "blocked again", nil, nil)
+	sendBack("back-2", "Make it shorter.")
+
+	status, claim := postClaim(t, f.server.Handler(), `{"team":"bronze","role":"builder","harness":"openhands","forgeTokenIsolation":"proxy","llmKeyIsolation":"proxy"}`)
+	if status != http.StatusOK {
+		t.Fatalf("claim: %d", status)
+	}
+	notes := operatorNotes(claim.Briefing)
+	want := []string{"Write the sentence in Dutch.", "Keep the total last.", "Make it shorter."}
+	if len(notes) != len(want) {
+		t.Fatalf("briefed notes = %+v, want %q", claim.Briefing, want)
+	}
+	for i, text := range want {
+		if !strings.Contains(notes[i].Findings, text) {
+			t.Errorf("note %d = %q, want %q", i, notes[i].Findings, text)
+		}
+	}
+
+	postCheckpoint(t, f.server.Handler(), claim.RunToken, briefed(claim.Briefing, strings.Repeat("1", 40)))
+	raw := operatorSchemaGET(t, f.server, f.token, "runs/"+strconv.FormatInt(runIDOf(t, claim.RunToken), 10)+"/briefing")
+	var replay briefingResponse
+	if err := json.Unmarshal(raw, &replay); err != nil {
+		t.Fatal(err)
+	}
+	if replay.Findings == nil || replay.Findings.Matches == nil || !*replay.Findings.Matches {
+		t.Fatalf("the briefing with earlier notes did not replay to its digest: %s", raw)
+	}
+}
+
 func TestOperatorNoteReachesAPreShiftClaim(t *testing.T) {
 	s, token := notesServer(t)
 	id, _, err := testStore.IngestAssigned(context.Background(), work.WorkItem{Provider: "vikunja", ExternalID: "5401", Team: "bronze", Title: "pre-shift"})
