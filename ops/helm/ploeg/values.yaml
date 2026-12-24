@@ -1028,6 +1028,9 @@ executor:
     botPasswordSecret: {}
     #  name: agent-builder-password
     #  key: FORGEJO_BOT_PASSWORD
+    # Not a site administrator and not an organization owner: ploegd holds
+    # this account's password. Give it write access to the repositories Ploeg
+    # serves and to no other.
     botUser: agent-builder
     # Verifies X-Forgejo-Signature on POST /webhooks/forge/forgejo. Unset =
     # every forge webhook is rejected.
