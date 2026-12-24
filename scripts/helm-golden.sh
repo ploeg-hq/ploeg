@@ -129,6 +129,9 @@ for case in "ops/helm/ploeg/ci/reject-reader-without-read-token-values.yaml:read
 	"ops/helm/ploeg/ci/reject-mcp-groups-without-team-values.yaml:mcpAccessGroups needs" \
 	"ops/helm/ploeg/ci/reject-mcp-login-replicas-values.yaml:mcp.replicas must be 1" \
 	"ops/helm/ploeg/ci/reject-harnesses-without-plan-values.yaml:harnesses needs a plan" \
+	"ops/helm/ploeg/ci/reject-plan-only-in-config-values.yaml:config.teams.silver.plan has Role builder, but executor.teams[silver].plan does not" \
+	"ops/helm/ploeg/ci/reject-plan-role-without-worker-values.yaml:config.teams.silver.plan has Role reviewer, but executor.teams[silver].plan does not" \
+	"ops/helm/ploeg/ci/reject-executor-plan-beside-config-plan-values.yaml:executor.teams[gold].plan is never read" \
 	"ops/helm/ploeg/ci/reject-models-without-default-values.yaml:lists models without its default model" \
 	"ops/helm/ploeg/ci/reject-claude-environment-without-login-values.yaml:requires harness.claudeEnvironment.environmentId and loginSecret or loginVolume" \
 	"ops/helm/ploeg/ci/reject-client-carrier-without-environment-values.yaml:carrier client requires harness.claudeEnvironment.environmentId" \
@@ -178,6 +181,12 @@ for case in "ops/helm/ploeg/ci/reject-reader-without-read-token-values.yaml:read
 		status=1
 	fi
 done
+
+if ! out=$(helm template ploeg ops/helm/ploeg -f "$REQUIRED" -f ops/helm/ploeg/ci/plan-in-both-places-values.yaml 2>&1); then
+	echo "chart refused a plan whose Roles all have a worker:"
+	echo "$out"
+	status=1
+fi
 
 FORGE_SECRET_VALUES=ops/helm/ploeg/ci/reject-claude-plugin-forge-secret-values.yaml
 plugin_secret='executor.teams[0].harness.claudeCode.plugins[0].env[0].secret.name'

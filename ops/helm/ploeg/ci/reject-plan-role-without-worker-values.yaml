@@ -1,0 +1,19 @@
+# Must fail: config.teams names a reviewer that executor.teams[].plan leaves
+# out, so the reviewer's Runs have no worker.
+executor:
+  enabled: true
+  teams:
+    - name: silver
+      model: litellm_proxy/deepseek-chat
+      budget: "4"
+      plan:
+        - roles: [{name: builder, writes: true, cap: "3.00"}]
+config:
+  teams:
+    silver:
+      assignees: [silver]
+      plan:
+        pool: "4"
+        rounds:
+          - roles: [{name: builder, writes: true, cap: "3.00"}]
+          - roles: [{name: reviewer, writes: false, cap: "0.75"}]

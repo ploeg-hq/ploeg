@@ -77,8 +77,45 @@ ploegd or its workers need is unset.
 {{- if and (not $forge.url) (not (include "ploeg.runtimeForgesOnly" .)) -}}
 {{- fail (printf "executor.%s.url is required when executor.enabled is true: the forge URL workers clone from and push to. A release without a static forge needs a runtime forge connection instead: config.targetRegistration.enabled and a config.connections.allow entry with port forge (ADR-0193)" $forge.kind) -}}
 {{- end -}}
+{{- include "ploeg.requireServedPlans" . -}}
 {{- end -}}
 {{- include "ploeg.requireMintingForges" . -}}
+{{- end -}}
+
+{{/*
+ploeg.requireServedPlans fails the render when a Team of executor.teams would
+get Runs none of its workloads claim. The chart renders one workload per Role
+of executor.teams[].plan, while ploegd reads config.teams.<name>.plan and, once
+the file holds any plan, no other.
+*/}}
+{{- define "ploeg.requireServedPlans" -}}
+{{- $filePlans := dict -}}
+{{- range $name, $team := (dig "teams" dict (.Values.config | default dict)) -}}
+{{- with ($team | default dict).plan -}}
+{{- $_ := set $filePlans $name . -}}
+{{- end -}}
+{{- end -}}
+{{- if $filePlans -}}
+{{- range $team := .Values.executor.teams -}}
+{{- $served := list -}}
+{{- range $role := (include "ploeg.teamRoles" $team | fromJsonArray) -}}
+{{- $served = append $served ($role.name | default "") -}}
+{{- end -}}
+{{- $filePlan := get $filePlans $team.name -}}
+{{- if and $team.plan (not $filePlan) -}}
+{{- fail (printf "executor.teams[%s].plan is never read: ploegd takes every plan from config.teams once one stands there (%s). Keep all plans in executor.teams[].plan, which ploegd reads too, and remove config.teams.<name>.plan" $team.name (keys $filePlans | sortAlpha | join ", ")) -}}
+{{- end -}}
+{{- if $filePlan -}}
+{{- range $round := ($filePlan.rounds | default list) -}}
+{{- range $role := ($round.roles | default list) -}}
+{{- if not (has $role.name $served) -}}
+{{- fail (printf "config.teams.%s.plan has Role %s, but executor.teams[%s].plan does not, so no worker would ever claim its Runs. Put the plan in executor.teams[].plan, which ploegd reads too, and remove config.teams.%s.plan" $team.name $role.name $team.name $team.name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 
 {{/*

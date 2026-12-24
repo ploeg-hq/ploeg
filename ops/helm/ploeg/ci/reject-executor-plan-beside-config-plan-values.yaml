@@ -1,0 +1,27 @@
+# Must fail: bronze's plan in config.teams makes ploegd ignore every plan of
+# executor.teams, so gold's builder Runs would never start.
+executor:
+  enabled: true
+  forgejo:
+    readTokenSecret:
+      name: agent-reader-token
+      key: FORGEJO_TOKEN
+  teams:
+    - name: bronze
+      model: litellm_proxy/deepseek-chat
+      budget: "4"
+      plan:
+        - roles: [{name: builder, writes: true, cap: "3.00"}]
+    - name: gold
+      model: litellm_proxy/deepseek-chat
+      budget: "4"
+      plan:
+        - roles: [{name: builder, writes: true, cap: "3.00"}]
+config:
+  teams:
+    bronze:
+      assignees: [bronze]
+      plan:
+        pool: "4"
+        rounds:
+          - roles: [{name: builder, writes: true, cap: "3.00"}]

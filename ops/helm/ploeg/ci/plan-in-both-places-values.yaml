@@ -1,0 +1,28 @@
+# Must render: both places name the same Roles, so every Run has a worker.
+executor:
+  enabled: true
+  forgejo:
+    readTokenSecret:
+      name: agent-reader-token
+      key: FORGEJO_TOKEN
+  teams:
+    - name: silver
+      model: litellm_proxy/deepseek-chat
+      budget: "4"
+      plan:
+        - roles: [{name: builder, writes: true, cap: "3.00"}]
+        - roles: [{name: reviewer, writes: false, cap: "0.75"}]
+    - name: bronze
+      model: litellm_proxy/deepseek-chat
+      budget: "4"
+config:
+  teams:
+    silver:
+      assignees: [silver]
+      plan:
+        pool: "4"
+        rounds:
+          - roles: [{name: builder, writes: true, cap: "3.00"}]
+          - roles: [{name: reviewer, writes: false, cap: "0.75"}]
+    bronze:
+      assignees: [bronze]
