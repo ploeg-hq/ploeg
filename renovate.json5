@@ -292,6 +292,13 @@
       enabled: false,
     },
     {
+      description: 'OpenCode and Qwen Code are agents, not libraries: a new version changes what runs inside every Run on that harness. Each gets its own pull request that waits for a person, on top of the required hostile-repository job, which runs the versions the agent image pins (docs/ops/attack-drill.md). OpenHands and goose get theirs from the Agent image pins workflow.',
+      matchPackageNames: ['opencode-ai', '@qwen-code/qwen-code'],
+      groupName: null,
+      groupSlug: null,
+      automerge: false,
+    },
+    {
       description: 'The npm manifest under .mise/locks is mise\'s own install lock for the openspec CLI, not a project dependency. The tool is bumped through mise.toml.',
       matchFileNames: ['.mise/**'],
       enabled: false,
