@@ -27,6 +27,7 @@ type secretPattern struct {
 var secretPatterns = []secretPattern{
 	{regexp.MustCompile(`(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)`), Redacted, contains("-----BEGIN ")},
 	{regexp.MustCompile(`\b[0-9a-f]{48}\b`), Redacted, hasLowerHexRun(48)},
+	{regexp.MustCompile(`(?i)(\btoken |://)[0-9a-f]{40}\b`), "${1}" + Redacted, containsFolded("TOKEN ", "://")},
 	{regexp.MustCompile(`(?i)\b(?:sk-[A-Za-z0-9_-]{8,}|Bearer [A-Za-z0-9._~+/=-]{8,})`), Redacted, containsFolded("SK-", "BEARER ")},
 	{regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,})`), Redacted, contains("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-")},
 	{regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`), Redacted, contains("AKIA", "ASIA")},
