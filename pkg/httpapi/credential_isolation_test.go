@@ -23,8 +23,8 @@ func TestClaim_EveryRoleNeedsItsCredentialsIsolatedFromItsHarness(t *testing.T) 
 			body:    `{"team":"bronze","role":"reviewer","harness":"openhands","forgeTokenIsolation":"proxy"}`,
 			missing: "model key isolation is off"},
 		"an unqualified harness behind both proxies": {role: "reviewer",
-			body:    `{"team":"bronze","role":"reviewer","harness":"acp","harnessProfile":"opencode","forgeTokenIsolation":"proxy","llmKeyIsolation":"proxy"}`,
-			missing: "harness acp/opencode is not qualified"},
+			body:    `{"team":"bronze","role":"reviewer","harness":"acp","harnessProfile":"qwen-code","forgeTokenIsolation":"proxy","llmKeyIsolation":"proxy"}`,
+			missing: "harness acp/qwen-code is not qualified"},
 		"a Claude environment": {role: "builder", writes: true,
 			body:    `{"team":"bronze","role":"builder","harness":"claude-environment","forgeTokenIsolation":"proxy","llmKeyIsolation":"proxy"}`,
 			missing: "harness claude-environment is not qualified"},
@@ -60,7 +60,7 @@ func TestClaim_EveryRoleNeedsItsCredentialsIsolatedFromItsHarness(t *testing.T) 
 }
 
 func TestClaim_AQualifiedHarnessBehindBothProxiesClaims(t *testing.T) {
-	for _, harness := range []string{`"harness":"openhands"`, `"harness":"exec"`, `"harness":"acp","harnessProfile":"openhands"`} {
+	for _, harness := range []string{`"harness":"openhands"`, `"harness":"exec"`, `"harness":"acp","harnessProfile":"openhands"`, `"harness":"acp","harnessProfile":"opencode"`} {
 		t.Run(harness, func(t *testing.T) {
 			reset(t)
 			shiftFixture(t, "4101", 10, []store.Role{{Name: "builder", Writes: true, Cap: 1}})
@@ -80,7 +80,7 @@ func TestClaim_AGatewayTeamsClaimNeedsNoWorkerProxiesButAQualifiedHarness(t *tes
 		t.Fatalf("a claim through the Team's gateway without worker proxies was not served in gateway mode: %s", raw)
 	}
 
-	r := httptest.NewRequest(http.MethodPost, "/api/v1/claim", strings.NewReader(`{"team":"bronze","role":"reviewer","harness":"acp","harnessProfile":"opencode"}`))
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/claim", strings.NewReader(`{"team":"bronze","role":"reviewer","harness":"acp","harnessProfile":"qwen-code"}`))
 	r.Header.Set("Authorization", "Bearer "+bootstrap)
 	r.Header.Set("X-Ploeg-Worker-ID", "pod")
 	for k, v := range gatewayHeaders(runsGatewayToken) {
@@ -88,7 +88,7 @@ func TestClaim_AGatewayTeamsClaimNeedsNoWorkerProxiesButAQualifiedHarness(t *tes
 	}
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
-	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), credentialIsolationRequired) || !strings.Contains(w.Body.String(), "acp/opencode is not qualified") {
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), credentialIsolationRequired) || !strings.Contains(w.Body.String(), "acp/qwen-code is not qualified") {
 		t.Fatalf("an unqualified harness through the gateway = %d %s, want 403 %s", w.Code, w.Body, credentialIsolationRequired)
 	}
 }

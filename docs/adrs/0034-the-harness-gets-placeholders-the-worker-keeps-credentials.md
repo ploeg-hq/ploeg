@@ -229,3 +229,9 @@ Any one of these reopens this record:
   does not enforce forge fences. The re-evaluation ([Unfold record](https://github.com/unfold-hq/unfold/blob/development/apps/unfold/docs/research/2026-12-14-agent-substrate-fit.md))
   keeps this decision and Ploeg's own gateway (ADR-0197); Substrate would only
   matter as a separate executor for paused Runs.
+* 2026-12-24 — `acp/opencode` joined the qualified harnesses. The live
+  conformance suite passed for it with both proxies on
+  ([record](../research/2026-10-04-isolation-qualification.md#2026-12-24-acpopencode)),
+  which is the condition the [ACP profiles](../contracts/acp-profiles.md) page
+  sets. No cluster Run has used it yet. The status and the decision above are
+  unchanged.

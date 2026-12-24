@@ -16,5 +16,5 @@ executor:
         - roles:
             - {name: builder, writes: true, cap: "1.00"}
         - roles:
-            - {name: reviewer, writes: false, cap: "0.50", harness: {name: acp, acp: {profile: opencode}}}
+            - {name: reviewer, writes: false, cap: "0.50", harness: {name: acp, acp: {profile: qwen-code}}}
 supportProfile: unsupported

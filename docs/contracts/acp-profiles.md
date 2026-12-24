@@ -41,7 +41,7 @@ The required CI job `hostile-repository` installs `openhands`, `opencode`, `goos
 - The model receives the repository's root `AGENTS.md` without the agent being asked to read it.
 - The agent looks up no host name. The job runs without a route to the internet and with a resolver that records every question, so a version that starts calling home fails the job.
 
-All four pass at OpenHands 1.16.0, OpenCode 1.19.6, goose 1.60.1 and Qwen Code 0.28.0. A scripted model shows that the wiring holds. It does not show how a real model behaves on a harness, so this does not qualify a profile.
+All four pass at OpenHands 1.16.0, OpenCode 1.19.6, goose 1.60.1 and Qwen Code 0.28.0. A scripted model shows that the wiring holds. It does not show how a real model behaves on a harness, so this alone does not qualify a profile.
 
 ## OpenCode and the npm registry
 
@@ -74,17 +74,17 @@ Checked against the `opencode` 1.18.30 binary through the adapter with a gateway
 
 ## Before a team uses `opencode`, `qwen-code` or `goose`
 
-None of these profiles is qualified yet. The chart keeps the qualified Harnesses in `ploeg.qualifiedHarnesses` (`openhands`, `acp/openhands` and `exec`, the Harnesses whose Runs reached their normal outcome in the [isolation qualification record](../research/2026-10-04-isolation-qualification.md)), and adds one when the live conformance suite passes for it. A Team may still list an unqualified profile in its `harnesses`: the Teams read shows it as `unqualified`, and an operator admission may choose it only when it is a Role's default or the Team sets `allowUnqualifiedHarnesses` ([ADR-0098](../adrs/0098-an-operator-admission-may-choose-each-runs-harness-from-its-teams-allowlist.md)). The one step left for each is a Run with a real model. It needs a key for a model gateway and nothing else, because the test brings its own forge:
+`opencode` is qualified since 2026-12-24 ([record](../research/2026-10-04-isolation-qualification.md#2026-12-24-acpopencode)); `qwen-code` and `goose` are not. The chart keeps the qualified Harnesses in `ploeg.qualifiedHarnesses` (`openhands`, `acp/openhands`, `acp/opencode` and `exec`, the Harnesses whose Runs reached their normal outcome in the [isolation qualification record](../research/2026-10-04-isolation-qualification.md)), and adds one when the live conformance suite passes for it. A Team may still list an unqualified profile in its `harnesses`: the Teams read shows it as `unqualified`, and an operator admission may choose it only when it is a Role's default or the Team sets `allowUnqualifiedHarnesses` ([ADR-0098](../adrs/0098-an-operator-admission-may-choose-each-runs-harness-from-its-teams-allowlist.md)). The one step left for the other two is this suite, which `opencode` passed. It needs a key for a model gateway and nothing else, because the test brings its own forge:
 
 ```sh
-scripts/install-agent-harnesses.sh /tmp/agents opencode
-export PATH="/tmp/agents/bin:$PATH" PLOEG_CONFORMANCE_HARNESSES=acp PLOEG_HARNESS_DELIVERY_PROFILES=opencode
+scripts/install-agent-harnesses.sh /tmp/agents goose
+export PATH="/tmp/agents/bin:$PATH" PLOEG_CONFORMANCE_HARNESSES=acp-goose PLOEG_HARNESS_DELIVERY_PROFILES=goose
 export PLOEG_CONFORMANCE_LLM_BASE_URL=https://litellm.example/v1 PLOEG_CONFORMANCE_LLM_MODEL=<model>
 read -rs PLOEG_CONFORMANCE_LLM_API_KEY && export PLOEG_CONFORMANCE_LLM_API_KEY
 mise run harness-conformance
 ```
 
-`TestLiveHarnessDelivery` then asks the model to add one file, and passes when the pull request exists and neither real credential reached the agent. Before a team switches, also check these points:
+`TestLiveHarnessDelivery` then asks the model to add one file, and passes when the pull request exists and neither real credential reached the agent. `TestLiveCanaries` checks that the agent follows the root `AGENTS.md` without opening it. The gateway may be a LiteLLM on the same machine in front of a self-hosted model; leave that model's reasoning on, because the second check depends on it following an instruction. Before a team switches, also check these points:
 
 - **Repository-supplied configuration.** Goose v1.52.0 enables every plugin it finds in `<working directory>/.agents/plugins/` the first time it sees it, starting the plugin's MCP servers when the session is created and its hook commands on agent events; `GOOSE_PATH_ROOT` does not cover that path, and no setting turns it off. The profile therefore lists each plugin the clone ships as `enabled: false` in the Run's own `$GOOSE_PATH_ROOT/config/config.yaml`, under both the clone path and its resolved path, because Goose checks that map before the repository's plugin settings. Checked against the `goose` binary in `agent-runner` 1.3.1: a repository plugin's MCP server started at `session/new` without the config and did not start with it. Qwen Code 0.24.6 trusts every folder unless folder trust is on, and in a trusted folder it loads the repository's `.env` (or `.qwen/.env`) into its own environment for variables not already set, so every shell command the agent runs inherits them; it also loads the repository's hooks, and merges its `.qwen/settings.json` below Ploeg's system settings (upstream strips the risky keys). The profile therefore switches folder trust on in the system settings, also over a `configJson` override, and points `QWEN_CODE_TRUSTED_FOLDERS_PATH` at an empty per-Run list, so the repository is an untrusted workspace and none of it loads. Qwen Code then forces approval mode `default`: every edit and shell call asks over ACP and the adapter answers from the Run's permission mode, so watch the permission limits below. Checked against `qwen` in `agent-runner` 1.4.0: `session/new` succeeds in the untrusted workspace with mode `default`.
 - **Permission storms.** Under `allow_read_only` and `deny_all`, both agents ask once per tool call, as OpenCode does for everything but its read tools. The adapter stops a Run after 200 requests, or after 60 in one minute ([permission.go](../../pkg/harness/adapters/acp/permission.go)).

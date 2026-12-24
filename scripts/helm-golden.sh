@@ -162,7 +162,7 @@ for case in "ops/helm/ploeg/ci/reject-reader-without-read-token-values.yaml:read
 	"ops/helm/ploeg/ci/reject-forge-token-isolation-off-values.yaml:team qualified: credential_isolation_required: every Role runs with its forge token and model key isolated from its harness (ADR-0034), and forge token isolation is off" \
 	"ops/helm/ploeg/ci/reject-llm-key-isolation-off-values.yaml:team qualified: credential_isolation_required: every Role runs with its forge token and model key isolated from its harness (ADR-0034), and model key isolation is off" \
 	"ops/helm/ploeg/ci/reject-dind-values.yaml:team acknowledged: credential_isolation_required: every Role runs with its forge token and model key isolated from its harness (ADR-0034), and harness.dind is true" \
-	"ops/helm/ploeg/ci/reject-unqualified-harness-values.yaml:team silver/reviewer: credential_isolation_required: every Role runs with its forge token and model key isolated from its harness (ADR-0034), and harness acp/opencode is not qualified" \
+	"ops/helm/ploeg/ci/reject-unqualified-harness-values.yaml:team silver/reviewer: credential_isolation_required: every Role runs with its forge token and model key isolated from its harness (ADR-0034), and harness acp/qwen-code is not qualified" \
 	"ops/helm/ploeg/ci/reject-claude-environment-harness-values.yaml:team pewter: credential_isolation_required: every Role runs with its forge token and model key isolated from its harness (ADR-0034), and harness claude-environment is not qualified" \
 	"ops/helm/ploeg/ci/reject-runtime-pool-unqualified-harness-values.yaml:is not qualified for credential isolation" \
 	"ops/helm/ploeg/ci/reject-runtime-pool-twice-values.yaml:a second pool for tenant default and harness openhands" \
@@ -301,7 +301,7 @@ refused_in_every_profile 'model key isolation is off' --set executor.litellm.key
 refused_in_every_profile 'forge token isolation is off' --set executor.forgeTokenIsolation=
 refused_in_every_profile 'forge token isolation is off' --set 'executor.teams[0].harness.credentialIsolation='
 refused_in_every_profile 'harness claude-code is not qualified' --set 'executor.teams[0].harness.name=claude-code'
-refused_in_every_profile 'harness acp/opencode is not qualified' --set 'executor.teams[0].harness.name=acp' --set 'executor.teams[0].harness.acp.profile=opencode'
+refused_in_every_profile 'harness acp/qwen-code is not qualified' --set 'executor.teams[0].harness.name=acp' --set 'executor.teams[0].harness.acp.profile=qwen-code'
 refused_in_every_profile 'harness claude-code is not qualified' --set 'executor.teams[0].harness.name=claude-code' --set 'executor.teams[0].harness.credentialIsolation=proxy'
 refused_in_every_profile 'harness.dind is true' --set 'executor.teams[0].harness.dind=true' --set 'executor.teams[0].harness.acknowledgePrivilegedDind=true'
 if out=$(helm template ploeg ops/helm/ploeg -f "$REQUIRED" --set supportProfile=P2 2>&1) || ! printf '%s' "$out" | grep -qF "value must be one of 'P1', 'unsupported'"; then
