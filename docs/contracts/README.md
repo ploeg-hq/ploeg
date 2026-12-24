@@ -576,6 +576,12 @@ another way, the findings hold the report as the agent wrote it: a
 `request_changes` verdict in it still sends the work back, an `approve` does
 not count.
 
+What a reading Run changes in its clone reaches no branch. When its report
+names a file it left changed there, the worker puts a note about that ahead of
+the findings and at the end of the summary, so that nobody reads "fixed" as a
+fix on the branch. When that file is part of the repository, an `approve`
+verdict is left out as well: it was given to code that nobody will merge.
+
 The claim response and the Task Spec carry `reviewFindings`, the findings of
 the Shift's last review Round each with the writer's answer or `unanswered`,
 and `questions`, the questions that reach the Run with their answers. A

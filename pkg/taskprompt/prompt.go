@@ -101,6 +101,8 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
 		fmt.Fprintf(&b, `- Do NOT modify, commit or push anything. Your clone's origin has no
   credentials in it and this run was given no forge token, so a push has
   nothing to authenticate with.
+- What you change in this clone is thrown away when you finish. Report a fix
+  as something that still has to be made, never as done.
 - Do not open, update, comment on, or merge a %[1]s. Ploeg publishes
   your findings for you.
 - Deliver your review by writing this JSON to the file named by the
@@ -243,6 +245,8 @@ func writeReadPullRequestContract(b *strings.Builder, spec harness.TaskSpec, bas
 - Do NOT modify, commit or push anything. Your clone's origin has no
   credentials in it and this run was given no forge token, so a push has
   nothing to authenticate with.
+- What you change in this clone is thrown away when you finish. Report a fix
+  as something that still has to be made, never as done.
 - Do not open, update, comment on, or merge a %[3]s. Ploeg posts your
   findings as a comment on the %[3]s named above; a person reads them there
   before merging.

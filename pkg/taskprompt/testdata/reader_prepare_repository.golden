@@ -32,6 +32,8 @@ Add a /healthz route.
 - Do NOT modify, commit or push anything. Your clone's origin has no
   credentials in it and this run was given no forge token, so a push has
   nothing to authenticate with.
+- What you change in this clone is thrown away when you finish. Report a fix
+  as something that still has to be made, never as done.
 - Do not open, update, comment on, or merge a pull request. Ploeg publishes
   your findings for you.
 - Deliver your review by writing this JSON to the file named by the
