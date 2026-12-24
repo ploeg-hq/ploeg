@@ -32,6 +32,7 @@ type forgeTokenProxy struct {
 	// endHarnessAccess makes the proxy refuse every request from now on and
 	// aborts the ones it is still forwarding.
 	endHarnessAccess context.CancelFunc
+	pushes           *pushAnswers
 }
 
 func startForgeTokenProxy(repo harness.RepoRef, tokens forgeTokenSource, access forgeAccess, runBranch string, leaks leakScope, fences ...contentFence) (*forgeTokenProxy, error) {
@@ -64,6 +65,7 @@ func startForgeTokenProxy(repo harness.RepoRef, tokens forgeTokenSource, access 
 		secrets: func() []string {
 			return append(leaks.watch.values(), placeholder)
 		},
+		pushes: &pushAnswers{},
 	}
 	presented := func(w http.ResponseWriter, r *http.Request, kind forgeRequestKind) bool {
 		if kind == forgeGit && !carriesForgeCredential(r.Header) {
@@ -87,6 +89,7 @@ func startForgeTokenProxy(repo harness.RepoRef, tokens forgeTokenSource, access 
 		upstream:         target.Scheme + "://" + target.Host,
 		placeholder:      placeholder,
 		endHarnessAccess: endHarnessAccess,
+		pushes:           refusals.pushes,
 	}
 	go func() { _ = p.server.Serve(ln) }()
 	return p, nil
@@ -124,6 +127,7 @@ func fencedForgeHandler(repo harness.RepoRef, target *url.URL, tokens forgeToken
 			if resp.StatusCode == http.StatusUnauthorized && resp.Request != nil {
 				refusals.upstreamRejectedCredential(resp.Request, resp.StatusCode)
 			}
+			refusals.pushes.hear(resp)
 			return nil
 		},
 		FlushInterval: -1,
