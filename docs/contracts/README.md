@@ -567,8 +567,11 @@ A report without these fields behaves as before.
 An agent's mistake in the file costs the value it is in, never the rest of the
 report: a finding whose `line` is written as text keeps its title and body, and
 the verdict beside it stands. A question written as plain text, or with a `to`
-Ploeg does not know, goes to a person. Line breaks inside a string and a
-Markdown fence around the JSON are accepted. When the JSON is broken in
+Ploeg does not know, goes to a person. A verdict in the forges' own words,
+such as `approved` or `changes_requested`, counts as the one it means; any
+other word gives no verdict, and the findings name it so that a person
+decides. Line breaks inside a string and a Markdown fence around the JSON are
+accepted. When the JSON is broken in
 another way, the findings hold the report as the agent wrote it: a
 `request_changes` verdict in it still sends the work back, an `approve` does
 not count.
