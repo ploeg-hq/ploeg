@@ -347,7 +347,7 @@ type RequestForChanges struct {
 // name every request for changes, so Ploeg reads them back.
 type ChangesRequestReader interface {
 	// OpenRequestsForChanges is each reviewer's newest request for changes on
-	// a pull request since the last push to it, oldest first.
+	// a pull request since somebody else last pushed to it, oldest first.
 	OpenRequestsForChanges(ctx context.Context, repo string, pr int) ([]RequestForChanges, error)
 }
 
@@ -390,8 +390,8 @@ type ReviewComment struct {
 // request for changes apart from the comments that say what must change, so
 // the request can arrive first.
 type ReviewCommentReader interface {
-	// ReviewCommentsBy is what one person wrote on a pull request since the
-	// last push to it, oldest first.
+	// ReviewCommentsBy is what one person wrote on a pull request since
+	// somebody else last pushed to it, oldest first.
 	ReviewCommentsBy(ctx context.Context, repo string, pr int, login string) ([]ReviewComment, error)
 }
 
