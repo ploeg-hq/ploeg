@@ -44,7 +44,7 @@ A candidate needs no hand step. Merge a pull request with a releasable conventio
       - builds and pushes each image by digest, untagged, with BuildKit SBOM and `mode=max` provenance
       - runs the CVE gate on each digest (enforce: zero Critical and High after OpenVEX) and checks its Go toolchain
       - only when every image passed, tags them with the version
-      - packages the chart with the three digests and pushes it
+      - packages the chart with the three digests and pushes it through [scripts/push-chart.sh](../../scripts/push-chart.sh), which pushes again, at most 10 times 15 seconds apart, while GHCR answers `not found` for the manifest it just accepted. Any other refusal stops the release at once
       - signs the chart and each image with cosign and verifies each signature
       - attests and verifies OpenVEX and the CVE budget verdict on each image
       - writes `SHA256SUMS` and the other assets, uploads them to the draft and publishes it as a pre-release
@@ -132,6 +132,7 @@ git worktree add --detach ../ploeg-stable v0.1.0
 git worktree remove ../ploeg-stable
 mise exec -- bash scripts/test-release-policy.sh
 mise exec -- bash scripts/test-package-chart.sh
+mise exec -- bash scripts/test-push-chart.sh
 mise run verify
 mise run docs-check
 ```

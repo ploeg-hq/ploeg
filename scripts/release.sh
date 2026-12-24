@@ -93,7 +93,7 @@ runner_digest=${digests[claude-runner]}
 worker_digest=${digests[ploeg-worker]}
 bash scripts/package-chart.sh "$version" "$image_digest" "$runner_digest" "$worker_digest" dist
 printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-helm push "dist/ploeg-$version.tgz" oci://ghcr.io/ploeg-hq/charts 2>&1 | tee dist/chart-push.txt
+bash scripts/push-chart.sh "dist/ploeg-$version.tgz" oci://ghcr.io/ploeg-hq/charts dist/chart-push.txt
 chart_digest=$(sed -n 's/^Digest: *//p' dist/chart-push.txt)
 signed_artifacts=("ghcr.io/ploeg-hq/charts/ploeg@$chart_digest")
 for name in "${names[@]}"; do signed_artifacts+=("${repositories[$name]}@${digests[$name]}"); done
