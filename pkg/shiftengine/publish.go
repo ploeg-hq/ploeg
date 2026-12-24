@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/store"
+	"github.com/ploeg-hq/ploeg/pkg/untrusted"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -37,6 +39,30 @@ func pullRequest(reports []store.RunReport, repository string) (link string, num
 		}
 	}
 	return link, number
+}
+
+// observedPullRequest reports whether a worker's own delivery record names the
+// pull request, rather than a link its agent wrote.
+func observedPullRequest(reports []store.RunReport) bool {
+	return slices.ContainsFunc(reports, func(r store.RunReport) bool {
+		return r.Delivery != nil && r.Delivery.Number > 0
+	})
+}
+
+// linkOnForge returns link without its query and fragment when it points at a
+// forge Ploeg is configured for, and "" otherwise.
+func (e *Engine) linkOnForge(link string) string {
+	named, err := url.Parse(strings.TrimSpace(link))
+	if err != nil || named.Host == "" || named.User != nil {
+		return ""
+	}
+	for _, configured := range e.ForgeURLs {
+		forge, err := url.Parse(configured)
+		if err == nil && strings.EqualFold(forge.Scheme, named.Scheme) && strings.EqualFold(forge.Host, named.Host) {
+			return (&url.URL{Scheme: named.Scheme, Host: named.Host, Path: named.Path}).String()
+		}
+	}
+	return ""
 }
 
 // publishRound posts one comment per reading Run of the round that just
@@ -349,15 +375,18 @@ func findingsMarker(runID int64) string {
 
 // findingsComment renders one Role's findings for the pull request thread.
 // Attribution first: a human scanning the thread needs to know which
-// specialist said what before they read the prose.
+// specialist said what before they read the prose. What the agent wrote is
+// quoted and cannot mention, link behind words or embed (F-37).
 func findingsComment(r store.RunReport) string {
 	var b strings.Builder
 	b.WriteString(findingsMarker(r.RunID) + "\n\n")
 	fmt.Fprintf(&b, "### %s — round %d\n\n", r.Role, r.Round)
 	if r.Summary != "" {
-		fmt.Fprintf(&b, "_%s_\n\n", r.Summary)
+		fmt.Fprintf(&b, "_%s_\n\n", untrusted.MarkdownLine(r.Summary))
 	}
-	b.WriteString(r.Findings)
+	if strings.TrimSpace(r.Findings) != "" {
+		b.WriteString(untrusted.MarkdownQuote(r.Findings))
+	}
 	writeFindingItems(&b, r.FindingItems)
 	writeFindingAnswers(&b, r.FindingAnswers)
 	if r.Writes {
@@ -403,6 +432,11 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 		repository = item.Target.Owner + "/" + item.Target.Repo
 	}
 	link, _ := pullRequest(reports, repository)
+	if link != "" && item.Target == nil && !observedPullRequest(reports) {
+		if link = e.linkOnForge(link); link == "" {
+			reason += "; the agent named a pull request on a forge Ploeg is not configured for, which is not shown here"
+		}
+	}
 
 	body := trackerMessage(settled, reason, link, len(reports), si.Round, budget, closeReason == reasonReviewFailed, stuckRun(reports))
 
@@ -464,12 +498,12 @@ func trackerMessage(settled work.State, reason, link string, runs, rounds int, b
 	default:
 		b.WriteString("Ploeg stopped working this item without opening a pull request.\n\n")
 	}
-	fmt.Fprintf(&b, "**Outcome:** %s\n", reason)
+	fmt.Fprintf(&b, "**Outcome:** %s\n", untrusted.PlainText(reason))
 	if budget != nil {
 		fmt.Fprintf(&b, "**Budget exhausted:** %s\n", budgetSummary(*budget))
 	}
 	if stuck != nil && strings.TrimSpace(stuck.StuckReason) != "" {
-		fmt.Fprintf(&b, "**Could not be done:** %s\n", clipped(oneLine(stuck.StuckReason), maxStuckReasonRunes))
+		fmt.Fprintf(&b, "**Could not be done:** %s\n", untrusted.PlainText(clipped(oneLine(stuck.StuckReason), maxStuckReasonRunes)))
 	}
 	switch {
 	case link != "" && stuck != nil:
@@ -522,17 +556,17 @@ func writeFindingItems(b *strings.Builder, items []harness.ReviewFinding) {
 		if f.Severity != "" {
 			fmt.Fprintf(b, " (%s)", f.Severity)
 		}
-		fmt.Fprintf(b, " **%s**", oneLine(f.Title))
+		fmt.Fprintf(b, " **%s**", untrusted.MarkdownLine(f.Title))
 		if f.Path != "" {
-			fmt.Fprintf(b, " in `%s", oneLine(f.Path))
+			at := oneLine(f.Path)
 			if f.Line > 0 {
-				fmt.Fprintf(b, ":%d", f.Line)
+				at += fmt.Sprintf(":%d", f.Line)
 			}
-			b.WriteString("`")
+			b.WriteString(" in " + untrusted.MarkdownCode(at))
 		}
 		if body := strings.TrimSpace(f.Body); body != "" {
 			b.WriteString("\n\n  ")
-			b.WriteString(strings.ReplaceAll(body, "\n", "\n  "))
+			b.WriteString(strings.ReplaceAll(untrusted.MarkdownQuote(body), "\n", "\n  "))
 		}
 	}
 }
@@ -547,7 +581,7 @@ func writeFindingAnswers(b *strings.Builder, answers []harness.FindingAnswer) {
 	for _, a := range answers {
 		fmt.Fprintf(b, "\n- `%s`: %s", a.FindingID, strings.ReplaceAll(a.Status, "_", " "))
 		if reason := strings.TrimSpace(a.Reason); reason != "" {
-			fmt.Fprintf(b, " — %s", oneLine(reason))
+			fmt.Fprintf(b, " — %s", untrusted.MarkdownLine(reason))
 		}
 	}
 }

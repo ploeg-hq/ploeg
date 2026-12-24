@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -384,5 +385,23 @@ func TestClaim_AttributesTheRunToThePersonItActsFor(t *testing.T) {
 	}
 	if a := resp.Attribution; a == nil || a.Person != "oidc-0123456789abcdef0123456789abcdef" || a.PersonProof != "sponsor" {
 		t.Fatalf("attribution = %+v, want the Team's sponsor", a)
+	}
+}
+
+func TestForgeDirectoryListsEveryURLOfItsForgesOnce(t *testing.T) {
+	directory := &ForgeDirectory{
+		Forges: map[string]ClaimForge{
+			"forgejo": {URL: "http://forgejo.forge.svc:3000", PloegdURL: "https://git.example"},
+			"alias":   {PloegdURL: "https://git.example"},
+		},
+		Runtime: map[string]ClaimForge{"gitlab.com": {URL: "https://gitlab.com"}},
+	}
+	want := []string{"http://forgejo.forge.svc:3000", "https://git.example", "https://gitlab.com"}
+	if got := directory.WebURLs(); !slices.Equal(got, want) {
+		t.Errorf("URLs %v, want %v", got, want)
+	}
+	var none *ForgeDirectory
+	if got := none.WebURLs(); len(got) != 0 {
+		t.Errorf("no directory lists %v", got)
 	}
 }

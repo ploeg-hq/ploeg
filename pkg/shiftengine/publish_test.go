@@ -632,6 +632,7 @@ func TestPublish_DoneOutcomeStillNotifiesTheTracker(t *testing.T) {
 	resetTables(t)
 	tracker := &fakeTracker{}
 	e := uniformEngine(t)
+	e.ForgeURLs = []string{"https://forgejo.webgrip.dev"}
 	e.Trackers = map[string]provider.TrackerProvider{"vikunja": tracker}
 	id, _ := openUniform(t, e, "580")
 
