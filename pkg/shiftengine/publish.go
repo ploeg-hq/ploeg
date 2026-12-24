@@ -568,16 +568,15 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 		}
 		_, notice.answerHere = tp.(provider.ReplyReader)
 	}
-	body := trackerMessage(notice)
-	_, byPerson := settledByPerson(closeReason)
-	if byPerson {
-		body = reviewMessage(settled, link, e.TrackerDoneOnMerge)
+	if _, byPerson := settledByPerson(closeReason); byPerson {
+		tellTrackerSettled(ctx, e.Log.With("shift", si.ID), tp, item.ExternalID, settled, link, e.TrackerDoneOnMerge)
+		return
 	}
 
 	// Write-back failure is logged, never propagated: the Work Item state and
 	// the audit rows are already correct, and losing them to a tracker outage
 	// would be the worse trade (blackboard spec).
-	if err := tp.Comment(ctx, item.ExternalID, body); err != nil {
+	if err := tp.Comment(ctx, item.ExternalID, trackerMessage(notice)); err != nil {
 		e.Log.Error("tracker comment failed", "shift", si.ID, "external_id", item.ExternalID, "err", err)
 	}
 	// Ploeg NEVER reports an item done, whatever its own state says.
@@ -594,15 +593,11 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	// than an accidental one — keep the call, because a provider whose
 	// tracker HAS an in-review column should be free to use it.
 	//
-	// A merge is the exception an operator may ask for (TrackerDoneOnMerge).
+	// A merge is the exception an operator may ask for (TrackerDoneOnMerge),
+	// and tellTrackerSettled above makes it.
 	status := work.StateNeedsHuman
-	switch {
-	case settled == work.StateAwaitingReview:
+	if settled == work.StateAwaitingReview {
 		status = work.StateAwaitingReview
-	case byPerson && settled == work.StateDone && !e.TrackerDoneOnMerge:
-		return
-	case byPerson:
-		status = settled
 	}
 	if err := tp.SetStatus(ctx, item.ExternalID, status); err != nil {
 		e.Log.Error("tracker status write failed", "shift", si.ID, "external_id", item.ExternalID, "err", err)
