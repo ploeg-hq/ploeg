@@ -222,6 +222,14 @@ SHALL NOT say the plan completed or that anything was approved.
 - **WHEN** the plan ends
 - **THEN** the Shift closes as that review decides, never `review_failed`
 
+#### Scenario: The review ends without a verdict
+
+- **GIVEN** a reviewer that finished and gave no verdict
+- **WHEN** the plan ends
+- **THEN** the tracker comment names that reviewer and says whether it left
+  findings to read
+- **AND** it does not say that the plan completed
+
 ### Requirement: A Shift closes on plan exhaustion or a terminal Outcome
 
 A Shift SHALL close when its Team's plan has no further Round, or when any Run

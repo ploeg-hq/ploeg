@@ -3,6 +3,7 @@ package shiftengine
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -61,7 +62,9 @@ func (a absentReview) message() string {
 		a.role, reason, a.attempts)
 }
 
-func missingReview(reports []store.RunReport) (absentReview, bool) {
+// lastReviewRound is the last Round of acting reading Runs after the last
+// writing Round, or 0 when nobody was to review the change.
+func lastReviewRound(reports []store.RunReport) int {
 	lastWriterRound := 0
 	for _, r := range reports {
 		if r.Writes && r.Round > lastWriterRound {
@@ -74,6 +77,35 @@ func missingReview(reports []store.RunReport) (absentReview, bool) {
 			reviewRound = r.Round
 		}
 	}
+	return reviewRound
+}
+
+// noVerdictMessage says that the review of the change ended without a verdict,
+// so a person does not read a finished plan as an approved change. It is empty
+// when a reviewer gave one, or when the plan has no review.
+func noVerdictMessage(reports []store.RunReport) string {
+	round, reviewer, findings := lastReviewRound(reports), "", false
+	for _, r := range reports {
+		if round == 0 || r.Round != round || r.Writes || r.Shadow || r.Outcome == "" || r.Outcome == string(work.OutcomeFailed) {
+			continue
+		}
+		if r.Verdict != "" {
+			return ""
+		}
+		reviewer = r.Role
+		findings = findings || strings.TrimSpace(r.Findings) != ""
+	}
+	switch {
+	case reviewer == "":
+		return ""
+	case findings:
+		return reviewer + " gave no verdict on the change. Read its findings on the pull request; a person is asked to review and merge"
+	}
+	return reviewer + " finished without leaving a review, so no agent reviewed the change; a person is asked to review and merge"
+}
+
+func missingReview(reports []store.RunReport) (absentReview, bool) {
+	reviewRound := lastReviewRound(reports)
 	if reviewRound == 0 {
 		return absentReview{}, false
 	}

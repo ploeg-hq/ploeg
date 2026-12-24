@@ -564,6 +564,15 @@ ploegd assigns the ids (`f<runId>-<n>`, `q<runId>-<n>`), keeps only what the
 Run's kind may report and drops everything from a shadow except its findings.
 A report without these fields behaves as before.
 
+An agent's mistake in the file costs the value it is in, never the rest of the
+report: a finding whose `line` is written as text keeps its title and body, and
+the verdict beside it stands. A question written as plain text, or with a `to`
+Ploeg does not know, goes to a person. Line breaks inside a string and a
+Markdown fence around the JSON are accepted. When the JSON is broken in
+another way, the findings hold the report as the agent wrote it: a
+`request_changes` verdict in it still sends the work back, an `approve` does
+not count.
+
 The claim response and the Task Spec carry `reviewFindings`, the findings of
 the Shift's last review Round each with the writer's answer or `unanswered`,
 and `questions`, the questions that reach the Run with their answers. A
