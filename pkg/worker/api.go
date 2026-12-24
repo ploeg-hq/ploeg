@@ -430,9 +430,12 @@ func (a *APIClient) Mint(ctx context.Context, req llmbroker.MintRequest) (llmbro
 	var cred llmbroker.Credential
 	resp, err := a.request(ctx, http.MethodPost, "/api/v1/runs/"+req.RunToken+"/llm/credential", nil, a.runCredential(req.RunToken))
 	if err != nil {
-		return cred, err
+		return cred, fmt.Errorf("%w: %w", errModelKeyUnavailable, err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= http.StatusInternalServerError {
+		return cred, fmt.Errorf("%w: managed credential issue: HTTP %d", errModelKeyUnavailable, resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return cred, fmt.Errorf("managed credential issue: HTTP %d", resp.StatusCode)
 	}

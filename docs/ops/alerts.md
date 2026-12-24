@@ -202,9 +202,9 @@ ORDER BY r.finished_at DESC;
 
 `sum by (team) (increase(ploeg_runs_finished_total{outcome="failed",reason="infra_node"}[window])) > 0`. Default: `30m`, `for: 0m`, warning.
 
-A Run of the team failed with `infra_node`: its sandbox or pod did not become ready within `PLOEG_SANDBOX_START_TIMEOUT`, or the node failed under it. The launcher fails whichever Run of the team and Role is pending, so the failed Run may belong to another Work Item than the one that waited. These failures use the infrastructure retry budget, not the agent's attempts, so the cost is time.
+A Run of the team failed with `infra_node`: its sandbox or pod did not become ready within `PLOEG_SANDBOX_START_TIMEOUT`, the node failed under it, or the forge did not answer. The Run's summary says which. For a sandbox that did not start, the launcher fails whichever Run of the team and Role is pending, so the failed Run may belong to another Work Item than the one that waited. These failures use the infrastructure retry budget, not the agent's attempts, so the cost is time.
 
-**Check first:** whether the team's sandbox pods schedule. Look for `Pending` pods and `FailedScheduling` events in the worker namespace, and compare the Run's CPU and memory requests with free node capacity.
+**Check first:** whether the team's sandbox pods schedule. Look for `Pending` pods and `FailedScheduling` events in the worker namespace, and compare the Run's CPU and memory requests with free node capacity. When the summary names the forge, check that `ploegd` and the worker pods reach it; the work continues by itself once they do.
 
 ## PloegShiftNoDelivery
 

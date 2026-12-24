@@ -2,6 +2,7 @@ package shiftengine
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -225,4 +226,125 @@ func TestUniform_TurningItOffMidShiftDoesNotStrand(t *testing.T) {
 	if got := itemState(t, id); got != "needs_human" {
 		t.Errorf("item state = %q, want needs_human so a person sees it", got)
 	}
+}
+
+func failUniformRun(t *testing.T, e *Engine, id int64, reason work.FailureReason) {
+	t.Helper()
+	ctx := context.Background()
+	run, err := testStore.ClaimRole(ctx, "silver", "", time.Minute, 0)
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	failure := string(reason)
+	if _, err := testStore.ReportOutcome(ctx, run.RunToken,
+		store.Report(work.OutcomeFailed, "could not read the repository: HTTP 401", "", nil, nil, &failure)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.EvaluateItem(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type retryBudget struct {
+	state                   string
+	attempts, infraFailures int
+	backoff                 time.Duration
+}
+
+func uniformRetryBudget(t *testing.T, id int64) retryBudget {
+	t.Helper()
+	var b retryBudget
+	var backoffSeconds float64
+	if err := testPool.QueryRow(context.Background(), `
+		SELECT state, attempts, infra_failures, COALESCE(EXTRACT(EPOCH FROM next_eligible_at - updated_at), 0)::float8
+		FROM work_items WHERE id = $1`, id).Scan(&b.state, &b.attempts, &b.infraFailures, &backoffSeconds); err != nil {
+		t.Fatal(err)
+	}
+	b.backoff = time.Duration(backoffSeconds * float64(time.Second)).Round(time.Second)
+	return b
+}
+
+func endBackoff(t *testing.T, id int64) {
+	t.Helper()
+	if _, err := testPool.Exec(context.Background(),
+		`UPDATE work_items SET next_eligible_at = now() - INTERVAL '1 second' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestUniform_AnInfraFailureKeepsTheAttemptAndBacksOff(t *testing.T) {
+	for _, reason := range work.InfraFailureReasons() {
+		t.Run(reason, func(t *testing.T) {
+			ctx := context.Background()
+			resetTables(t)
+			e := uniformEngine(t)
+			id, _ := openUniform(t, e, "957")
+
+			failUniformRun(t, e, id, work.FailureReason(reason))
+			if got, want := uniformRetryBudget(t, id), (retryBudget{state: "queued", infraFailures: 1, backoff: time.Minute}); got != want {
+				t.Fatalf("after one infrastructure failure = %+v, want %+v", got, want)
+			}
+
+			e.EvaluateAll(ctx)
+			if si, _ := testStore.LiveShiftForItem(ctx, id); si != nil {
+				t.Fatal("the sweep opened a new Shift inside the backoff")
+			}
+
+			endBackoff(t, id)
+			e.EvaluateAll(ctx)
+			if si, _ := testStore.LiveShiftForItem(ctx, id); si == nil {
+				t.Fatal("the sweep opened no Shift after the backoff ended")
+			}
+		})
+	}
+}
+
+func TestUniform_GoesStaleAtTheInfraCapAndPointsAtThePlatform(t *testing.T) {
+	ctx := context.Background()
+	resetTables(t)
+	e := uniformEngine(t)
+	id, _ := openUniform(t, e, "958")
+
+	for failure := 1; failure < store.MaxInfraFailures; failure++ {
+		failUniformRun(t, e, id, work.FailureInfraNode)
+		if got := itemState(t, id); got != "queued" {
+			t.Fatalf("after %d infrastructure failures = %q, want queued", failure, got)
+		}
+		endBackoff(t, id)
+		e.EvaluateAll(ctx)
+	}
+	failUniformRun(t, e, id, work.FailureInfraNode)
+
+	if got, want := uniformRetryBudget(t, id), (retryBudget{state: "stale", infraFailures: store.MaxInfraFailures}); got != want {
+		t.Errorf("at the infrastructure cap = %+v, want %+v", got, want)
+	}
+	if reason := lastAuditReason(t, id, "work_item.stale"); !strings.Contains(reason, "failed on the platform and not on the work") {
+		t.Errorf("audited reason = %q, want it to point at the platform", reason)
+	}
+}
+
+func TestUniform_AnAgentFailureStillSpendsAnAttempt(t *testing.T) {
+	resetTables(t)
+	e := uniformEngine(t)
+	id, _ := openUniform(t, e, "959")
+
+	failUniformRun(t, e, id, work.FailureAgentError)
+
+	if got, want := uniformRetryBudget(t, id), (retryBudget{state: "queued", attempts: 1}); got != want {
+		t.Errorf("after an agent failure = %+v, want %+v", got, want)
+	}
+	if reason := lastAuditReason(t, id, "work_item.queued"); !strings.Contains(reason, "failed before it finished the work") {
+		t.Errorf("audited reason = %q, want it to say the run failed", reason)
+	}
+}
+
+func lastAuditReason(t *testing.T, id int64, action string) string {
+	t.Helper()
+	var reason string
+	if err := testPool.QueryRow(context.Background(), `
+		SELECT detail->>'reason' FROM audit_log WHERE work_item_id = $1 AND action = $2 ORDER BY id DESC LIMIT 1`,
+		id, action).Scan(&reason); err != nil {
+		t.Fatalf("read the %s audit row: %v", action, err)
+	}
+	return reason
 }

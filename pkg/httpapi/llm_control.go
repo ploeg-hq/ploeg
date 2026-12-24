@@ -193,7 +193,7 @@ func (c *LLMControl) issue(ctx context.Context, runToken string, begin func(cont
 		TeamID: a.GatewayTeamID, MCPAccessGroups: a.MCPAccessGroups})
 	if err != nil {
 		c.markUnknown(runToken)
-		return llmbroker.Credential{}, fmt.Errorf("credential issuance unresolved; reconciliation required")
+		return llmbroker.Credential{}, fmt.Errorf("credential issuance unresolved; reconciliation required: %w", err)
 	}
 	keyID := sha256.Sum256([]byte(cred.APIKey))
 	if cred.APIKey == "" || cred.Alias != a.Alias {
@@ -359,6 +359,7 @@ func (s *Server) RegisterLLMControl(mux *http.ServeMux) {
 		}
 		cred, err := s.LLMControl.Issue(r.Context(), r.PathValue("token"))
 		if err != nil {
+			s.Log.Error("no model key issued for the run", "trace", litellm.Alias(r.PathValue("token")), "err", err)
 			llmControlError(w, err)
 			return
 		}

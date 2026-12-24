@@ -143,16 +143,18 @@ type FailureReason string
 const (
 	// FailureInfraNode is written where the machine, not the agent, is known
 	// to have ended the Run: the worker received SIGTERM (pod shutdown or
-	// eviction), ploegd could not mint the Run's push credential, the worker
-	// could not fetch a reading Run's branch from the forge, or an ACP
-	// harness failed to start or speak the protocol. The sweeper never writes
-	// it, because it sees only an expired lease, not why the pod died.
+	// eviction), ploegd could not mint the Run's push credential, the forge
+	// did not answer the worker's clone, the worker could not fetch a reading
+	// Run's branch from the forge, or an ACP harness failed to start or speak
+	// the protocol. The sweeper never writes it, because it sees only an
+	// expired lease, not why the pod died.
 	FailureInfraNode FailureReason = "infra_node"
 	// FailureInfraLLM is written when a Run that needed the model gateway
-	// failed without any gateway traffic, or an ACP harness could not create
-	// its session because the gateway or provider refused it: the Run's own
-	// key over its budget, a spent budget the gateway did not name, a
-	// rejected key, a rate limit or quota, or an upstream error
+	// failed without any gateway traffic, the Run's model key could not be
+	// issued because ploegd or the gateway was unavailable, or an ACP harness
+	// could not create its session because the gateway or provider refused
+	// it: the Run's own key over its budget, a spent budget the gateway did
+	// not name, a rejected key, a rate limit or quota, or an upstream error
 	// (litellm.ClassifyError).
 	FailureInfraLLM FailureReason = "infra_llm"
 	// FailureAgentError is written when the harness exited with an error.

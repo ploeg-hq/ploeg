@@ -27,6 +27,7 @@ This page states what a Lease guarantees, how long each failure takes to resolve
 | Failed renewals that stop a Run | 3 consecutive | 3 consecutive | [lease.go:11](../../pkg/worker/lease.go#L11) |
 | Worker request timeout `H` | 30s | 30s | [worker.go:163](../../pkg/worker/worker.go#L163) |
 | Shift-less re-queue backoff after a lost Lease | 1, 5, 15, then 60 minutes; `stale` after 10 | same | [store.go:1074](../../pkg/store/store.go#L1074), [store.go:53](../../pkg/store/store.go#L53) |
+| Re-queue backoff of a plan-less Team's Work Item after an infrastructure failure | 1, 5, 15, then 60 minutes; `stale` after 10. No attempt is spent | same | [store.go](../../pkg/store/store.go) (`requeueAfterInfraFailure`), [ADR-0021](../adrs/0021-infra-failures-and-agent-failures-get-separate-retry-budgets.md) |
 | Writer retries in a Shift after a lost Lease | 10, the infrastructure budget | same | [failedwriter.go:35](../../pkg/shiftengine/failedwriter.go#L35), [ADR-0021](../adrs/0021-infra-failures-and-agent-failures-get-separate-retry-budgets.md) |
 
 ## Lifecycle

@@ -123,6 +123,63 @@ Round reasons about a branch that was never written.
 - **AND** the close reason names the infrastructure failure, distinctly from
   the reason used when the agent itself kept failing
 
+### Requirement: An outage before the agent starts is an infrastructure failure
+
+When the worker cannot clone the repository because the forge did not answer,
+answered with a server error or throttled the request, the Run SHALL end
+`failed` with `infra_node`. When the Run's model key cannot be issued because
+ploegd or the model gateway is unavailable, the Run SHALL end `failed` with
+`infra_llm`, and ploegd's log SHALL name the cause. A refusal that a retry would
+repeat SHALL end `stuck`: a missing repository, a refused credential, an
+untrusted certificate or an inference account that is not in a state to issue.
+
+#### Scenario: The forge restarts while tickets wait
+
+- **GIVEN** a queued Work Item and a forge that refuses connections
+- **WHEN** a worker claims it and the clone fails
+- **THEN** the Run ends `failed` with `infra_node`
+- **AND** the Work Item is retried without a person
+
+#### Scenario: The gateway restarts while tickets wait
+
+- **GIVEN** a model gateway that is down
+- **WHEN** a worker asks ploegd for the Run's model key and gets HTTP 503
+- **THEN** the Run ends `failed` with `infra_llm`
+- **AND** the Work Item is retried without a person
+
+#### Scenario: The repository is gone
+
+- **WHEN** the forge answers the clone with HTTP 404
+- **THEN** the Run ends `stuck` with git's own words
+
+### Requirement: A plan-less Team's Run that failed on infrastructure keeps its attempt
+
+A Team without a configured plan has one Round with one writing Role, and its
+Shift closes when that Run finishes. When the Run ended `failed` for an
+infrastructure reason, the Work Item SHALL be queued again without spending one
+of its `MaxAttempts`. The failure SHALL count against `MaxInfraFailures`, and no
+new Shift SHALL open for the item until a backoff of 1, 5, 15 and then 60
+minutes has passed (ADR-0021). At `MaxInfraFailures` the item SHALL become
+`stale`. The recorded reason SHALL point at the platform and not at the ticket.
+Every other `failed` Run SHALL spend an attempt and be retried without a
+backoff.
+
+#### Scenario: The forge refuses the token
+
+- **GIVEN** a plan-less Team and a forge that answers 401 when ploegd checks the
+  repository at the claim
+- **WHEN** the Shift closes on the `infra_node` failure
+- **THEN** the Work Item is `queued` with its attempts unchanged and one
+  infrastructure failure
+- **AND** the sweep opens no Shift for it before the backoff ends
+
+#### Scenario: The forge stays unreachable
+
+- **GIVEN** a plan-less Team whose Runs keep failing for infrastructure reasons
+- **WHEN** the item has failed `MaxInfraFailures` times
+- **THEN** the Work Item becomes `stale`
+- **AND** the recorded reason says the platform failed, not the work
+
 ### Requirement: A failed reading Run is retried, and a review that never came closes review_failed
 
 A Round with a READING Role whose Runs all ended `failed` SHALL re-open in
