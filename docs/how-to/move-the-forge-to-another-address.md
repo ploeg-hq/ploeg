@@ -32,7 +32,7 @@ Let the old host name redirect to the new one until the pull requests opened bef
 
 The webhook on the forge needs no change, because it holds Ploeg's address and not the forge's.
 
-An operator consumer that clones repositories itself has its own setting for the address. In Unfold that is `workspaceGitRewrites`.
+An operator consumer that clones repositories itself has its own setting for the address. Change it there too.
 
 ## Verify
 
