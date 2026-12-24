@@ -46,6 +46,7 @@ type gitLabAccess struct {
 	value    string
 	name     string
 	scopes   []string
+	created  time.Time
 	expires  string
 	project  int64
 	level    int
@@ -302,13 +303,14 @@ func (g *standInGitLab) serveSelf(w http.ResponseWriter, r *http.Request, parts 
 func (g *standInGitLab) issue(a gitLabAccess) *gitLabAccess {
 	g.next++
 	a.id = g.next
+	a.created = time.Now().UTC()
 	a.value = fmt.Sprintf("glpat-issued-standin-%d", g.next)
 	g.access = append(g.access, &a)
 	return &a
 }
 
 func (a *gitLabAccess) json() map[string]any {
-	return map[string]any{"id": a.id, "name": a.name, "scopes": a.scopes, "user_id": a.user, "expires_at": a.expires, "active": !a.revoked && !a.expired,
+	return map[string]any{"id": a.id, "name": a.name, "scopes": a.scopes, "user_id": a.user, "created_at": a.created.Format(time.RFC3339), "expires_at": a.expires, "active": !a.revoked && !a.expired,
 		"revoked": a.revoked, "access_level": a.level}
 }
 
@@ -542,19 +544,68 @@ func (g *standInGitLab) serveProjectTokens(w http.ResponseWriter, r *http.Reques
 		level, _ := body["access_level"].(float64)
 		fresh := g.issue(gitLabAccess{user: bot.id, name: bot.name, scopes: stringsOf(body["scopes"]), expires: fmt.Sprint(body["expires_at"]), project: p.id, level: int(level)})
 		answerJSON(w, 201, fresh.jsonWithToken())
-	case len(rest) == 1 && r.Method == http.MethodDelete:
-		for _, a := range g.access {
-			if a.project == p.id && strconv.FormatInt(a.id, 10) == rest[0] && !a.revoked {
-				a.revoked = true
-				w.WriteHeader(204)
-				return true
-			}
+	case len(rest) > 0:
+		held := g.projectToken(p, rest[0])
+		if held == nil {
+			answerJSON(w, 404, map[string]string{"message": "404 Could not find project access token"})
+			return true
 		}
-		answerJSON(w, 404, map[string]string{"message": "404 Could not find project access token"})
+		return g.serveProjectToken(w, r, rest[1:], held, body)
 	default:
 		return false
 	}
 	return true
+}
+
+func (g *standInGitLab) projectToken(p *gitLabProjectRecord, id string) *gitLabAccess {
+	for _, a := range g.access {
+		if a.project == p.id && strconv.FormatInt(a.id, 10) == id {
+			return a
+		}
+	}
+	return nil
+}
+
+func (g *standInGitLab) serveProjectToken(w http.ResponseWriter, r *http.Request, rest []string, held *gitLabAccess, body map[string]any) bool {
+	switch r.Method + " " + strings.Join(rest, "/") {
+	case "GET ":
+		answerJSON(w, 200, held.json())
+	case "DELETE ":
+		held.revoked = true
+		w.WriteHeader(204)
+	case "POST rotate":
+		if held.revoked {
+			for _, a := range g.access {
+				a.revoked = a.revoked || a.user == held.user
+			}
+			answerJSON(w, 400, map[string]string{"message": "400 Bad request - Token already revoked"})
+			return true
+		}
+		held.revoked = true
+		fresh := *held
+		fresh.revoked, fresh.expires = false, fmt.Sprint(body["expires_at"])
+		answerJSON(w, 200, g.issue(fresh).jsonWithToken())
+	default:
+		return false
+	}
+	return true
+}
+
+func (g *standInGitLab) stateOf(account gitLabAccount) string {
+	bot := false
+	for _, a := range g.access {
+		if a.user != account.id || a.project == 0 {
+			continue
+		}
+		if !a.revoked {
+			return "active"
+		}
+		bot = true
+	}
+	if bot {
+		return "blocked"
+	}
+	return "active"
 }
 
 func (g *standInGitLab) serveRepository(w http.ResponseWriter, r *http.Request, rest []string, p *gitLabProjectRecord) bool {
@@ -590,7 +641,7 @@ func (g *standInGitLab) mergeJSON(p *gitLabProjectRecord, m *gitLabMerge) map[st
 		"target_branch": m.target, "sha": sha, "web_url": g.srv.URL + "/" + p.path + "/-/merge_requests/" + strconv.Itoa(m.iid), "source_project_id": p.id,
 		"target_project_id": p.id, "project_id": p.id, "draft": false, "created_at": m.created.UTC().Format(time.RFC3339), "changes_count": "1",
 		"merge_status": "can_be_merged", "detailed_merge_status": "mergeable", "merge_commit_sha": nil, "merged_at": nil, "closed_at": nil,
-		"author": map[string]any{"username": m.author.username, "name": m.author.name}, "diff_refs": map[string]string{"base_sha": m.baseSHA, "head_sha": sha, "start_sha": m.baseSHA}}
+		"author": map[string]any{"username": m.author.username, "name": m.author.name, "state": g.stateOf(m.author)}, "diff_refs": map[string]string{"base_sha": m.baseSHA, "head_sha": sha, "start_sha": m.baseSHA}}
 	if m.state == "merged" {
 		out["merge_commit_sha"], out["merged_at"] = m.mergeCommit, m.mergedAt
 		out["merge_user"] = map[string]any{"username": m.mergedBy.username}

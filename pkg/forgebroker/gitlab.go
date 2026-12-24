@@ -41,6 +41,19 @@ var (
 // hours; D+1 would leave a Run minted just before midnight seconds.
 const gitLabLifetimeDays = 2
 
+// A writing Run's token is retired, not deleted: rotated, with the answer
+// thrown away. GitLab blocks a project access token's bot user when its last
+// active token goes, and fails every pipeline that user started, so deleting
+// the token of a Run that just pushed fails the CI of its own merge request.
+//
+// The retired token's lifetime marks it for the sweep, which deletes it once
+// gitLabRetiredFor has passed. It lies beyond the 60 days before an expiry
+// in which GitLab mails a project's Maintainers.
+const (
+	gitLabRetiredLifetimeDays = 90
+	gitLabRetiredFor          = 24 * time.Hour
+)
+
 // GitLab mints a project access token per Run through POST
 // /projects/:id/access_tokens with the token of a service account that is a
 // Maintainer of the Run's project (ADR-0203). Each token reaches that one
@@ -158,9 +171,9 @@ func gitLabRunOf(name string) (string, bool) {
 	return run, run != ""
 }
 
-// gitLabExpiry is the expires_at date of a token minted at now.
-func gitLabExpiry(now time.Time) time.Time {
-	d := now.UTC().AddDate(0, 0, gitLabLifetimeDays)
+// gitLabExpiry is the expires_at date of a token that ends days after now.
+func gitLabExpiry(now time.Time, days int) time.Time {
+	d := now.UTC().AddDate(0, 0, days)
 	return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
 }
 
@@ -184,7 +197,7 @@ func (g *GitLab) Mint(ctx context.Context, req MintRequest) (Credential, error) 
 	if req.Read {
 		level, scopes = gitLabReporter, gitLabReaderScopes
 	}
-	expires := gitLabExpiry(g.now())
+	expires := gitLabExpiry(g.now(), gitLabLifetimeDays)
 	body := map[string]any{"name": name, "description": "Ploeg Run " + runPrefix(req.RunToken), "scopes": scopes,
 		"access_level": level, "expires_at": expires.Format(time.DateOnly)}
 	var out struct {
@@ -217,8 +230,40 @@ func splitGitLabID(id string) (project, token string, ok bool) {
 	return project, token, ok && project != "" && token != ""
 }
 
-// Revoke deletes the project access token cred names. A token GitLab no
-// longer has is revoked already.
+// gitLabHeld is what GitLab says of a project access token.
+type gitLabHeld struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Revoked     bool   `json:"revoked"`
+	AccessLevel int    `json:"access_level"`
+	CreatedAt   string `json:"created_at"`
+	ExpiresAt   string `json:"expires_at"`
+}
+
+// retiredAt is when Ploeg retired the token, and false for one it did not.
+func (h gitLabHeld) retiredAt() (time.Time, bool) {
+	created, err := time.Parse(time.RFC3339, h.CreatedAt)
+	if err != nil {
+		return time.Time{}, false
+	}
+	expires, err := time.Parse(time.DateOnly, h.ExpiresAt)
+	return created, err == nil && expires.Sub(created) > gitLabRetiredLifetimeDays/2*24*time.Hour
+}
+
+func (h gitLabHeld) stillRunsPipelines(now time.Time) bool {
+	at, retired := h.retiredAt()
+	return retired && now.Sub(at) < gitLabRetiredFor
+}
+
+func (g *GitLab) retire(ctx context.Context, path string) error {
+	body := map[string]any{"expires_at": gitLabExpiry(g.now(), gitLabRetiredLifetimeDays).Format(time.DateOnly)}
+	return g.do(ctx, http.MethodPost, path+"/rotate", body, nil)
+}
+
+// Revoke ends the project access token cred names: a reading Run's is
+// deleted, a writing Run's retired, and one GitLab cannot rotate deleted
+// after all. A token GitLab no longer has is revoked already, and so is one
+// it lists as revoked: rotating that would revoke the retired token too.
 func (g *GitLab) Revoke(ctx context.Context, cred Credential) error {
 	if cred.ID == "" {
 		return nil
@@ -227,7 +272,16 @@ func (g *GitLab) Revoke(ctx context.Context, cred Credential) error {
 	if !ok {
 		return fmt.Errorf("forgebroker: %q is not a GitLab credential id", cred.ID)
 	}
-	err := g.do(ctx, http.MethodDelete, "/projects/"+project+"/access_tokens/"+url.PathEscape(token), nil, nil)
+	path := "/projects/" + project + "/access_tokens/" + url.PathEscape(token)
+	var held gitLabHeld
+	err := g.do(ctx, http.MethodGet, path, nil, &held)
+	if gitLabStatus(err) == http.StatusNotFound || err == nil && held.Revoked {
+		return nil
+	}
+	if _, retired := held.retiredAt(); held.AccessLevel >= gitLabDeveloper && !retired && g.retire(ctx, path) == nil {
+		return nil
+	}
+	err = g.do(ctx, http.MethodDelete, path, nil, nil)
 	if gitLabStatus(err) == http.StatusNotFound {
 		return nil
 	}
@@ -240,8 +294,8 @@ func (g *GitLab) RevokeByID(ctx context.Context, id string) error {
 }
 
 type gitLabListed struct {
-	project, name string
-	id            int64
+	project string
+	gitLabHeld
 }
 
 func (g *GitLab) projects(ctx context.Context) ([]string, error) {
@@ -271,10 +325,7 @@ func (g *GitLab) projects(ctx context.Context) ([]string, error) {
 func (g *GitLab) listTokens(ctx context.Context, project string) ([]gitLabListed, error) {
 	var all []gitLabListed
 	for page := 1; ; page++ {
-		var batch []struct {
-			ID   int64  `json:"id"`
-			Name string `json:"name"`
-		}
+		var batch []gitLabHeld
 		path := fmt.Sprintf("/projects/%s/access_tokens?state=active&per_page=%d&page=%d", project, sweepPageSize, page)
 		if err := g.do(ctx, http.MethodGet, path, nil, &batch); err != nil {
 			if gitLabStatus(err) == http.StatusNotFound {
@@ -283,7 +334,7 @@ func (g *GitLab) listTokens(ctx context.Context, project string) ([]gitLabListed
 			return nil, err
 		}
 		for _, t := range batch {
-			all = append(all, gitLabListed{project: project, name: t.Name, id: t.ID})
+			all = append(all, gitLabListed{project: project, gitLabHeld: t})
 		}
 		if len(batch) < sweepPageSize {
 			return all, nil
@@ -292,9 +343,10 @@ func (g *GitLab) listTokens(ctx context.Context, project string) ([]gitLabListed
 }
 
 // SweepOrphans revokes every ploeg-minted project access token, on every
-// project the broker knows, whose Run holds no Lease. It lists the tokens
-// before it asks which Runs are leased. A token it did not mint is never
-// touched; a project it cannot list does not stop the others.
+// project the broker knows, whose Run holds no Lease, and deletes a retired
+// one after gitLabRetiredFor. It lists the tokens before it asks which Runs
+// are leased. A token it did not mint is never touched; a project it cannot
+// list does not stop the others.
 func (g *GitLab) SweepOrphans(ctx context.Context, leased func(context.Context) ([]string, error)) (int, error) {
 	projects, err := g.projects(ctx)
 	if err != nil {
@@ -320,11 +372,11 @@ func (g *GitLab) SweepOrphans(ctx context.Context, leased func(context.Context) 
 	}
 	revoked := 0
 	for _, t := range tokens {
-		run, ours := gitLabRunOf(t.name)
-		if !ours || held[run] {
+		run, ours := gitLabRunOf(t.Name)
+		if !ours || held[run] || t.stillRunsPipelines(g.now()) {
 			continue
 		}
-		if err := g.Revoke(ctx, Credential{ID: GitLabIDPrefix + t.project + "/" + strconv.FormatInt(t.id, 10)}); err != nil {
+		if err := g.Revoke(ctx, Credential{ID: GitLabIDPrefix + t.project + "/" + strconv.FormatInt(t.ID, 10)}); err != nil {
 			errs = append(errs, err)
 			continue
 		}

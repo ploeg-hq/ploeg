@@ -239,7 +239,21 @@ func (q *pairQualification) deliver(ticket string) openMerge {
 	for _, token := range minted {
 		q.tokenDies(token, "the token of a settled Run")
 	}
+	q.pipelinesMayFinish(merges[0])
 	return merges[0]
+}
+
+func (q *pairQualification) pipelinesMayFinish(merge openMerge) {
+	q.Helper()
+	var opened struct {
+		Author struct {
+			State string `json:"state"`
+		} `json:"author"`
+	}
+	status := q.reviewer.call(http.MethodGet, fmt.Sprintf("%s/merge_requests/%d", q.project, merge.IID), nil, &opened)
+	if status != 200 || opened.Author.State != "active" {
+		q.Fatalf("the merge request's author is %q (%d) once its Run settled; GitLab fails the pipelines of a blocked user", opened.Author.State, status)
+	}
 }
 
 func (q *pairQualification) readNotes(merge openMerge) {
