@@ -61,6 +61,32 @@ func TestCommentPostsNoteToEncodedProjectPath(t *testing.T) {
 	}
 }
 
+func TestNotesCarryNoQuickActionOfAnAgent(t *testing.T) {
+	var gotBody map[string]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotBody = nil
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Errorf("decode the note: %v", err)
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer srv.Close()
+	p := &Provider{BaseURL: srv.URL, Token: "tok", HC: srv.Client()}
+	const findings = "Findings:\n/approve\nSee /etc/hosts"
+	const want = "Findings:\n\\/approve\nSee /etc/hosts"
+	for name, post := range map[string]func() error{
+		"a new note":     func() error { return p.Comment(context.Background(), "group/proj", 7, findings) },
+		"an edited note": func() error { return p.EditComment(context.Background(), "group/proj", 7, 3, findings) },
+	} {
+		if err := post(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if gotBody["body"] != want {
+			t.Errorf("%s was sent as %q, want %q", name, gotBody["body"], want)
+		}
+	}
+}
+
 func TestCommentRejectsBadInput(t *testing.T) {
 	p := &Provider{BaseURL: "http://example.invalid"}
 	for _, tc := range []struct {
