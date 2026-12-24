@@ -341,6 +341,8 @@ func TestForgeProxyScopesTheGitLabAPIToTheEncodedProject(t *testing.T) {
 		{http.MethodPut, "/api/v4/projects/group%2Fsub%2Fexample/merge_requests/3"},
 		{http.MethodPost, "/api/v4/projects/group%2Fsub%2Fexample/merge_requests/3/notes"},
 		{http.MethodGet, "/api/v4/projects/group%2Fsub%2Fexample/repository/commits/abc123/statuses"},
+		{http.MethodGet, "/api/v4/projects/group%2Fsub%2Fexample/repository/branches/development"},
+		{http.MethodGet, "/api/v4/projects/group%2Fsub%2Fexample/repository/branches/agent%2FCU-1"},
 	} {
 		assertForwardedWithToken(t, p, seen, c.method, c.path, "Private-Token", "real-forge-token")
 	}
@@ -361,6 +363,14 @@ func TestForgeProxyScopesTheGitLabAPIToTheEncodedProject(t *testing.T) {
 		{http.MethodGet, "/api/v4/projects/group/sub/example/merge_requests"},
 		{http.MethodGet, "/api/v4/projects/group%2Fsub%2Fexample/merge_requests/%2e%2e/3/merge"},
 		{http.MethodGet, "/group%2Fsub/example.git/info/refs?service=git-upload-pack"},
+		{http.MethodDelete, "/api/v4/projects/group%2Fsub%2Fexample/repository/branches/agent%2FCU-1"},
+		{http.MethodGet, "/api/v4/projects/group%2Fsub%2Fexample/repository/branches"},
+		{http.MethodGet, "/api/v4/projects/group%2Fsub%2Fexample/repository/branches/..%2F..%2Fvariables"},
+		{http.MethodGet, "/api/v4/projects/group%2Fsub%2Fexample/repository/branches/agent%2F%2e%2e%2F..%2F..%2Fvariables"},
+		{http.MethodGet, "/api/v4/projects/group%2Fsub%2Fexample/repository/branches/agent%2F%2FCU-1"},
+		{http.MethodGet, "/api/v4/projects/group%2Fsub%2Fexample/repository/branches/agent%252FCU-1"},
+		{http.MethodGet, "/api/v4/projects/group%2Fsub%2Fexample/repository/branches/agent%2FCU-1/protect"},
+		{http.MethodGet, "/api/v4/projects/group%2Fsub%2Fother/repository/branches/agent%2FCU-1"},
 	} {
 		assertRefusedUnforwarded(t, p, seen, c.method, c.path)
 	}

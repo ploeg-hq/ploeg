@@ -343,6 +343,8 @@ var forgejoWriterEndpoints = append([]forgeEndpoint{
 	{[]string{http.MethodPatch}, []string{"pulls", anyNumber}},
 }, forgejoReaderEndpoints...)
 
+var gitlabBranchPath = []string{"repository", "branches"}
+
 var gitlabReaderEndpoints = []forgeEndpoint{
 	{readMethods, nil},
 	{readMethods, []string{"merge_requests"}},
@@ -355,6 +357,7 @@ var gitlabReaderEndpoints = []forgeEndpoint{
 	{postMethod, []string{"merge_requests", anyNumber, "notes"}},
 	{readMethods, []string{"issues", anyNumber, "notes"}},
 	{readMethods, []string{"repository", "commits", anySegment, "statuses"}},
+	{readMethods, append(slices.Clone(gitlabBranchPath), anySegment)},
 }
 
 var gitlabWriterEndpoints = append([]forgeEndpoint{
@@ -477,7 +480,7 @@ func (s forgeScope) decodedSegments(escaped string) ([]string, bool) {
 		if strings.ContainsAny(decoded, "%\\") || strings.IndexFunc(decoded, isControl) >= 0 {
 			return nil, false
 		}
-		if strings.Contains(decoded, "/") && !s.isGitLabProjectID(segments, i, decoded) {
+		if strings.Contains(decoded, "/") && !s.isGitLabProjectID(segments, i, decoded) && !s.isGitLabBranchName(segments, decoded) {
 			return nil, false
 		}
 		segments = append(segments, decoded)
@@ -488,6 +491,16 @@ func (s forgeScope) decodedSegments(escaped string) ([]string, bool) {
 func (s forgeScope) isGitLabProjectID(preceding []string, index int, decoded string) bool {
 	_, atProject := hasPrefix(preceding, s.apiPrefix)
 	return s.gitlab && atProject && index == len(s.apiPrefix) && decoded == strings.Join(s.project, "/")
+}
+
+func (s forgeScope) isGitLabBranchName(preceding []string, decoded string) bool {
+	inAPI, ok := hasPrefix(preceding, s.apiPrefix)
+	if !s.gitlab || !ok || len(inAPI) == 0 || !slices.Equal(inAPI[1:], gitlabBranchPath) {
+		return false
+	}
+	return !slices.ContainsFunc(strings.Split(decoded, "/"), func(part string) bool {
+		return part == "" || part == "." || part == ".."
+	})
 }
 
 func (s forgeScope) gitRemainder(segments []string) ([]string, bool) {
