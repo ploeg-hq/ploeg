@@ -91,6 +91,15 @@
       ],
     },
     {
+      description: 'Images the release pulls that no Dockerfile or chart names, pinned by tag and digest with a `# renovate: image` line above them: BuildKit, its SBOM scanner and the QEMU installer.',
+      customType: 'regex',
+      managerFilePatterns: ['/^\\.github/workflows/[^/]+\\.ya?ml$/', '/^scripts/release\\.sh$/'],
+      matchStrings: [
+        '# renovate: image\\n\\s*[a-z_]+(?:=|: )(?<depName>[^\\s:]+):(?<currentValue>[^\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64})',
+      ],
+      datasourceTemplate: 'docker',
+    },
+    {
       description: 'Versions pinned as a Dockerfile ARG with a `# renovate:` line above them, such as PYYAML_VERSION in the agent image. OPENHANDS_VERSION and GOOSE_VERSION carry no such line on purpose: the first is paired with its constraints file and the second with its checksums, so the Agent image pins workflow raises them instead (ops/docker/agent-runner/README.md).',
       customType: 'regex',
       managerFilePatterns: ['/(^|/)Dockerfile$/'],
@@ -312,12 +321,11 @@
       dependencyDashboardApproval: true,
     },
     {
-      description: 'The semantic-release toolchain image only runs after a merge to development, so verify on the pull request never exercises it. A bump waits for a dashboard tick and lands as ci(release), which cuts no candidate. A major is not split from minors and patches: the update offers the newest release in one pull request.',
-      matchPackageNames: ['ghcr.io/webgrip/semantic-release'],
-      groupName: null,
-      groupSlug: null,
+      description: 'The semantic-release toolchain cuts the candidate in a job that may write to the repository. Its bumps share one pull request that a person merges, after verify has cut fixture candidates with it (scripts/release-config/test), and land as ci(release), which cuts no candidate.',
+      matchFileNames: ['scripts/release-config/**'],
+      groupName: 'release toolchain',
+      groupSlug: 'release-toolchain',
       automerge: false,
-      dependencyDashboardApproval: true,
       separateMajorMinor: false,
       semanticCommitType: 'ci',
       semanticCommitScope: 'release',
