@@ -186,6 +186,7 @@ kubectl -n keda logs deployment/keda-operator --since=30m | grep -i ploeg
 ```
 
 - **No workload for the Role:** the chart renders one workload per team and Role from `executor.teams[].plan`. A Role that `ploegd` knows but the chart does not render is never claimed. Keep the plan in `executor.teams[].plan` only: `ploegd` reads it there too, and the chart refuses a `config.teams.<name>.plan` with a Role that has no workload.
+- **An old worker pod still holds the place:** `ploegd` finished its Run as `lease_lost` and opened a new one, but Kubernetes still counts the old pod. A `cronjob` workload runs one pod at a time and a `keda` workload at most its `maxReplicaCount` (1 by default). A frozen pod keeps the place for up to `executor.activeDeadlineSeconds` (2 hours). A pod on a node that is gone stays `Terminating` until the node returns or leaves the cluster. Look for a pod older than the pending Run with `kubectl -n ploeg get pods -o wide`, and delete it; add `--force` when its node is gone. This is safe: `ploegd` and the forge refuse whatever the old worker still sends.
 - **Scaler errors:** the KEDA PostgreSQL trigger connects as `executor.scaler.userName` with the `ploeg-scaler` Secret. Fix its credentials or host.
 - **Budget exhausted:** `ploegd` logs `claim refused: shift budget exhausted`. The Shift's pool cannot fund another Run, often because unsettled holds are still counted. While settling those holds could refill the pool, the Shift waits. Otherwise the engine parks it at `needs_human` with reason `budget exhausted: pool …`, or with `budget held by unsettled runs: …` after 24 hours of waiting. See [Investigate a Run's spend](investigate-a-runs-spend.md).
 - **Workers paused on purpose:** see [Drain workers](drain-workers.md#6-resume).
@@ -255,6 +256,7 @@ These are end states, not stuck states. `stale` means the attempt or infrastruct
 | Run `running`, pod gone, deadline in the future | Pod killed within the last TTL | Wait one TTL, or set `expires_at = now()` |
 | Run `running` for hours, `operator_run` true | Operator session; skipped by `ExpireRuns` | Stop or cancel the session in the operator consumer |
 | Runs `pending`, no worker pods | No workload for the Role, KEDA scaler error, or workers paused | Align the plan in values, fix scaler credentials, or resume workers |
+| Runs `pending`, an older worker pod still there, its Run `lease_lost` | A frozen worker or a lost node still counts as the running worker | Delete the pod, with `--force` when its node is gone |
 | Runs `pending`, log `claim refused: shift budget exhausted` | Pool spent or held by unsettled accounts | [Investigate a Run's spend](investigate-a-runs-spend.md) |
 | Next writer never starts; a Shift Lease exists for a finished Run | Orphan Shift Lease | Delete it in SQL (not implemented as a command yet) |
 | Item `active`, nothing running, no live Shift | Orphan item state | Re-queue it in SQL (not implemented as a command yet) |
