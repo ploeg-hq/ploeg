@@ -1246,9 +1246,9 @@ executor:
   #   # single writer per round (ADR-0010) — and `budget` becomes the Shift
   #   # POOL the rounds share (ADR-0012). Without one, dispatch is unchanged.
   #   # The same plan is serialised to ploegd as PLOEG_TEAM_PLANS (validated at
-  #   # boot: a malformed plan refuses to start) and, in a later chart change,
-  #   # partitions the workloads per (team, role). Role caps are per-Run
-  #   # ceilings; a role recurring across rounds is ONE workload.
+  #   # boot: a malformed plan refuses to start) and gives the team one worker
+  #   # workload per Role, so this is the one place to write it. Role caps are
+  #   # per-Run ceilings; a role recurring across rounds is ONE workload.
   #   plan:
   #     - roles:
   #         - {name: analyst, writes: false, cap: "0.50", harness: {dind: false}}
@@ -1313,16 +1313,7 @@ config: {}
 #       assignees: [jake, bronze]     # replaces PLOEG_TEAM_MAP
 #       maxRunning: 2                 # concurrency cap; wins over executor.teams[].maxRunning
 #       sponsor: oidc-0123...         # ADR-0156: the person its Runs act for when nobody handed the work over
-#       plan:                         # replaces PLOEG_TEAM_PLANS; omit for one writer
-#         pool: "6"
-#         maxFixRounds: 2
-#         rounds:
-#           - roles:
-#               - {name: analyst, writes: false, cap: "0.50", harness: {dind: false}}
-#           - roles:
-#               - {name: builder, writes: true, cap: "3.00"}
-#           - roles:
-#               - {name: reviewer, writes: false, cap: "0.75", harness: {dind: false}}
+#                                     # a Shift plan goes in executor.teams[].plan, which gives each Role its workers
 #       forgeFollowUps:               # omit = forge events are recorded only
 #         repairFailedChecks: true    # a failed check queues a repair Follow-Up
 #         maxRepairs: 2               # repair Follow-Ups per pull request; 0 = 2

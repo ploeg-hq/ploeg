@@ -1,0 +1,17 @@
+# Must fail: the plan stands in config.teams only, so the chart renders one
+# worker without a Role and nothing claims the builder's or reviewer's Runs.
+executor:
+  enabled: true
+  teams:
+    - name: silver
+      model: litellm_proxy/deepseek-chat
+      budget: "4"
+config:
+  teams:
+    silver:
+      assignees: [silver]
+      plan:
+        pool: "4"
+        rounds:
+          - roles: [{name: builder, writes: true, cap: "3.00"}]
+          - roles: [{name: reviewer, writes: false, cap: "0.75"}]
