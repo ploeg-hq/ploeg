@@ -586,6 +586,9 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	notice := trackerNotice{settled: settled, reason: reason, link: link, runs: len(reports), rounds: si.Round, budget: budget,
 		reviewMissing: closeReason == reasonReviewFailed, stuck: stuckRun(reports), doneOnMerge: e.TrackerDoneOnMerge,
 		notReady: stoppedBeforeReady(closeReason), answer: answeringRun(closeReason, reports)}
+	if closeReason == reasonCINotPassed {
+		notice.stuck = nil
+	}
 	notice.takenBack = settled == work.StateAwaitingReview && link != "" && e.takenBack(ctx, si, reports)
 	if lastReviewRequestsChanges(reports) {
 		notice.notReady, notice.rejection = true, lastReview(reports)

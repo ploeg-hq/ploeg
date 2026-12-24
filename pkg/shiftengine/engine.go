@@ -376,6 +376,9 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 
 	for _, r := range reports {
 		if r.Outcome == string(work.OutcomeStuck) && !r.Shadow {
+			if closed, err := e.closeForCILeftUnfixed(ctx, si, reports); closed || err != nil {
+				return err
+			}
 			// A stuck Outcome parks the item under BOTH dispatch shapes: R4
 			// says so, and it is what ReportOutcome would have done anyway.
 			return e.close(ctx, si,
@@ -417,6 +420,9 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 		}
 		if found {
 			return e.closeUnchanged(ctx, si, writer, reports)
+		}
+		if closed, err := e.closeForCILeftUnfixed(ctx, si, reports); closed || err != nil {
+			return err
 		}
 	}
 
