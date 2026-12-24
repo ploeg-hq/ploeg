@@ -339,6 +339,14 @@ func (e *Engine) gateOnForgeCI(ctx context.Context, si store.ShiftInfo, tp plan.
 	case ciPark:
 		return true, e.close(ctx, si, step.reason, step.message, false, reports)
 	case ciFix:
+		aPersons, err := aPersonsChange(ctx, e.Store, fp, repo, si.Branch, pr, step.reading.headSHA)
+		if err != nil {
+			e.Log.Warn("forge CI gate: whose change the head holds is unknown", "shift", si.ID, "head", step.reading.headSHA, "err", err)
+		}
+		if aPersons {
+			return true, e.close(ctx, si, reasonCINotPassed, "the forge's CI failed on a commit a person pushed while the agents worked: "+
+				checkList(step.reading.failing)+". No agent works on it, so whoever pushed it can finish it", false, reports)
+		}
 		return true, e.forgeCIFixRound(ctx, si, tp, reports, step.reading)
 	}
 	return false, nil
