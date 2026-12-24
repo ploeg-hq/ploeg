@@ -258,6 +258,15 @@ release the item's live-Shift slot so a later re-mandate can open a fresh one.
 - **AND** Ploeg does not change the status of the task
 - **AND** a comment names the pull request when one is still open
 
+#### Scenario: A person merges or closes the pull request while a Run works
+
+- **GIVEN** a Shift with a running Run whose pull request a person merges, or
+  closes and leaves closed
+- **WHEN** that Run finishes
+- **THEN** no further Round opens, whatever the Run's verdict
+- **AND** the Work Item becomes `done` after a merge and `needs_human` after a
+  close, as it does during review
+
 ### Requirement: A pull request is ready for review only when its checks passed on the pushed commit
 
 After a writing Run opens or updates a pull request, the worker SHALL run the

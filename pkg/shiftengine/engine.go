@@ -73,6 +73,10 @@ type Engine struct {
 	// (PLOEG_TRACKER_DONE_ON_MERGE, ReviewWatch.MarkTrackerDone), so the
 	// tracker comment of a finished Shift can say so.
 	TrackerDoneOnMerge bool
+	// OutcomeNotes records a pull request a person merged or closed during a
+	// Shift as a repository-level note, as ReviewWatch.OutcomeNotes does for
+	// one in review.
+	OutcomeNotes bool
 	// ReportLinks are the optional link templates the usage report offers
 	// (PLOEG_REPORT_*_URL). None configured omits the links section and the
 	// rest of the report still renders.
@@ -344,6 +348,10 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 		return err
 	}
 
+	if closed, err := e.closeForSettledPullRequest(ctx, si, reports); closed || err != nil {
+		return err
+	}
+
 	if parked, err := e.parkForQuestions(ctx, si, reports); parked || err != nil {
 		return err
 	}
@@ -532,6 +540,9 @@ func settleState(si store.ShiftInfo, closeReason string, synthesized bool, repor
 	next := work.StateNeedsHuman
 	if closeReason == work.CloseReasonTakenOver {
 		return next
+	}
+	if settled, ok := settledByPerson(closeReason); ok {
+		return settled
 	}
 	if si.Kind == work.KindPrepareRepository {
 		reports = verdictsRecordedOnly(reports)

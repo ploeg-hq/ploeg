@@ -19,7 +19,7 @@ Use this when Runs should open pull requests on github.com or GitHub Enterprise 
 | The Run runs longer than 45 minutes | The worker asks ploegd for a new token; ploegd revokes the old one |
 | The Run settles, its Lease lapses or the sweep finds it orphaned | ploegd revokes the token (`DELETE /installation/token`) |
 | A reading Role reviews | With the App, ploegd mints a read-only installation token for the Run's repository and revokes it when the Run ends ([ADR-0192](../adrs/0192-a-runs-forge-is-resolved-from-its-work-target-and-the-claim-carries-the-forge-and-a-credential-minted-for-that-run.md)); without it, the read-only token in `executor.github.readTokenSecret` |
-| A person merges or closes the pull request | The webhook settles the Work Item: merged is done, closed without merging needs a human |
+| A person merges or closes the pull request | The webhook settles the Work Item: merged is done, closed without merging needs a human. If agents still work on it, that happens when the running Run ends, and no other Run starts |
 | A check run or commit status fails, or a review requests changes | Recorded; a Team's `forgeFollowUps` decides whether it becomes a repair or rework Follow-Up |
 
 Ploeg never merges a pull request. Protect the default branch with a ruleset that requires a pull request and an approval, so the boundary also holds for a harness that holds the token itself.
