@@ -36,6 +36,7 @@ Add a statement only when a rebuild on a patched base cannot remove the finding,
 ```json
 {
   "vulnerability": { "name": "CVE-2024-45492" },
+  "timestamp": "2026-12-24T00:00:00Z",
   "products": [
     {
       "@id": "pkg:oci/ploeg-worker?repository_url=ghcr.io%2Fploeg-hq%2Fploeg-worker",
@@ -48,6 +49,7 @@ Add a statement only when a rebuild on a patched base cannot remove the finding,
 }
 ```
 
+* `timestamp` is the day a reviewer last checked the statement. The gate refuses a statement without one, or with one later than the document's.
 * `status` is `not_affected`, `affected`, `fixed` or `under_investigation`. Only `not_affected` and `fixed` remove a finding.
 * `not_affected` requires a `justification` from the OpenVEX vocabulary (`component_not_present`, `vulnerable_code_not_present`, `vulnerable_code_not_in_execute_path`, `vulnerable_code_cannot_be_controlled_by_adversary`, `inline_mitigations_already_exist`) and an `impact_statement`.
 * `affected` requires an `action_statement`.
@@ -55,6 +57,18 @@ Add a statement only when a rebuild on a patched base cannot remove the finding,
 * Name every package the finding is reported against, not only the one named after the source. A Wolfi source package ships several apk packages (glibc-2.44 also ships ld-linux-2.44, libcrypt1-2.44 and glibc-2.44-locale-posix, whose purls carry `upstream=glibc-2.44`). Grype reports the finding once per package and matches a statement by package URL only. List them with `jq -r --arg v <CVE> '(.matches[], .ignoredMatches[]?) | select(.vulnerability.id == $v) | .artifact.purl' grype.json | sort -u`. On 2026-11-14 a statement for CVE-2026-84243 that named only glibc-2.44 left the other three counted, and claude-runner failed its budget.
 * List the other ids of the same vulnerability in `vulnerability.aliases`. Grype can start reporting a finding under another id when a second database picks it up, and it matches a statement by name or alias only. On 2026-12-24 it reported three `orjson` CVEs by their GHSA ids, and agent-runner failed its budget although each had a statement. Check that the ids are the same vulnerability in the package's advisory (`https://pypi.org/pypi/<package>/<version>/json` lists them under `vulnerabilities[].aliases`).
 * Raise `version` and `timestamp` with each change, and list every statement in the pull request for review.
+
+## Reviewing a statement again
+
+A statement is due for review 90 days after its `timestamp`. The weekly [OpenVEX review](../../.github/workflows/vex-review.yml) opens the issue "OpenVEX statements are due for review" 14 days before that and closes it when none is due. `go run ./internal/cvegate/cmd/cve-gate statements-due <YYYY-MM-DD>` lists what is due on a day. An overdue statement fails no pull request and no release, because its age says nothing about the image.
+
+For each statement that is due:
+
+1. Look for a fixed release of the package. If there is one, update the image and remove the statement.
+2. Check that the reason still holds for the image as it is built now. If not, remove the statement.
+3. Otherwise set its `timestamp` to today, correct the versions and dates in its text, and raise the document's `timestamp` and `version`.
+
+The gate also warns, in the log and the summary of each scan, about a statement that suppresses nothing in the image. That happens when a rebuild picked up the fix. Remove such a statement in the next change: one that names a package without a version would hide the finding again if it came back.
 
 ## What a release publishes
 
@@ -95,10 +109,8 @@ On 2026-10-24 each image built from `development` scanned at zero findings of an
 | Finding | Package | Images | Justification | Drop when |
 | --- | --- | --- | --- | --- |
 | GHSA-fc5q-39xc-vjpf | `picomatch` 4.0.7 under openspec | agent-runner | `inline_mitigations_already_exist`: a regex denial of service inside one Run's own container | picomatch publishes a fix |
-| CVE-2026-119586 | `sqlite` libraries | claude-runner, ploeg-worker | `vulnerable_code_not_present`: the flaw is in the `sqlite3` shell, which the images do not install | sqlite publishes a fixed release |
-| CVE-2026-146837 | `glibc-2.44` | agent-runner, claude-runner, ploeg-worker | `vulnerable_code_cannot_be_controlled_by_adversary`: only Ploeg and the agent set `LANG`, and the agent already runs code as the same user | Wolfi publishes a fixed glibc build |
 | CVE-2026-120506 (GHSA-x24x-6cph-g679), CVE-2026-111182 (GHSA-8w9h-qcf8-jg86), CVE-2026-111186 (GHSA-gxwc-9pfr-x84p) | `orjson` 3.13.0 in the OpenHands environment | agent-runner | `inline_mitigations_already_exist`: the worst case is a crashed Run or code the agent can already run, in one Run's own container | orjson publishes a fixed release |
 | CVE-2026-154740, CVE-2026-154739 | `sqlite-libs` | claude-runner, ploeg-worker | `vulnerable_code_not_in_execute_path`: only the Kerberos library under git uses it, and that has no full-text index | Wolfi publishes a fixed sqlite build |
 | CVE-2026-154740, CVE-2026-154739 | `sqlite-libs` | agent-runner | `inline_mitigations_already_exist`: Python can reach the flaw, but the worst case is a crashed Run or code the agent can already run, in one Run's own container | Wolfi publishes a fixed sqlite build |
 
-The glibc and sqlite statements for these findings name the package without a version, because Wolfi rebuilds it often and the reasoning does not depend on the build.
+The sqlite statements name the package without a version, because Wolfi rebuilds it often and the reasoning does not depend on the build.

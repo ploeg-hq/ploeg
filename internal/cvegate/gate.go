@@ -52,6 +52,7 @@ type Verdict struct {
 	High       int
 	Suppressed int
 	Findings   []Finding
+	Unused     []string
 }
 
 type Finding struct {
@@ -96,6 +97,9 @@ type grypeReport struct {
 		} `json:"artifact"`
 	} `json:"matches"`
 	IgnoredMatches []struct {
+		Vulnerability struct {
+			ID string `json:"id"`
+		} `json:"vulnerability"`
 		AppliedIgnoreRules []struct {
 			Namespace string `json:"namespace"`
 		} `json:"appliedIgnoreRules"`
@@ -171,15 +175,31 @@ func Run(ctx context.Context, r Request) (Verdict, error) {
 			Package: m.Artifact.Name, Version: m.Artifact.Version, FixedIn: m.Vulnerability.Fix.Versions,
 		})
 	}
+	suppressed := map[string]bool{}
 	for _, m := range report.IgnoredMatches {
 		for _, rule := range m.AppliedIgnoreRules {
 			if rule.Namespace == "vex" {
 				verdict.Suppressed++
+				suppressed[m.Vulnerability.ID] = true
 				break
 			}
 		}
 	}
+	for _, s := range document.Statements {
+		if s.suppresses() && !coversAny(s, suppressed) {
+			verdict.Unused = append(verdict.Unused, s.Vulnerability.Name)
+		}
+	}
 	return verdict, nil
+}
+
+func coversAny(s VEXStatement, ids map[string]bool) bool {
+	for id := range ids {
+		if s.covers(id) {
+			return true
+		}
+	}
+	return false
 }
 
 func mark(over bool) string {
@@ -240,5 +260,8 @@ func (v Verdict) Markdown() string {
 	fmt.Fprintf(&b, "| Critical | %d | %d | %s |\n", v.Critical, v.Budget.Critical, mark(v.Critical > v.Budget.Critical))
 	fmt.Fprintf(&b, "| High | %d | %d | %s |\n\n", v.High, v.Budget.High, mark(v.High > v.Budget.High))
 	fmt.Fprintf(&b, "Suppressed by OpenVEX: %d. Mode: %s.\n", v.Suppressed, v.Budget.Mode)
+	if len(v.Unused) > 0 {
+		fmt.Fprintf(&b, "\nStatements that suppress nothing in this image any more: %s.\n", strings.Join(v.Unused, ", "))
+	}
 	return b.String()
 }

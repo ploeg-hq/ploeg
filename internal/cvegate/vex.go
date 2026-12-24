@@ -7,9 +7,12 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 )
 
 const OpenVEXContext = "https://openvex.dev/ns/v0.2.0"
+
+const StatementReviewInterval = 90 * 24 * time.Hour
 
 var justifications = []string{
 	"component_not_present",
@@ -78,6 +81,36 @@ func ReadVEX(path string) (VEXDocument, error) {
 	return document, nil
 }
 
+func (s VEXStatement) covers(id string) bool {
+	return s.Vulnerability.Name == id || slices.Contains(s.Vulnerability.Aliases, id)
+}
+
+func (s VEXStatement) suppresses() bool {
+	return s.Status == "not_affected" || s.Status == "fixed"
+}
+
+func (s VEXStatement) reviewProblem(documentTimestamp string) string {
+	reviewed, err := time.Parse(time.RFC3339, s.Timestamp)
+	if err != nil {
+		return fmt.Sprintf("has timestamp %q; give the day it was last reviewed, as 2026-12-24T00:00:00Z", s.Timestamp)
+	}
+	if changed, err := time.Parse(time.RFC3339, documentTimestamp); err == nil && reviewed.After(changed) {
+		return fmt.Sprintf("was reviewed on %s, after the document's own timestamp; raise the document's timestamp and version too", reviewed.Format(time.DateOnly))
+	}
+	return ""
+}
+
+func (d VEXDocument) DueForReview(by time.Time) []VEXStatement {
+	var due []VEXStatement
+	for _, s := range d.Statements {
+		reviewed, err := time.Parse(time.RFC3339, s.Timestamp)
+		if err != nil || !reviewed.Add(StatementReviewInterval).After(by) {
+			due = append(due, s)
+		}
+	}
+	return due
+}
+
 func (d VEXDocument) Problems(image Image) []string {
 	var problems []string
 	if d.Context != OpenVEXContext {
@@ -98,6 +131,9 @@ func (d VEXDocument) Problems(image Image) []string {
 		}
 		if !slices.Contains(statuses, s.Status) {
 			problems = append(problems, fmt.Sprintf("%s has status %q, not one of %v", where, s.Status, statuses))
+		}
+		if problem := s.reviewProblem(d.Timestamp); problem != "" {
+			problems = append(problems, where+" "+problem)
 		}
 		if len(s.Products) == 0 {
 			problems = append(problems, where+" names no product, so it would apply to every image")

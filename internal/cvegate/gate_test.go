@@ -99,6 +99,35 @@ func TestTheVerdictNamesEachCriticalAndHighFindingWithItsFix(t *testing.T) {
 	}
 }
 
+func TestTheVerdictNamesEachStatementThatSuppressesNothing(t *testing.T) {
+	const report = `{"source":{"type":"image"},"matches":[],"ignoredMatches":[
+ {"vulnerability":{"id":"CVE-1"},"appliedIgnoreRules":[{"namespace":"vex"}]},
+ {"vulnerability":{"id":"GHSA-2"},"appliedIgnoreRules":[{"namespace":"vex"}]},
+ {"vulnerability":{"id":"CVE-3"},"appliedIgnoreRules":[{"namespace":""}]}]}`
+	statement := func(name, status string, aliases ...string) VEXStatement {
+		s := notAffected()
+		s.Vulnerability = VEXVulnerability{Name: name, Aliases: aliases}
+		s.Status = status
+		s.ActionStatement = "Upgrade."
+		return s
+	}
+	dir := t.TempDir()
+	writeVEX(t, dir, document(statement("CVE-1", "not_affected"), statement("CVE-2", "not_affected", "GHSA-2"), statement("CVE-3", "not_affected"), statement("CVE-4", "affected")))
+	verdict, err := Run(context.Background(), request(t, fakeGrype(t, report, 0), dir, zero))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(verdict.Unused) != 1 || verdict.Unused[0] != "CVE-3" {
+		t.Errorf("unused statements %v, want CVE-3 only", verdict.Unused)
+	}
+	if verdict.Exit() != Pass {
+		t.Errorf("exit %d, want pass: a statement goes stale whenever the base image is patched", verdict.Exit())
+	}
+	if !strings.Contains(verdict.Markdown(), "suppress nothing in this image any more: CVE-3.") {
+		t.Errorf("the summary does not name the unused statement:\n%s", verdict.Markdown())
+	}
+}
+
 func TestFindingsWithinTheBudgetPass(t *testing.T) {
 	verdict, err := Run(context.Background(), request(t, fakeGrype(t, reportWithFindings, 0), emptyVEX(t), Budget{Mode: Enforce, Critical: 1, High: 2}))
 	if err != nil {
