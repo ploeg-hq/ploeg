@@ -30,7 +30,7 @@ Every original lives in OpenBao, the estate vault. An ExternalSecret copies it i
 | Deploy token | `deploys.tokenSecret` (unset by default) | `ploegd` only, to authenticate `POST /api/v1/deploys`; every pipeline that sends deploys holds a copy ([how-to](send-deploys-from-a-pipeline.md)) | No: one token. Deploys sent with the old one answer 401 until each pipeline has the new one; the next deploy marks what they missed |
 | Vikunja webhook secret | `webhook.existingSecret` (unset by default) | `ploegd`; Vikunja keeps its own copy in each project's webhook | No: one secret, checked against the copy in Vikunja |
 | Vikunja token | `tracker.tokenSecret` | `ploegd` only | Yes: a Vikunja user can hold several tokens |
-| Operator consumer token | `operator.consumers[].tokenSecret` | `ploegd`, and the consumer's own copy, such as Unfold's | No: one token per consumer |
+| Operator consumer token | `operator.consumers[].tokenSecret` | `ploegd`, and the consumer's own copy | No: one token per consumer |
 
 A worker reads its credentials once, at pod start. `ploegd` reads its credentials once, at process start. A new value therefore reaches a process only when it restarts. The worker refuses to start when it sees administrative material such as the master key, the signing key, the registry or the admin token ([main.go](../../cmd/ploeg-worker/main.go)).
 
@@ -160,7 +160,7 @@ Both sides read the token once, at start, and Ploeg accepts one token per consum
 1. Put a new random value of at least 32 bytes in OpenBao, for `ploegd` and for the consumer. Sync both.
 2. Restart `ploegd`, then the consumer.
 
-Verify: the consumer reads Ploeg again. Unfold's Status page says that Ploeg answered.
+Verify: the consumer's next read answers, and `ploegd` no longer answers it with HTTP 401.
 
 ## Symptom, cause, fix
 
