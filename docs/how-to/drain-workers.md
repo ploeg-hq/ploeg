@@ -2,8 +2,8 @@
 type: how-to
 audience: [operator]
 owner: ploeg
-last_verified: 2026-09-23
-verified_by: "Read ops/helm/ploeg/{values.yaml,templates/scaledjob.yaml,templates/cronjob.yaml,templates/deployment.yaml}, cmd/ploegd/sweep.go, cmd/ploeg-worker/main.go (signal handling), pkg/store/{store,shift,llm_settlement}.go and pkg/store/operator.go (team paused field never set)"
+last_verified: 2026-12-24
+verified_by: "Ran the CronJob commands of steps 2, 3 and 6 on a kind cluster on 2026-12-24; for KEDA, Flux and the rest, read ops/helm/ploeg/{values.yaml,templates/scaledjob.yaml,templates/cronjob.yaml,templates/deployment.yaml}, cmd/ploegd/sweep.go, cmd/ploeg-worker/main.go (signal handling), pkg/store/{store,shift,llm_settlement}.go and pkg/store/operator.go (team paused field never set)"
 ---
 
 # Drain workers before maintenance
@@ -12,7 +12,7 @@ verified_by: "Read ops/helm/ploeg/{values.yaml,templates/scaledjob.yaml,template
 
 **Goal:** stop new claims, let every running Run finish and every inference account settle, then scale down, and afterwards bring everything back in the right order.
 
-Read [Before you start](index.md#before-you-start) for names and the database session.
+Read [Before you start](index.md#before-you-start) for names and the database session. With `executor.namespace` set, the worker workloads, their Jobs and their pods live in that namespace: use it instead of `ploeg` in the commands for ScaledJobs, CronJobs, Jobs and worker pods.
 
 **Not implemented yet:** Ploeg has no dispatch switch. There is no chart value, API call or per-team pause; the operator view's team `paused` field is always empty ([operator.go](../../pkg/store/operator.go)). You stop claims by pausing the Kubernetes workloads that start workers. Ingest continues meanwhile: new assignments queue and new Rounds open as `pending` Runs, and they wait for the workers to return.
 
@@ -92,7 +92,7 @@ GROUP BY a.state;
 
 ## 5. Scale down the controller if the work needs it
 
-Stop `ploegd` only when the maintenance needs it, for example database work. While it is down, its sweeper, its API and its webhooks are down too. A tracker assignment made in that window may never arrive; re-assign it afterwards.
+Stop `ploegd` only when the maintenance needs it, for example database work. While it is down, its sweeper, its API and its webhooks are down too. The webhook of a ticket assigned in that window does not arrive. When it is back, `ploegd` [reads the assigned tickets from the tracker](../ops/board.md) and picks up what it missed within ten minutes. A tracker without API credentials is not read: re-assign the ticket there.
 
 ```sh
 kubectl -n ploeg scale deployment/ploeg --replicas=0
@@ -154,4 +154,4 @@ Verify: within one KEDA polling interval (30 seconds by default), a queued item 
 | Running Runs disappeared when the executor was disabled | The ScaledJob was deleted, which deleted its Jobs | Pause instead of deleting; let the retry re-open the Round |
 | Accounts stay `unknown` during the drain | The gateway cannot report spend for that key | [Investigate a Run's spend](investigate-a-runs-spend.md) |
 | Nothing starts after resuming | ScaledJobs still paused, or HelmRelease still suspended | Remove the annotation; resume the HelmRelease |
-| Assignments made during maintenance never ran | `ploegd` was down when the webhook arrived | Re-assign the ticket in the tracker |
+| Assignments made during maintenance never ran | `ploegd` was down when the webhook arrived, and the tracker has no API credentials in Ploeg | Re-assign the ticket in the tracker |
