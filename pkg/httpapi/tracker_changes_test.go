@@ -373,12 +373,19 @@ func TestAnEditPloegCouldNotReadIsReadAgain(t *testing.T) {
 	}
 }
 
-func TestAHandOverThatCouldNotReadItsTaskIsFilledInLater(t *testing.T) {
+func TestAHandOverThatCouldNotReadItsTaskWaitsUntilItCan(t *testing.T) {
 	ctx := context.Background()
-	f, ticket, hook := ticketFixture(t)
+	f, ticket, _ := ticketFixture(t)
 	ticket.edit("Opening hours in December", "Open until 21:00.")
 	ticket.breakReads()
-	hook("taskAssigneeUpdated", "assignee_add")
+	w := httptest.NewRecorder()
+	f.server.Handler().ServeHTTP(w, ticketHook("taskAssigneeUpdated", "assignee_add", personClickUpUser))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("a hand-over of a task Ploeg could not read answered %d, want 503", w.Code)
+	}
+	if item := trackedItem(t); item.Title != "Opening hours" || item.Description != "Open until 17:00." {
+		t.Fatalf("a hand-over without the task's text left the Work Item at %q / %q", item.Title, item.Description)
+	}
 	ticket.mendReads()
 	f.server.ReadLater(ctx, time.Now().Add(time.Minute))
 	if item := trackedItem(t); item.Title != "Opening hours in December" || item.Description != "Open until 21:00." {

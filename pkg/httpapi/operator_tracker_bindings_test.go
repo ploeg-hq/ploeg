@@ -656,7 +656,7 @@ func (f *bindingFixture) assign(t *testing.T, tp provider.TrackerProvider, exter
 	t.Helper()
 	ev := provider.TrackerEvent{Kind: provider.TrackerAssigned, ExternalID: externalID, Team: "default", Scope: provider.Scope{ID: "901"}}
 	w := httptest.NewRecorder()
-	if !f.server.applyTrackerEvents(w, httptest.NewRequest("POST", "/webhooks/tracker/clickup", nil), "clickup", tp, []provider.TrackerEvent{ev}) {
+	if err := f.server.applyTrackerEvents(w, httptest.NewRequest("POST", "/webhooks/tracker/clickup", nil), "clickup", tp, []provider.TrackerEvent{ev}); err != nil {
 		t.Fatalf("assignment %s not applied: %d %s", externalID, w.Code, w.Body)
 	}
 }

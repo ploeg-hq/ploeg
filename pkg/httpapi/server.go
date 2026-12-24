@@ -463,8 +463,11 @@ func (s *Server) actOnTrackerWebhook(w http.ResponseWriter, r *http.Request, nam
 		return nil
 	}
 	r = outlivingSender(r)
-	if !s.applyTrackerEvents(w, r, name, tp, events) {
+	if err := s.applyTrackerEvents(w, r, name, tp, events); err != nil {
 		s.releaseDelivery(r, claim)
+		if errors.Is(err, provider.ErrDeliverAgain) {
+			return err
+		}
 		return nil
 	}
 	s.completeDelivery(r, claim)
@@ -472,7 +475,7 @@ func (s *Server) actOnTrackerWebhook(w http.ResponseWriter, r *http.Request, nam
 	return nil
 }
 
-func (s *Server) applyTrackerEvents(w http.ResponseWriter, r *http.Request, name string, tp provider.TrackerProvider, events []provider.TrackerEvent) bool {
+func (s *Server) applyTrackerEvents(w http.ResponseWriter, r *http.Request, name string, tp provider.TrackerProvider, events []provider.TrackerEvent) error {
 	for _, ev := range events {
 		if ev.Kind == provider.TrackerUpdated || ev.Kind == provider.TrackerClosed {
 			s.observeGate(r.Context(), name, tp, ev)
@@ -482,7 +485,7 @@ func (s *Server) applyTrackerEvents(w http.ResponseWriter, r *http.Request, name
 			if err := s.trackerClosed(r.Context(), name, ev); err != nil {
 				s.Log.Error("withdrawal failed", "provider", name, "external_id", ev.ExternalID, "err", err)
 				http.Error(w, "withdrawal failed", http.StatusInternalServerError)
-				return false
+				return err
 			}
 			continue
 		}
@@ -490,7 +493,7 @@ func (s *Server) applyTrackerEvents(w http.ResponseWriter, r *http.Request, name
 			if err := s.trackerUnassigned(r.Context(), name, ev); err != nil {
 				s.Log.Error("withdrawal failed", "provider", name, "external_id", ev.ExternalID, "err", err)
 				http.Error(w, "withdrawal failed", http.StatusInternalServerError)
-				return false
+				return err
 			}
 			continue
 		}
@@ -500,17 +503,25 @@ func (s *Server) applyTrackerEvents(w http.ResponseWriter, r *http.Request, name
 		if ev.Kind != provider.TrackerAssigned {
 			continue
 		}
-		if err := s.applyAssignment(r.Context(), name, tp, ev); err != nil {
+		err := s.applyAssignment(r.Context(), name, tp, ev)
+		if errors.Is(err, provider.ErrDeliverAgain) {
+			http.Error(w, "webhook not acted on; deliver it again", http.StatusServiceUnavailable)
+			return err
+		}
+		if err != nil {
 			s.Log.Error("ingest failed", "provider", name, "external_id", ev.ExternalID, "err", err)
 			http.Error(w, "ingest failed", http.StatusInternalServerError)
-			return false
+			return err
 		}
 	}
-	return true
+	return nil
 }
 
 func (s *Server) applyAssignment(ctx context.Context, name string, tp provider.TrackerProvider, ev provider.TrackerEvent) error {
-	item, labelsRead := s.mirror(ctx, tp, ev)
+	item, labelsRead, err := s.mirror(ctx, tp, ev)
+	if err != nil {
+		return err
+	}
 	s.pinTeam(&item)
 	refusal := s.pausedRoute(item)
 	if refusal == nil {
@@ -621,8 +632,10 @@ func (s *Server) handleForgeWebhook(w http.ResponseWriter, r *http.Request) {
 
 // mirror applies the thin-payload rule: prefer the provider's authoritative
 // read, fall back to the webhook snapshot. The flag reports whether the
-// authoritative read succeeded, which is the only source of labels.
-func (s *Server) mirror(ctx context.Context, tp provider.TrackerProvider, ev provider.TrackerEvent) (work.WorkItem, bool) {
+// authoritative read succeeded, which is the only source of labels. An event
+// that names neither the container nor the title, as ClickUp's, says too
+// little to start on: when its read fails, it is provider.ErrDeliverAgain.
+func (s *Server) mirror(ctx context.Context, tp provider.TrackerProvider, ev provider.TrackerEvent) (work.WorkItem, bool, error) {
 	if item, err := tp.FetchItem(ctx, ev.ExternalID); err == nil {
 		if err := readPeopleComments(ctx, tp, &item); err != nil {
 			s.logger().Warn("comments on the tracker item not read; reading them again soon",
@@ -633,15 +646,18 @@ func (s *Server) mirror(ctx context.Context, tp provider.TrackerProvider, ev pro
 		if item.ExternalScope == "" {
 			item.ExternalScope = ev.Scope.ID
 		}
-		return item, true
+		return item, true, nil
 	} else if !errors.Is(err, provider.ErrNotFound) && !errors.Is(err, provider.ErrNoCredentials) {
+		if ev.Scope.ID == "" && (ev.Item == nil || ev.Item.Title == "") {
+			return work.WorkItem{}, false, fmt.Errorf("%w: %s item %s not read: %w", provider.ErrDeliverAgain, tp.Name(), ev.ExternalID, err)
+		}
 		s.followEditLater(tp.Name(), tp, ev)
 	}
 	if ev.Item != nil {
-		return *ev.Item, false
+		return *ev.Item, false, nil
 	}
 	return work.WorkItem{Provider: tp.Name(), ExternalID: ev.ExternalID, Team: ev.Team,
-		ExternalScope: ev.Scope.ID, Origin: work.OriginAssignment}, false
+		ExternalScope: ev.Scope.ID, Origin: work.OriginAssignment}, false, nil
 }
 
 // pinTeam applies a container's pinned team once the scope is known — which
