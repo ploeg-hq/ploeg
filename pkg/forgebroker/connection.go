@@ -130,11 +130,11 @@ func (w *WithConnections) RevokeByID(ctx context.Context, id string) error {
 
 // SweepOrphans implements Sweeper over Base and every connection broker
 // that sweeps.
-func (w *WithConnections) SweepOrphans(ctx context.Context, leased func(context.Context) ([]string, error)) (int, error) {
+func (w *WithConnections) SweepOrphans(ctx context.Context, ended EndedRuns) (int, error) {
 	total := 0
 	var errs []error
 	if w.BaseSweeper != nil {
-		n, err := w.BaseSweeper.SweepOrphans(ctx, leased)
+		n, err := w.BaseSweeper.SweepOrphans(ctx, ended)
 		total += n
 		errs = append(errs, err)
 	}
@@ -146,7 +146,7 @@ func (w *WithConnections) SweepOrphans(ctx context.Context, leased func(context.
 	w.mu.Unlock()
 	for _, b := range brokers {
 		if s, ok := b.(Sweeper); ok {
-			n, err := s.SweepOrphans(ctx, leased)
+			n, err := s.SweepOrphans(ctx, ended)
 			total += n
 			errs = append(errs, err)
 		}

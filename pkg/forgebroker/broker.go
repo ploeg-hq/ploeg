@@ -42,13 +42,19 @@ type Broker interface {
 type Sweeper interface {
 	// RevokeByID revokes one previously minted credential (lease expiry).
 	RevokeByID(ctx context.Context, id string) error
-	// SweepOrphans revokes every ploeg-minted forge token whose Run does not
-	// hold a Lease, returning how many were revoked. It lists the forge's
-	// tokens BEFORE it calls leased, so a token minted while the sweep runs
-	// is either missing from the listing or belongs to a Run that leased
-	// reports: a claim takes its Lease before it mints.
-	SweepOrphans(ctx context.Context, leased func(context.Context) ([]string, error)) (int, error)
+	// SweepOrphans revokes every ploeg-minted forge token whose Run ended
+	// reports, returning how many were revoked. It lists the forge's tokens
+	// BEFORE it calls ended, so a token minted while the sweep runs is
+	// either missing from the listing or belongs to a Run that has not
+	// ended: a claim takes its Lease before it mints. A token of a Run this
+	// installation never ran belongs to another installation that mints as
+	// the same user, and stays.
+	SweepOrphans(ctx context.Context, ended EndedRuns) (int, error)
 }
+
+// EndedRuns returns which of runs, each a run token's first 12 characters,
+// this installation ran and has ended.
+type EndedRuns func(ctx context.Context, runs []string) ([]string, error)
 
 // MintRequest describes the forge rights one Run needs.
 type MintRequest struct {

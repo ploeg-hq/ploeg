@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/litellm"
@@ -126,36 +128,36 @@ func (b *LiteLLM) RevokeForRun(ctx context.Context, runToken string) error {
 	return nil
 }
 
-// SweepOrphans blocks every active ploeg-* key without an unfinished run.
-func (b *LiteLLM) SweepOrphans(ctx context.Context, aliveRunTokens []string) (int, error) {
+// SweepOrphans blocks every active ploeg-* key whose Run ended reports.
+func (b *LiteLLM) SweepOrphans(ctx context.Context, ended func(ctx context.Context, runs []string) ([]string, error)) (int, error) {
 	keys, err := b.cli.ListKeys(ctx, litellm.KeyQuery{AliasPrefix: litellm.AliasPrefix, ActiveOnly: true})
 	if err != nil {
 		return 0, err
 	}
-	if len(keys) == 0 {
-		return 0, nil
-	}
-	alive := make(map[string]struct{}, len(aliveRunTokens))
-	for _, tok := range aliveRunTokens {
-		if alias := litellm.Alias(tok); alias != "" {
-			alive[alias] = struct{}{}
-		}
-	}
-	var stale []string
+	runs := make([]string, 0, len(keys))
 	for _, k := range keys {
-		if _, live := alive[k.KeyAlias]; !live && !k.Blocked {
-			stale = append(stale, k.Token)
+		if run := strings.TrimPrefix(k.KeyAlias, litellm.AliasPrefix); litellm.Alias(run) == k.KeyAlias {
+			runs = append(runs, run)
 		}
 	}
-	if len(stale) == 0 {
+	if len(runs) == 0 {
 		return 0, nil
 	}
-	for i, token := range stale {
-		if err := b.cli.BlockKey(ctx, token); err != nil {
-			return i, err
-		}
+	orphaned, err := ended(ctx, runs)
+	if err != nil {
+		return 0, err
 	}
-	return len(stale), nil
+	blocked := 0
+	for _, k := range keys {
+		if k.Blocked || !slices.Contains(orphaned, strings.TrimPrefix(k.KeyAlias, litellm.AliasPrefix)) {
+			continue
+		}
+		if err := b.cli.BlockKey(ctx, k.Token); err != nil {
+			return blocked, err
+		}
+		blocked++
+	}
+	return blocked, nil
 }
 
 // SettledSpendForRun sums the spend logs of every hashed key token known for

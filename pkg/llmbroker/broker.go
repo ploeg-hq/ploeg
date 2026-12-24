@@ -83,9 +83,14 @@ type Sweeper interface {
 	// RevokeForRun revokes whatever credentials exist for a run token
 	// (lease-expiry sweep).
 	RevokeForRun(ctx context.Context, runToken string) error
-	// SweepOrphans revokes every ploeg credential that does not belong to a
-	// live run, returning how many were revoked (boot sweep).
-	SweepOrphans(ctx context.Context, aliveRunTokens []string) (int, error)
+	// SweepOrphans revokes every ploeg credential whose Run ended reports,
+	// returning how many were revoked. It lists the gateway's credentials
+	// BEFORE it calls ended, because a claim records its Run before it mints
+	// (forgebroker.Sweeper). ended returns which of runs, each a run token's
+	// first 12 characters, this installation ran and has ended; a credential
+	// of any other Run belongs to another installation on the same gateway,
+	// and stays.
+	SweepOrphans(ctx context.Context, ended func(ctx context.Context, runs []string) ([]string, error)) (int, error)
 }
 
 // MintRequest describes the credential one run needs.

@@ -247,13 +247,12 @@ func TestSettlingAGitLabWriterEndsItsPushRightAndKeepsItsPipelinesRunning(t *tes
 	if len(api.tokens) != 3 {
 		t.Fatalf("%d tokens, want the two minted and one retired", len(api.tokens))
 	}
-	noLease := func(context.Context) ([]string, error) { return nil, nil }
 	api.now = api.now.Add(23 * time.Hour)
-	if n, err := g.SweepOrphans(ctx, noLease); err != nil || n != 0 || api.botIsBlocked(api.tokens[0].family) {
+	if n, err := g.SweepOrphans(ctx, allEndedBut()); err != nil || n != 0 || api.botIsBlocked(api.tokens[0].family) {
 		t.Fatalf("sweep = %d, %v; a retired token stays for a day, so its pipelines can finish", n, err)
 	}
 	api.now = api.now.Add(2 * time.Hour)
-	if n, err := g.SweepOrphans(ctx, noLease); err != nil || n != 1 || !api.botIsBlocked(api.tokens[0].family) || len(api.tokens) != 3 {
+	if n, err := g.SweepOrphans(ctx, allEndedBut()); err != nil || n != 1 || !api.botIsBlocked(api.tokens[0].family) || len(api.tokens) != 3 {
 		t.Fatalf("sweep = %d, %v with %d tokens; a day later the retired token goes", n, err, len(api.tokens))
 	}
 }
@@ -271,7 +270,7 @@ func TestAGitLabThatCannotRotateStillEndsTheWritersPushRight(t *testing.T) {
 	}
 }
 
-func TestAGitLabSweepRevokesOnlyOrphansAndListsBeforeItReadsLeases(t *testing.T) {
+func TestAGitLabSweepRevokesOnlyOrphansAndListsBeforeItReadsRuns(t *testing.T) {
 	api := newProjectTokensAPI(t)
 	g := api.broker(time.Now())
 	g.Projects = func(context.Context) ([]string, error) { return []string{"500", "acme/other"}, nil }
@@ -286,13 +285,13 @@ func TestAGitLabSweepRevokesOnlyOrphansAndListsBeforeItReadsLeases(t *testing.T)
 		&gitLabMinted{ID: 2, Name: "ploeg-run-" + strings.Repeat("c", 12), project: "acme%2Fother"})
 	listed := false
 	api.onList = func() { listed = true }
-	leased := func(context.Context) ([]string, error) {
+	ended := func(ctx context.Context, runs []string) ([]string, error) {
 		if !listed {
-			t.Fatal("the sweep read the Leases before it listed the tokens")
+			t.Fatal("the sweep read the Runs before it listed the tokens")
 		}
-		return []string{alive}, nil
+		return allEndedBut(alive)(ctx, runs)
 	}
-	n, err := g.SweepOrphans(ctx, leased)
+	n, err := g.SweepOrphans(ctx, ended)
 	if err != nil || n != 2 {
 		t.Fatalf("sweep = %d, %v", n, err)
 	}

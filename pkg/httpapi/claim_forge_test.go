@@ -143,9 +143,8 @@ func TestClaim_AReadingRunReceivesAMintedReadOnlyCredentialRevokedWhenItSettles(
 	if !strings.HasPrefix(recorded, "read-") {
 		t.Fatalf("the reader's credential is recorded as %q", recorded)
 	}
-	leased, err := testStore.LeasedRunTokens(context.Background())
-	if err != nil || len(leased) != 1 || leased[0] != resp.RunToken {
-		t.Fatalf("the forge sweep spares %v, %v; want the running reader", leased, err)
+	if ended, err := testStore.EndedRuns(context.Background(), []string{resp.RunToken[:12]}); err != nil || len(ended) != 0 {
+		t.Fatalf("the forge sweep revokes for %v, %v; want the running reader spared", ended, err)
 	}
 	if rec := postOutcome(t, h, resp.RunToken, harness.OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: "looked", Verdict: "approve"}); rec.Code != http.StatusNoContent {
 		t.Fatalf("outcome returned %d: %s", rec.Code, rec.Body.String())
@@ -153,8 +152,8 @@ func TestClaim_AReadingRunReceivesAMintedReadOnlyCredentialRevokedWhenItSettles(
 	if len(broker.revoked) != 1 || broker.revoked[0] != recorded {
 		t.Fatalf("revoked %v, want the reader's credential %s", broker.revoked, recorded)
 	}
-	if leased, _ := testStore.LeasedRunTokens(context.Background()); len(leased) != 0 {
-		t.Fatalf("the forge sweep still spares %v after the reader settled", leased)
+	if ended, _ := testStore.EndedRuns(context.Background(), []string{resp.RunToken[:12]}); len(ended) != 1 {
+		t.Fatalf("the forge sweep revokes for %v after the reader settled; want the reader", ended)
 	}
 }
 

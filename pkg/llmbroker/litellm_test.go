@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -427,6 +428,52 @@ func TestRevokeForRun_ResolvesAliasToHashedTokens(t *testing.T) {
 	}
 }
 
+func allEndedBut(running ...string) func(context.Context, []string) ([]string, error) {
+	return func(_ context.Context, runs []string) ([]string, error) {
+		var ended []string
+		for _, run := range runs {
+			if !slices.ContainsFunc(running, func(token string) bool { return token[:12] == run }) {
+				ended = append(ended, run)
+			}
+		}
+		return ended, nil
+	}
+}
+
+// Two installations can share a gateway. A key of a Run this one never ran is
+// the other's, and blocking it stops that Run.
+func TestSweepOrphans_LeavesAKeyOfAnotherInstallation(t *testing.T) {
+	f := newFakeAdmin()
+	b := f.broker(t)
+	theirs := "bbbbbbbbbbbb0000000000000000000000000000000000ial"
+	for _, tok := range []string{runToken, theirs} {
+		if _, err := b.Mint(context.Background(), MintRequest{RunToken: tok, BudgetUSD: 1, TTL: time.Hour}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := b.SweepOrphans(context.Background(), func(context.Context, []string) ([]string, error) { return []string{runToken[:12]}, nil })
+	if err != nil || n != 1 || !f.blocked[fixtureKeyID("sk-"+litellm.Alias(runToken))] || f.blocked[fixtureKeyID("sk-"+litellm.Alias(theirs))] {
+		t.Fatalf("swept %d, %v, blocked %v; want only this installation's ended Run", n, err, f.blocked)
+	}
+}
+
+// A claim records its Run before it mints. Reading the Runs first let a key
+// minted while the sweep listed look orphaned, and the sweep blocked it.
+func TestSweepOrphans_ListsTheKeysBeforeItReadsTheRuns(t *testing.T) {
+	f := newFakeAdmin()
+	b := f.broker(t)
+	if _, err := b.Mint(context.Background(), MintRequest{RunToken: runToken, BudgetUSD: 1, TTL: time.Hour}); err != nil {
+		t.Fatal(err)
+	}
+	listed := 0
+	if _, err := b.SweepOrphans(context.Background(), func(context.Context, []string) ([]string, error) {
+		listed = len(f.listQueries)
+		return nil, nil
+	}); err != nil || listed != 1 {
+		t.Fatalf("keys listed %d times before the Runs were read, %v; want once", listed, err)
+	}
+}
+
 func TestSweepOrphans_RevokesOnlyDeadRuns(t *testing.T) {
 	f := newFakeAdmin()
 	b := f.broker(t)
@@ -436,7 +483,7 @@ func TestSweepOrphans_RevokesOnlyDeadRuns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	n, err := b.SweepOrphans(context.Background(), []string{aliveToken})
+	n, err := b.SweepOrphans(context.Background(), allEndedBut(aliveToken))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,14 +498,14 @@ func TestSweepOrphans_RevokesOnlyDeadRuns(t *testing.T) {
 	if len(f.keys) != 2 || len(f.deleted) != 0 {
 		t.Fatal("orphan cleanup deleted accounting identity")
 	}
-	if n, err := b.SweepOrphans(context.Background(), []string{aliveToken}); err != nil || n != 0 {
+	if n, err := b.SweepOrphans(context.Background(), allEndedBut(aliveToken)); err != nil || n != 0 {
 		t.Fatalf("repeated cleanup=%d, %v", n, err)
 	}
 }
 
 func TestSweepOrphans_NothingToDo(t *testing.T) {
 	f := newFakeAdmin()
-	n, err := f.broker(t).SweepOrphans(context.Background(), nil)
+	n, err := f.broker(t).SweepOrphans(context.Background(), allEndedBut())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -579,7 +626,7 @@ func TestSweepOrphans_ListsOnlyActivePloegKeysFromTheGateway(t *testing.T) {
 	if _, err := b.Mint(context.Background(), MintRequest{RunToken: runToken, BudgetUSD: 1, TTL: time.Hour}); err != nil {
 		t.Fatal(err)
 	}
-	n, err := b.SweepOrphans(context.Background(), nil)
+	n, err := b.SweepOrphans(context.Background(), allEndedBut())
 	if err != nil {
 		t.Fatal(err)
 	}

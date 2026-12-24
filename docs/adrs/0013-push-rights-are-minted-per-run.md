@@ -176,6 +176,13 @@ must revoke.
 * Shared sweeper with budget release: [ADR-0012](0012-two-level-budgets-authorized-and-settled.md).
 * Domain rules cited: R2 (crash-safety), R6 (worker stays single-purpose), R7
   (no vendor specifics in core semantics).
+* 2026-12-24: the sweep used to revoke every `ploeg-run-*` token without a Lease
+  in its own database. Two installations that mint as the same forge user, or
+  share a gateway, then stopped each other's Runs at every start and every 15
+  minutes. It now revokes only for a Run its database holds and that has ended.
+  The cost: after a restore, the token of a Run claimed after the backup stays
+  until a person deletes it
+  ([restore](../how-to/restore-after-a-database-outage.md)).
 * Forgejo capabilities: token scope documentation, and repository-scoped tokens
   (forgejo#2332, forgejo#4992). Native expiry tracked at forgejo#8837 —
   **verify before relying on it**.
