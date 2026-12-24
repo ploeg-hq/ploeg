@@ -12,11 +12,16 @@ import (
 )
 
 // ownAssignment finds the assignee change of one of Ploeg's own accounts
-// (ADR-0205): an extra agent or team account by name, the account the static
-// Token belongs to by user id, else a connection's own account on a List
-// bound through that connection (ADR-0207). Any other member is not Ploeg, so its
-// assignment or removal is no hand-over.
+// (ADR-0205): a connection's own account on a List bound through that
+// connection (ADR-0207), an extra agent or team account by name, else the
+// account the static Token belongs to by user id. The connection comes first,
+// because a configuration may name its account as well, and a match by name
+// alone leaves the task without the credential that reads it. Any other member
+// is not Ploeg, so its assignment or removal is no hand-over.
 func (p *Provider) ownAssignment(ctx context.Context, pl hookPayload) (handedOver, bool, error) {
+	if h, ok, err := p.handOver(ctx, pl); ok || err != nil {
+		return h, ok, err
+	}
 	self, selfRead := "", false
 	for _, h := range pl.HistoryItems {
 		if !assigneeField(h.Field) {
@@ -40,7 +45,7 @@ func (p *Provider) ownAssignment(ctx context.Context, pl hookPayload) (handedOve
 			return handedOver{who: firstNonEmpty(member.Username, member.Email, member.ID), removed: removed}, true, nil
 		}
 	}
-	return p.handOver(ctx, pl)
+	return handedOver{}, false, nil
 }
 
 // wroteComment reports whether the account Ploeg comments with wrote the
