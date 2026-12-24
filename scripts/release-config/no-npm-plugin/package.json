@@ -1,0 +1,8 @@
+{
+  "name": "@semantic-release/npm",
+  "version": "13.2.0",
+  "private": true,
+  "description": "Stands in for the npm plugin semantic-release depends on. Ploeg publishes nothing to npm and never loads it.",
+  "license": "Apache-2.0",
+  "main": "index.cjs"
+}

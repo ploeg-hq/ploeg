@@ -1,0 +1,25 @@
+{
+  "name": "ploeg-release-config",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The semantic-release configuration and toolchain that cuts Ploeg's release candidates.",
+  "main": "index.cjs",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=24.10.0"
+  },
+  "dependencies": {
+    "@semantic-release/commit-analyzer": "14.0.0-beta.4",
+    "@semantic-release/exec": "7.1.0",
+    "@semantic-release/github": "12.0.10",
+    "@semantic-release/npm": "file:./no-npm-plugin",
+    "@semantic-release/release-notes-generator": "15.0.0-beta.3",
+    "conventional-changelog-conventionalcommits": "10.4.1",
+    "semantic-release": "25.0.9"
+  },
+  "overrides": {
+    "@semantic-release/npm": "$@semantic-release/npm",
+    "@semantic-release/commit-analyzer": "14.0.0-beta.4",
+    "@semantic-release/release-notes-generator": "15.0.0-beta.3"
+  }
+}

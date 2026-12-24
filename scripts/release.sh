@@ -64,13 +64,17 @@ tar -czf "dist/ploeg_${version}_linux_amd64.tar.gz" -C dist ploegd ploeg-worker 
 rm dist/ploegd dist/ploeg-worker "${notices[@]/#/dist/}"
 created=$(git show -s --format=%cI HEAD)
 metadata_file() { if [[ "$1" == ploegd ]]; then echo dist/image-metadata.json; else echo "dist/$1-image-metadata.json"; fi; }
-docker buildx create --name ploeg-release --driver docker-container --use
+# renovate: image
+buildkit_image=moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+# renovate: image
+sbom_generator=docker/buildkit-syft-scanner:stable-1@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
+docker buildx create --name ploeg-release --driver docker-container --driver-opt "image=$buildkit_image" --use
 for name in "${names[@]}"; do
   repository=${repositories[$name]}
   docker buildx build --file "${dockerfiles[$name]}" --platform "${platforms[$name]}" \
     --build-arg "IMAGE_VERSION=$version" --build-arg "IMAGE_REVISION=$commit" --build-arg "IMAGE_CREATED=$created" \
     --label "org.opencontainers.image.version=$version" --label "org.opencontainers.image.revision=$commit" \
-    --provenance=mode=max --sbom=true --metadata-file "$(metadata_file "$name")" \
+    --provenance=mode=max --sbom="generator=$sbom_generator" --metadata-file "$(metadata_file "$name")" \
     --output "type=image,name=$repository,push-by-digest=true,name-canonical=true,push=true" .
   digest=$(jq -r '."containerimage.digest"' "$(metadata_file "$name")")
   [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "No digest resolved for $repository; refusing to publish" >&2; exit 1; }
