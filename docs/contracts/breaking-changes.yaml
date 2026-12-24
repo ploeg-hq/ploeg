@@ -143,3 +143,55 @@ exceptions:
     surface: ops/helm/ploeg/values.yaml
     pointer: executor.sharedForgeToken
     adr: "0013"
+  - base: v0.2.0-rc.191
+    surface: ops/helm/ploeg/values.schema.json
+    pointer: /additionalProperties
+    adr: "0154"
+  - base: v0.2.0-rc.191
+    surface: ops/helm/ploeg/values.schema.json
+    pointer: /properties/claudeRunner/properties/environmentSecret/additionalProperties
+    adr: "0154"
+  - base: v0.2.0-rc.191
+    surface: ops/helm/ploeg/values.schema.json
+    pointer: /properties/claudeRunner/properties/image/additionalProperties
+    adr: "0154"
+  - base: v0.2.0-rc.191
+    surface: ops/helm/ploeg/values.schema.json
+    pointer: /properties/database/additionalProperties
+    adr: "0154"
+  - base: v0.2.0-rc.191
+    surface: ops/helm/ploeg/values.schema.json
+    pointer: /properties/database/properties/existingSecret/additionalProperties
+    adr: "0154"
+  - base: v0.2.0-rc.191
+    surface: ops/helm/ploeg/values.schema.json
+    pointer: /properties/executor/additionalProperties
+    adr: "0154"
+  - base: v0.2.0-rc.191
+    surface: ops/helm/ploeg/values.schema.json
+    pointer: /properties/executor/properties/cronjob/additionalProperties
+    adr: "0154"
+  - base: v0.2.0-rc.191
+    surface: ops/helm/ploeg/values.schema.json
+    pointer: /properties/executor/properties/github/additionalProperties
+    adr: "0154"
+  - base: v0.2.0-rc.191
+    surface: ops/helm/ploeg/values.schema.json
+    pointer: /properties/executor/properties/gitlab/additionalProperties
+    adr: "0154"
+  - base: v0.2.0-rc.191
+    surface: ops/helm/ploeg/values.schema.json
+    pointer: /properties/image/additionalProperties
+    adr: "0154"
+  - base: v0.2.0-rc.191
+    surface: ops/helm/ploeg/values.schema.json
+    pointer: /properties/tracker/properties/clickup/additionalProperties
+    adr: "0154"
+  - base: v0.2.0-rc.191
+    surface: ops/helm/ploeg/values.schema.json
+    pointer: /properties/worker/additionalProperties
+    adr: "0154"
+  - base: v0.2.0-rc.191
+    surface: ops/helm/ploeg/values.schema.json
+    pointer: /properties/worker/properties/image/additionalProperties
+    adr: "0154"

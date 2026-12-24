@@ -40,6 +40,7 @@ for variant in executor executor-cronjob executor-credential-gateway executor-cr
 done
 helm template ploeg ops/helm/ploeg -f "$required" >/dev/null
 sh scripts/helm-golden.sh check
+bash scripts/test-chart-refuses-unknown-values.sh
 bash scripts/test-check-credential-gateway.sh
 bash scripts/test-claude-runner-orchestrator.sh
 bash scripts/test-chart-network-policies.sh

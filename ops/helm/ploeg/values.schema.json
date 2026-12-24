@@ -2,7 +2,49 @@
   "$schema": "https://json-schema.org/draft-07/schema#",
   "title": "ploeg chart values",
   "type": "object",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^x-": {"description": "Free for YAML anchors; the chart reads none"}
+  },
   "properties": {
+    "global": {
+      "type": "object",
+      "description": "Helm passes a parent chart's global values down; this chart reads none"
+    },
+    "enabled": {
+      "type": "boolean",
+      "description": "The condition of a parent chart that carries this one as a dependency; this chart does not read it"
+    },
+    "imagePullSecrets": {
+      "type": "array"
+    },
+    "service": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "port": {
+          "type": ["integer", "string"]
+        }
+      }
+    },
+    "env": {
+      "type": "object"
+    },
+    "webhook": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "existingSecret": {
+          "$ref": "#/definitions/secretRef"
+        }
+      }
+    },
+    "resources": {
+      "type": "object"
+    },
+    "nodeSelector": {
+      "type": "object"
+    },
     "supportProfile": {
       "type": "string",
       "enum": ["P1", "unsupported"],
@@ -209,9 +251,19 @@
     },
     "database": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "existingSecret": {
-          "type": "object"
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            }
+          }
         },
         "pool": {
           "type": "object",
@@ -256,6 +308,7 @@
     },
     "image": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "repository": {
           "type": "string",
@@ -273,9 +326,11 @@
     },
     "worker": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
         "image": {
           "type": "object",
+          "additionalProperties": false,
           "description": "The ploeg-worker image (ADR-0138): ploeg-worker, git and CA certificates from Wolfi on an empty base, with no shell (ADR-0144). It runs the worker container when the harness runs in its own container and provides the launcher binary the harness container runs; executor.workerImage overrides it.",
           "properties": {
             "repository": {
@@ -450,6 +505,7 @@
         },
         "image": {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
             "repository": {
               "type": "string",
@@ -511,6 +567,7 @@
         },
         "environmentSecret": {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
             "name": {
               "type": "string"
@@ -1406,7 +1463,72 @@
     },
     "executor": {
       "type": "object",
+      "additionalProperties": false,
       "properties": {
+        "litellm": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "baseUrl": {
+              "type": "string"
+            },
+            "adminUrl": {
+              "type": "string"
+            },
+            "masterKeySecret": {
+              "$ref": "#/definitions/secretRef"
+            },
+            "keyDuration": {
+              "type": "string"
+            },
+            "keyIsolation": {}
+          }
+        },
+        "scaler": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "host": {
+              "type": "string"
+            },
+            "port": {
+              "type": ["integer", "string"]
+            },
+            "dbName": {
+              "type": "string"
+            },
+            "sslmode": {
+              "type": "string"
+            },
+            "userName": {
+              "type": "string"
+            },
+            "passwordSecret": {
+              "$ref": "#/definitions/secretRef"
+            }
+          }
+        },
+        "pollingInterval": {
+          "type": ["integer", "string"]
+        },
+        "activeDeadlineSeconds": {
+          "type": ["integer", "string"]
+        },
+        "finishedRunTtlSeconds": {
+          "type": ["integer", "string"]
+        },
+        "terminationGracePeriodSeconds": {
+          "type": ["integer", "string"]
+        },
+        "workerBinResources": {
+          "type": "object"
+        },
+        "workerResources": {
+          "type": "object"
+        },
+        "dindResources": {
+          "type": "object"
+        },
         "enabled": {
           "type": "boolean"
         },
@@ -1520,6 +1642,7 @@
         },
         "cronjob": {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
             "schedule": {
               "type": "string",
@@ -1711,6 +1834,7 @@
           "description": "The default forge: the forge block of the same name serves a Work Item whose target names no forge (ADR-0023), and it must set url. Every forge block that sets url is active (ADR-0192). With one active forge, workers boot with its url and credential as before; with more than one, every active forge must mint per-Run credentials (forgejo with botPasswordSecret on Forgejo 15 or later, github with tracker.github.appId, gitlab with mintPerRun), and each claim carries the Run's forge and a credential minted for that Run alone. A release that already set url on two forge blocks and does not mint for both now fails to render: unset the url of the forge it does not use, or configure minting. A release that sets no url on any forge block may run its executor when config.targetRegistration.enabled and config.connections.allow names the forge port: every forge is then a runtime connection, workers hold no forge URL or credential, and each claim carries the dialect and URL of its target's connection instance, so this value only names the dialect of a claim that carries none."
         },
         "github": {
+          "additionalProperties": false,
           "type": [
             "object",
             "null"
@@ -1739,6 +1863,7 @@
           }
         },
         "gitlab": {
+          "additionalProperties": false,
           "type": [
             "object",
             "null"
@@ -2027,6 +2152,7 @@
           "$ref": "#/definitions/secretRef"
         },
         "clickup": {
+          "additionalProperties": false,
           "type": [
             "object",
             "null"
