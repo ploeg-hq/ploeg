@@ -412,6 +412,9 @@ type ReviewComment struct {
 	// CommentID is the forge's own id for the comment, empty when the forge
 	// sends none. It keeps a comment from being stored twice.
 	CommentID string
+	// Edited is set when Body may replace what the person wrote earlier under
+	// the same CommentID. Without it a CommentID that is stored stays as it is.
+	Edited bool
 }
 
 // AuditReviewCommented is the audit action of a stored comment.
@@ -419,6 +422,8 @@ const AuditReviewCommented = "review.commented"
 
 // RecordReviewComment stores a person's comment for the next writing
 // Round of its Work Item. It queues nothing: a comment alone starts no Run.
+// An edited comment is stored next to its earlier text, so what a Run was
+// briefed with stays known, and Runs from then on get the newest text only.
 func (s *Store) RecordReviewComment(ctx context.Context, c ReviewComment) error {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -426,6 +431,11 @@ func (s *Store) RecordReviewComment(ctx context.Context, c ReviewComment) error 
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	key := ChangesRequested{Reviewer: c.Author, Body: c.Body, HeadSHA: c.HeadSHA, ReviewID: c.CommentID}.reviewKey()
+	if c.Edited {
+		if key, err = editedCommentKey(ctx, tx, c, key); err != nil {
+			return err
+		}
+	}
 	tag, err := tx.Exec(ctx, `
 		INSERT INTO work_item_reviews (work_item_id, provider, repo, pr, reviewer, body, state, head_sha, review_key)
 		VALUES ($1, $2, $3, $4, $5, $6, 'commented', NULLIF(left($7, 128), ''), $8)
@@ -440,6 +450,32 @@ func (s *Store) RecordReviewComment(ctx context.Context, c ReviewComment) error 
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// commentEdit separates the key of a comment from the digest of an edit of it.
+const commentEdit = "@"
+
+// editedCommentKey is the key the text of c is stored under: a key that is
+// taken when the newest stored text of the comment says the same.
+func editedCommentKey(ctx context.Context, tx pgx.Tx, c ReviewComment, key string) (string, error) {
+	var newest, body string
+	var id int64
+	err := tx.QueryRow(ctx, `
+		SELECT id, review_key, body FROM work_item_reviews
+		WHERE work_item_id = $1 AND provider = $2 AND repo = $3 AND pr = $4
+		  AND (review_key = $5 OR starts_with(review_key, $5 || $6))
+		ORDER BY id DESC LIMIT 1`, c.WorkItemID, c.Provider, c.Repo, c.PR, key, commentEdit).Scan(&id, &newest, &body)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return key, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if body == c.Body {
+		return newest, nil
+	}
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%d\x00%s", id, c.Body)))
+	return key + commentEdit + hex.EncodeToString(sum[:8]), nil
 }
 
 // ReworkCaps returns a Team's cap on re-queues by requests for changes per
@@ -558,7 +594,7 @@ type ReviewNote struct {
 
 // reviewsBriefedToRun selects what people wrote that a Run of Shift $1 at
 // round $2 is briefed with, oldest first: those received by $3, or by now
-// without it. A request an earlier Shift received stays open until a writing
+// without it, each comment as its author last edited it by then. A request an earlier Shift received stays open until a writing
 // Run finished on it: one that ended stuck, failed or yielded left it for the
 // next Shift. The round it reports does not depend on a request being bound
 // after the claim, so the claim and its replay read the same.
@@ -571,6 +607,11 @@ const reviewsBriefedToRun = `
 	FROM shifts sh
 	JOIN work_item_reviews rv ON rv.work_item_id = sh.work_item_id
 	WHERE sh.id = $1 AND rv.received_at <= COALESCE($3, now())
+	  AND NOT EXISTS (
+	      SELECT 1 FROM work_item_reviews edit
+	      WHERE edit.work_item_id = rv.work_item_id AND edit.provider = rv.provider AND edit.repo = rv.repo AND edit.pr = rv.pr
+	        AND edit.id > rv.id AND edit.received_at <= COALESCE($3, now())
+	        AND starts_with(edit.review_key, split_part(rv.review_key, '` + commentEdit + `', 1) || '` + commentEdit + `'))
 	  AND NOT EXISTS (
 	      SELECT 1 FROM agent_runs r
 	      WHERE r.work_item_id = sh.work_item_id AND r.writes AND r.state = 'finished'

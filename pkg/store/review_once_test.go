@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
+	"time"
 )
 
 func reviewRows(t *testing.T, item int64) int {
@@ -125,4 +127,51 @@ func TestRecordChangesRequested_ConcurrentDuplicatesStoreOneReview(t *testing.T)
 		t.Fatalf("duplicates = %d, rows = %d, requeues = %d; want %d, 1, 1",
 			duplicates, reviewRows(t, item), reviewRequeues(t, item), deliveries-1)
 	}
+}
+
+func TestAnEditedCommentReplacesItsEarlierTextFromThenOn(t *testing.T) {
+	ctx := context.Background()
+	item, shift := pullRequestItem(t, "agent/vik-edited-comment")
+	record := func(id, body string, edited bool) {
+		t.Helper()
+		if err := testStore.RecordReviewComment(ctx, ReviewComment{WorkItemID: item, Provider: "gitlab", Repo: "acme/webshop", PR: 7,
+			Author: "dana", Body: body, CommentID: id, Edited: edited}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	briefed := func(by *time.Time) []string {
+		t.Helper()
+		notes, err := testStore.reviewsBriefedToRun(ctx, shift, 1, by)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var texts []string
+		for _, n := range notes {
+			texts = append(texts, n.Body)
+		}
+		return texts
+	}
+	expect := func(when string, by *time.Time, want ...string) {
+		t.Helper()
+		if got := briefed(by); !slices.Equal(got, want) {
+			t.Errorf("%s a Run is briefed with %q, want %q", when, got, want)
+		}
+	}
+
+	record("40", "in capitals", false)
+	record("404", "a comment of its own", false)
+	var beforeEdit time.Time
+	if err := testStore.pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&beforeEdit); err != nil {
+		t.Fatal(err)
+	}
+	record("40", "in capitals", true)
+	expect("after an edit that changed nothing", nil, "in capitals", "a comment of its own")
+	record("40", "not in capitals", true)
+	record("40", "not in capitals", true)
+	expect("after the edit", nil, "a comment of its own", "not in capitals")
+	record("40", "in capitals", false)
+	expect("after the first text was delivered late", nil, "a comment of its own", "not in capitals")
+	record("40", "in capitals", true)
+	expect("after the edit was taken back", nil, "a comment of its own", "in capitals")
+	expect("before the edit", &beforeEdit, "in capitals", "a comment of its own")
 }

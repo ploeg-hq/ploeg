@@ -281,21 +281,26 @@ func TestTheFirstAgentOfAReworkGetsWhatTheReviewerWroteAndWhere(t *testing.T) {
 		t.Errorf("briefed with\n%s\nwant only the reviewer's comments, and no pointer to what a reading Run cannot open", first)
 	}
 
-	delivered := func(id int, text string, line int) {
+	delivered := func(action string, id int, text string, line int) {
 		g.post(map[string]any{
 			"object_kind": "note", "project": map[string]any{"path_with_namespace": "webgrip/ploeg"}, "user": map[string]any{"username": "dana"},
-			"object_attributes": map[string]any{"id": id, "action": "create", "note": text, "noteable_type": "MergeRequest",
+			"object_attributes": map[string]any{"id": id, "action": action, "note": text, "noteable_type": "MergeRequest",
 				"position": map[string]any{"old_path": "src/delivery.js", "new_path": "src/delivery.js", "old_line": nil, "new_line": line}},
 			"merge_request": map[string]any{"iid": 7, "source_branch": g.branch, "last_commit": map[string]any{"id": "1111aaaa"}},
 		})
 	}
-	delivered(id, text, 4)
-	delivered(id+1, "And name the day.", 9)
+	delivered("create", id, text, 4)
+	delivered("create", id+1, "And name the day.", 9)
 	again := briefed()
 	if strings.Count(again, text) != 1 {
 		t.Errorf("after the comment's own webhook the Run is briefed with\n%s\nwant the comment once", again)
 	}
 	if !strings.Contains(again, "On src/delivery.js, line 9:") {
 		t.Errorf("a comment that only its webhook named is briefed as\n%s\nwant its place with it", again)
+	}
+
+	delivered("update", id, "Leave it on Sunday.", 4)
+	if edited := briefed(); strings.Contains(edited, text) || !strings.Contains(edited, "Leave it on Sunday.") {
+		t.Errorf("after the reviewer edited the comment the Run is briefed with\n%s\nwant the new text only", edited)
 	}
 }

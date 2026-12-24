@@ -285,17 +285,17 @@ func (s *Server) keepPersonsComment(ctx context.Context, providerName string, ev
 			"pr", ev.PR, "author", ev.Actor, "reason", string(refusal))
 		return
 	}
-	s.recordComment(ctx, providerName, owner.WorkItemID, ev, provider.ReviewComment{ID: ev.ReviewID, Body: ev.Body, Place: ev.Place})
+	s.recordComment(ctx, providerName, owner.WorkItemID, ev, provider.ReviewComment{ID: ev.ReviewID, Body: ev.Body, Place: ev.Place}, ev.Edited)
 }
 
-func (s *Server) recordComment(ctx context.Context, providerName string, workItemID int64, ev provider.ForgeEvent, c provider.ReviewComment) {
+func (s *Server) recordComment(ctx context.Context, providerName string, workItemID int64, ev provider.ForgeEvent, c provider.ReviewComment, edited bool) {
 	body := c.Body
 	if c.Place != nil {
 		body = fmt.Sprintf("On %s:\n\n%s", c.Place, body)
 	}
 	if err := s.Store.RecordReviewComment(ctx, store.ReviewComment{
 		WorkItemID: workItemID, Provider: providerName, Repo: ev.Repo, PR: ev.PR,
-		Author: ev.Actor, Body: body, HeadSHA: ev.PullRequest.HeadSHA, CommentID: c.ID,
+		Author: ev.Actor, Body: body, HeadSHA: ev.PullRequest.HeadSHA, CommentID: c.ID, Edited: edited,
 	}); err != nil {
 		s.Log.Error("recording a comment failed; the next Run is not told about it", "work_item", workItemID, "pr", ev.PR, "err", err)
 	}
@@ -316,7 +316,7 @@ func (s *Server) takeInRequestedChanges(ctx context.Context, providerName string
 	}
 	for _, c := range comments {
 		if strings.TrimSpace(c.Body) != "" {
-			s.recordComment(ctx, providerName, workItemID, ev, c)
+			s.recordComment(ctx, providerName, workItemID, ev, c, true)
 		}
 	}
 }

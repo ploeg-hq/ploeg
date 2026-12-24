@@ -675,7 +675,8 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.ForgeEvent, error) 
 		return []provider.ForgeEvent{{
 			Kind: provider.ForgeReviewSubmitted, Repo: repo, PR: h.MergeRequest.IID,
 			Branch: h.MergeRequest.SourceBranch, Body: h.ObjectAttributes.Note,
-			Actor: h.actor(), Review: provider.ForgeReviewCommented, ReviewID: noteID(h.ObjectAttributes.ID), Place: h.ObjectAttributes.Position.place(),
+			Actor: h.actor(), Review: provider.ForgeReviewCommented, ReviewID: noteID(h.ObjectAttributes.ID), Edited: h.ObjectAttributes.Action == "update",
+			Place:       h.ObjectAttributes.Position.place(),
 			PullRequest: provider.PullRequestFacts{HeadSHA: h.MergeRequest.LastCommit.ID},
 		}}, nil
 

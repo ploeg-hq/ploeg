@@ -187,6 +187,8 @@ type ForgeEvent struct {
 	// ReviewID is the forge's own id for the review or comment of a
 	// ForgeReviewSubmitted event. Empty when the forge sends none.
 	ReviewID string
+	// Edited is set when Body replaces an earlier text of the same comment.
+	Edited bool
 	// Place is where on the change a comment was written, nil for one on the
 	// pull request as a whole.
 	Place *CommentPlace
