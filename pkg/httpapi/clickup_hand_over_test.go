@@ -33,6 +33,7 @@ const (
 // answers only the connection's own token and records every write.
 type connectionClickUp struct {
 	mu       sync.Mutex
+	down     bool
 	lists    map[string]string
 	comments []string
 	auth     []string
@@ -48,6 +49,10 @@ func newConnectionClickUp(t *testing.T) *connectionClickUp {
 		f.auth = append(f.auth, r.Header.Get("Authorization"))
 		if r.Header.Get("Authorization") != handOverToken {
 			http.Error(w, `{"err":"Token invalid"}`, http.StatusUnauthorized)
+			return
+		}
+		if f.down {
+			http.Error(w, `{"err":"Internal Server Error"}`, http.StatusInternalServerError)
 			return
 		}
 		id := strings.TrimPrefix(r.URL.Path, "/task/")
@@ -99,8 +104,20 @@ func (h handOverConnections) TaskList(ctx context.Context, taskID string) (strin
 	return item.ExternalScope, err == nil && item.ExternalScope != ""
 }
 
+func (f *connectionClickUp) setDown(down bool) {
+	f.mu.Lock()
+	f.down = down
+	f.mu.Unlock()
+}
+
 func clickupMemberHook(t *testing.T, h http.Handler, taskID, field, userID, username string) {
 	t.Helper()
+	if code := clickupMemberDelivery(h, taskID, field, userID, username); code != http.StatusAccepted {
+		t.Fatalf("%s %s on %s: HTTP %d", field, username, taskID, code)
+	}
+}
+
+func clickupMemberDelivery(h http.Handler, taskID, field, userID, username string) int {
 	side := "after"
 	if field == "assignee_rem" {
 		side = "before"
@@ -109,9 +126,7 @@ func clickupMemberHook(t *testing.T, h http.Handler, taskID, field, userID, user
 		taskID, taskID, field, userID, field, side, userID, username)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, signedTrackerHook("clickup", body))
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("%s %s on %s: HTTP %d", field, username, taskID, w.Code)
-	}
+	return w.Code
 }
 
 func TestAnAssignmentToTheConnectionsOwnAccountAdmitsTheTaskToTheBoundTeam(t *testing.T) {
@@ -169,6 +184,20 @@ func TestAnAssignmentToTheConnectionsOwnAccountAdmitsTheTaskToTheBoundTeam(t *te
 	}
 	if n, route, _ := clickupRoute(t, "cu-handed"); n != 1 || route.Repo != "docs" {
 		t.Fatalf("handed task routed to %+v (%d rows); want the binding's default target", route, n)
+	}
+
+	remote.set("cu-outage", "901")
+	remote.setDown(true)
+	if code := clickupMemberDelivery(h, "cu-outage", "assignee_add", handOverAccount, "Ploeg Bot"); code != http.StatusServiceUnavailable {
+		t.Fatalf("a hand-over during a ClickUp outage answered %d; want 503, so ClickUp delivers it again", code)
+	}
+	if _, _, found := clickupItem(t, "cu-outage"); found {
+		t.Fatal("a task Ploeg could not read was queued")
+	}
+	remote.setDown(false)
+	clickupMemberHook(t, h, "cu-outage", "assignee_add", handOverAccount, "Ploeg Bot")
+	if state, team, _ := clickupItem(t, "cu-outage"); state != "queued" || team != "silver" {
+		t.Fatalf("the repeated delivery = %q/%q; want queued for the bound Team", state, team)
 	}
 
 	remote.set("cu-person", "901")

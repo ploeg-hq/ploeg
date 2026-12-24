@@ -426,6 +426,11 @@ func (s *Server) handleTrackerWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	events, err := tp.ParseWebhook(r)
+	if errors.Is(err, provider.ErrDeliverAgain) {
+		s.Log.Warn("webhook not acted on; answered 503 so the tracker delivers it again", "provider", name, "err", err)
+		http.Error(w, "webhook not acted on; deliver it again", http.StatusServiceUnavailable)
+		return
+	}
 	if err != nil {
 		s.Log.Warn("webhook rejected", "provider", name, "err", err)
 		http.Error(w, "webhook rejected", http.StatusBadRequest)
