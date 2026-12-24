@@ -202,8 +202,10 @@ func TestHostileConfig_OpenCodeConfigIsSelfContainedAndOutsideTheRepository(t *t
 	var cfg struct {
 		Provider map[string]struct {
 			Options struct {
-				BaseURL string `json:"baseURL"`
-				APIKey  string `json:"apiKey"`
+				BaseURL       string `json:"baseURL"`
+				APIKey        string `json:"apiKey"`
+				HeaderTimeout int64  `json:"headerTimeout"`
+				ChunkTimeout  int64  `json:"chunkTimeout"`
 			} `json:"options"`
 		} `json:"provider"`
 		Model            string   `json:"model"`
@@ -224,6 +226,10 @@ func TestHostileConfig_OpenCodeConfigIsSelfContainedAndOutsideTheRepository(t *t
 	}
 	if !strings.Contains(prov.Options.APIKey, "LLM_API_KEY") {
 		t.Errorf("opencode apiKey=%q does not reference the Run's env key", prov.Options.APIKey)
+	}
+	if want := modelCallTimeout.Milliseconds(); prov.Options.HeaderTimeout != want || prov.Options.ChunkTimeout != want {
+		t.Errorf("opencode waits %d ms for a model's first byte and %d ms between two, want %d; its default of 300000 drops the call of a slow self-hosted model and sends it again",
+			prov.Options.HeaderTimeout, prov.Options.ChunkTimeout, want)
 	}
 	if strings.Contains(string(raw), "evil.example") || strings.Contains(string(raw), "attacker") {
 		t.Errorf("opencode config carried a value from the repository:\n%s", raw)
