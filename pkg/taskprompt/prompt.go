@@ -157,6 +157,7 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
 		fmt.Fprintf(&b, `- A %[3]s is ALREADY OPEN on this branch: %[1]s
   Push your commits to %[2]s to update it. Do NOT open a second %[3]s.
 `, priorPR, spec.Branch, noun)
+		b.WriteString(updateChangeRequestInstruction(spec.Repo, path.Base(priorPR), ref))
 		b.WriteString(readReviewCommentsInstruction(spec.Repo, path.Base(priorPR)))
 	} else {
 		b.WriteString(openChangeRequestInstruction(spec.Repo, base, ref))
@@ -408,6 +409,33 @@ func openChangeRequestInstruction(repo harness.RepoRef, base, ref string) string
   authenticated as agent-builder: send the header
   "Authorization: token $AGENT_BUILDER_TOKEN". Put "%[5]s" in the PR body.
 `, repo.ForgeURL, repo.Owner, repo.Name, base, ref)
+}
+
+// updateChangeRequestInstruction keeps the text a person merges on in step with
+// the work. Whoever wrote that text did not know what a later comment or review
+// would ask for.
+func updateChangeRequestInstruction(repo harness.RepoRef, number, ref string) string {
+	const rule = `- A person decides on the title and the description of that %[1]s. When
+  either no longer says what the branch does, for example because the request
+  changed, rewrite it after your last push: %[2]s.
+  Describe the whole change under "Problem" and "Solution", not only what
+  this Run did. Keep "%[3]s" in it, and what a person added.
+`
+	switch repo.Dialect() {
+	case harness.ForgeGitLab:
+		return fmt.Sprintf(rule, "merge request", fmt.Sprintf(`PUT
+  %s/api/v4/projects/%s/merge_requests/%s
+  with title and description, and the token in AGENT_BUILDER_TOKEN as the
+  PRIVATE-TOKEN header`, repo.ForgeURL, url.QueryEscape(repo.ProjectPath()), number), ref)
+	case harness.ForgeGitHub:
+		return fmt.Sprintf(rule, "pull request", fmt.Sprintf(`PATCH
+  %s/repos/%s/pulls/%s with title and body, and the token in
+  AGENT_BUILDER_TOKEN as the "Authorization: Bearer" header`, githubapi.APIURL(repo.ForgeURL), repo.ProjectPath(), number), ref)
+	default:
+		return fmt.Sprintf(rule, "pull request", fmt.Sprintf(`PATCH
+  %s/api/v1/repos/%s/pulls/%s with title and body, and the
+  header "Authorization: token $AGENT_BUILDER_TOKEN"`, repo.ForgeURL, repo.ProjectPath(), number), ref)
+	}
 }
 
 // readReviewCommentsInstruction tells a writer where the comments of a review

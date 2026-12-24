@@ -63,6 +63,13 @@ The forge's CI failed on the pull request's head. The checks, as the forge repor
   Agent-Trace-Id: ploeg-000000000000
 - A pull request is ALREADY OPEN on this branch: https://forge.example/o/r/pulls/7
   Push your commits to agent/vik-1304 to update it. Do NOT open a second pull request.
+- A person decides on the title and the description of that pull request. When
+  either no longer says what the branch does, for example because the request
+  changed, rewrite it after your last push: PATCH
+  https://forge.example/api/v1/repos/o/r/pulls/7 with title and body, and the
+  header "Authorization: token $AGENT_BUILDER_TOKEN".
+  Describe the whole change under "Problem" and "Solution", not only what
+  this Run did. Keep "VIK-1304" in it, and what a person added.
 - When a finding above is a person's review or comment, first
   read that person's comments on the pull request, the ones on single lines
   included, and handle each one:

@@ -109,6 +109,31 @@ func TestComposePrompt_GitLabWriterUpdatesExistingMR(t *testing.T) {
 	}
 }
 
+func TestComposePrompt_AReworkingWriterKeepsTheTextAPersonMergesOnTrue(t *testing.T) {
+	for _, c := range []struct {
+		spec harness.TaskSpec
+		pr   string
+		want []string
+	}{
+		{gitlabSpec("builder"), "https://gitlab.com/acme/internal/widgets/-/merge_requests/4",
+			[]string{"title and the description of that merge request", "PUT\n", "/api/v4/projects/acme%2Finternal%2Fwidgets/merge_requests/4\n"}},
+		{githubSpec("builder"), "https://github.com/acme/widgets/pull/9",
+			[]string{"title and the description of that pull request", "PATCH\n", "https://api.github.com/repos/acme/widgets/pulls/9 with title and body"}},
+		{roleSpec("builder", nil), "https://forgejo.example/webgrip/ploeg/pulls/7",
+			[]string{"title and the description of that pull request", "PATCH\n", "/api/v1/repos/webgrip/ploeg/pulls/7 with title and body"}},
+	} {
+		task := ComposePrompt(c.spec, true, c.pr, true)
+		for _, want := range append(c.want, "because the request\n  changed", "in it, and what a person added") {
+			if !strings.Contains(task, want) {
+				t.Errorf("rework prompt for %s missing %q:\n%s", c.pr, want, task)
+			}
+		}
+		if first := ComposePrompt(c.spec, true, "", true); strings.Contains(first, "what a person added") {
+			t.Errorf("a writer without an open pull request is told to rewrite one:\n%s", first)
+		}
+	}
+}
+
 func TestComposePrompt_AReworkingWriterIsToldWhereTheReviewersCommentsAre(t *testing.T) {
 	for _, c := range []struct {
 		spec harness.TaskSpec
