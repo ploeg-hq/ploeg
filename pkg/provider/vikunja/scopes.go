@@ -109,7 +109,7 @@ func (p *Provider) ListOpenItems(ctx context.Context, scopeID string, page int) 
 		page = 1
 	}
 	query := url.Values{}
-	query.Set("filter", fmt.Sprintf("done = false && project = %d", projectID))
+	query.Set("filter", "done = false")
 	query.Set("per_page", strconv.Itoa(openItemsPerPage))
 	query.Set("page", strconv.Itoa(page))
 	var tasks []struct {
@@ -122,7 +122,7 @@ func (p *Provider) ListOpenItems(ctx context.Context, scopeID string, page int) 
 			Title string `json:"title"`
 		} `json:"bucket"`
 	}
-	if err := p.do(ctx, http.MethodGet, "/tasks/all?"+query.Encode(), nil, &tasks); err != nil {
+	if err := p.do(ctx, http.MethodGet, projectTasksPath(projectID)+"?"+query.Encode(), nil, &tasks); err != nil {
 		return provider.ScopeItemPage{}, err
 	}
 	result := provider.ScopeItemPage{Items: []provider.ScopeItem{}}
@@ -141,4 +141,8 @@ func (p *Provider) ListOpenItems(ctx context.Context, scopeID string, page int) 
 		result.NextPage = page + 1
 	}
 	return result, nil
+}
+
+func projectTasksPath(projectID int64) string {
+	return "/projects/" + strconv.FormatInt(projectID, 10) + "/tasks"
 }

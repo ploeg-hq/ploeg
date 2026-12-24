@@ -28,7 +28,7 @@ func projectsAPI(t *testing.T, projects []map[string]any, tasks []map[string]any
 		case "/api/v1/projects":
 			start := min((page-1)*perPage, len(projects))
 			_ = json.NewEncoder(w).Encode(projects[start:min(start+perPage, len(projects))])
-		case "/api/v1/tasks/all":
+		case "/api/v1/projects/7/tasks":
 			filters = append(filters, r.URL.Query().Get("filter"))
 			start := min((page-1)*perPage, len(tasks))
 			_ = json.NewEncoder(w).Encode(tasks[start:min(start+perPage, len(tasks))])
@@ -91,7 +91,7 @@ func TestListOpenItemsFiltersOnTheServerAndAgainLocally(t *testing.T) {
 	if !strings.Contains(page.Items[0].URL, "/tasks/11") {
 		t.Fatalf("url = %q", page.Items[0].URL)
 	}
-	if len(*filters) != 1 || (*filters)[0] != "done = false && project = 7" {
+	if len(*filters) != 1 || (*filters)[0] != "done = false" {
 		t.Fatalf("filters = %q", *filters)
 	}
 	if _, err := p.ListOpenItems(context.Background(), "not-a-number", 1); !errors.Is(err, provider.ErrNotFound) {
