@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -41,14 +42,19 @@ type credentialLeak struct {
 	where string
 }
 
+type watchedCredential struct {
+	value string
+	forms [][]byte
+}
+
 type leakWatch struct {
 	mu      sync.Mutex
-	watched map[credentialKind][]string
+	watched map[credentialKind][]watchedCredential
 	found   *credentialLeak
 }
 
 func newLeakWatch() *leakWatch {
-	return &leakWatch{watched: map[credentialKind][]string{}}
+	return &leakWatch{watched: map[credentialKind][]watchedCredential{}}
 }
 
 func (w *leakWatch) guard(kind credentialKind, value string) {
@@ -57,9 +63,12 @@ func (w *leakWatch) guard(kind credentialKind, value string) {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if !slices.Contains(w.watched[kind], value) {
-		w.watched[kind] = append(w.watched[kind], value)
+	for _, known := range w.watched[kind] {
+		if known.value == value {
+			return
+		}
 	}
+	w.watched[kind] = append(w.watched[kind], watchedCredential{value: value, forms: credentialForms(value)})
 }
 
 func (w *leakWatch) find(data []byte) (credentialKind, bool) {
@@ -69,9 +78,11 @@ func (w *leakWatch) find(data []byte) (credentialKind, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for _, kind := range []credentialKind{credentialModelKey, credentialForgeToken, credentialCanary, credentialCapability} {
-		for _, value := range w.watched[kind] {
-			if bytes.Contains(data, []byte(value)) {
-				return kind, true
+		for _, credential := range w.watched[kind] {
+			for _, form := range credential.forms {
+				if bytes.Contains(data, form) {
+					return kind, true
+				}
 			}
 		}
 	}
@@ -87,19 +98,23 @@ func (w *leakWatch) values() []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	var out []string
-	for _, values := range w.watched {
-		out = append(out, values...)
+	for _, credentials := range w.watched {
+		for _, credential := range credentials {
+			out = append(out, credential.value)
+		}
 	}
 	return out
 }
 
-func (w *leakWatch) longestWatched() int {
+func (w *leakWatch) longestForm() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	longest := 0
-	for _, values := range w.watched {
-		for _, v := range values {
-			longest = max(longest, len(v))
+	for _, credentials := range w.watched {
+		for _, credential := range credentials {
+			for _, form := range credential.forms {
+				longest = max(longest, len(form))
+			}
 		}
 	}
 	return longest
@@ -109,7 +124,7 @@ func (w *leakWatch) findInStream(r io.Reader) (credentialKind, bool, error) {
 	if w == nil {
 		return "", false, nil
 	}
-	overlap := max(w.longestWatched()-1, 0)
+	overlap := max(w.longestForm()-1, 0)
 	window := make([]byte, 0, 64<<10+overlap)
 	chunk := make([]byte, 64<<10)
 	for {
@@ -241,29 +256,38 @@ func scanPushedCommits(ctx context.Context, scope leakScope, c pushedCommitScan)
 	return nil
 }
 
-func credentialLeakReport(report harness.OutcomeReport, leak credentialLeak, branch string) harness.OutcomeReport {
-	report.Outcome = work.OutcomeFailed
-	report.FailureReason = string(work.FailureCredentialLeak)
-	report.Summary = fmt.Sprintf("Ploeg stopped this Run: its %s appeared in %s. The commits already pushed stay on branch %s for forensics; "+
-		"no pull request work from this Run is accepted. Rotate the credential and read the pushed commits before retrying.", leak.kind, leak.where, branch)
-	report.StuckReason = ""
-	report.Links = nil
-	report.Checkpoint = nil
-	report.Verdict = ""
-	report.Findings = ""
-	report.CreatedWorkItems = nil
-	report.Learnings = nil
-	report.FindingItems, report.FindingAnswers, report.Questions, report.QuestionAnswers = nil, nil, nil, nil
-	return report
+// credentialLeakReport is the outcome of a Run that leaked. It keeps what the
+// worker measured itself and nothing the agent wrote.
+func credentialLeakReport(report harness.OutcomeReport, leak credentialLeak, scan pushedCommitScan, writes bool) harness.OutcomeReport {
+	left := "Nothing this Run reported is kept. Rotate the credential before retrying."
+	if writes {
+		left = "The commits already pushed stay on branch " + scan.branch + " for forensics; no pull request work from this Run is accepted. " +
+			"Rotate the credential and read the pushed commits before retrying."
+	}
+	return harness.OutcomeReport{
+		Outcome:       work.OutcomeFailed,
+		FailureReason: string(work.FailureCredentialLeak),
+		Summary:       fmt.Sprintf("Ploeg stopped this Run: its %s appeared in %s. %s", leak.kind, leak.where, left),
+		Usage:         report.Usage,
+		Verification:  report.Verification,
+		Delivery:      report.Delivery,
+		Harness:       report.Harness,
+	}
 }
 
+// guardCredentialLeaks turns the outcome of a Run into a credential leak when
+// one of its credentials is in a request it made, in what it reports, or, for
+// a writer, in the commits it pushed.
 func guardCredentialLeaks(ctx context.Context, report harness.OutcomeReport, scope leakScope, scan pushedCommitScan, writes bool) harness.OutcomeReport {
-	if !writes {
-		return report
+	var scanErr error
+	if writes {
+		scanErr = scanPushedCommits(ctx, scope, scan)
 	}
-	scanErr := scanPushedCommits(ctx, scope, scan)
+	if kind, found := scope.watch.find(reportedText(report)); found {
+		scope.report(credentialLeak{kind: kind, where: "the outcome it reported"})
+	}
 	if leak, leaked := scope.watch.leak(); leaked {
-		return credentialLeakReport(report, leak, scan.branch)
+		return credentialLeakReport(report, leak, scan, writes)
 	}
 	if scanErr != nil && report.Outcome.AssertsDelivery() {
 		report.Outcome = work.OutcomeStuck
@@ -275,20 +299,15 @@ func guardCredentialLeaks(ctx context.Context, report harness.OutcomeReport, sco
 	return report
 }
 
-func withholdLeakedLearnings(report harness.OutcomeReport, scope leakScope, branch string) harness.OutcomeReport {
-	if len(report.Learnings) == 0 {
-		return report
+func reportedText(report harness.OutcomeReport) []byte {
+	report.Usage, report.Verification, report.Delivery, report.Harness, report.Yield = nil, nil, nil, nil, nil
+	var text bytes.Buffer
+	encoder := json.NewEncoder(&text)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(report); err != nil {
+		return nil
 	}
-	if _, leaked := scope.watch.leak(); leaked {
-		report.Learnings = nil
-		return report
-	}
-	if kind, found := scope.watch.find(learningsText(report.Learnings)); found {
-		leak := credentialLeak{kind: kind, where: "the Run's proposed learnings"}
-		scope.report(leak)
-		return credentialLeakReport(report, leak, branch)
-	}
-	return report
+	return text.Bytes()
 }
 
 func learningsText(learnings []harness.Learning) []byte {

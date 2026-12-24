@@ -20,6 +20,8 @@ var redactionCases = []redactionCase{
 	{"upper-case SK- key", "key SK-ABCDEFGH1234 now", "SK-ABCDEFGH1234", "now"},
 	{"bearer value", "Authorization: Bearer abcdefghijklmnop", "abcdefghijklmnop", "Authorization"},
 	{"lower-case bearer value", "authorization: bearer abcdefghijklmnop", "abcdefghijklmnop", "authorization"},
+	{"forgejo token header", "Authorization: token 0123456789abcdef0123456789abcdef01234567 sent", "0123456789abcdef0123456789abcdef01234567", "sent"},
+	{"forgejo token as url user", "git clone https://0123456789abcdef0123456789abcdef01234567@forge.example/repo.git", "0123456789abcdef0123456789abcdef01234567", "@forge.example/repo.git"},
 	{"github classic token", "push with ghp_abcdefghijklmnopqrstuvwxyz0123", "ghp_abcdefghijklmnopqrstuvwxyz0123", "push with"},
 	{"github app token", "token ghs_ABCDEFGHIJKLMNOPQRSTUVWX ok", "ghs_ABCDEFGHIJKLMNOPQRSTUVWX", "ok"},
 	{"github fine-grained token", "github_pat_11ABCDEFG0123456789_abcdefghij", "github_pat_11ABCDEFG0123456789_abcdefghij", ""},

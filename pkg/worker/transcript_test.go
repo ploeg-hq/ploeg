@@ -93,8 +93,8 @@ func runACPAgainstFixture(t *testing.T, api *transcriptAPI, cfg Config) harness.
 func TestTheWorkerShipsTheAgentSessionAsATranscript(t *testing.T) {
 	api := &transcriptAPI{}
 	report := runACPAgainstFixture(t, api, Config{Transcript: true, TranscriptThoughts: true})
-	if report.Outcome != work.OutcomeNoChangeNeeded {
-		t.Fatalf("report = %+v", report)
+	if report.FailureReason != string(work.FailureCredentialLeak) || strings.Contains(report.Summary, "nothing to change") {
+		t.Fatalf("report = %+v, want a credential leak: the agent's answer, which becomes the summary, carries its key", report)
 	}
 	api.mu.Lock()
 	defer api.mu.Unlock()
@@ -126,12 +126,13 @@ func TestTheWorkerShipsTheAgentSessionAsATranscript(t *testing.T) {
 }
 
 func TestATranscriptThatCannotBeDeliveredNeverChangesTheRun(t *testing.T) {
+	delivered := runACPAgainstFixture(t, &transcriptAPI{}, Config{Transcript: true})
 	for _, status := range []int{http.StatusNotFound, http.StatusInternalServerError} {
 		api := &transcriptAPI{status: status}
 		start := time.Now()
 		report := runACPAgainstFixture(t, api, Config{Transcript: true})
-		if report.Outcome != work.OutcomeNoChangeNeeded {
-			t.Fatalf("HTTP %d: report = %+v", status, report)
+		if report.Outcome != delivered.Outcome || report.FailureReason != delivered.FailureReason || report.Summary != delivered.Summary {
+			t.Fatalf("HTTP %d: report = %+v, want %+v", status, report, delivered)
 		}
 		if elapsed := time.Since(start); elapsed > 30*time.Second {
 			t.Fatalf("HTTP %d: an undeliverable transcript delayed the Run by %s", status, elapsed)
