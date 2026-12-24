@@ -47,9 +47,12 @@ The chart references these Secrets by name and creates none of them. The names a
 | `ploeg-worker-signing` (`key`) | managed worker mode: at least 32 bytes of signing material |
 | `ploeg-worker-bootstrap` (`registry.json`, plus one `<team>--<role>` key per worker) | managed worker mode: the bootstrap registry, a JSON array; `[]` while no team runs |
 | `agent-builder-token` (`FORGEJO_TOKEN`, `GITLAB_TOKEN` or `GITHUB_TOKEN`) | a forge URL is set |
+| `agent-builder-password` (`FORGEJO_BOT_PASSWORD`) | Forgejo with an executor: the bot user's password, named by `executor.forgejo.botPasswordSecret` |
 | `ploeg-scaler` (`password`) | the `keda` or `sandbox` executor |
 
 [Managed workers](../../../docs/ops/managed-workers.md) describes the bootstrap registry and the signing key.
+
+On Forgejo, `executor.forgejo.botUser` must be an ordinary user: not a site administrator and not an owner of an organization. `ploegd` holds its password, and with it everything the account may do. Give the account write access to exactly the repositories Ploeg serves. `ploegd` warns at start when the bot is a site administrator; it does not look for organization ownership.
 
 ## ploeg-mcp and claude-runner
 

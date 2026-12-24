@@ -412,7 +412,7 @@ func (s *Server) routineSessionCreator(w http.ResponseWriter, r *http.Request, c
 		http.Error(w, "session_creator_mismatch: the session was not created by the routine's account", http.StatusForbidden)
 		return routine, false
 	case err != nil:
-		runError(w, err)
+		s.runError(w, err)
 		return routine, false
 	}
 	return routine, true

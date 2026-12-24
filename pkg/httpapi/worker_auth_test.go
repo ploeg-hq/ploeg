@@ -167,6 +167,7 @@ func TestWorkerRejectionLimitIsSharedAcrossReplicas(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		a.limited.after = func(time.Duration, func()) {}
 		return &Server{Log: slog.New(slog.DiscardHandler), Store: st, LeaseTTL: time.Minute, RoleCaps: plan.Plans{}, WorkerSecurity: a}
 	}
 	replicas := []*Server{replica(testStore), replica(otherStore)}

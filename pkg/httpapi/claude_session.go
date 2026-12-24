@@ -108,7 +108,7 @@ func (s *Server) handleRecordClaudeSession(w http.ResponseWriter, r *http.Reques
 	case errors.Is(err, store.ErrClaudeSessionConflict):
 		http.Error(w, err.Error(), http.StatusConflict)
 	case err != nil:
-		runError(w, err)
+		s.runError(w, err)
 	default:
 		token := r.PathValue("token")
 		if held, err := s.Store.HoldClientCarriedRun(r.Context(), token, time.Now().Add(s.ClaudeSessions.sessionTimeout())); err != nil {
@@ -151,7 +151,7 @@ func (s *Server) handleClaudeForgeCredential(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "no running writing run holds a lease for this session", http.StatusNotFound)
 		return
 	case err != nil:
-		runError(w, err)
+		s.runError(w, err)
 		return
 	}
 	if s.ForgeCreds == nil || run.Owner == "" || run.Repo == "" || run.Branch == "" {
@@ -189,7 +189,7 @@ func (s *Server) handleClaudeForgeCredential(w http.ResponseWriter, r *http.Requ
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}
-		runError(w, err)
+		s.runError(w, err)
 		return
 	}
 	if previous != "" && previous != cred.ID {
@@ -280,7 +280,7 @@ func (s *Server) handleClaudeSessionReport(w http.ResponseWriter, r *http.Reques
 			http.Error(w, "no running run recorded this session", http.StatusNotFound)
 			return
 		}
-		runError(w, err)
+		s.runError(w, err)
 		return
 	}
 	s.settleFromRunner(r.Context(), claims.EnvironmentID, claims.SessionID)
@@ -296,7 +296,7 @@ func (s *Server) handleClaudeSessionState(w http.ResponseWriter, r *http.Request
 	}
 	st, err := s.Store.ClaudeSessionFor(r.Context(), r.PathValue("token"))
 	if err != nil {
-		runError(w, err)
+		s.runError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, claudeSessionStateResponse{

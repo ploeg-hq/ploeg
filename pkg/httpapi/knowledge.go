@@ -129,7 +129,7 @@ func (s *Server) BriefingNotes(ctx context.Context, scope store.RunKnowledgeScop
 func (s *Server) handleRunKnowledge(w http.ResponseWriter, r *http.Request) {
 	scope, err := s.Store.KnowledgeScopeFor(r.Context(), r.PathValue("token"))
 	if err != nil {
-		runError(w, err)
+		s.runError(w, err)
 		return
 	}
 	resp := harness.KnowledgeResponse{Notes: harness.KnowledgeNotes{Status: harness.KnowledgeOff, Items: []harness.WorkItemNote{}}}
@@ -292,7 +292,7 @@ func (s *Server) handleRunNotes(w http.ResponseWriter, r *http.Request) {
 	}
 	queued, err := s.Store.QueueLiveNotes(r.Context(), r.PathValue("token"), notes)
 	if err != nil {
-		runError(w, err)
+		s.runError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, harness.RunNotesResponse{Queued: queued})

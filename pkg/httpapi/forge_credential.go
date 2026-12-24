@@ -160,6 +160,10 @@ type forgeCredentialResponse struct {
 
 func (s *Server) handleRefreshForgeCredential(w http.ResponseWriter, r *http.Request) {
 	cred, status, err := s.refreshForgeCredential(r.Context(), r.PathValue("token"))
+	if status == http.StatusInternalServerError {
+		s.internalError(w, err)
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), status)
 		return
