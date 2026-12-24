@@ -101,27 +101,24 @@ func (p *Provider) ListOpenItems(ctx context.Context, scopeID string, page int) 
 	if page < 1 {
 		page = 1
 	}
-	var out struct {
-		Tasks    []task `json:"tasks"`
-		LastPage *bool  `json:"last_page"`
-	}
-	path := "/list/" + url.PathEscape(scopeID) + "/task?archived=false&include_closed=false&subtasks=true&page=" + strconv.Itoa(page-1)
-	if err := p.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+	tasks, more, err := p.openTasks(ctx, scopeID, page)
+	if err != nil {
 		return provider.ScopeItemPage{}, err
 	}
-	result := provider.ScopeItemPage{Items: make([]provider.ScopeItem, 0, len(out.Tasks))}
-	for _, t := range out.Tasks {
-		if t.ID == "" || t.Archived || t.closed() {
-			continue
-		}
+	result := provider.ScopeItemPage{Items: make([]provider.ScopeItem, 0, len(tasks))}
+	for _, t := range tasks {
 		link := t.URL
 		if link == "" {
 			link = p.TaskURL(t.ID)
 		}
 		result.Items = append(result.Items, provider.ScopeItem{ID: t.ID, Title: t.Name, Status: t.Status.Status, URL: link, UpdatedAt: unixMillis(t.DateUpdated)})
 	}
-	if out.LastPage != nil && !*out.LastPage && len(out.Tasks) > 0 {
+	if more {
 		result.NextPage = page + 1
 	}
 	return result, nil
+}
+
+func openTasksPath(listID string, page int) string {
+	return "/list/" + url.PathEscape(listID) + "/task?archived=false&include_closed=false&subtasks=true&page=" + strconv.Itoa(page-1)
 }

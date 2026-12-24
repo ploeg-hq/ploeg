@@ -8,6 +8,7 @@ package trackertest
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -31,6 +32,8 @@ type Task struct {
 	Closed bool
 	// Status is the item's current status name, where the tracker has one.
 	Status string
+	// Assignee is the user the item is assigned to; empty for none.
+	Assignee string
 	// DependsOn names the items this one waits for.
 	DependsOn []string
 	// Comments holds each comment as the text a person reads: the fake
@@ -126,9 +129,9 @@ const (
 
 func seed() *World {
 	return NewWorld(
-		Task{ID: "t1", Title: "Fix the login", Body: "## Steps\n\n- reproduce **it**", Scope: "901", Status: "to do", DependsOn: []string{"t2", "t3"}},
-		Task{ID: "t2", Title: "Schema", Scope: "901", Closed: true, Status: "complete"},
-		Task{ID: "t3", Title: "API", Scope: "901", Status: "in progress"},
+		Task{ID: "t1", Title: "Fix the login", Body: "## Steps\n\n- reproduce **it**", Scope: "901", Status: "to do", Assignee: "builder", DependsOn: []string{"t2", "t3"}},
+		Task{ID: "t2", Title: "Schema", Scope: "901", Closed: true, Status: "complete", Assignee: "builder"},
+		Task{ID: "t3", Title: "API", Scope: "901", Status: "in progress", Assignee: "a-person"},
 	)
 }
 
@@ -308,6 +311,29 @@ func Run(t *testing.T, f Fixture) {
 		_, unconfigured := open(t, false, nil)
 		if _, err := unconfigured.(provider.ScopeItemLister).ListOpenItems(context.Background(), "901", 1); err == nil {
 			t.Error("an unconfigured adapter listed items")
+		}
+	})
+
+	t.Run("a Scope's assigned items are the open ones a Team holds, as their webhook names them", func(t *testing.T) {
+		_, tp := open(t, true, nil)
+		lister, ok := tp.(provider.AssignmentLister)
+		if !ok {
+			t.Skip("the adapter declares no assignment_lister")
+		}
+		listed, err := lister.ListAssigned(context.Background(), "901")
+		if err != nil {
+			t.Fatal(err)
+		}
+		hooked, err := tp.ParseWebhook(f.Assignment(secret, "t1", "builder"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(listed) != 1 || listed[0].Kind != hooked[0].Kind || listed[0].ExternalID != hooked[0].ExternalID || listed[0].Team != hooked[0].Team {
+			t.Fatalf("assigned = %+v, want the assignment of t1 its webhook reports: %+v", listed, hooked)
+		}
+		_, unconfigured := open(t, false, nil)
+		if _, err := unconfigured.(provider.AssignmentLister).ListAssigned(context.Background(), "901"); !errors.Is(err, provider.ErrNoCredentials) {
+			t.Errorf("an unconfigured adapter answered %v", err)
 		}
 	})
 
