@@ -1,6 +1,8 @@
 package harness
 
 import (
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -74,5 +76,29 @@ func TestMergeDropBox_KeepsValidBlackboardEntries(t *testing.T) {
 	}
 	if err := ValidateBlackboard(got); err != nil {
 		t.Fatalf("merged report fails the contract: %v", err)
+	}
+}
+
+func TestReadDropBox_ReadsAReportUpToTheLimit(t *testing.T) {
+	path := DropBoxPath(t.TempDir(), "ploeg-1")
+	if report, err := ReadDropBox(path); err != nil || report.Outcome != "" {
+		t.Fatalf("a missing drop box = %+v, %v; want no signal and no error", report, err)
+	}
+
+	head, tail := `{"verdict":"approve","findings":"`, `"}`
+	findings := strings.Repeat("a", MaxDropBoxBytes-len(head)-len(tail))
+	if err := os.WriteFile(path, []byte(head+findings+tail), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, err := ReadDropBox(path)
+	if err != nil || report.Verdict != VerdictApprove || len(report.Findings) != len(findings) {
+		t.Fatalf("a report of exactly the limit = verdict %q, %d bytes of findings, %v", report.Verdict, len(report.Findings), err)
+	}
+
+	if err := os.WriteFile(path, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadDropBox(path); err == nil {
+		t.Fatal("a drop box that is not JSON was read as a report")
 	}
 }

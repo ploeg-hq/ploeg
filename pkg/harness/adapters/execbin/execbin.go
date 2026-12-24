@@ -81,16 +81,9 @@ func (a *Adapter) Prepare(spec harness.TaskSpec, env harness.RunEnv) (harness.In
 // without an outcome is valid: a writer reports only its problem and
 // solution (ADR-0042).
 func (a *Adapter) ParseOutcome(_ harness.TaskSpec, res harness.ExecResult) (harness.OutcomeReport, error) {
-	if res.OutcomeFile == "" {
-		return harness.OutcomeReport{}, nil
-	}
-	b, err := os.ReadFile(res.OutcomeFile)
+	report, err := harness.ReadDropBox(res.OutcomeFile)
 	if err != nil {
 		return harness.OutcomeReport{}, err
-	}
-	var report harness.OutcomeReport
-	if err := json.Unmarshal(b, &report); err != nil {
-		return harness.OutcomeReport{}, fmt.Errorf("decode %s: %w", res.OutcomeFile, err)
 	}
 	if report.Outcome != "" && !report.Outcome.Valid() {
 		return harness.OutcomeReport{}, fmt.Errorf("outcome file %s: unknown outcome %q", res.OutcomeFile, report.Outcome)
