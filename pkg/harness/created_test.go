@@ -118,6 +118,7 @@ func TestMergeDropBox_TheAgentsSummaryStandsWhereBothSayNothingHadToChange(t *te
 		"both say so":              {OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: lastWords}, OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: "The price matches the task."}, "The price matches the task."},
 		"the agent gave no line":   {OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: lastWords}, OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: " "}, lastWords},
 		"the agent says otherwise": {OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: lastWords}, OutcomeReport{Outcome: work.OutcomePROpened, Summary: "Opened it."}, lastWords},
+		"a writer explains itself": {OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: lastWords}, OutcomeReport{Solution: "The price was already right.\n\n### For developers\n- Read cart.js."}, "The price was already right."},
 		"the adapter saw it fail":  {OutcomeReport{Outcome: work.OutcomeFailed, Summary: "acp run cancelled"}, OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: "All good."}, "acp run cancelled"},
 	} {
 		t.Run(name, func(t *testing.T) {
