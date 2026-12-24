@@ -271,32 +271,41 @@ func (p *Provider) PullRequestState(ctx context.Context, repo string, mr int) (p
 }
 
 // PullRequestFacts reads a merge request's lifecycle, head and merge facts.
-// merge_user is preferred over the deprecated merged_by.
 func (p *Provider) PullRequestFacts(ctx context.Context, repo string, mr int) (provider.PullRequestFacts, error) {
+	m, err := p.PullRequestMergeability(ctx, repo, mr)
+	return m.Facts, err
+}
+
+// PullRequestMergeability reads a merge request's facts, whether GitLab says
+// it merges cleanly and its target branch, from one read of the merge
+// request. merge_user is preferred over the deprecated merged_by. GitLab sends
+// no webhook when a move of the target branch causes a conflict, so this read
+// is the only way to learn of one.
+func (p *Provider) PullRequestMergeability(ctx context.Context, repo string, mr int) (provider.PullRequestMergeability, error) {
 	if err := validRepo(repo); err != nil {
-		return provider.PullRequestFacts{}, err
+		return provider.PullRequestMergeability{}, err
 	}
 	if mr <= 0 {
-		return provider.PullRequestFacts{}, fmt.Errorf("gitlab: merge request iid must be positive, got %d", mr)
+		return provider.PullRequestMergeability{}, fmt.Errorf("gitlab: merge request iid must be positive, got %d", mr)
 	}
 	endpoint := fmt.Sprintf("%s/api/v4/projects/%s/merge_requests/%d",
 		strings.TrimRight(p.BaseURL, "/"), url.PathEscape(repo), mr)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return provider.PullRequestFacts{}, err
+		return provider.PullRequestMergeability{}, err
 	}
 	req.Header.Set("Accept", "application/json")
 	if err := p.authorize(req); err != nil {
-		return provider.PullRequestFacts{}, err
+		return provider.PullRequestMergeability{}, err
 	}
 	resp, err := p.client().Do(req)
 	if err != nil {
-		return provider.PullRequestFacts{}, err
+		return provider.PullRequestMergeability{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return provider.PullRequestFacts{}, fmt.Errorf("gitlab: read %s!%d: HTTP %d: %s", repo, mr, resp.StatusCode, bytes.TrimSpace(snippet))
+		return provider.PullRequestMergeability{}, fmt.Errorf("gitlab: read %s!%d: HTTP %d: %s", repo, mr, resp.StatusCode, bytes.TrimSpace(snippet))
 	}
 	var body struct {
 		State    string `json:"state"`
@@ -304,6 +313,9 @@ func (p *Provider) PullRequestFacts(ctx context.Context, repo string, mr int) (p
 		DiffRefs struct {
 			BaseSHA string `json:"base_sha"`
 		} `json:"diff_refs"`
+		TargetBranch   string `json:"target_branch"`
+		MergeStatus    string `json:"merge_status"`
+		HasConflicts   bool   `json:"has_conflicts"`
 		MergeCommitSHA string `json:"merge_commit_sha"`
 		SquashSHA      string `json:"squash_commit_sha"`
 		MergedAt       string `json:"merged_at"`
@@ -323,7 +335,7 @@ func (p *Provider) PullRequestFacts(ctx context.Context, repo string, mr int) (p
 		} `json:"author"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
-		return provider.PullRequestFacts{}, fmt.Errorf("gitlab: read %s!%d: %w", repo, mr, err)
+		return provider.PullRequestMergeability{}, fmt.Errorf("gitlab: read %s!%d: %w", repo, mr, err)
 	}
 	facts := provider.PullRequestFacts{HeadSHA: body.SHA, BaseSHA: body.DiffRefs.BaseSHA, ChangedFiles: changesCount(body.ChangesCount),
 		OpenedAt: provider.ParseForgeTime(body.CreatedAt), Draft: body.Draft}
@@ -353,9 +365,19 @@ func (p *Provider) PullRequestFacts(ctx context.Context, repo string, mr int) (p
 	case "opened", "locked":
 		facts.State = provider.PullRequestOpen
 	default:
-		return provider.PullRequestFacts{}, fmt.Errorf("gitlab: read %s!%d: unknown state %q", repo, mr, body.State)
+		return provider.PullRequestMergeability{}, fmt.Errorf("gitlab: read %s!%d: unknown state %q", repo, mr, body.State)
 	}
-	return facts, nil
+	return provider.PullRequestMergeability{Facts: facts, Mergeable: mergesCleanly(body.MergeStatus, body.HasConflicts), BaseBranch: body.TargetBranch}, nil
+}
+
+// mergesCleanly is nil while GitLab still has to compute the merge status,
+// and when it refuses the merge for another reason than a conflict.
+func mergesCleanly(mergeStatus string, hasConflicts bool) *bool {
+	clean := mergeStatus == "can_be_merged"
+	if !clean && !hasConflicts {
+		return nil
+	}
+	return &clean
 }
 
 func changesCount(raw *string) *int {
@@ -374,7 +396,9 @@ func changesCount(raw *string) *int {
 // GitLab's own combined pipeline status is not used, because a commit may
 // carry external statuses outside any pipeline. Every page is read, and when
 // a check name repeats its newest status counts. Skipped and manual jobs are
-// left out. A page that cannot be read fails the whole read.
+// left out. A job with allow_failure that ended red is reported red and does
+// not count against the combined state, as in GitLab's own pipeline status. A
+// page that cannot be read fails the whole read.
 func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider.CommitStatus, bool, error) {
 	if err := validRepo(repo); err != nil {
 		return provider.CommitStatus{}, false, err
@@ -393,8 +417,12 @@ func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider
 		if !known {
 			continue
 		}
-		out.Checks = append(out.Checks, provider.CommitCheck{Context: st.Name, State: state, Description: st.Description,
-			TargetURL: st.TargetURL, Cancelled: st.Status == "canceled"})
+		check := provider.CommitCheck{Context: st.Name, State: state, Description: st.Description,
+			TargetURL: st.TargetURL, Cancelled: st.Status == "canceled", AllowedToFail: st.AllowFailure}
+		out.Checks = append(out.Checks, check)
+		if st.AllowFailure && state != provider.CommitPending {
+			state = provider.CommitSuccess
+		}
 		states = append(states, state)
 	}
 	combined, known := provider.CombineCommitStates(states)
@@ -408,11 +436,12 @@ func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider
 const commitStatusMaxPages = 50
 
 type commitStatus struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Status      string `json:"status"`
-	Description string `json:"description"`
-	TargetURL   string `json:"target_url"`
+	ID           int64  `json:"id"`
+	Name         string `json:"name"`
+	Status       string `json:"status"`
+	Description  string `json:"description"`
+	TargetURL    string `json:"target_url"`
+	AllowFailure bool   `json:"allow_failure"`
 }
 
 func (p *Provider) commitStatuses(ctx context.Context, repo, sha string) ([]commitStatus, error) {

@@ -457,6 +457,10 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 		_, notice.answerHere = tp.(provider.ReplyReader)
 	}
 	body := trackerMessage(notice)
+	_, byPerson := settledByPerson(closeReason)
+	if byPerson {
+		body = reviewMessage(settled, link, e.TrackerDoneOnMerge)
+	}
 
 	// Write-back failure is logged, never propagated: the Work Item state and
 	// the audit rows are already correct, and losing them to a tracker outage
@@ -477,9 +481,16 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	// that is not `done`, which makes this a deliberate no-op today rather
 	// than an accidental one — keep the call, because a provider whose
 	// tracker HAS an in-review column should be free to use it.
+	//
+	// A merge is the exception an operator may ask for (TrackerDoneOnMerge).
 	status := work.StateNeedsHuman
-	if settled == work.StateAwaitingReview {
+	switch {
+	case settled == work.StateAwaitingReview:
 		status = work.StateAwaitingReview
+	case byPerson && settled == work.StateDone && !e.TrackerDoneOnMerge:
+		return
+	case byPerson:
+		status = settled
 	}
 	if err := tp.SetStatus(ctx, item.ExternalID, status); err != nil {
 		e.Log.Error("tracker status write failed", "shift", si.ID, "external_id", item.ExternalID, "err", err)

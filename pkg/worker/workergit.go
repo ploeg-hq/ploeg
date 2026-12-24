@@ -16,7 +16,10 @@ import (
 	"strings"
 )
 
-const workerGitDirPattern = "worker-git-"
+const (
+	workerGitDirPattern = "worker-git-"
+	deliveredBranchRef  = "refs/ploeg/delivered"
+)
 
 type workerRepository struct {
 	gitDir   string
@@ -186,6 +189,24 @@ func (r *workerRepository) fetchBranch(ctx context.Context, branch, into string,
 
 func (r *workerRepository) commitIsLocal(ctx context.Context, commit string) bool {
 	return r.local(ctx, "", "cat-file", "-e", commit+"^{commit}").Run() == nil
+}
+
+// openDeliveredRepository is openWorkerRepository with the head a Run's branch
+// was delivered at. The agent's checkout lacks that commit when a person
+// pushed to the branch while the Run worked, so it is fetched from the forge.
+func openDeliveredRepository(ctx context.Context, checkoutDir, remote, token, branch, head string) (*workerRepository, error) {
+	repo, err := openWorkerRepository(ctx, checkoutDir, remote, token)
+	if err != nil {
+		return nil, err
+	}
+	if repo.commitIsLocal(ctx, head) {
+		return repo, nil
+	}
+	if err := repo.fetchBranch(ctx, branch, deliveredBranchRef); err != nil {
+		repo.remove()
+		return nil, err
+	}
+	return repo, nil
 }
 
 func (r *workerRepository) output(ctx context.Context, args ...string) ([]byte, error) {

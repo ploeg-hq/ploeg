@@ -126,16 +126,7 @@ func (s *Store) BriefingReplayInputs(ctx context.Context, rec BriefingRecord) (R
 		if in.Reports, err = collectRunReports(rows); err != nil {
 			return in, err
 		}
-		rows, err = s.pool.Query(ctx, `SELECT reviewer, pr, round, body FROM work_item_reviews
-			WHERE shift_id = $1 AND round <= $2 AND received_at <= $3 ORDER BY id`, rec.ShiftID, rec.Round, at)
-		if err != nil {
-			return in, err
-		}
-		in.Reviews, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (ReviewNote, error) {
-			var n ReviewNote
-			err := row.Scan(&n.Reviewer, &n.PR, &n.Round, &n.Body)
-			return n, err
-		})
+		in.Reviews, err = s.reviewsBriefedToRun(ctx, rec.ShiftID, rec.Round, rec.ClaimedAt)
 		if err != nil {
 			return in, err
 		}

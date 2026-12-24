@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
+	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
 var (
@@ -247,5 +248,22 @@ git push -q --force origin HEAD:refs/heads/` + writerBranch + ` >/dev/null 2>&1`
 
 	if got := forge.branchFile(t, "rounding.go"); got != "package main" {
 		t.Fatalf("the branch's rounding.go = %q, want what the person pushed while the agent worked", got)
+	}
+}
+
+func TestAPersonsPushDuringARunLeavesItsPullRequestOpenedForReview(t *testing.T) {
+	forge := newWriterForge(t, false, pullsForPushedBranch)
+	person := filepath.Join(t.TempDir(), "person")
+	duringRun := `printf '// x\n' >> main.go; ` + commitAndPush + `
+git clone -q -b ` + writerBranch + ` ` + forge.bare + ` ` + person + ` >/dev/null 2>&1
+(cd ` + person + ` && printf 'package main\n' > rounding.go && git add rounding.go && git -c user.name=Dana -c user.email=dana@example.com commit -qm "round up" && git push -q origin ` + writerBranch + `) >/dev/null 2>&1`
+
+	report := runOpenHandsWriter(t, forge, openHandsAgent(t, duringRun))
+
+	if got := forge.branchFile(t, "rounding.go"); got != "package main" {
+		t.Fatalf("the branch's rounding.go = %q, want what the person pushed while the agent worked", got)
+	}
+	if report.Outcome != work.OutcomePROpened {
+		t.Fatalf("outcome = %q: %s; want the pull request the Run opened", report.Outcome, report.StuckReason)
 	}
 }

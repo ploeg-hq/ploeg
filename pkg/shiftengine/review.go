@@ -216,9 +216,11 @@ func (w *ReviewWatch) recordFacts(ctx context.Context, t reviewTarget, facts pro
 // cancelled one once, and then moves the item to needs_human. The Shift that
 // handed it to review has closed, so a red check the writer could fix opens no
 // fix round here and Ploeg starts no new Shift on its own: a person decides.
-// A forge it cannot read leaves the item where it is.
+// While a Follow-Up is still working on the branch the item stays in review,
+// because the Follow-Up's own Shift gates on the same checks. A forge it cannot
+// read leaves the item where it is.
 func (w *ReviewWatch) gateOnForgeCI(ctx context.Context, t reviewTarget, facts provider.PullRequestFacts, head *provider.CommitStatus, readErr error) {
-	if readErr != nil || t.item.Origin == work.OriginPullRequest || t.item.ShiftID == 0 || t.item.Target == nil {
+	if readErr != nil || t.item.Origin == work.OriginPullRequest || t.item.ShiftID == 0 || t.item.Target == nil || t.item.FollowUpOpen {
 		return
 	}
 	reading, err := sortForgeCI(ctx, t.forge, t.repo, facts, head)

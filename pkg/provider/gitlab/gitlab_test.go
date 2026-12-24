@@ -415,6 +415,36 @@ func TestPullRequestFacts(t *testing.T) {
 	}
 }
 
+var _ provider.MergeabilityReader = (*Provider)(nil)
+
+func TestAMergeRequestThatConflictsWithItsTargetIsReportedAsNotMergeable(t *testing.T) {
+	yes, no := true, false
+	for name, tc := range map[string]struct {
+		status string
+		want   *bool
+	}{
+		"conflicts":        {`"merge_status":"cannot_be_merged","has_conflicts":true`, &no},
+		"merges":           {`"merge_status":"can_be_merged","has_conflicts":false`, &yes},
+		"not computed yet": {`"merge_status":"checking","has_conflicts":false`, nil},
+		"another blocker":  {`"merge_status":"cannot_be_merged","has_conflicts":false`, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(`{"state":"opened","sha":"1111aaaa","target_branch":"main",` + tc.status + `}`))
+			}))
+			defer srv.Close()
+			m, err := (&Provider{BaseURL: srv.URL, Token: "tok", HC: srv.Client()}).PullRequestMergeability(context.Background(), "group/app", 7)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.BaseBranch != "main" || m.Facts.HeadSHA != "1111aaaa" || (m.Mergeable == nil) != (tc.want == nil) ||
+				(tc.want != nil && *m.Mergeable != *tc.want) {
+				t.Fatalf("mergeability = %+v", m)
+			}
+		})
+	}
+}
+
 func TestPullRequestState(t *testing.T) {
 	for state, want := range map[string]provider.PullRequestState{
 		"opened": provider.PullRequestOpen,

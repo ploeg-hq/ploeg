@@ -36,3 +36,19 @@ func (s *Store) LatestForgeEvents(ctx context.Context, since time.Time) (map[str
 func ForgeEventKey(forge, repo string) string {
 	return forge + "\x00" + strings.ToLower(repo)
 }
+
+// PullRequestSettledDuringShift is the number of the pull request from the
+// Shift's branch that a forge webhook last reported merged or closed since the
+// Shift opened, and zero when none did.
+func (s *Store) PullRequestSettledDuringShift(ctx context.Context, shiftID int64) (int, error) {
+	var number int
+	err := s.pool.QueryRow(ctx, `SELECT COALESCE((
+		SELECT (a.detail->>'pr')::int FROM shifts sh
+		JOIN work_items w ON w.id = sh.work_item_id
+		JOIN audit_log a ON a.action LIKE 'forge.%' AND a.at >= sh.opened_at
+		WHERE sh.id = $1 AND a.action IN ('forge.pr_merged', 'forge.pr_closed')
+		  AND a.detail->>'branch' = sh.branch
+		  AND lower(a.detail->>'repo') = lower(w.target_owner || '/' || w.target_repo)
+		ORDER BY a.id DESC LIMIT 1), 0)`, shiftID).Scan(&number)
+	return number, err
+}
