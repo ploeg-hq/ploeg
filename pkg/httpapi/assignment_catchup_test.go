@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/provider/vikunja"
@@ -192,5 +193,39 @@ func TestAHandOverThatFailsIsTriedAgainOnTheNextRead(t *testing.T) {
 	s.CatchUpAssignments(ctx)
 	if team, _ := heldItem(t, "9007"); team != "silver" {
 		t.Fatal("a hand-over that failed once was never tried again")
+	}
+}
+
+func TestAWebhookWhoseAssignmentsDoNotArriveIsNotReportedAsWorking(t *testing.T) {
+	s, board, _ := catchUpServer(t)
+	ctx := context.Background()
+	configured := ConnectionBoard{Tracker: "vikunja", Name: "App", Default: "app"}
+	s.Connections = &Connections{Boards: []ConnectionBoard{configured}}
+	webhook := func() string {
+		s.Connections.RecordBoards("vikunja", map[string]BoardWiring{"App": {ProjectID: "7", Webhook: BoardWebhookPresent}}, time.Now())
+		view, _ := connectionBoard(s.Connections, configured, nil)
+		return view.Webhook
+	}
+	board.assign(9008, "builder")
+	s.CatchUpAssignments(ctx)
+	if got := webhook(); got != BoardWebhookPresent {
+		t.Fatalf("webhook = %q after the first read, want present: those assignments are older than Ploeg's watch", got)
+	}
+	board.assign(9009, "builder")
+	s.CatchUpAssignments(ctx)
+	if got := webhook(); got != BoardWebhookUndelivered {
+		t.Fatalf("webhook = %q after an assignment that never arrived, want undelivered", got)
+	}
+	s.CatchUpAssignments(ctx)
+	if got := webhook(); got != BoardWebhookUndelivered {
+		t.Fatalf("webhook = %q after a read with nothing new, want undelivered until an assignment arrives", got)
+	}
+	board.assign(9010, "builder")
+	if _, _, err := testStore.IngestAssigned(ctx, work.WorkItem{Provider: "vikunja", ExternalID: "9010", Team: "silver"}); err != nil {
+		t.Fatal(err)
+	}
+	s.CatchUpAssignments(ctx)
+	if got := webhook(); got != BoardWebhookPresent {
+		t.Fatalf("webhook = %q after an assignment that arrived, want present", got)
 	}
 }

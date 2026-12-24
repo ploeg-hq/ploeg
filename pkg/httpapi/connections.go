@@ -23,11 +23,12 @@ const connectionReadinessTimeout = 10 * time.Second
 
 // Board webhook states in the connections view.
 const (
-	BoardWebhookPresent    = "present"
-	BoardWebhookMissing    = "missing"
-	BoardWebhookUnreadable = "unreadable"
-	BoardWebhookUnresolved = "unresolved"
-	BoardWebhookUnchecked  = "unchecked"
+	BoardWebhookPresent     = "present"
+	BoardWebhookUndelivered = "undelivered"
+	BoardWebhookMissing     = "missing"
+	BoardWebhookUnreadable  = "unreadable"
+	BoardWebhookUnresolved  = "unresolved"
+	BoardWebhookUnchecked   = "unchecked"
 )
 
 // ConnectionRepository is one repository Ploeg may route work to: a
@@ -73,8 +74,9 @@ type Connections struct {
 	// Readiness gates every repository in Repositories by its Key.
 	Readiness *target.Gate
 
-	mu     sync.Mutex
-	checks map[string]boardCheck
+	mu          sync.Mutex
+	checks      map[string]boardCheck
+	undelivered map[string]bool
 }
 
 type boardCheck struct {
@@ -91,6 +93,18 @@ func (c *Connections) RecordBoards(tracker string, wiring map[string]BoardWiring
 		c.checks = map[string]boardCheck{}
 	}
 	c.checks[tracker] = boardCheck{wiring: wiring, at: at}
+}
+
+// RecordDelivery records whether the newest assignments on one Scope reached
+// Ploeg by webhook. A tracker can hold a webhook whose deliveries never
+// arrive, and only a missed assignment shows that.
+func (c *Connections) RecordDelivery(tracker, scope string, delivered bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.undelivered == nil {
+		c.undelivered = map[string]bool{}
+	}
+	c.undelivered[tracker+"/"+scope] = !delivered
 }
 
 // RefreshReadiness inspects every repository again.
@@ -114,6 +128,9 @@ func (c *Connections) Wiring(b ConnectionBoard) (BoardWiring, time.Time, bool) {
 		key = "#" + b.ID
 	}
 	w, ok := check.wiring[key]
+	if w.Webhook == BoardWebhookPresent && c.undelivered[b.Tracker+"/"+w.ProjectID] {
+		w.Webhook = BoardWebhookUndelivered
+	}
 	return w, check.at, ok
 }
 
