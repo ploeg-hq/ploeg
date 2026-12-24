@@ -232,3 +232,34 @@ func TestConnectionsAcceptNoQueryParameters(t *testing.T) {
 		t.Errorf("anonymous read = %d, want 401", w.Code)
 	}
 }
+
+func TestConnectionsListARepositoryRegisteredAtRuntimeUntilItTakesNoWork(t *testing.T) {
+	rig := newTargetRig(t, nil, AttributionProven)
+	rig.register(t, `{"connection":"gh-acme","repository":"acme/app","key":"app"}`)
+	rig.register(t, `{"connection":"gh-acme","repository":"acme/bare","key":"bare"}`)
+
+	body := readConnections(t, rig.server, rig.consumer)
+	if len(body.Repositories) != 2 {
+		t.Fatalf("repositories = %+v, want the two registered at runtime", body.Repositories)
+	}
+	app, bare := body.Repositories[0], body.Repositories[1]
+	if app.Key != "app" || app.Label == nil || *app.Label != "app" || app.Readiness != "ready" {
+		t.Errorf("app = %+v, want ready under its key and label", app)
+	}
+	if bare.Key != "bare" || bare.Readiness != "not_ready" || !strings.Contains(bare.Reason, "AGENTS.md") {
+		t.Errorf("bare = %+v, want not ready for a missing AGENTS.md", bare)
+	}
+	if got := readConnections(t, rig.server, rig.reader).Repositories; len(got) != 0 {
+		t.Errorf("a consumer that reaches neither target reads %+v, want none", got)
+	}
+
+	rig.svc.Static["app"] = work.Target{Owner: "acme", Repo: "app"}
+	if err := rig.svc.Rebuild(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, repository := range readConnections(t, rig.server, rig.consumer).Repositories {
+		if repository.Key == "app" {
+			t.Errorf("a shadowed target is still listed: %+v", repository)
+		}
+	}
+}
