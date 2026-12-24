@@ -51,6 +51,10 @@ func TestInspectRepositoryReadsArchiveMirrorAndAgentsFile(t *testing.T) {
 			provider.RepositoryState{Mirror: true, Branch: "main", AgentsFile: true}},
 		{"no AGENTS.md on the base branch", `{"default_branch":"main"}`, map[string]bool{"main": true}, "development",
 			provider.RepositoryState{Branch: "development"}},
+		{"the same name in another case", `{"full_name":"Webgrip/App","default_branch":"main"}`, map[string]bool{"main": true}, "main",
+			provider.RepositoryState{Branch: "main", AgentsFile: true}},
+		{"renamed", `{"full_name":"webgrip/app-2","default_branch":"main"}`, map[string]bool{"main": true}, "main",
+			provider.RepositoryState{MovedTo: "webgrip/app-2", Branch: "main", AgentsFile: true}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

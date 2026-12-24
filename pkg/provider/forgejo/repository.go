@@ -25,6 +25,7 @@ func (p *Provider) InspectRepository(ctx context.Context, owner, repository, bra
 	}
 	base := fmt.Sprintf("%s/api/v1/repos/%s/%s", strings.TrimRight(p.BaseURL, "/"), url.PathEscape(owner), url.PathEscape(repository))
 	var repo struct {
+		FullName      string `json:"full_name"`
 		Archived      bool   `json:"archived"`
 		Mirror        bool   `json:"mirror"`
 		DefaultBranch string `json:"default_branch"`
@@ -36,7 +37,7 @@ func (p *Provider) InspectRepository(ctx context.Context, owner, repository, bra
 	if status != http.StatusOK {
 		return provider.RepositoryState{}, fmt.Errorf("forgejo: repository %s/%s: HTTP %d", owner, repository, status)
 	}
-	state := provider.RepositoryState{Archived: repo.Archived, Mirror: repo.Mirror, Branch: branch}
+	state := provider.RepositoryState{MovedTo: provider.MovedTo(owner+"/"+repository, repo.FullName), Archived: repo.Archived, Mirror: repo.Mirror, Branch: branch}
 	if state.Branch == "" {
 		state.Branch = repo.DefaultBranch
 	}

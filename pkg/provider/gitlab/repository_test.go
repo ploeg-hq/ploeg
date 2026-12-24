@@ -57,6 +57,10 @@ func TestInspectRepositoryReadsArchiveMirrorAndAgentsFile(t *testing.T) {
 			provider.RepositoryState{Mirror: true, Branch: "main", AgentsFile: true}},
 		{"no AGENTS.md on the base branch", `{"default_branch":"main"}`, map[string]bool{"main": true}, "development",
 			provider.RepositoryState{Branch: "development"}},
+		{"the same path in another case", `{"path_with_namespace":"Acme/internal/Widgets","default_branch":"main"}`, map[string]bool{"main": true}, "main",
+			provider.RepositoryState{Branch: "main", AgentsFile: true}},
+		{"moved to another group", `{"path_with_namespace":"acme/public/widgets","default_branch":"main"}`, map[string]bool{"main": true}, "main",
+			provider.RepositoryState{MovedTo: "acme/public/widgets", Branch: "main", AgentsFile: true}},
 		{"empty project without a default branch", `{"default_branch":null}`, nil, "",
 			provider.RepositoryState{}},
 	}
