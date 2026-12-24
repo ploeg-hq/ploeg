@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -153,6 +154,21 @@ func TestParseWebhookUpdated(t *testing.T) {
 		if len(evs) != 1 || evs[0].Kind != provider.TrackerUpdated {
 			t.Errorf("%s: want updated, got %+v", event, evs)
 		}
+	}
+}
+
+// ClickUp's taskDeleted carries no history item, so it names nobody.
+func TestParseWebhookDeletedEndsTheTask(t *testing.T) {
+	p := &Provider{DefaultTeam: "default"}
+	evs, err := post(t, p, map[string]any{"event": "taskDeleted", "task_id": "t1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 1 || evs[0].Kind != provider.TrackerClosed || evs[0].ExternalID != "t1" {
+		t.Fatalf("want the task closed, got %+v", evs)
+	}
+	if !slices.Contains(registeredEvents, "taskDeleted") {
+		t.Error("a webhook Ploeg registers does not send taskDeleted")
 	}
 }
 

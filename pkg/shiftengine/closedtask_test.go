@@ -2,6 +2,7 @@ package shiftengine
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -12,10 +13,13 @@ import (
 
 type closableTracker struct {
 	*fakeTracker
-	closed bool
+	closed, deleted bool
 }
 
 func (t *closableTracker) FetchItem(context.Context, string) (work.WorkItem, error) {
+	if t.deleted {
+		return work.WorkItem{}, provider.NotFound(errors.New("task not found, deleted"))
+	}
 	return work.WorkItem{Closed: t.closed}, nil
 }
 
@@ -83,5 +87,29 @@ func TestATaskClosedDuringTheLastRunIsNotReopened(t *testing.T) {
 
 	if got := itemState(t, itemID); got != string(work.StateWithdrawn) || !slices.Equal(comments.statuses, []work.State{work.StateActive}) {
 		t.Fatalf("item state = %q, statuses written = %v; want the task left closed", got, comments.statuses)
+	}
+}
+
+func TestADeletedTaskEndsTheWorkWithoutAComment(t *testing.T) {
+	ctx := context.Background()
+	resetTables(t)
+	e, comments := trackedEngine(reviewPlan())
+	tracker := &closableTracker{fakeTracker: comments}
+	e.Trackers = map[string]provider.TrackerProvider{"vikunja": tracker}
+	itemID, shiftID := openShift(t, e, "989")
+	writer := claim(t, "builder")
+	said := len(comments.comments)
+	tracker.deleted = true
+	if err := testStore.NoteTaskClosed(ctx, itemID, "webhook:vikunja"); err != nil {
+		t.Fatal(err)
+	}
+	report(t, writer, work.OutcomePROpened, "", prLink)
+	evaluate(t, e, itemID)
+
+	if got := itemState(t, itemID); got != string(work.StateWithdrawn) || pendingRuns(t, shiftID, "reviewer") != 0 {
+		t.Fatalf("item state = %q with %d reviews waiting; want it withdrawn", got, pendingRuns(t, shiftID, "reviewer"))
+	}
+	if len(comments.comments) != said || !slices.Equal(comments.statuses, []work.State{work.StateActive}) {
+		t.Fatalf("the deleted task was written to: %q, statuses %v", comments.comments[said:], comments.statuses)
 	}
 }

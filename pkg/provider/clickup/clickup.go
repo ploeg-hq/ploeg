@@ -259,6 +259,8 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.TrackerEvent, error
 			kind = provider.TrackerClosed
 		}
 		return []provider.TrackerEvent{{Kind: kind, ExternalID: pl.TaskID, Team: team, Item: item, Actor: changer, At: at, SameTask: pl.leavesTaskAsItWas()}}, nil
+	case "taskDeleted":
+		return []provider.TrackerEvent{{Kind: provider.TrackerClosed, ExternalID: pl.TaskID, Team: team, Item: item}}, nil
 	default:
 		// Unhandled events are dropped, not errors: providers subscribe wider
 		// than the core consumes.

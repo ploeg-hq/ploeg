@@ -24,7 +24,7 @@ const (
 	TrackerAssigned   TrackerEventKind = "assigned"
 	TrackerUpdated    TrackerEventKind = "updated"
 	TrackerUnassigned TrackerEventKind = "unassigned"
-	// TrackerClosed is an item marked done or closed in the tracker.
+	// TrackerClosed is an item marked done, closed or deleted in the tracker.
 	TrackerClosed TrackerEventKind = "closed"
 )
 
