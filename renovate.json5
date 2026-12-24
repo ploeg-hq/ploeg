@@ -107,6 +107,16 @@
         '# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s*\\nARG [A-Z0-9_]+=(?<currentValue>\\S+)',
       ],
     },
+    {
+      description: 'The Ploeg release docs/quickstart.md installs, and the support matrix row that names the same release.',
+      customType: 'regex',
+      managerFilePatterns: ['docs/quickstart.md', 'docs/reference/support-matrix.yaml', 'docs/reference/support-matrix.md'],
+      matchStrings: ['(?:export PLOEG_VERSION=|the release the page pins, `)(?<currentValue>0\\.\\d+\\.\\d+(?:-rc\\.\\d+)?)'],
+      depNameTemplate: 'ploeg-hq/ploeg',
+      datasourceTemplate: 'github-releases',
+      versioningTemplate: 'semver',
+      extractVersionTemplate: '^v(?<version>.+)$',
+    },
   ],
   packageRules: [
     {
@@ -299,6 +309,20 @@
       description: 'The release train owns Ploeg\'s own images and chart: semantic-release writes Chart.yaml version and appVersion, and image.tag follows appVersion. Renovate never proposes them.',
       matchPackageNames: ['ghcr.io/ploeg-hq/**'],
       enabled: false,
+    },
+    {
+      description: 'The quickstart follows every published Ploeg release, without a soak, because the check on the page allows a pin at most twenty releases old (scripts/quickstart.sh pin-check). While it pins a candidate Renovate offers the newest candidate of the same version; once that version is stable it offers stable releases only. The commit type is docs, which cuts no candidate: any releasable type would make each pin publish the next release to pin. A person merges it, because GitHub auto-merge waits for the required checks only and the Quickstart workflow that proves the pin is not one of them.',
+      matchDatasources: ['github-releases'],
+      matchPackageNames: ['ploeg-hq/ploeg'],
+      groupName: 'quickstart release',
+      groupSlug: 'quickstart-release',
+      semanticCommitType: 'docs',
+      semanticCommitScope: 'quickstart',
+      minimumReleaseAge: null,
+      dependencyDashboardApproval: false,
+      automerge: false,
+      rebaseWhen: 'conflicted',
+      fetchChangeLogs: 'off',
     },
     {
       description: 'OpenCode and Qwen Code are agents, not libraries: a new version changes what runs inside every Run on that harness. Each gets its own pull request that waits for a person, on top of the required hostile-repository job, which runs the versions the agent image pins (docs/ops/attack-drill.md). OpenHands and goose get theirs from the Agent image pins workflow.',

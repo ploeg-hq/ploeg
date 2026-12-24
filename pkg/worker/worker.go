@@ -824,7 +824,6 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	final = guardCredentialLeaks(scanCtx, final, leaks, pushedCommitScan{
 		dir: cloneDir, cloneURL: cloneURL, token: forgeToken, branch: branch, start: baseline.start, publishedBefore: baseline.branch,
 	}, writes)
-	final = withholdLeakedLearnings(final, leaks, branch)
 	if notesLive != nil && stopNoteFor(final) {
 		note := stopNote(final, env.Transcript.Progress(), time.Since(started), branch, prURL != "")
 		sendStopNote(context.WithoutCancel(ctx), w.API, claimed.RunToken, leaks, w.Log, note)

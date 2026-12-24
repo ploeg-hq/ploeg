@@ -230,7 +230,6 @@ func (w *Worker) yielded(ctx context.Context, report harness.OutcomeReport, c yi
 	if final.Outcome != work.OutcomeYielded {
 		final.Yield = nil
 	}
-	final = withholdLeakedLearnings(final, c.leaks, c.branch)
 	return w.keepLearnings(final, c.trace, c.reference)
 }
 

@@ -2,8 +2,8 @@
 type: how-to
 audience: [operator, integrator, auditor]
 owner: ploeg
-last_verified: 2026-10-25
-verified_by: "Ran every command below against v0.2.0-rc.72 from an empty directory, without a GitHub login: curl, sha256sum, git ls-remote, cosign v2.4.3, helm v4.3.0, jq, docker buildx imagetools"
+last_verified: 2026-12-24
+verified_by: "Ran every command below against v0.2.0-rc.168 from an empty directory, without a GitHub login: curl, sha256sum, git ls-remote, cosign v2.4.3, helm v4.3.0, jq, docker buildx imagetools"
 ---
 
 # Verify a release
@@ -22,7 +22,7 @@ You need `curl`, `jq`, `sha256sum`, `git`, [cosign](https://docs.sigstore.dev/co
 ## 1. Download and check the checksums
 
 ```sh
-VERSION=0.2.0-rc.72
+VERSION=0.2.0-rc.168
 mkdir -p "ploeg-$VERSION" && cd "ploeg-$VERSION"
 base="https://github.com/ploeg-hq/ploeg/releases/download/v$VERSION"
 curl -fsSLO "$base/SHA256SUMS"

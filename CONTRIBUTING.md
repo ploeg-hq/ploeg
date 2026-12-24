@@ -44,7 +44,8 @@ The quickstart is tested, not just written. `scripts/quickstart.sh run` runs eve
 the page in order on a fresh kind cluster and checks the Run ends `done`. The
 [Quickstart workflow](.github/workflows/quickstart.yml) runs it daily and on every change to the
 page, `ops/quickstart/` or the chart, against the pinned release, the newest release and the
-chart in your checkout, and fails when the page pins a release more than twenty behind the newest.
+chart in your checkout, and fails when the page pins a release twenty or more behind the newest.
+Renovate proposes each new release as the pin ([dependency updates](docs/ops/ci-and-infra.md#dependency-updates)).
 The checkout leg runs the `ploegd` and worker images built from your checkout, because a chart
 change can need code no release has yet. When a run fails, it prints the pods, events and container
 logs before it deletes the cluster.

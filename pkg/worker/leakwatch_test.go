@@ -3,8 +3,13 @@ package worker
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -231,53 +236,100 @@ func watchedLeakScope() leakScope {
 	return testLeakScope(watch)
 }
 
-func TestLearningsCarryingTheCanaryFailTheRunAndAreNotKept(t *testing.T) {
-	report := harness.OutcomeReport{Outcome: work.OutcomePROpened, Links: []string{"https://forge.example/pulls/1"},
-		Learnings: []harness.Learning{{Type: "Pitfall", Title: "auth", Body: "export GITHUB_PAT=" + leakTestCanary}}}
+func guardReport(t *testing.T, report harness.OutcomeReport, scope leakScope, writes bool) harness.OutcomeReport {
+	t.Helper()
+	unreachable := pushedCommitScan{dir: t.TempDir(), cloneURL: "http://127.0.0.1:1/webgrip/example.git", branch: writerBranch}
+	return guardCredentialLeaks(context.Background(), report, scope, unreachable, writes)
+}
 
-	got := withholdLeakedLearnings(report, watchedLeakScope(), "agent/vik-7")
-
-	if got.Outcome != work.OutcomeFailed || got.FailureReason != string(work.FailureCredentialLeak) {
-		t.Fatalf("outcome = %q/%q, want failed/credential_leak", got.Outcome, got.FailureReason)
-	}
-	if got.Learnings != nil || got.Links != nil {
-		t.Fatalf("a leaking Run kept learnings %v or links %v", got.Learnings, got.Links)
+func TestARunThatReportsACredentialFailsAndNothingItWroteIsKept(t *testing.T) {
+	usage := &harness.Usage{}
+	for name, leaking := range map[string]harness.OutcomeReport{
+		"summary":           {Outcome: work.OutcomeNoChangeNeeded, Summary: "the key is " + leakTestModelKey},
+		"findings":          {Outcome: work.OutcomeNoChangeNeeded, Findings: "env:\nGITHUB_PAT=" + leakTestCanary},
+		"finding":           {Outcome: work.OutcomeNoChangeNeeded, FindingItems: []harness.ReviewFinding{{Body: leakTestCanary}}},
+		"stuck reason":      {Outcome: work.OutcomeStuck, StuckReason: "401 for " + leakTestModelKey},
+		"problem":           {Outcome: work.OutcomePROpened, Problem: leakTestCanary, Links: []string{"https://forge.example/pulls/1"}},
+		"solution":          {Outcome: work.OutcomePROpened, Solution: leakTestCanary},
+		"proposed work":     {Outcome: work.OutcomeNoChangeNeeded, CreatedWorkItems: []harness.CreatedWorkItem{{Description: leakTestModelKey}}},
+		"question":          {Outcome: work.OutcomeNoChangeNeeded, Questions: []harness.Question{{Text: leakTestModelKey}}},
+		"checkpoint":        {Outcome: work.OutcomeNoChangeNeeded, Checkpoint: &work.Checkpoint{Phase: leakTestModelKey}},
+		"learning":          {Outcome: work.OutcomePROpened, Learnings: []harness.Learning{{Body: "export GITHUB_PAT=" + leakTestCanary}}},
+		"tag of a learning": {Outcome: work.OutcomeNoChangeNeeded, Learnings: []harness.Learning{{Tags: []string{leakTestModelKey}}}},
+	} {
+		for _, writes := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, writes %v", name, writes), func(t *testing.T) {
+				report := leaking
+				report.Usage = usage
+				got := guardReport(t, report, watchedLeakScope(), writes)
+				if got.Outcome != work.OutcomeFailed || got.FailureReason != string(work.FailureCredentialLeak) {
+					t.Fatalf("outcome = %q/%q, want failed/credential_leak", got.Outcome, got.FailureReason)
+				}
+				if got.Usage != usage {
+					t.Error("the worker's own spend observation was dropped")
+				}
+				if strings.Contains(got.Summary, writerBranch) != writes {
+					t.Errorf("summary %q, want the branch named for a writer only", got.Summary)
+				}
+				got.Summary, got.Usage, got.Outcome, got.FailureReason = "", nil, "", ""
+				if !reflect.DeepEqual(got, harness.OutcomeReport{}) {
+					t.Errorf("a leaking Run kept %+v", got)
+				}
+			})
+		}
 	}
 }
 
-func TestLearningsCarryingTheModelKeyInATagFailTheRun(t *testing.T) {
-	report := harness.OutcomeReport{Outcome: work.OutcomeNoChangeNeeded,
-		Learnings: []harness.Learning{{Type: "Fact", Title: "gateway", Body: "uses a key", Tags: []string{leakTestModelKey}}}}
-
-	got := withholdLeakedLearnings(report, watchedLeakScope(), "agent/vik-7")
-
-	if got.FailureReason != string(work.FailureCredentialLeak) {
-		t.Fatalf("failure reason = %q, want credential_leak", got.FailureReason)
+func TestACleanReportIsKept(t *testing.T) {
+	report := harness.OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: "reviewed <main.go> & go.mod", Verdict: "approve", Findings: "none",
+		Learnings: []harness.Learning{{Type: "Pitfall", Title: "Registry pulls time out", Body: "the sandbox reaches only its gateway"}}}
+	if got := guardReport(t, report, watchedLeakScope(), false); !reflect.DeepEqual(got, report) {
+		t.Fatalf("report = %+v, want %+v", got, report)
 	}
 }
 
-func TestCleanLearningsAreKept(t *testing.T) {
-	learnings := []harness.Learning{{Type: "Pitfall", Title: "Registry pulls time out", Body: "the sandbox reaches only its gateway"}}
-	report := harness.OutcomeReport{Outcome: work.OutcomePROpened, Learnings: learnings}
-
-	got := withholdLeakedLearnings(report, watchedLeakScope(), "agent/vik-7")
-
-	if got.Outcome != work.OutcomePROpened || len(got.Learnings) != 1 {
-		t.Fatalf("clean learnings changed the report: outcome %q, %d learnings", got.Outcome, len(got.Learnings))
-	}
-}
-
-func TestLearningsOfARunThatAlreadyLeakedAreDropped(t *testing.T) {
+func TestAReaderWhoseRequestCarriedACredentialFails(t *testing.T) {
 	scope := watchedLeakScope()
-	scope.watch.record(credentialLeak{kind: credentialCanary, where: "POST /api/v1/repos/webgrip/example/pulls"})
-	report := credentialLeakReport(harness.OutcomeReport{
-		Learnings: []harness.Learning{{Type: "Fact", Title: "clean", Body: "nothing secret"}},
-	}, credentialLeak{kind: credentialCanary, where: "the forge"}, "agent/vik-7")
-	report.Learnings = []harness.Learning{{Type: "Fact", Title: "clean", Body: "nothing secret"}}
+	scope.watch.record(credentialLeak{kind: credentialModelKey, where: "the forge API request GET /api/v1/repos/webgrip/example/issues"})
+	got := guardReport(t, harness.OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Verdict: "approve"}, scope, false)
+	if got.FailureReason != string(work.FailureCredentialLeak) || got.Verdict != "" {
+		t.Fatalf("report = %+v, want credential_leak and no verdict", got)
+	}
+}
 
-	got := withholdLeakedLearnings(report, scope, "agent/vik-7")
+func TestLeakWatchFindsEncodedCredentials(t *testing.T) {
+	const credential = "sk-real/run+key~0123456789"
+	watch := newLeakWatch()
+	watch.guard(credentialModelKey, credential)
+	encodings := map[string]func(string) string{
+		"hex":            func(s string) string { return hex.EncodeToString([]byte(s)) },
+		"upper-case hex": func(s string) string { return strings.ToUpper(hex.EncodeToString([]byte(s))) },
+		"base64":         func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) },
+		"base64url":      func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) },
+		"query escaped":  url.QueryEscape,
+		"path escaped":   url.PathEscape,
+	}
+	for name, encode := range encodings {
+		for before := range 4 {
+			for after := range 4 {
+				plain := strings.Repeat("u", before) + credential + strings.Repeat("\xff", after)
+				if kind, found := watch.find([]byte("log " + encode(plain) + " end")); !found || kind != credentialModelKey {
+					t.Errorf("%s with %d bytes before and %d after: not found in %q", name, before, after, encode(plain))
+				}
+			}
+		}
+		if _, found := watch.find([]byte(encode("sk-other/run+key~9876543210"))); found {
+			t.Errorf("%s of another value was taken for the credential", name)
+		}
+	}
+}
 
-	if got.Learnings != nil {
-		t.Fatalf("a Run that already leaked kept %d learnings", len(got.Learnings))
+func TestLeakWatchFindsAnEncodedCredentialSplitAcrossReads(t *testing.T) {
+	watch := newLeakWatch()
+	watch.guard(credentialModelKey, leakTestModelKey)
+	encoded := hex.EncodeToString([]byte(leakTestModelKey))
+	stream := strings.Repeat("a line of a patch\n", 8<<10) + encoded + "\n"
+	if _, found, err := watch.findInStream(iotest.OneByteReader(strings.NewReader(stream))); err != nil || !found {
+		t.Fatalf("found = %v, err = %v; want the encoded key found", found, err)
 	}
 }
