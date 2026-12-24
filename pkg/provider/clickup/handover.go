@@ -2,6 +2,8 @@ package clickup
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -14,7 +16,7 @@ import (
 // Token belongs to by user id, else a connection's own account on a List
 // bound through that connection (ADR-0207). Any other member is not Ploeg, so its
 // assignment or removal is no hand-over.
-func (p *Provider) ownAssignment(ctx context.Context, pl hookPayload) (handedOver, bool) {
+func (p *Provider) ownAssignment(ctx context.Context, pl hookPayload) (handedOver, bool, error) {
 	self, selfRead := "", false
 	for _, h := range pl.HistoryItems {
 		if !assigneeField(h.Field) {
@@ -26,7 +28,7 @@ func (p *Provider) ownAssignment(ctx context.Context, pl hookPayload) (handedOve
 		}
 		removed := h.Field == "assignee_rem"
 		if p.isAgent(member.Username, member.Email) || p.isTeamAccount(member.Username, member.Email) {
-			return handedOver{who: firstNonEmpty(member.Username, member.Email), removed: removed}, true
+			return handedOver{who: firstNonEmpty(member.Username, member.Email), removed: removed}, true, nil
 		}
 		if member.ID == "" {
 			continue
@@ -35,7 +37,7 @@ func (p *Provider) ownAssignment(ctx context.Context, pl hookPayload) (handedOve
 			self, selfRead = p.ownID(ctx), true
 		}
 		if self != "" && member.ID == self {
-			return handedOver{who: firstNonEmpty(member.Username, member.Email, member.ID), removed: removed}, true
+			return handedOver{who: firstNonEmpty(member.Username, member.Email, member.ID), removed: removed}, true, nil
 		}
 	}
 	return p.handOver(ctx, pl)
@@ -117,11 +119,16 @@ type handedOver struct {
 // on a List bound through that same connection. The task is read with the
 // connection's credential, because only it is known to see the List. A
 // match is remembered so the task's first mirror and write-backs go through
-// the connection before its Work Item exists.
-func (p *Provider) handOver(ctx context.Context, pl hookPayload) (handedOver, bool) {
+// the connection before its Work Item exists. A task no connection could read
+// because ClickUp was unreachable, busy or failing is
+// provider.ErrDeliverAgain: the assignment is Ploeg's own, only its List is
+// unknown. A refused token is not, because ClickUp suspends a webhook after
+// 100 failed deliveries and only a reconnect ends the refusal.
+func (p *Provider) handOver(ctx context.Context, pl hookPayload) (handedOver, bool, error) {
 	if p.Connections == nil {
-		return handedOver{}, false
+		return handedOver{}, false, nil
 	}
+	var unread error
 	for _, h := range pl.HistoryItems {
 		if h.Field != "assignee" && h.Field != "assignee_add" && h.Field != "assignee_rem" {
 			continue
@@ -140,6 +147,9 @@ func (p *Provider) handOver(ctx context.Context, pl hookPayload) (handedOver, bo
 			t, err := p.through(c).readTask(ctx, pl.TaskID)
 			if err != nil || t.List.ID == "" {
 				p.log().Warn("clickup hand-over assignment not read through its connection", "task", pl.TaskID, "connection", c.ID, "err", err)
+				if passing(err) {
+					unread = fmt.Errorf("%w: task %s not read through connection %s", provider.ErrDeliverAgain, pl.TaskID, c.ID)
+				}
 				continue
 			}
 			bound, ok := p.Connections.BoundThrough(ctx, t.List.ID)
@@ -149,10 +159,20 @@ func (p *Provider) handOver(ctx context.Context, pl hookPayload) (handedOver, bo
 			}
 			p.handed.Store(pl.TaskID, t.List.ID)
 			who := firstNonEmpty(member.Username, member.Email, member.ID)
-			return handedOver{who: who, removed: h.Field == "assignee_rem"}, true
+			return handedOver{who: who, removed: h.Field == "assignee_rem"}, true, nil
 		}
 	}
-	return handedOver{}, false
+	return handedOver{}, false, unread
+}
+
+// passing reports whether a failed read may succeed when it is repeated
+// within minutes: no answer, a rate limit or a server error.
+func passing(err error) bool {
+	if err == nil || errors.Is(err, provider.ErrNotFound) {
+		return false
+	}
+	var answered *apiError
+	return !errors.As(err, &answered) || answered.status == http.StatusTooManyRequests || answered.status >= http.StatusInternalServerError
 }
 
 // via returns the provider a task's reads and write-backs go through: the

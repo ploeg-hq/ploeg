@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -217,5 +218,39 @@ func TestAReceiverWithoutAStaticSecretNeverVerifiesWithAnEmptyKey(t *testing.T) 
 	p := &Provider{WebhookSecret: func(context.Context, string) (string, bool) { return "", false }}
 	if _, err := p.ParseWebhook(r); err == nil {
 		t.Fatal("a delivery signed with an empty key was accepted by a receiver without a static secret")
+	}
+}
+
+func TestAHandOverClickUpCouldNotAnswerForIsAskedForAgain(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status int
+		again  bool
+	}{
+		"a server error":       {http.StatusBadGateway, true},
+		"a rate limit":         {http.StatusTooManyRequests, true},
+		"no answer":            {0, true},
+		"a refused token":      {http.StatusUnauthorized, false},
+		"a task it cannot see": {http.StatusNotFound, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.status == 0 {
+					panic(http.ErrAbortHandler)
+				}
+				w.WriteHeader(tc.status)
+			}))
+			defer api.Close()
+			p := &Provider{Secret: "s", DefaultTeam: "default", HC: api.Client(), Log: slog.New(slog.DiscardHandler),
+				Connections: fakeConnections{conn: Connection{ID: "cu-bot", Agent: "4242", Token: connToken, BaseURL: api.URL}, bound: map[string]bool{"901": true}}}
+			for _, side := range []struct{ field, side string }{{"assignee_add", "after"}, {"assignee_rem", "before"}} {
+				events, err := p.ParseWebhook(assigneeDelivery(t, "t-bound", side.field, side.side, `{"id":4242,"username":"Ploeg Bot"}`))
+				if len(events) != 0 || errors.Is(err, provider.ErrDeliverAgain) != tc.again || (err != nil) != tc.again {
+					t.Errorf("%s = %+v, %v; want it asked for again: %t", side.field, events, err, tc.again)
+				}
+			}
+			if events, err := p.ParseWebhook(assigneeDelivery(t, "t-bound", "assignee_add", "after", `{"id":7,"username":"a-person"}`)); err != nil || len(events) != 0 {
+				t.Errorf("someone else's assignment = %+v, %v; want nothing", events, err)
+			}
+		})
 	}
 }

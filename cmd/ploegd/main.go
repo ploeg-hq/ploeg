@@ -28,6 +28,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/provider/forgejo"
 	"github.com/ploeg-hq/ploeg/pkg/provider/gitlab"
 	"github.com/ploeg-hq/ploeg/pkg/provider/vikunja"
+	"github.com/ploeg-hq/ploeg/pkg/secretstore"
 	"github.com/ploeg-hq/ploeg/pkg/shiftengine"
 	"github.com/ploeg-hq/ploeg/pkg/spendcap"
 	"github.com/ploeg-hq/ploeg/pkg/store"
@@ -46,6 +47,10 @@ func main() {
 }
 
 func run(ctx context.Context, log *slog.Logger) error {
+	return runWithSecretStore(ctx, log, secretStore)
+}
+
+func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore func(*slog.Logger, secretStoreEnv) (secretstore.Store, error)) error {
 	registerReferenceNamers()
 	dbURL := os.Getenv("PLOEG_DATABASE_URL")
 	if dbURL == "" {
@@ -270,7 +275,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 		return err
 	}
 	forgeCreds, forgeSweeper := release.credentials(log)
-	secrets, err := secretStore(log, secretStoreEnvFromOS())
+	secrets, err := openSecretStore(log, secretStoreEnvFromOS())
 	if err != nil {
 		return err
 	}

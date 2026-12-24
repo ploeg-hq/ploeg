@@ -26,6 +26,7 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	trustTestServerCertificate()
 	os.Exit(withTestDatabase(m))
 }
 
