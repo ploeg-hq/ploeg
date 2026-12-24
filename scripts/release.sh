@@ -109,6 +109,8 @@ attest_and_verify() {
 }
 sign_image() {
   local name=$1 subject="${repositories[$1]}@${digests[$1]}"
+  export TUF_ROOT="$PWD/dist/sigstore/$name"
+  mkdir -p "$TUF_ROOT"
   sign_and_verify "$subject"
   IMAGE_NAME="$name" IMAGE_DIGEST="${digests[$name]}" VEX_TIMESTAMP="$created" \
     VEX_ID="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$name.openvex.json" \
