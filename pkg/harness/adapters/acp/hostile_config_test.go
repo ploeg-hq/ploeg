@@ -211,9 +211,15 @@ func TestHostileConfig_OpenCodeConfigIsSelfContainedAndOutsideTheRepository(t *t
 		Model            string   `json:"model"`
 		EnabledProviders []string `json:"enabled_providers"`
 		Instructions     []string `json:"instructions"`
+		Agent            map[string]struct {
+			Disable bool `json:"disable"`
+		} `json:"agent"`
 	}
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		t.Fatal(err)
+	}
+	if !cfg.Agent["title"].Disable {
+		t.Error("opencode asks the model for a session title nobody sees, which costs a call and holds up a server that answers one request at a time")
 	}
 	if want := []string{filepath.Join(repo, "AGENTS.md")}; !slices.Equal(cfg.Instructions, want) {
 		t.Errorf("opencode reads the instructions %q, want %q; OPENCODE_DISABLE_PROJECT_CONFIG makes it skip the repository's AGENTS.md", cfg.Instructions, want)

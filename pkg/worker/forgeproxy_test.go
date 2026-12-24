@@ -447,6 +447,22 @@ func TestForgeProxyRefusesRequestsWithoutThePlaceholder(t *testing.T) {
 	}
 }
 
+func TestForgeProxyTellsARefusedWriterWhichVariableHoldsItsPlaceholder(t *testing.T) {
+	forge, _ := fakeForge(t)
+	for access, named := range map[forgeAccess]bool{forgeWriter: true, forgeReader: false} {
+		p := startTestForgeProxyFor(t, harness.RepoRef{ForgeURL: forge.URL, Owner: "webgrip", Name: "example"}, access)
+		resp, err := http.Get(p.baseURL + "/api/v1/repos/webgrip/example/pulls")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden || strings.Contains(string(body), "AGENT_BUILDER_TOKEN") != named {
+			t.Errorf("access %v: status %d, answer %q; only a writer has AGENT_BUILDER_TOKEN, and only it may be told to look there", access, resp.StatusCode, body)
+		}
+	}
+}
+
 func TestForgeProxyGitEnvironmentCarriesThePlaceholderAsTheBasicPassword(t *testing.T) {
 	forge, _ := fakeForge(t)
 	p := startTestForgeProxy(t, harness.RepoRef{ForgeURL: forge.URL, Owner: "webgrip", Name: "example"})
