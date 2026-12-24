@@ -59,6 +59,9 @@ type TaskSpec struct {
 	// carries it. The worker composes the prompt; it is not part of the
 	// published Task Spec.
 	ContextIndex string `json:"-"`
+	// ContextDir is where the worker unpacked the context. The prompt names
+	// it, because an agent's file tools take a path and expand no variable.
+	ContextDir string `json:"-"`
 	// Limits are the limits this Run works within, as known before its
 	// prompt starts (ADR-0133). The prompt states them; they are not part of
 	// the published Task Spec.
@@ -97,6 +100,8 @@ type KnowledgeBrief struct {
 	// checkpoint (ADR-0124), so they are not part of the Task Spec.
 	Notes  []string         `json:"-"`
 	Levels []KnowledgeLevel `json:"-"`
+	// Dir is where the worker wrote the pack, for the prompt to name.
+	Dir string `json:"-"`
 }
 
 // KnowledgeLevel is what one level of a knowledge pack used of its budget.

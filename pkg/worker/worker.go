@@ -538,7 +538,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		if err != nil {
 			return stuckReport("could not verify the context people attached to the Work Item", err.Error())
 		}
-		spec.Context, spec.ContextIndex = items, index
+		spec.Context, spec.ContextIndex, spec.ContextDir = items, index, contextDir
 		contextEnv = append(contextEnv, contextDirEnv+"="+contextDir)
 		contextConcepts = w.contextKnowledge(contextDir)
 		w.Log.Info("unpacked the context people attached", "items", len(items), "dir", contextDir)
