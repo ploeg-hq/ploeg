@@ -26,6 +26,7 @@ type gitlabReview struct {
 	branch   string
 	told     []string
 	requests []time.Time
+	written  []map[string]any
 }
 
 func newGitLabReview(t *testing.T, branch string) *gitlabReview {
@@ -51,6 +52,9 @@ func newGitLabReview(t *testing.T, branch string) *gitlabReview {
 		for i := len(review.requests) - 1; i >= 0; i-- {
 			notes = append(notes, map[string]any{"id": i + 1, "system": true, "body": "requested changes",
 				"created_at": review.requests[i].UTC().Format(time.RFC3339Nano), "author": map[string]any{"username": "dana"}})
+		}
+		for i := len(review.written) - 1; i >= 0; i-- {
+			notes = append(notes, review.written[i])
 		}
 		_ = json.NewEncoder(w).Encode(notes)
 	}))
@@ -238,5 +242,65 @@ func TestAReviewerIsToldWhenTheirRequestForChangesStartsNobody(t *testing.T) {
 				t.Errorf("the pull request was told %q, want once why nobody starts and what does start an agent", g.told)
 			}
 		})
+	}
+}
+
+func TestTheFirstAgentOfAReworkGetsWhatTheReviewerWroteAndWhere(t *testing.T) {
+	g := newGitLabReview(t, "agent/vik-774")
+	item := awaitingReviewItem(t, "774")
+	const id = 5150
+	const text = "Move it to Monday."
+	position := map[string]any{"old_path": "src/delivery.js", "new_path": "src/delivery.js", "old_line": nil, "new_line": 4, "line_range": nil}
+	g.written = []map[string]any{
+		{"id": 5149, "body": "Not mine to ask for.", "author": map[string]any{"username": "someone"}},
+		{"id": id, "body": text, "position": position, "author": map[string]any{"username": "dana"}},
+	}
+	g.requests = append(g.requests, time.Now())
+
+	g.deliver("unreviewed")
+	shift, err := testStore.LiveShiftForItem(context.Background(), item)
+	if err != nil || shift == nil {
+		t.Fatalf("no rework is running: %v", err)
+	}
+	briefed := func() string {
+		notes, err := testStore.ShiftReviews(context.Background(), shift.ID, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		for _, f := range reviewBriefing(notes) {
+			b.WriteString(f.Role + "\n" + f.Findings + "\n")
+		}
+		return b.String()
+	}
+	first := briefed()
+	if !strings.Contains(first, text) || !strings.Contains(first, "On src/delivery.js, line 4:") {
+		t.Errorf("before the comment's own webhook arrived the first Run is briefed with\n%s\nwant the comment and its place", first)
+	}
+	if strings.Contains(first, "Not mine to ask for.") || strings.Contains(first, "read the pull request's review comments") {
+		t.Errorf("briefed with\n%s\nwant only the reviewer's comments, and no pointer to what a reading Run cannot open", first)
+	}
+
+	delivered := func(action string, id int, text string, line int) {
+		g.post(map[string]any{
+			"object_kind": "note", "project": map[string]any{"path_with_namespace": "webgrip/ploeg"}, "user": map[string]any{"username": "dana"},
+			"object_attributes": map[string]any{"id": id, "action": action, "note": text, "noteable_type": "MergeRequest",
+				"position": map[string]any{"old_path": "src/delivery.js", "new_path": "src/delivery.js", "old_line": nil, "new_line": line}},
+			"merge_request": map[string]any{"iid": 7, "source_branch": g.branch, "last_commit": map[string]any{"id": "1111aaaa"}},
+		})
+	}
+	delivered("create", id, text, 4)
+	delivered("create", id+1, "And name the day.", 9)
+	again := briefed()
+	if strings.Count(again, text) != 1 {
+		t.Errorf("after the comment's own webhook the Run is briefed with\n%s\nwant the comment once", again)
+	}
+	if !strings.Contains(again, "On src/delivery.js, line 9:") {
+		t.Errorf("a comment that only its webhook named is briefed as\n%s\nwant its place with it", again)
+	}
+
+	delivered("update", id, "Leave it on Sunday.", 4)
+	if edited := briefed(); strings.Contains(edited, text) || !strings.Contains(edited, "Leave it on Sunday.") {
+		t.Errorf("after the reviewer edited the comment the Run is briefed with\n%s\nwant the new text only", edited)
 	}
 }

@@ -187,6 +187,11 @@ type ForgeEvent struct {
 	// ReviewID is the forge's own id for the review or comment of a
 	// ForgeReviewSubmitted event. Empty when the forge sends none.
 	ReviewID string
+	// Edited is set when Body replaces an earlier text of the same comment.
+	Edited bool
+	// Place is where on the change a comment was written, nil for one on the
+	// pull request as a whole.
+	Place *CommentPlace
 	// PullRequest is what the payload said about the pull request itself:
 	// its head for every event, and the merge or close facts for
 	// ForgePRMerged and ForgePRClosed (ADR-0045).
@@ -342,6 +347,50 @@ type ChangesRequestReader interface {
 	// OpenRequestsForChanges is each reviewer's newest request for changes on
 	// a pull request since the last push to it, oldest first.
 	OpenRequestsForChanges(ctx context.Context, repo string, pr int) ([]RequestForChanges, error)
+}
+
+// CommentPlace is the part of a change a person commented on. FirstLine and
+// LastLine are the same for a comment on one line, and zero for one on a whole
+// file.
+type CommentPlace struct {
+	Path      string
+	FirstLine int
+	LastLine  int
+	// Removed is set when the change takes the line away. The lines then count
+	// in the file as the base branch has it.
+	Removed bool
+}
+
+func (p CommentPlace) String() string {
+	lines := ""
+	switch {
+	case p.LastLine <= 0:
+	case p.FirstLine > 0 && p.FirstLine < p.LastLine:
+		lines = fmt.Sprintf(", lines %d to %d", p.FirstLine, p.LastLine)
+	default:
+		lines = fmt.Sprintf(", line %d", p.LastLine)
+	}
+	if lines != "" && p.Removed {
+		lines += " of the version before the change"
+	}
+	return p.Path + lines
+}
+
+// ReviewComment is one thing a person wrote on a pull request. ID is the one
+// the webhook of that comment carries.
+type ReviewComment struct {
+	ID    string
+	Body  string
+	Place *CommentPlace
+}
+
+// ReviewCommentReader is implemented by a ForgeProvider that delivers a
+// request for changes apart from the comments that say what must change, so
+// the request can arrive first.
+type ReviewCommentReader interface {
+	// ReviewCommentsBy is what one person wrote on a pull request since the
+	// last push to it, oldest first.
+	ReviewCommentsBy(ctx context.Context, repo string, pr int, login string) ([]ReviewComment, error)
 }
 
 // AncestryReader is implemented by a ForgeProvider that can tell, through

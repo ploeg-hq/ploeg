@@ -63,6 +63,25 @@ func Indentation(diff []byte) []File {
 	return out
 }
 
+// Lines are the lines one file's hunks add and remove, without their markers.
+type Lines struct {
+	Path           string
+	Added, Removed []string
+}
+
+// ChangedLines returns the added and removed lines of every file of diff, in
+// the order the diff lists them. A file whose path the diff does not name is
+// left out.
+func ChangedLines(diff []byte) []Lines {
+	var out []Lines
+	for _, f := range parse(diff) {
+		if f.path != "" {
+			out = append(out, Lines{Path: f.path, Added: f.added, Removed: f.removed})
+		}
+	}
+	return out
+}
+
 func parse(diff []byte) []*diffFile {
 	var files []*diffFile
 	var cur *diffFile

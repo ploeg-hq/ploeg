@@ -397,7 +397,20 @@ func (e *Engine) weakenedChecks(ctx context.Context, si store.ShiftInfo, t prThr
 		e.Log.Warn("usage report without changes to the checks: changed paths", "shift", si.ID, "repo", t.repo, "pr", t.pr, "err", err)
 		return nil
 	}
-	return changesToChecks(changed.Paths)
+	return changesToChecks(changed.Paths, e.testDiff(ctx, si, t, changed.Paths))
+}
+
+func (e *Engine) testDiff(ctx context.Context, si store.ShiftInfo, t prThread, paths []provider.ChangedPath) []byte {
+	reader, ok := t.forge.(provider.PullRequestDiffReader)
+	if !ok || !slices.ContainsFunc(paths, func(p provider.ChangedPath) bool { return p.Status != provider.PathDeleted && isTest(p.Path) }) {
+		return nil
+	}
+	diff, _, err := reader.PullRequestDiff(ctx, t.repo, t.pr, provider.MaxDiffBytes)
+	if err != nil {
+		e.Log.Warn("usage report without the tests a pull request switches off: diff", "shift", si.ID, "repo", t.repo, "pr", t.pr, "err", err)
+		return nil
+	}
+	return diff
 }
 
 // RefreshUsageReport re-renders and updates the usage report after a late
