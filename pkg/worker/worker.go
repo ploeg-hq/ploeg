@@ -689,6 +689,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	if writes && loadsRepositoryHooks(w.Adapter) {
 		hooksFence = &repositoryHooksFence{dir: cloneDir, cloneURL: cloneURL, base: ref.BaseBranch, start: baseline.start, token: forgeCred.current}
 	}
+	endHarnessForgeAccess := func() {}
 	if writes && forgeToken != "" && w.Cfg.ForgeTokenIsolation == ForgeTokenIsolationProxy {
 		var fences []contentFence
 		if deliverable != nil {
@@ -702,6 +703,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 			return stuckReport("could not isolate the forge token", err.Error())
 		}
 		defer forgeProxy.close()
+		endHarnessForgeAccess = forgeProxy.endHarnessAccess
 		harnessSpec.Repo.ForgeURL = forgeProxy.baseURL
 		harnessForgeToken = forgeProxy.placeholder
 		gitEnv = forgeProxy.gitEnvironment()
@@ -751,6 +753,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		Models:    w.Cfg.LLMModels,
 		TTL:       w.Cfg.KeyTTL,
 	}, w.Cfg.HarnessTimeout, w.Cfg.LLMKeyIsolation, leaks.watch)
+	endHarnessForgeAccess()
 	if err := w.side().spawner.KillAll(context.WithoutCancel(ctx)); err != nil {
 		w.Log.Warn("could not end the processes the harness left behind", "err", err)
 	}
