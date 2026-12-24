@@ -538,6 +538,7 @@ func TestAMergeRequestThatConflictsWithItsTargetIsReportedAsNotMergeable(t *test
 		"merges":           {`"merge_status":"can_be_merged","has_conflicts":false`, &yes},
 		"not computed yet": {`"merge_status":"checking","has_conflicts":false`, nil},
 		"another blocker":  {`"merge_status":"cannot_be_merged","has_conflicts":false`, nil},
+		"no commits":       {`"merge_status":"cannot_be_merged","has_conflicts":true,"detailed_merge_status":"commits_status"`, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
