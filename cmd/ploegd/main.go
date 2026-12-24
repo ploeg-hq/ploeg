@@ -608,7 +608,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 			ClaimFor:        reviewClaim(reviewEvery),
 			Log:             log,
 		}
-		reviews.Conflicts = srv
+		reviews.Conflicts, reviews.Requests = srv, srv
 		if readiness != nil {
 			reviews.Readiness = readiness
 		}

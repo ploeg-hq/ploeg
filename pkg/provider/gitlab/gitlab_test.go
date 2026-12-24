@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -442,29 +443,35 @@ func TestASecondRequestForChangesIsToldApartFromOtherUpdates(t *testing.T) {
 	}
 }
 
-func TestLastRequestForChangesReadsTheReviewersNewestNote(t *testing.T) {
+func TestOpenRequestsForChangesReadsEachReviewersNewestSinceTheLastPush(t *testing.T) {
 	var asked string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		asked = r.URL.String()
 		_, _ = w.Write([]byte(`[
-			{"id":5,"system":true,"body":"resolved all threads","created_at":"2026-12-24T10:05:00.000Z","author":{"username":"sam"}},
-			{"id":4,"system":false,"body":"requested changes","created_at":"2026-12-24T10:04:00.000Z","author":{"username":"sam"}},
-			{"id":3,"system":true,"body":"requested changes","created_at":"2026-12-24T10:03:00.000Z","author":{"username":"anna"}},
-			{"id":2,"system":true,"body":"requested changes","created_at":"2026-12-24T10:02:00.000Z","author":{"username":"sam"}},
-			{"id":1,"system":true,"body":"requested changes","created_at":"2026-12-24T10:01:00.000Z","author":{"username":"sam"}}]`))
+			{"id":8,"system":true,"body":"resolved all threads","created_at":"2026-12-24T10:08:00.000Z","author":{"username":"sam"}},
+			{"id":7,"system":false,"body":"requested changes","created_at":"2026-12-24T10:07:00.000Z","author":{"username":"bert"}},
+			{"id":6,"system":true,"body":"requested changes","created_at":"2026-12-24T10:06:00.000Z","author":{"username":"sam"}},
+			{"id":5,"system":true,"body":"requested changes","created_at":"2026-12-24T10:05:00.000Z","author":{"username":"anna"}},
+			{"id":4,"system":true,"body":"requested changes","created_at":"2026-12-24T10:04:00.000Z","author":{"username":"sam"}},
+			{"id":3,"system":false,"body":"added 1 commit for you","created_at":"2026-12-24T10:03:30.000Z","author":{"username":"carl"}},
+			{"id":2,"system":true,"body":"added 1 commit\n\n<ul><li>1111aaaa - fix</li></ul>","created_at":"2026-12-24T10:03:00.000Z","author":{"username":"project_1_bot"}},
+			{"id":1,"system":true,"body":"requested changes","created_at":"2026-12-24T10:01:00.000Z","author":{"username":"carl"}}]`))
 	}))
 	defer srv.Close()
-	p := &Provider{BaseURL: srv.URL, Token: "tok", HC: srv.Client()}
 
-	got, err := p.LastRequestForChanges(context.Background(), "group/sub/proj", 7, "sam")
-	if err != nil || got == nil || got.ID != "2" || got.At.Format("15:04") != "10:02" {
-		t.Fatalf("last request = %+v, %v; want sam's own newest system note", got, err)
+	open, err := (&Provider{BaseURL: srv.URL, Token: "tok", HC: srv.Client()}).OpenRequestsForChanges(context.Background(), "group/sub/proj", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range open {
+		got = append(got, r.ID+" "+r.Reviewer+" "+r.At.Format("15:04"))
+	}
+	if want := []string{"5 anna 10:05", "6 sam 10:06"}; !slices.Equal(got, want) {
+		t.Errorf("open requests = %q, want %q", got, want)
 	}
 	if !strings.HasPrefix(asked, "/api/v4/projects/group%2Fsub%2Fproj/merge_requests/7/notes?sort=desc&order_by=created_at") {
 		t.Errorf("asked %s, want the newest notes first", asked)
-	}
-	if none, err := p.LastRequestForChanges(context.Background(), "group/sub/proj", 7, "bert"); err != nil || none != nil {
-		t.Errorf("last request of someone who never asked = %+v, %v", none, err)
 	}
 }
 
