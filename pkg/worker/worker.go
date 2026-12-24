@@ -844,6 +844,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	}
 	final.Delivery = observedDelivery(ref, branch, prior, after, errors.Join(priorErr, prErr))
 	final.Delivery.HeadByOther = headByOther
+	nameCommitRead(final.Delivery, reviewedCommit)
 	if writes && len(verifyCommands) > 0 && verifiesOutcome(final.Outcome) && ctx.Err() == nil {
 		v := verifyPushedCommit(ctx, w.side(), pushedCandidate{
 			dir: filepath.Join(w.Cfg.WorkDir, "verify-vik-"+item.ExternalID), cloneURL: cloneURL, token: forgeToken,

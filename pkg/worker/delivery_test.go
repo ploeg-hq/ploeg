@@ -181,6 +181,29 @@ func TestDeliveryIsWhatTheTwoForgeReadsShowed(t *testing.T) {
 	}
 }
 
+func TestAReadersDeliveryStartsAtTheCommitItCheckedOut(t *testing.T) {
+	const url = "https://forge/o/r/pulls/3"
+	for name, tc := range map[string]struct {
+		delivery harness.Delivery
+		read     string
+		want     string
+	}{
+		"someone pushed between the checkout and the forge's answer": {
+			harness.Delivery{Observed: harness.DeliveryNone, Number: 3, URL: url, Head: shaAfter, HeadBefore: shaAfter}, shaBefore, shaBefore},
+		"a Run on no pull request": {harness.Delivery{Observed: harness.DeliveryNone}, shaBefore, ""},
+		"a writing Run":            {harness.Delivery{Observed: harness.DeliveryUpdated, Number: 3, URL: url, Head: shaAfter, HeadBefore: shaBefore}, "", shaBefore},
+		"a head that went back to what was read": {
+			harness.Delivery{Observed: harness.DeliveryUpdated, Number: 3, URL: url, Head: shaBefore, HeadBefore: shaAfter}, shaBefore, shaAfter},
+	} {
+		t.Run(name, func(t *testing.T) {
+			nameCommitRead(&tc.delivery, tc.read)
+			if tc.delivery.HeadBefore != tc.want {
+				t.Errorf("head before = %q, want %q", tc.delivery.HeadBefore, tc.want)
+			}
+		})
+	}
+}
+
 const dropBoxClaim = `printf '%s' '{"outcome":"pr_opened","summary":"opened PR #123","links":["https://forge.example/other/repo/pulls/123"],"checkpoint":{"phase":"pr_opened","branch":"elsewhere","prUrl":"https://forge.example/other/repo/pulls/123"},"failureReason":"budget","problem":"the bug","solution":"the fix"}' > "$PLOEG_OUTCOME_FILE"`
 
 func TestAWriterThatClaimsAPullRequestItNeverOpenedDeliversNothing(t *testing.T) {

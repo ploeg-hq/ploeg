@@ -473,9 +473,19 @@ func findingsComment(r store.RunReport) string {
 	if r.Writes {
 		b.WriteString("\n\n<sub>Posted by Ploeg for the writing Run that pushed this branch.</sub>")
 	} else {
-		b.WriteString("\n\n<sub>Posted by Ploeg on behalf of the reviewing agent. It could not push to this branch.</sub>")
+		b.WriteString("\n\n<sub>Posted by Ploeg on behalf of the reviewing agent" + whatItRead(r) + ". It could not push to this branch.</sub>")
 	}
 	return b.String()
+}
+
+// whatItRead names the commit a review is about: the thread also shows the
+// commits people pushed while the agent read.
+func whatItRead(r store.RunReport) string {
+	commit := readCommit(r)
+	if commit == "" {
+		return ""
+	}
+	return ", which read commit " + short(commit)
 }
 
 // updateAccount is what a writing Run says it changed on a pull request that
@@ -596,6 +606,9 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 		notice.stuck = nil
 	}
 	notice.takenBack = settled == work.StateAwaitingReview && link != "" && e.takenBack(ctx, si, reports)
+	if settled == work.StateAwaitingReview {
+		notice.readCommit, notice.newerCommit = e.changedSinceReview(ctx, si, reports)
+	}
 	if lastReviewRequestsChanges(reports) {
 		notice.notReady, notice.rejection = true, lastReview(reports)
 	}
@@ -724,6 +737,9 @@ type trackerNotice struct {
 	takenBack bool
 	// answer is the Run that changed nothing and says why.
 	answer *store.RunReport
+	// readCommit is what the last review read, and newerCommit what the pull
+	// request changed to after it. Both are empty when the review covers it.
+	readCommit, newerCommit string
 }
 
 // trackerMessage is what the board is told, per terminal state. Pure so the
@@ -768,6 +784,10 @@ func trackerMessage(n trackerNotice) string {
 	}
 	if len(n.questions) == 0 && !n.takenBack {
 		fmt.Fprintf(&b, "**Outcome:** %s\n", untrusted.PlainText(n.reason))
+	}
+	if n.newerCommit != "" && !n.takenBack {
+		fmt.Fprintf(&b, "**Not reviewed by an agent:** what was pushed after commit `%s`, the one the reviewer read. The pull request is at `%s` now.\n",
+			short(n.readCommit), short(n.newerCommit))
 	}
 	if n.budget != nil {
 		fmt.Fprintf(&b, "**Budget exhausted:** %s\n", budgetSummary(*n.budget))

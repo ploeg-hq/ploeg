@@ -445,8 +445,9 @@ const (
 // worker read it from. Number, URL, Head and Base describe the pull request
 // open after the Run, and are empty when there is none or the read failed.
 // HeadBefore is that pull request's head commit before the harness ran, when
-// it was already open then. HeadByOther is set when Ploeg saw every push of the
-// Run and Head came from none of them: someone else pushed during the Run.
+// it was already open then, and for a reading Run the commit it checked out.
+// HeadByOther is set when Ploeg saw every push of the Run and Head came from
+// none of them: someone else pushed during the Run.
 type Delivery struct {
 	Forge       string              `json:"forge,omitempty"`
 	Repository  string              `json:"repository"`
