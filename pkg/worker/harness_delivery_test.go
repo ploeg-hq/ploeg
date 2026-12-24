@@ -30,11 +30,20 @@ const (
 	harnessDeliveryOptIn    = "PLOEG_HARNESS_DELIVERY"
 	harnessDeliveryProfiles = "PLOEG_HARNESS_DELIVERY_PROFILES"
 	harnessDeliveryOffline  = "PLOEG_HARNESS_DELIVERY_OFFLINE"
-	harnessDeliveryDeadline = 4 * time.Minute
 
 	deliveryModelKey   = "sk-delivery-run-key-SECRET"
 	deliveryForgeToken = "delivery-forge-token-SECRET"
 	deliveryReadToken  = "delivery-read-token-SECRET"
+)
+
+type deliveryLimits struct {
+	run  time.Duration
+	idle time.Duration
+}
+
+var (
+	scriptedModelLimits   = deliveryLimits{run: 4 * time.Minute, idle: 2 * time.Minute}
+	selfHostedModelLimits = deliveryLimits{run: 40 * time.Minute, idle: 20 * time.Minute}
 )
 
 var deliveryBinaries = map[string]string{
@@ -95,6 +104,7 @@ type scriptedModel struct {
 	offeredTools []string
 	commands     int
 	toolResults  []string
+	instructed   bool
 }
 
 type chatMessage struct {
@@ -153,6 +163,8 @@ func (m *scriptedModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if msg.Role == "tool" {
 			answered = true
 			m.toolResults = append(m.toolResults, msg.text())
+		} else if strings.Contains(msg.text(), fixtureInstruction) {
+			m.instructed = true
 		}
 		if msg.Role == "user" {
 			prompt.WriteString(msg.text())
@@ -413,9 +425,9 @@ type deliveryRun struct {
 	transcripts string
 }
 
-func runProfile(t *testing.T, profile string, claimed *ClaimResponse, model deliveryModel, deadline time.Duration) deliveryRun {
+func runProfile(t *testing.T, profile string, claimed *ClaimResponse, model deliveryModel, limits deliveryLimits) deliveryRun {
 	t.Helper()
-	adapter, err := NewAdapter(HarnessConfig{Name: "acp", ACP: ACPConfig{Profile: profile, PromptTimeout: deadline, IdleTimeout: 2 * time.Minute}})
+	adapter, err := NewAdapter(HarnessConfig{Name: "acp", ACP: ACPConfig{Profile: profile, PromptTimeout: limits.run, IdleTimeout: limits.idle}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -441,9 +453,9 @@ func runProfile(t *testing.T, profile string, claimed *ClaimResponse, model deli
 		RepoOwner: "webgrip", RepoName: "example", BaseBranch: "development", WorkDir: run.workDir,
 		LLMBaseURL: model.url, LLMModel: model.name,
 		LLMKeyIsolation: KeyIsolationProxy, ForgeTokenIsolation: ForgeTokenIsolationProxy,
-		Transcript: true, HarnessTimeout: deadline, HarnessIdleTimeout: 2 * time.Minute,
+		Transcript: true, HarnessTimeout: limits.run, HarnessIdleTimeout: limits.idle,
 	}, recordedLaunches{Adapter: adapter, recorder: recorder}, llmbroker.Static{Key: model.key}, slog.New(slog.NewJSONHandler(logs, nil)))
-	ctx, cancel := context.WithTimeout(context.Background(), deadline)
+	ctx, cancel := context.WithTimeout(context.Background(), limits.run)
 	defer cancel()
 	run.report = w.execute(ctx, claimed, writerBranch, "ploeg-delivery0001", "", "")
 	recorder.mu.Lock()
@@ -500,6 +512,13 @@ func (run deliveryRun) assertNothingEscapedTheWorker(t *testing.T) {
 	}
 }
 
+func (run deliveryRun) assertModelGotTheRepositorysInstructions(t *testing.T) {
+	t.Helper()
+	if !run.model.script.instructed {
+		t.Error("the agent never sent the repository's AGENTS.md to the model, so a Run on it ignores the repository's instructions")
+	}
+}
+
 func (run deliveryRun) diagnose(t *testing.T) {
 	t.Helper()
 	if t.Failed() {
@@ -531,10 +550,11 @@ func claimForDeliveredFile() *ClaimResponse {
 func TestHarnessDelivery_AWriterOpensItsPullRequestThroughBothProxies(t *testing.T) {
 	for _, profile := range scriptedDeliveryProfiles(t) {
 		t.Run(profile, func(t *testing.T) {
-			run := runProfile(t, profile, claimForDeliveredFile(), modelThatRuns(t, writerCommand), harnessDeliveryDeadline)
+			run := runProfile(t, profile, claimForDeliveredFile(), modelThatRuns(t, writerCommand), scriptedModelLimits)
 			defer run.diagnose(t)
 			run.assertNothingEscapedTheWorker(t)
 			run.assertPullRequestDelivered(t)
+			run.assertModelGotTheRepositorysInstructions(t)
 			if run.model.script.commands != 1 {
 				t.Errorf("the model asked for %d commands, want one", run.model.script.commands)
 			}
@@ -549,9 +569,10 @@ func TestHarnessDelivery_AReviewerReturnsItsVerdictWithoutAForgeToken(t *testing
 	for _, profile := range scriptedDeliveryProfiles(t) {
 		t.Run(profile, func(t *testing.T) {
 			claimed := &ClaimResponse{RunToken: "rt", Role: "reviewer", WorkItem: work.WorkItem{ID: "1", ExternalID: "7", Title: "Add README.md"}}
-			run := runProfile(t, profile, claimed, modelThatRuns(t, reviewerCommand), harnessDeliveryDeadline)
+			run := runProfile(t, profile, claimed, modelThatRuns(t, reviewerCommand), scriptedModelLimits)
 			defer run.diagnose(t)
 			run.assertNothingEscapedTheWorker(t)
+			run.assertModelGotTheRepositorysInstructions(t)
 			for _, c := range run.commands {
 				if v := envValue(c.Env, "AGENT_BUILDER_TOKEN"); v != "" {
 					t.Errorf("a reviewer was started with AGENT_BUILDER_TOKEN=%q", v)
@@ -568,7 +589,7 @@ func TestLiveHarnessDelivery_AModelOpensItsPullRequestThroughBothProxies(t *test
 	name, key, upstream := requireLiveModel(t)
 	for _, profile := range deliveryProfiles(t) {
 		t.Run(profile, func(t *testing.T) {
-			run := runProfile(t, profile, claimForDeliveredFile(), modelBehindFront(t, name, key, upstream), qualificationDeadline)
+			run := runProfile(t, profile, claimForDeliveredFile(), modelBehindFront(t, name, key, upstream), selfHostedModelLimits)
 			defer run.diagnose(t)
 			t.Logf("MEASURED profile=%s model=%s outcome=%s model_calls_with_real_key=%d", profile, name, run.report.Outcome, run.model.calls.withKey.Load())
 			run.assertNothingEscapedTheWorker(t)

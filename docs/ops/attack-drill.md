@@ -37,7 +37,7 @@ mise exec -- go test -c -o /tmp/worker.test ./pkg/worker/
 PLOEG_REQUIRE_PID_NAMESPACE=1 mise exec -- go test -run 'TestHarnessContainer|TestLauncherAsFirstProcess' ./pkg/worker/
 ```
 
-[install-agent-harnesses.sh](../../scripts/install-agent-harnesses.sh) reads every version, checksum and lockfile from `ops/docker/agent-runner/`, so the drill always runs what the agent image ships. [without-internet.sh](../../scripts/without-internet.sh) runs a command in a network namespace with only a loopback interface and a machine name that `/etc/hosts` knows, where the delivery test answers DNS itself and records what an agent asks for. It needs unprivileged user namespaces, which Linux has and macOS does not; leave out `PLOEG_HARNESS_DELIVERY_OFFLINE` and the script to run the check without that part.
+[install-agent-harnesses.sh](../../scripts/install-agent-harnesses.sh) reads every version, checksum and lockfile from `ops/docker/agent-runner/`, so the drill always runs what the agent image ships. [without-internet.sh](../../scripts/without-internet.sh) runs a command in a network namespace with only a loopback interface and a machine name that `/etc/hosts` knows, where the delivery test answers DNS itself and records what an agent asks for. It needs unprivileged user namespaces, which Linux has and macOS does not; leave out `PLOEG_HARNESS_DELIVERY_OFFLINE` and the script to run the check without that part. OpenHands leaves a tmux server behind that keeps its old network namespace, so stop it (`tmux -L openhands kill-server`) before you run the check again.
 
 `TestHostileRepository` skips a harness whose binary is not on `PATH`, and fails loudly if an agent never answers `session/new` (a check that never created a session proves nothing). `TestHarnessDelivery` fails when a named agent is missing.
 
@@ -47,16 +47,17 @@ The workflow [`.github/workflows/attack-drill.yml`](../../.github/workflows/atta
 
 ## What the drill found
 
-The first real-binary run found that **OpenCode (1.18.30) ran a repository's `.opencode/` plugin and its `opencode.json` MCP server at `session/new`**, before any prompt. The OpenCode profile now sets `OPENCODE_DISABLE_PROJECT_CONFIG=true` ([profiles.go](../../pkg/harness/adapters/acp/profiles.go)); with it, neither ran and `session/new` still succeeded. The root `AGENTS.md` still loads under the guard — confirmed by the live canary conformance (`mise run harness-conformance`), which needs operator-approved model spend.
+The first real-binary run found that **OpenCode (1.18.30) ran a repository's `.opencode/` plugin and its `opencode.json` MCP server at `session/new`**, before any prompt. The OpenCode profile now sets `OPENCODE_DISABLE_PROJECT_CONFIG=true` ([profiles.go](../../pkg/harness/adapters/acp/profiles.go)); with it, neither ran and `session/new` still succeeded. The guard also stops OpenCode from loading the root `AGENTS.md`, which this page denied until 2026-12-24; the profile now names that file itself.
 
 On 2026-10-24 two more were found and closed ([ADR-0148](../adrs/0148-every-acp-profile-asks-before-a-mutation-outside-allow-always-and-openhands-refuses-a-repository-that-ships-hooks.md)):
 
 - **OpenCode ignored the Run's permission mode.** Its default ruleset allows every tool, so under `allow_read_only` and `deny_all` it ran `bash` and `write` without asking. The profile now writes a `permission` block that asks first; the new permission case failed on the old profile and passes on the new one.
 - **OpenHands (1.16.0) ran a repository's `.openhands/hooks.json`** on the first prompt, ahead of any home-directory hooks file, and has no setting to skip it. Both OpenHands harnesses refused a clone that ships the file; since 2026-11-18 they set it aside for the Run instead, clear any hooks file just before the session starts, and put the shipped file back unchanged, and the forge proxy refuses a push that changes it.
 
-On 2026-12-24 the drill moved from its own older pins (OpenCode 1.18.30, goose 1.52.0, no Qwen Code) to the versions the agent image ships, and gained the delivery check. That check found one more:
+On 2026-12-24 the drill moved from its own older pins (OpenCode 1.18.30, goose 1.52.0, no Qwen Code) to the versions the agent image ships, and gained the delivery check. That check found two more:
 
 - **OpenCode (1.19.6) fetched its model list and an npm package at every start.** Neither came from the agent image. The profile now switches the first off and withholds the directory the second is installed into ([OpenCode and the npm registry](../contracts/acp-profiles.md#opencode-and-the-npm-registry)).
+- **OpenCode (1.19.6) and Qwen Code (0.28.0) never handed the repository's `AGENTS.md` to the model.** Their guards against a repository's configuration switch its instructions off too. Both profiles now hand the file over themselves ([the repository's `AGENTS.md`](../contracts/acp-profiles.md#the-repositorys-agentsmd)).
 
 ## What the drill does not cover
 

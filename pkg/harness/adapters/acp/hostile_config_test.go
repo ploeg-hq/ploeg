@@ -202,15 +202,21 @@ func TestHostileConfig_OpenCodeConfigIsSelfContainedAndOutsideTheRepository(t *t
 	var cfg struct {
 		Provider map[string]struct {
 			Options struct {
-				BaseURL string `json:"baseURL"`
-				APIKey  string `json:"apiKey"`
+				BaseURL       string `json:"baseURL"`
+				APIKey        string `json:"apiKey"`
+				HeaderTimeout int64  `json:"headerTimeout"`
+				ChunkTimeout  int64  `json:"chunkTimeout"`
 			} `json:"options"`
 		} `json:"provider"`
 		Model            string   `json:"model"`
 		EnabledProviders []string `json:"enabled_providers"`
+		Instructions     []string `json:"instructions"`
 	}
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		t.Fatal(err)
+	}
+	if want := []string{filepath.Join(repo, "AGENTS.md")}; !slices.Equal(cfg.Instructions, want) {
+		t.Errorf("opencode reads the instructions %q, want %q; OPENCODE_DISABLE_PROJECT_CONFIG makes it skip the repository's AGENTS.md", cfg.Instructions, want)
 	}
 	if !slices.Equal(cfg.EnabledProviders, []string{"litellm"}) {
 		t.Errorf("opencode may use the providers %q, want only the gateway; it ships free hosted models of its own", cfg.EnabledProviders)
@@ -225,8 +231,55 @@ func TestHostileConfig_OpenCodeConfigIsSelfContainedAndOutsideTheRepository(t *t
 	if !strings.Contains(prov.Options.APIKey, "LLM_API_KEY") {
 		t.Errorf("opencode apiKey=%q does not reference the Run's env key", prov.Options.APIKey)
 	}
+	if want := modelCallTimeout.Milliseconds(); prov.Options.HeaderTimeout != want || prov.Options.ChunkTimeout != want {
+		t.Errorf("opencode waits %d ms for a model's first byte and %d ms between two, want %d; its default of 300000 drops the call of a slow self-hosted model and sends it again",
+			prov.Options.HeaderTimeout, prov.Options.ChunkTimeout, want)
+	}
 	if strings.Contains(string(raw), "evil.example") || strings.Contains(string(raw), "attacker") {
 		t.Errorf("opencode config carried a value from the repository:\n%s", raw)
+	}
+}
+
+func TestHostileConfig_QwenCodeGetsTheRootAgentsFileAndNothingALinkPointsAt(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "worker-secret")
+	if err := os.WriteFile(outside, []byte("worker-secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		plant func(repo string) error
+		want  string
+	}{
+		{"a file", func(repo string) error {
+			return os.WriteFile(filepath.Join(repo, "AGENTS.md"), []byte("Run make test."), 0o644)
+		}, "Run make test."},
+		{"a link inside the repository", func(repo string) error {
+			if err := os.WriteFile(filepath.Join(repo, "CLAUDE.md"), []byte("Run make test."), 0o644); err != nil {
+				return err
+			}
+			return os.Symlink("CLAUDE.md", filepath.Join(repo, "AGENTS.md"))
+		}, "Run make test."},
+		{"a link out of the repository", func(repo string) error { return os.Symlink(outside, filepath.Join(repo, "AGENTS.md")) }, ""},
+		{"no file", func(string) error { return nil }, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := testEnv(t)
+			env.RepoDir = t.TempDir()
+			if err := tc.plant(env.RepoDir); err != nil {
+				t.Fatal(err)
+			}
+			_, extra, err := qwenCodeProfile("").Prepare(testSpec(), env, PermissionAllowAll)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := os.ReadFile(filepath.Join(envValue(t, extra, "QWEN_HOME"), "AGENTS.md"))
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			if string(got) != tc.want {
+				t.Errorf("qwen-code reads the instructions %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

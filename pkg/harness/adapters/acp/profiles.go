@@ -3,6 +3,7 @@ package acp
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -130,7 +131,7 @@ func opencodeProfile(configJSON string) Profile {
 			doc := configJSON
 			if doc == "" {
 				var err error
-				if doc, err = opencodeConfigDoc(env.LLM); err != nil {
+				if doc, err = opencodeConfigDoc(env.LLM, env.RepoDir); err != nil {
 					return nil, err
 				}
 			}
@@ -152,8 +153,9 @@ func opencodeProfile(configJSON string) Profile {
 			// binary: a repository plugin and a repository MCP server both ran
 			// without this and neither ran with it, and session/new still
 			// succeeds. The gateway wiring comes from OPENCODE_CONFIG above, not
-			// the project config, so it is unaffected; the root AGENTS.md still
-			// resolves. ADR-0126.
+			// the project config, so it is unaffected. It also stops opencode
+			// from loading the root AGENTS.md, so the generated config names
+			// that file itself. ADR-0126.
 			return append([]string{"OPENCODE_CONFIG=" + path, "OPENCODE_DISABLE_PROJECT_CONFIG=true"}, opencodeStaysOnTheGateway...), nil
 		},
 	}
@@ -182,7 +184,7 @@ func withholdOpencodePluginInstall(baseEnv []string) error {
 	return nil
 }
 
-func opencodeConfigDoc(l harness.LLMEnv) (string, error) {
+func opencodeConfigDoc(l harness.LLMEnv, repoDir string) (string, error) {
 	model := l.Model
 	if model == "" {
 		model = "default"
@@ -193,14 +195,17 @@ func opencodeConfigDoc(l harness.LLMEnv) (string, error) {
 			"litellm": map[string]any{
 				"npm": "@ai-sdk/openai-compatible",
 				"options": map[string]any{
-					"baseURL": l.BaseURL,
-					"apiKey":  "{env:LLM_API_KEY}",
+					"baseURL":       l.BaseURL,
+					"apiKey":        "{env:LLM_API_KEY}",
+					"headerTimeout": modelCallTimeout.Milliseconds(),
+					"chunkTimeout":  modelCallTimeout.Milliseconds(),
 				},
 				"models": map[string]any{model: map[string]any{}},
 			},
 		},
 		"model":             "litellm/" + model,
 		"enabled_providers": []string{"litellm"},
+		"instructions":      []string{filepath.Join(repoDir, "AGENTS.md")},
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	return string(b), err
@@ -313,6 +318,9 @@ func qwenCodeProfile(configJSON string) Profile {
 			if err := os.MkdirAll(home, 0o700); err != nil {
 				return nil, fmt.Errorf("create qwen-code home: %w", err)
 			}
+			if err := copyRootInstructions(env.RepoDir, home); err != nil {
+				return nil, fmt.Errorf("hand qwen-code the repository's instructions: %w", err)
+			}
 			doc := configJSON
 			if doc == "" {
 				var err error
@@ -335,6 +343,33 @@ func qwenCodeProfile(configJSON string) Profile {
 			}, nil
 		},
 	}
+}
+
+const maxRootInstructions = 1 << 20
+
+// copyRootInstructions copies the repository's root AGENTS.md into dir, where
+// Qwen Code reads its user-level instructions: it skips the repository's own
+// file in an untrusted workspace. A link that leaves the repository is not
+// followed, because the worker may read files the agent may not.
+func copyRootInstructions(repoDir, dir string) error {
+	repo, err := os.OpenRoot(repoDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = repo.Close() }()
+	if info, err := repo.Stat("AGENTS.md"); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	shipped, err := repo.Open("AGENTS.md")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = shipped.Close() }()
+	body, err := io.ReadAll(io.LimitReader(shipped, maxRootInstructions))
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, "AGENTS.md"), body, 0o600)
 }
 
 // withQwenFolderTrust switches Qwen Code's folder trust on in a settings
@@ -527,11 +562,7 @@ func openhandsProfile() Profile {
 	}
 }
 
-// openhandsCallTimeout is how long OpenHands waits for one model call. Its own
-// default is 300 seconds, which a long completion of a self-hosted model passes;
-// OpenHands then drops the call and sends it again. The adapter's idle watchdog
-// looks twice per idle limit, so it can end a silent agent after half of it.
-const openhandsCallTimeout = 10 * time.Minute
+const modelCallTimeout = 10 * time.Minute
 
 func openhandsModel(model string) string {
 	return "litellm_proxy/" + model
@@ -541,7 +572,7 @@ func openhandsAgentSettingsDoc(l harness.LLMEnv) (string, error) {
 	llm := map[string]any{
 		"model":    openhandsModel(l.Model),
 		"usage_id": "agent",
-		"timeout":  int(openhandsCallTimeout.Seconds()),
+		"timeout":  int(modelCallTimeout.Seconds()),
 	}
 	if l.BaseURL != "" {
 		llm["base_url"] = l.BaseURL

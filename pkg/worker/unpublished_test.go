@@ -79,6 +79,8 @@ type writerForge struct {
 	staleHead atomic.Value
 }
 
+const fixtureInstruction = "Keep every file in this fixture under ten lines."
+
 func newWriterForge(t *testing.T, branchExists bool, listing pullListing) *writerForge {
 	t.Helper()
 	execPath, err := exec.Command("git", "--exec-path").Output()
@@ -101,7 +103,7 @@ func newWriterForge(t *testing.T, branchExists bool, listing pullListing) *write
 		return strings.TrimSpace(string(out))
 	}
 	src := t.TempDir()
-	writeTree(t, src, map[string]string{"main.go": "package main\n", ".gitignore": "bin/\n"})
+	writeTree(t, src, map[string]string{"main.go": "package main\n", ".gitignore": "bin/\n", "AGENTS.md": fixtureInstruction + "\n"})
 	git(src, "init")
 	git(src, "add", ".")
 	git(src, "commit", "-m", "fixture")
