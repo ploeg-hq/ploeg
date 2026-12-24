@@ -1093,7 +1093,9 @@ type RunReport struct {
 	Outcome     string // empty for a cancelled Run that never ran
 	Summary     string
 	StuckReason string
-	// Solution is what a writing Run says is different now, in its own words.
+	// Problem and Solution are a writing Run's account of its change, in its
+	// own words (ADR-0042): what was wrong and what is different now.
+	Problem  string
 	Solution string
 	Findings string
 	Links    []string
@@ -1143,7 +1145,7 @@ func (s *Store) RoundReports(ctx context.Context, shiftID int64) ([]RunReport, e
 
 const runReportColumns = `id, role, round, writes, shadow, COALESCE(outcome, ''), summary, findings, links, verdict, verification,
 		       COALESCE(failure_reason, ''), COALESCE(evidence_version, 0), delivery, finding_items, finding_answers,
-		       COALESCE(stuck_reason, ''), solution`
+		       COALESCE(stuck_reason, ''), problem, solution`
 
 func collectRunReports(rows pgx.Rows) ([]RunReport, error) {
 	defer rows.Close()
@@ -1152,7 +1154,7 @@ func collectRunReports(rows pgx.Rows) ([]RunReport, error) {
 		var r RunReport
 		var verification, delivery, items, answers []byte
 		if err := rows.Scan(&r.RunID, &r.Role, &r.Round, &r.Writes, &r.Shadow, &r.Outcome, &r.Summary, &r.Findings, &r.Links, &r.Verdict, &verification,
-			&r.FailureReason, &r.EvidenceVersion, &delivery, &items, &answers, &r.StuckReason, &r.Solution); err != nil {
+			&r.FailureReason, &r.EvidenceVersion, &delivery, &items, &answers, &r.StuckReason, &r.Problem, &r.Solution); err != nil {
 			return nil, err
 		}
 		if items != nil {
