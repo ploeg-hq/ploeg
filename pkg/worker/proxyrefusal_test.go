@@ -193,8 +193,9 @@ func TestForgeProxyLogsEachRefusalWithItsReason(t *testing.T) {
 			if c.beforeSends != nil {
 				c.beforeSends(p)
 			}
-			if status := sendBody(t, p.forgeTokenProxy, c.method, c.path, c.header(p), strings.NewReader(c.body)); status != http.StatusForbidden {
-				t.Fatalf("status %d, want 403", status)
+			answer := exchange(t, p.forgeTokenProxy, c.method, c.path, c.header(p), strings.NewReader(c.body))
+			if got := answer.Header.Get(RefusalHeader); got != string(c.reason) {
+				t.Fatalf("status %d with refusal %q, want %s", answer.StatusCode, got, c.reason)
 			}
 			if got := seen.count(); got != 0 && (!c.asksForge || got != 1 || seen.last().Method != http.MethodGet) {
 				t.Fatal("the refused request reached the forge")

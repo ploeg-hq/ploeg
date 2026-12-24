@@ -25,10 +25,6 @@ const (
 	packTag = "PACK-the-rest-of-the-stream"
 )
 
-func pktLine(payload string) string {
-	return fmt.Sprintf("%04x%s", len(payload)+pktLengthSize, payload)
-}
-
 func pushBody(commands ...string) string {
 	var b strings.Builder
 	for i, c := range commands {
@@ -66,11 +62,21 @@ func bodyRecordingForge(t *testing.T) (*httptest.Server, *bodyForge) {
 
 func pushThrough(t *testing.T, p *forgeTokenProxy, body io.Reader, header http.Header) int {
 	t.Helper()
+	return pushAnswer(t, p, body, header).StatusCode
+}
+
+func pushAnswer(t *testing.T, p *forgeTokenProxy, body io.Reader, header http.Header) *http.Response {
+	t.Helper()
 	if header == nil {
 		header = http.Header{}
 	}
 	header.Set("Authorization", basicAuth("agent-builder", p.placeholder))
-	return sendBody(t, p, http.MethodPost, "/webgrip/example.git/git-receive-pack", header, body)
+	return exchange(t, p, http.MethodPost, "/webgrip/example.git/git-receive-pack", header, body)
+}
+
+func pushRefusal(t *testing.T, p *forgeTokenProxy, body io.Reader, header http.Header) refusalReason {
+	t.Helper()
+	return refusalReason(pushAnswer(t, p, body, header).Header.Get(RefusalHeader))
 }
 
 func TestForgeProxyForwardsAPushToTheRunBranchByteForByte(t *testing.T) {
@@ -109,8 +115,8 @@ func TestForgeProxyRefusesPushToTheBaseBranch(t *testing.T) {
 		"the run branch name unqualified":  pushBody(oldID + " " + newID + " " + writerBranch),
 		"a notes ref":                      pushBody(oldID + " " + newID + " refs/notes/commits"),
 	} {
-		if status := pushThrough(t, p, strings.NewReader(body), nil); status != http.StatusForbidden {
-			t.Errorf("%s: status %d, want 403", name, status)
+		if pushRefusal(t, p, strings.NewReader(body), nil) == "" {
+			t.Errorf("%s: the push was not refused", name)
 		}
 	}
 	if got := seen.received(); len(got) != 0 {
@@ -155,8 +161,8 @@ func TestForgeProxyRefusesAPushWithPushOptions(t *testing.T) {
 	forge, seen := bodyRecordingForge(t)
 	p := startTestForgeProxy(t, harness.RepoRef{Forge: harness.ForgeGitLab, ForgeURL: forge.URL, Owner: "webgrip", Name: "example"})
 	body := pushBodyWithOption(oldID+" "+newID+" refs/heads/"+writerBranch, "merge_request.create")
-	if status := pushThrough(t, p, strings.NewReader(body), nil); status != http.StatusForbidden {
-		t.Errorf("status %d, want 403", status)
+	if got := pushRefusal(t, p, strings.NewReader(body), nil); got != refusalPushOptions {
+		t.Errorf("refusal %q, want %s", got, refusalPushOptions)
 	}
 	if got := seen.received(); len(got) != 0 {
 		t.Fatalf("a push with push options reached the forge: %q", got)
@@ -175,8 +181,8 @@ func TestForgeProxyInspectsAGzippedPush(t *testing.T) {
 	}
 	encoded := http.Header{"Content-Encoding": {"gzip"}}
 	base := pushBody(oldID + " " + newID + " refs/heads/development")
-	if status := pushThrough(t, p, gzipped(base), encoded.Clone()); status != http.StatusForbidden {
-		t.Errorf("a gzipped push to the base branch: status %d, want 403", status)
+	if got := pushRefusal(t, p, gzipped(base), encoded.Clone()); got != refusalPushToOtherBranch {
+		t.Errorf("a gzipped push to the base branch: refusal %q, want %s", got, refusalPushToOtherBranch)
 	}
 	run := pushBody(oldID + " " + newID + " refs/heads/" + writerBranch)
 	if status := pushThrough(t, p, gzipped(run), encoded.Clone()); status != http.StatusOK {
@@ -279,8 +285,8 @@ func TestGitCanPushOnlyTheRunBranchThroughTheProxy(t *testing.T) {
 	}
 	pushed := gitIn(t, bare, "rev-parse", "refs/heads/"+writerBranch)
 	gitIn(t, work, "commit", "--allow-empty", "-m", "more work")
-	if err := push("HEAD:refs/heads/"+writerBranch, "-o", "merge_request.create"); err == nil || !strings.Contains(err.Error(), "403") {
-		t.Fatalf("pushing with a push option answered %v, want the proxy's 403", err)
+	if err := push("HEAD:refs/heads/"+writerBranch, "-o", "merge_request.create"); err == nil || !strings.Contains(err.Error(), "repeat the push without push options") {
+		t.Fatalf("pushing with a push option answered %v, want git to say why it was refused", err)
 	}
 	if got := gitIn(t, bare, "rev-parse", "refs/heads/"+writerBranch); got != pushed {
 		t.Fatalf("a push with a push option moved the forge's run branch to %s", got)
@@ -288,8 +294,18 @@ func TestGitCanPushOnlyTheRunBranchThroughTheProxy(t *testing.T) {
 	if err := push("HEAD:refs/heads/" + writerBranch); err != nil {
 		t.Fatalf("pushing the same commit without the push option: %v", err)
 	}
-	if err := push("HEAD:refs/heads/development"); err == nil {
+	err = push("HEAD:refs/heads/development")
+	if err == nil {
 		t.Fatal("git pushed the base branch through the proxy")
+	}
+	for _, said := range []string{"remote: Ploeg refused this push: this Run may push only refs/heads/" + writerBranch,
+		"[remote rejected]", "(" + string(refusalPushToOtherBranch) + ")"} {
+		if !strings.Contains(err.Error(), said) {
+			t.Errorf("git answered the refused push with\n%v\nwant it to say %q", err, said)
+		}
+	}
+	if strings.Contains(err.Error(), "Everything up-to-date") {
+		t.Errorf("git told the agent there was nothing to push:\n%v", err)
 	}
 	if err := push(":refs/heads/" + writerBranch); err == nil {
 		t.Fatal("git deleted the run branch through the proxy")

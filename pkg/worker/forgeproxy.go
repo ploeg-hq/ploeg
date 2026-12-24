@@ -151,8 +151,8 @@ func fencedForgeHandler(repo harness.RepoRef, target *url.URL, tokens forgeToken
 			}
 		}
 		if isReceivePack(r) {
-			if reason, err := fence.admit(r); err != nil {
-				refusals.refuse(w, r, reason, err.Error())
+			if push, reason, err := fence.admit(r); err != nil {
+				refusals.refusePush(w, r, push, reason, err.Error())
 				return
 			}
 		}

@@ -84,7 +84,7 @@ Before any upstream is reached, the gateway resolves the source address to exact
 | `pinned_to_another_pod` | 403 |
 | `rate_limited` | 429 |
 | `credential_gateway_unavailable` | 503: ploegd cannot be reached or answers an error. Nothing is forwarded. |
-| a forge fence's reason (`outside_repository`, `push_to_other_branch`, …) | 403 |
+| a forge fence's reason (`outside_repository`, `push_to_other_branch`, …) | 403, or 200 for a push whose client asked for `report-status` and `side-band-64k`: git shows nothing of an HTTP error's body, so the refusal is git's own report with every ref `ng` |
 
 An upstream's own answer, `429` included, passes through unchanged.
 

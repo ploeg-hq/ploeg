@@ -83,6 +83,11 @@ func bodyGitSendsFirst(method, path string) io.Reader {
 
 func sendBody(t *testing.T, p *forgeTokenProxy, method, path string, header http.Header, body io.Reader) int {
 	t.Helper()
+	return exchange(t, p, method, path, header, body).StatusCode
+}
+
+func exchange(t *testing.T, p *forgeTokenProxy, method, path string, header http.Header, body io.Reader) *http.Response {
+	t.Helper()
 	req, err := http.NewRequest(method, p.baseURL+"/", body)
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +103,7 @@ func sendBody(t *testing.T, p *forgeTokenProxy, method, path string, header http
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	return resp.StatusCode
+	return resp
 }
 
 func TestForgeProxyAuthenticatesGitForTheRunsRepository(t *testing.T) {
