@@ -35,6 +35,9 @@ executor:
   forgejo:
     url: http://forgejo.ploeg.svc.cluster.local:3000
     botUser: quickstart
+    botPasswordSecret:
+      name: agent-builder-password
+      key: FORGEJO_BOT_PASSWORD
     tokenSecret:
       name: agent-builder-token
       key: FORGEJO_TOKEN

@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/ploeg-hq/ploeg/pkg/forgeidentity"
-	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -127,16 +126,7 @@ func (s *Server) claimForge(ctx context.Context, team, runToken string, item *wo
 	reason := fmt.Sprintf("forge %q is not configured in this release: its Work Target names a forge ploegd has no provider for (ADR-0192)", shown)
 	s.Log.Warn("claim refused: the work target names an unknown forge; no run started",
 		"team", team, "work_item", item.ID, "forge", shown)
-	res, err := s.Store.ReportOutcome(ctx, runToken, store.Report(work.OutcomeStuck, "unknown forge", reason, nil, nil, nil))
-	if err != nil {
-		s.Log.Error("releasing the run failed", "work_item", item.ID, "err", err)
-		return ClaimForge{}, false
-	}
-	if s.Engine != nil && res.ShiftID != nil {
-		if err := s.Engine.EvaluateItem(ctx, res.WorkItemID); err != nil {
-			s.Log.Error("shift evaluate failed; sweeper will repair", "shift", *res.ShiftID, "err", err)
-		}
-	}
+	s.endClaimedRunStuck(ctx, runToken, item.ID, "unknown forge", reason)
 	return ClaimForge{}, false
 }
 

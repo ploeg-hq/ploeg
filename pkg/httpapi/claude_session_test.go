@@ -59,12 +59,13 @@ func sessionClaims(session string) claudesession.Claims {
 
 func claudeServer(creds forgebroker.Broker, verifier SessionVerifier) http.Handler {
 	return (&Server{
-		Store:          testStore,
-		LeaseTTL:       time.Minute,
-		Log:            slog.New(slog.DiscardHandler),
-		ForgeCreds:     creds,
-		WorkerSecurity: &WorkerSecurity{AllowLegacy: true},
-		ClaudeSessions: &ClaudeSessions{Verifier: verifier, GitUser: "agent-builder", ForgeURL: "https://forge.example/"},
+		Store:            testStore,
+		LeaseTTL:         time.Minute,
+		Log:              slog.New(slog.DiscardHandler),
+		ForgeCreds:       creds,
+		SharedForgeToken: true,
+		WorkerSecurity:   &WorkerSecurity{AllowLegacy: true},
+		ClaudeSessions:   &ClaudeSessions{Verifier: verifier, GitUser: "agent-builder", ForgeURL: "https://forge.example/"},
 	}).Handler()
 }
 

@@ -569,6 +569,27 @@ func (s *Store) RecordForgeToken(ctx context.Context, runToken, tokenID string) 
 	return nil
 }
 
+// ActionSharedForgeToken is audited for a writing Run that pushes with the
+// forge token its worker pod shares, because ploegd minted it none.
+const ActionSharedForgeToken = "run.shared_forge_token"
+
+// RecordSharedForgeToken audits run.shared_forge_token for a running writing
+// Run.
+func (s *Store) RecordSharedForgeToken(ctx context.Context, runToken string) error {
+	var runID, workItemID int64
+	var team, role string
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, work_item_id, team, role FROM agent_runs WHERE run_token = $1 AND state = 'running' AND writes`,
+		runToken).Scan(&runID, &workItemID, &team, &role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrLeaseLost
+	}
+	if err != nil {
+		return err
+	}
+	return s.recordAudit(ctx, "team:"+team, ActionSharedForgeToken, workItemID, map[string]any{"run": runID, "role": role})
+}
+
 // RecordReaderForgeToken stores the read credential minted for a running
 // reading Run (ADR-0192), so the Run's settlement, its expiry and the forge
 // sweep can revoke it. A reader holds no Lease, so it lives on the Run.

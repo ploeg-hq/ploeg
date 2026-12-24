@@ -18,6 +18,7 @@ Read [Before you start](index.md#before-you-start) for names and the database se
 
 | What happened | Recovery | Data lost | Measured in the [upgrade drill](../research/2026-10-26-upgrade-drill.md) |
 | --- | --- | --- | --- |
+| `helm upgrade` refuses to render: `executor.<forge> is active but …, so ploegd mints no push credential` | **Set up minting** ([below](#the-chart-refuses-a-forge-that-cannot-mint)) and upgrade again | Nothing; the old release still runs | Not measured |
 | `ploegd` exits with `migration <name>: … lock timeout`, or its pod or node died during the upgrade | **Rerun.** Restart `ploegd` (step 1). It applies the interrupted migration and the rest | Nothing | 33 to 49 ms from restart to serving, after the 5 s the failed attempt waited. In a cluster the crash-loop backoff (10 s, doubling to 5 minutes) dominates |
 | PostgreSQL crashed during the upgrade | **Rerun** once the database is back | Nothing; crash recovery keeps every committed migration | 44 to 52 ms after PostgreSQL is back |
 | `ploegd` exits with the same `migration <name>: …` error on every start, not a lock timeout | **Restore** (step 3). The migration fails on this data, so rerunning cannot help | Everything after the pre-upgrade backup | 0.27 to 0.66 s on a 76 MB backup, plus your restore time |
@@ -26,6 +27,16 @@ Read [Before you start](index.md#before-you-start) for names and the database se
 | The database was lost after the upgrade, and the newest backup predates it | **Restore and upgrade.** Restore the backup and run the current release; it migrates the backup forward on start | Everything after the backup | 0.29 to 1.03 s from destruction to serving, 39 migrations included |
 
 The drill measured these on the CI runner and a workstation with embedded PostgreSQL and a 77 MB backup. They time PostgreSQL and `ploegd`, not a CloudNativePG restore, object storage or pod scheduling. The [proposed operator target](restore-after-a-database-outage.md#proposed-operator-target) of 1 hour RTO and 5 minutes RPO for a CloudNativePG restore with continuous WAL archiving is not yet measured; a real restore drill of `ploeg-db` confirms or revises it.
+
+## The chart refuses a forge that cannot mint
+
+`executor.<forge> is active but …, so ploegd mints no push credential` means writing Runs used to push with the one forge token all workers share. Nothing changed in the cluster: the render failed, and the old release still runs. Give `ploegd` what it needs to mint a credential per Run, then upgrade again:
+
+- **Forgejo 15 or later:** the password of the bot user, as `executor.forgejo.botPasswordSecret`.
+- **GitHub:** a GitHub App, as in [Connect GitHub as a forge](connect-github-as-a-forge.md).
+- **GitLab:** a group service account's token as `executor.gitlab.tokenSecret`, with `executor.gitlab.mintPerRun: true`.
+
+To keep the shared token for now, set `supportProfile: unsupported` and `executor.sharedForgeToken: true`. After the upgrade a writing Run whose Work Item names no registered repository ends stuck and says so, unless the shared token is allowed.
 
 ## 1. Rerun the upgrade
 

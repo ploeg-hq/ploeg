@@ -72,7 +72,7 @@ Before the stop guard, the partition bound was `r + I + 2·max(I, H) + H` with `
 
 ## Residual risks
 
-- **An ACP harness can outlive a short Lease.** The worker cancels `M` before the Lease ends, but an ACP harness may take up to 42s to stop. With chart defaults `M` is 50s, so it is gone first. With binary defaults `M` is 10s, and the harness may run up to 32s past the point where the Lease can be reclaimed; with a shift-less claim, which uses the shared forge credential, it could still push in that window. A spawned harness is killed at once.
+- **An ACP harness can outlive a short Lease.** The worker cancels `M` before the Lease ends, but an ACP harness may take up to 42s to stop. With chart defaults `M` is 50s, so it is gone first. With binary defaults `M` is 10s, and the harness may run up to 32s past the point where the Lease can be reclaimed; under `executor.sharedForgeToken`, where a writer may push with the shared forge credential, it could still push in that window. A spawned harness is killed at once.
 - **The stop guard trusts the worker's clock rate.** It measures a duration of at most `L` on the worker's monotonic clock, so only a clock running more than `M/L` (a sixth) slow could defeat it.
 - **Side effects outside Ploeg are not rolled back.** A push, a pull request comment or model spend made before the fence took effect stays. A refused report's usage is not recorded. A Run with a managed Inference Account is settled from the gateway by the settlement sweep ([architecture](../architecture.md)); without one, the Shift's spent total misses that attempt's spend.
 

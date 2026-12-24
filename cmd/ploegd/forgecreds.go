@@ -32,7 +32,7 @@ func forgeCredentialsFrom(ctx context.Context, log *slog.Logger, env forgeCreden
 			log.Warn("PLOEG_FORGEJO_ADMIN_TOKEN is ignored: Forgejo creates access tokens only for a user signed in with a password; " +
 				"set PLOEG_FORGEJO_BOT_PASSWORD (chart executor.forgejo.botPasswordSecret) to mint per-run forge credentials")
 		}
-		log.Info("per-run forge credentials disabled (PLOEG_FORGEJO_BOT_PASSWORD unset); workers use the shared token")
+		log.Info("per-run forge credentials disabled (PLOEG_FORGEJO_BOT_PASSWORD unset)")
 		return forgebroker.Static{Token: env.sharedToken}, nil, nil
 	}
 	bot := env.bot

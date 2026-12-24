@@ -415,7 +415,7 @@ Execution performs admitted Runs. An **Executor** starts a process that claims o
 
 #### Push Credential
 
-- **Per-Run Push Credential** — Push rights are minted per writing Run, refreshed during the Run and revoked when its Lease settles or lapses; the forge's own token list is the record and a sweep revokes every token whose Run holds no Lease; a shared token is the fallback outside P1 (ADR-0013 accepted, ADR-0172 proposed). — `shipped` (with a forge admin credential or GitHub App) — [pkg/worker/forgecred.go](../../pkg/worker/forgecred.go), [pkg/worker/api.go](../../pkg/worker/api.go), [pkg/httpapi/forge_credential.go](../../pkg/httpapi/forge_credential.go), [cmd/ploegd/forgecreds.go](../../cmd/ploegd/forgecreds.go)
+- **Per-Run Push Credential** — Push rights are minted per writing Run, refreshed during the Run and revoked when its Lease settles or lapses; the forge's own token list is the record and a sweep revokes every token whose Run holds no Lease; a writing Run without a credential of its own ends stuck, unless `executor.sharedForgeToken` lets it push with the shared token, outside P1 (ADR-0013 accepted, ADR-0172 proposed). — `shipped` (with the Forgejo bot's password, a GitHub App or a GitLab group service account) — [pkg/worker/forgecred.go](../../pkg/worker/forgecred.go), [pkg/worker/api.go](../../pkg/worker/api.go), [pkg/httpapi/forge_credential.go](../../pkg/httpapi/forge_credential.go), [cmd/ploegd/forgecreds.go](../../cmd/ploegd/forgecreds.go)
 
 #### Inference Account and Cost Status
 
