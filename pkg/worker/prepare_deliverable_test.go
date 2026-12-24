@@ -54,7 +54,7 @@ func newPrepareRig(t *testing.T, base map[string]string) *prepareRig {
 	gitIn(t, "", "clone", "--branch", "development", bare, checkout)
 	start := gitIn(t, checkout, "rev-parse", "HEAD")
 	gitIn(t, checkout, "checkout", "-b", writerBranch)
-	fence := &deliverableFence{dir: checkout, cloneURL: remote, base: "development", start: start, token: staticForgeToken("real-forge-token").current}
+	fence := &deliverableFence{dir: checkout, cloneURL: remote, branch: writerBranch, base: "development", start: start, token: staticForgeToken("real-forge-token").current}
 	p, err := startForgeTokenProxy(repo, staticForgeToken("real-forge-token"), forgeWriter, writerBranch, testLeakScope(newLeakWatch()), fence)
 	if err != nil {
 		t.Fatal(err)

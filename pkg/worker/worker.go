@@ -683,11 +683,11 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 			return stuckReport("prepare_unsupported_for_team",
 				"Ploeg enforces a prepare Run's one deliverable at the worker's forge proxy (ADR-0194): this worker hands the harness its forge token or runs it in a Claude environment, whose runner pushes on its own. Set PLOEG_FORGE_TOKEN_ISOLATION=proxy and give the writing Role a worker-run Harness")
 		}
-		deliverable = &deliverableFence{dir: cloneDir, cloneURL: cloneURL, base: ref.BaseBranch, start: baseline.start, token: forgeCred.current}
+		deliverable = &deliverableFence{dir: cloneDir, cloneURL: cloneURL, branch: branch, base: ref.BaseBranch, start: baseline.start, token: forgeCred.current}
 	}
 	var hooksFence *repositoryHooksFence
 	if writes && loadsRepositoryHooks(w.Adapter) {
-		hooksFence = &repositoryHooksFence{dir: cloneDir, cloneURL: cloneURL, base: ref.BaseBranch, start: baseline.start, token: forgeCred.current}
+		hooksFence = &repositoryHooksFence{dir: cloneDir, cloneURL: cloneURL, branch: branch, base: ref.BaseBranch, start: baseline.start, token: forgeCred.current}
 	}
 	endHarnessForgeAccess := func() {}
 	if writes && forgeToken != "" && w.Cfg.ForgeTokenIsolation == ForgeTokenIsolationProxy {

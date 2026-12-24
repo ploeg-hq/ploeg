@@ -25,8 +25,8 @@ const (
 // against the forge's own base branch touch .openhands/hooks.json, or turn
 // .openhands into something other than a directory, is refused.
 type repositoryHooksFence struct {
-	dir, cloneURL, base, start string
-	token                      func(context.Context) string
+	dir, cloneURL, branch, base, start string
+	token                              func(context.Context) string
 
 	mu      sync.Mutex
 	refused []string
@@ -93,6 +93,17 @@ func (f *repositoryHooksFence) touched(commit string) ([]string, error) {
 	return f.touchedIn(ctx, repo, commit)
 }
 
+func (f *repositoryHooksFence) touchedByDelivery(head string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), deliverableCheckTimeout)
+	defer cancel()
+	repo, err := openDeliveredRepository(ctx, f.dir, f.cloneURL, f.token(ctx), f.branch, head)
+	if err != nil {
+		return nil, err
+	}
+	defer repo.remove()
+	return f.touchedIn(ctx, repo, head)
+}
+
 // touchedIn is touched for a commit in repo, such as the work in progress a
 // yield commits in its own git directory.
 func (f *repositoryHooksFence) touchedIn(ctx context.Context, repo *workerRepository, commit string) ([]string, error) {
@@ -133,7 +144,7 @@ func (f *repositoryHooksFence) checkDelivered(report harness.OutcomeReport, deli
 	touched := refused
 	if len(touched) == 0 && deliveredHead != "" && (report.Outcome == work.OutcomePROpened || report.Outcome == work.OutcomePRUpdated) {
 		var err error
-		if touched, err = f.touched(deliveredHead); err != nil {
+		if touched, err = f.touchedByDelivery(deliveredHead); err != nil {
 			touched = []string{"unknown: " + err.Error()}
 		}
 	}

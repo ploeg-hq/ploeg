@@ -30,8 +30,8 @@ const (
 // repository the agent cannot write, so no ref the agent moves can hide a
 // change.
 type deliverableFence struct {
-	dir, cloneURL, base, start string
-	token                      func(context.Context) string
+	dir, cloneURL, branch, base, start string
+	token                              func(context.Context) string
 
 	mu      sync.Mutex
 	refused []string
@@ -116,6 +116,17 @@ func (f *deliverableFence) outside(commit string) ([]string, error) {
 	return f.outsideIn(ctx, repo, commit)
 }
 
+func (f *deliverableFence) outsideDelivery(head string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), deliverableCheckTimeout)
+	defer cancel()
+	repo, err := openDeliveredRepository(ctx, f.dir, f.cloneURL, f.token(ctx), f.branch, head)
+	if err != nil {
+		return nil, err
+	}
+	defer repo.remove()
+	return f.outsideIn(ctx, repo, head)
+}
+
 // outsideIn is outside for a commit in repo, such as the work in progress a
 // yield commits in its own git directory.
 func (f *deliverableFence) outsideIn(ctx context.Context, repo *workerRepository, commit string) ([]string, error) {
@@ -192,7 +203,7 @@ func (f *deliverableFence) checkDelivered(report harness.OutcomeReport, delivere
 	outside := f.refusedPaths()
 	if len(outside) == 0 && deliveredHead != "" && (report.Outcome == work.OutcomePROpened || report.Outcome == work.OutcomePRUpdated) {
 		var err error
-		if outside, err = f.outside(deliveredHead); err != nil {
+		if outside, err = f.outsideDelivery(deliveredHead); err != nil {
 			outside = []string{"unknown: " + err.Error()}
 		}
 	}

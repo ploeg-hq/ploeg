@@ -57,7 +57,7 @@ func newHooksRig(t *testing.T, base map[string]string) *hooksRig {
 	gitIn(t, "", "clone", "--branch", "development", bare, checkout)
 	start := gitIn(t, checkout, "rev-parse", "HEAD")
 	gitIn(t, checkout, "checkout", "-b", writerBranch)
-	fence := &repositoryHooksFence{dir: checkout, cloneURL: remote, base: "development", start: start, token: staticForgeToken("real-forge-token").current}
+	fence := &repositoryHooksFence{dir: checkout, cloneURL: remote, branch: writerBranch, base: "development", start: start, token: staticForgeToken("real-forge-token").current}
 	p, err := startForgeTokenProxy(repo, staticForgeToken("real-forge-token"), forgeWriter, writerBranch, testLeakScope(newLeakWatch()), fence)
 	if err != nil {
 		t.Fatal(err)
@@ -160,6 +160,33 @@ func TestAnOpenHandsDeliveryThatBypassedTheProxyAndChangedTheHooksEndsStuck(t *t
 
 	got := rig.fence.checkDelivered(harness.OutcomeReport{Outcome: work.OutcomePROpened}, gitIn(t, rig.checkout, "rev-parse", "HEAD"))
 	wantStuck(t, got, "the delivered branch changes the hooks file", "repository_hooks", "M "+openhands.RepositoryHooksPath, "remove it before review")
+}
+
+func TestAPersonsPushDuringAnOpenHandsRunIsNotAChangeToTheHooksFile(t *testing.T) {
+	for name, tc := range map[string]struct {
+		file, content string
+		stuckOn       string
+	}{
+		"work of their own":     {file: "rounding.go", content: "package main\n"},
+		"a change to the hooks": {file: openhands.RepositoryHooksPath, content: "{}", stuckOn: "A " + openhands.RepositoryHooksPath},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newSharedBranchRig(t)
+			commitFile(t, rig.checkout, currentRun, "main.go", "package main\n\nfunc main() {}\n", "change")
+			if err := rig.push(t); err != nil {
+				t.Fatal(err)
+			}
+			head := rig.personPushes(t, tc.file, tc.content, name)
+			got := rig.fence.checkDelivered(harness.OutcomeReport{Outcome: work.OutcomePROpened}, head)
+			if tc.stuckOn != "" {
+				wantStuck(t, got, name, "repository_hooks", tc.stuckOn)
+				return
+			}
+			if got.Outcome != work.OutcomePROpened {
+				t.Errorf("outcome = %q (%s), want the pull request kept: the checkout only lacks what a person pushed", got.Outcome, got.StuckReason)
+			}
+		})
+	}
 }
 
 func TestAnOpenHandsYieldThatWouldChangeTheHooksFilePushesNothing(t *testing.T) {
