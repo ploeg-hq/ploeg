@@ -790,7 +790,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	final = hooksFence.checkDelivered(final, after.HeadSHA)
 	final = guardUnpublishedWork(context.WithoutCancel(ctx), final, delivery)
 	if openSpec != nil && openSpecGateApplies(final, writes, onReviewBranch) {
-		gate := runOpenSpecGate(ctx, w.side(), *openSpec, cloneURL, forgeToken, branch, home)
+		gate := runOpenSpecGate(ctx, w.side(), *openSpec, cloneURL, forgeToken, branch)
 		w.Log.Info("OpenSpec gate", "change", openSpec.ID, "ran", gate.Ran, "passed", gate.Passed)
 		final = applyOpenSpecGate(final, openSpec.ID, gate, writes)
 	}
