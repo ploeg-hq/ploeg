@@ -537,7 +537,7 @@ func TestConnectionsOfferThePrepareForARegisteredTargetMissingOnlyItsFile(t *tes
 	}
 	got := map[string]bool{}
 	for _, repo := range c.Repositories {
-		got[repo.Key] = connectionRepository(context.Background(), c.Readiness, repo, nil, nil).PrepareAvailable
+		got[repo.Key] = connectionRepository((&Server{}).repositoryReadiness(context.Background(), c.Readiness, repo), repo, nil, nil).PrepareAvailable
 	}
 	if got["app"] || !got["homelab-cluster"] || got["webgrip/homelab-cluster@main"] {
 		t.Errorf("prepareAvailable = %v, want only the registered target missing its file", got)

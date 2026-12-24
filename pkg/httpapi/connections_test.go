@@ -198,6 +198,30 @@ func TestConnectionsRecheckARepositoryThatWasNotReady(t *testing.T) {
 	}
 }
 
+func TestConnectionsAskTheForgeAgainOnceAClaimFoundTheRepositoryUnready(t *testing.T) {
+	reset(t)
+	s, token, forge := connectionsServer(t, []string{AllTeams})
+	s.Readiness = target.NewGate(map[string]work.Target{"app": appTarget}, map[string]provider.RepositoryInspector{"forgejo": forge})
+	s.Readiness.Load(context.Background())
+	setDown := func(down bool) {
+		forge.mu.Lock()
+		defer forge.mu.Unlock()
+		forge.down = down
+	}
+	setDown(true)
+	if got := readConnections(t, s, token).Repositories[0]; got.Readiness != "ready" {
+		t.Errorf("app before any claim = %+v, want the hourly verdict", got)
+	}
+	s.Readiness.Check(context.Background(), "app")
+	if got := readConnections(t, s, token).Repositories[0]; got.Readiness != "unknown" || got.Reason == "" {
+		t.Errorf("app after a claim could not read the forge = %+v, want unknown with a reason", got)
+	}
+	setDown(false)
+	if got := readConnections(t, s, token).Repositories[0]; got.Readiness != "ready" || got.Reason != "" {
+		t.Errorf("app with the forge back = %+v, want ready without waiting for a claim", got)
+	}
+}
+
 func TestConnectionsWithoutConfigurationAreEmpty(t *testing.T) {
 	reset(t)
 	consumers, token := operatorTestConsumers(t, []string{AllTeams}, false)
