@@ -3,10 +3,13 @@ package shiftengine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/ploeg-hq/ploeg/pkg/apilimit"
 	"github.com/ploeg-hq/ploeg/pkg/premise"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/store"
@@ -115,6 +118,29 @@ func TestAFailedDependencyReadNeverHoldsAWorkItemThatWasNeverHeld(t *testing.T) 
 	}
 	if !liveShift(t, id) {
 		t.Fatal("a tracker outage held a Work Item with no recorded dependency")
+	}
+}
+
+func TestABacklogHandedOverAtOnceWaitsUntilItsDependenciesCouldBeRead(t *testing.T) {
+	ctx := context.Background()
+	resetGateTables(t)
+	tr := &dependencyTracker{err: fmt.Errorf("read task: %w", &apilimit.ThrottledError{Provider: "vikunja", Wait: 6 * time.Second}),
+		deps: []provider.TrackerDependency{{ExternalID: "41", Title: "Schema first", Kind: provider.DependencyBlockedBy}}}
+	e := newEngine(bronzePlan(6))
+	e.Trackers = map[string]provider.TrackerProvider{"vikunja": tr}
+	e.HoldDependencies = true
+	id, item := ingest(t, "bronze", "44")
+	if err := e.EnsureShift(ctx, id, item); err != nil {
+		t.Fatal(err)
+	}
+	if liveShift(t, id) {
+		t.Fatal("a Work Item started before Ploeg could read what it waits for")
+	}
+
+	tr.err = nil
+	e.EvaluateAll(ctx)
+	if deps, err := testStore.WorkItemDependencies(ctx, id); err != nil || len(deps.Open()) != 1 || liveShift(t, id) {
+		t.Fatalf("dependencies = %+v, %v, live = %t; want the next sweep to read and hold", deps, err, liveShift(t, id))
 	}
 }
 
