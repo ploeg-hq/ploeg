@@ -475,6 +475,25 @@ func TestOpenRequestsForChangesReadsEachReviewersNewestSinceTheLastPush(t *testi
 	}
 }
 
+func TestAnApprovalTakesBackTheSamePersonsRequestForChanges(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `[
+			{"id":5,"system":true,"body":"requested changes","created_at":"2026-12-24T10:05:00.000Z","author":{"username":"sam"}},
+			{"id":4,"system":true,"body":"approved this merge request","created_at":"2026-12-24T10:04:00.000Z","author":{"username":"dana"}},
+			{"id":3,"system":true,"body":"approved this merge request","created_at":"2026-12-24T10:03:00.000Z","author":{"username":"sam"}},
+			{"id":2,"system":true,"body":"requested changes","created_at":"2026-12-24T10:02:00.000Z","author":{"username":"dana"}}]`)
+	}))
+	defer srv.Close()
+
+	open, err := (&Provider{BaseURL: srv.URL, HC: srv.Client()}).OpenRequestsForChanges(context.Background(), "acme/app", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(open) != 1 || open[0].Reviewer != "sam" {
+		t.Errorf("open requests = %+v, want sam's alone", open)
+	}
+}
+
 func TestReviewCommentsBySayWhereEachOneStands(t *testing.T) {
 	const newestFirst = `[
 		{"id":17,"body":"requested changes","system":true,"author":{"username":"dana"}},

@@ -154,22 +154,27 @@ notes:
 // on a merge request, back to its last push. Only the notes name them all:
 // GitLab keeps one state per reviewer and not when it was given again, and
 // without multiple reviewers a second person's request changes no reviewer.
+// An approval takes back what the same person asked for before it.
 func (p *Provider) OpenRequestsForChanges(ctx context.Context, repo string, mr int) ([]provider.RequestForChanges, error) {
 	newestFirst, err := p.notesSinceLastPush(ctx, repo, mr)
 	if err != nil {
 		return nil, err
 	}
 	var open []provider.RequestForChanges
-	asked := map[string]bool{}
+	decided := map[string]bool{}
 	for _, n := range newestFirst {
-		if !n.System {
+		if !n.System || decided[n.Author.Username] {
 			continue
 		}
 		at := provider.ParseForgeTime(n.CreatedAt)
-		if _, verdict, _ := systemNote(n.Body); verdict != provider.ForgeReviewChangesRequested || at == nil || asked[n.Author.Username] {
+		_, verdict, _ := systemNote(n.Body)
+		if verdict == provider.ForgeReviewApproved {
+			decided[n.Author.Username] = true
+		}
+		if verdict != provider.ForgeReviewChangesRequested || at == nil {
 			continue
 		}
-		asked[n.Author.Username] = true
+		decided[n.Author.Username] = true
 		open = append(open, provider.RequestForChanges{ID: noteID(n.ID), Reviewer: n.Author.Username, At: *at})
 	}
 	slices.Reverse(open)

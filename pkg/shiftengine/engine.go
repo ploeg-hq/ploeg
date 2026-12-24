@@ -374,6 +374,10 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 		return err
 	}
 
+	if closed, err := e.closeForWithdrawnRequest(ctx, si, reports); closed || err != nil {
+		return err
+	}
+
 	if parked, err := e.parkForQuestions(ctx, si, reports); parked || err != nil {
 		return err
 	}
@@ -586,6 +590,9 @@ func settleState(si store.ShiftInfo, closeReason string, synthesized bool, repor
 	}
 	if closeReason == reasonNothingLeftToRepair {
 		return work.StateDone
+	}
+	if closeReason == reasonRequestWithdrawn {
+		return work.StateAwaitingReview
 	}
 	if si.Kind == work.KindPrepareRepository {
 		reports = verdictsRecordedOnly(reports)

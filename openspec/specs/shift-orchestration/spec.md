@@ -279,6 +279,15 @@ release the item's live-Shift slot so a later re-mandate can open a fresh one.
 - **AND** the Work Item becomes `done` after a merge and `needs_human` after a
   close, as it does during review
 
+#### Scenario: A reviewer approves after asking for changes
+
+- **GIVEN** a Shift that a request for changes opened, and no writing Run in it
+- **WHEN** the person who asked approves the pull request and nobody else's
+  request stands
+- **THEN** no writing Round opens and the Work Item returns to
+  `awaiting_review`
+- **AND** the tracker comment says who approved
+
 ### Requirement: A pull request is ready for review only when its checks passed on the pushed commit
 
 After a writing Run opens or updates a pull request, the worker SHALL run the

@@ -578,7 +578,13 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	if err != nil {
 		e.Log.Error("tracker write-back: reports read failed", "shift", si.ID, "err", err)
 	}
-	link, unknownForge := e.deliveredPullRequest(item, reports)
+	delivered := reports
+	if closeReason == reasonRequestWithdrawn {
+		if delivered, err = e.Store.LastDelivery(ctx, si.WorkItemID, si.ID); err != nil {
+			e.Log.Error("tracker write-back: earlier delivery read failed", "shift", si.ID, "err", err)
+		}
+	}
+	link, unknownForge := e.deliveredPullRequest(item, delivered)
 	if unknownForge {
 		reason += "; the agent named a pull request on a forge Ploeg is not configured for, which is not shown here"
 	}
