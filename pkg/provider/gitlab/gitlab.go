@@ -37,6 +37,7 @@ import (
 
 	"github.com/ploeg-hq/ploeg/pkg/apilimit"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
+	"github.com/ploeg-hq/ploeg/pkg/untrusted"
 )
 
 // Provider talks to one GitLab instance as one identity.
@@ -126,6 +127,9 @@ func (p *Provider) log() *slog.Logger {
 // %2F and the whole path is one path segment.
 //
 // mr is the merge request IID, not its global id.
+//
+// A note carries text an agent wrote, and Ploeg's account may do more than
+// the agent, so a line GitLab would run as a quick action is escaped first.
 func (p *Provider) Comment(ctx context.Context, repo string, mr int, body string) error {
 	if err := validRepo(repo); err != nil {
 		return err
@@ -133,7 +137,7 @@ func (p *Provider) Comment(ctx context.Context, repo string, mr int, body string
 	if mr <= 0 {
 		return fmt.Errorf("gitlab: merge request iid must be positive, got %d", mr)
 	}
-	payload, err := json.Marshal(map[string]string{"body": body})
+	payload, err := json.Marshal(map[string]string{"body": untrusted.WithoutQuickActions(body)})
 	if err != nil {
 		return err
 	}
@@ -215,7 +219,8 @@ func (p *Provider) Comments(ctx context.Context, repo string, mr int) ([]provide
 	}
 }
 
-// EditComment replaces the body of one existing note.
+// EditComment replaces the body of one existing note, with quick actions
+// escaped as Comment does.
 func (p *Provider) EditComment(ctx context.Context, repo string, mr int, id int64, body string) error {
 	if err := validRepo(repo); err != nil {
 		return err
@@ -226,7 +231,7 @@ func (p *Provider) EditComment(ctx context.Context, repo string, mr int, id int6
 	if id <= 0 {
 		return fmt.Errorf("gitlab: note id must be positive, got %d", id)
 	}
-	payload, err := json.Marshal(map[string]string{"body": body})
+	payload, err := json.Marshal(map[string]string{"body": untrusted.WithoutQuickActions(body)})
 	if err != nil {
 		return err
 	}

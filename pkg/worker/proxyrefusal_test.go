@@ -153,6 +153,7 @@ func TestForgeProxyLogsEachRefusalWithItsReason(t *testing.T) {
 		header      func(auditedForgeProxy) http.Header
 		body        string
 		beforeSends func(auditedForgeProxy)
+		asksForge   bool
 	}{
 		{reason: refusalMissingPlaceholder, method: http.MethodPost, path: apiPulls,
 			header: func(auditedForgeProxy) http.Header { return nil }},
@@ -166,10 +167,13 @@ func TestForgeProxyLogsEachRefusalWithItsReason(t *testing.T) {
 			loggedPath: "/api/v1/repos/webgrip/other/pulls", header: placeholderHeader},
 		{reason: refusalForbiddenEndpoint, method: http.MethodPost, path: "/api/v1/repos/webgrip/example/pulls/3/merge",
 			header: placeholderHeader},
+		{reason: refusalOtherPullRequest, method: http.MethodPatch, path: apiPulls + "/99", header: placeholderHeader, body: "{}", asksForge: true},
 		{reason: refusalPushToOtherBranch, method: http.MethodPost, path: receivePack, header: gitHeader,
 			body: pushBody(oldID + " " + newID + " refs/heads/main")},
 		{reason: refusalBranchDeletion, method: http.MethodPost, path: receivePack, header: gitHeader,
 			body: pushBody(oldID + " " + zeroID + " refs/heads/" + writerBranch)},
+		{reason: refusalPushOptions, method: http.MethodPost, path: receivePack, header: gitHeader,
+			body: pushBodyWithOption(oldID+" "+newID+" refs/heads/"+writerBranch, "ci.skip")},
 		{reason: refusalUninspectablePush, method: http.MethodPost, path: receivePack, header: gitHeader,
 			body: packTag},
 		{reason: refusalUninspectableBody, method: http.MethodPost, path: apiPulls,
@@ -192,7 +196,7 @@ func TestForgeProxyLogsEachRefusalWithItsReason(t *testing.T) {
 			if status := sendBody(t, p.forgeTokenProxy, c.method, c.path, c.header(p), strings.NewReader(c.body)); status != http.StatusForbidden {
 				t.Fatalf("status %d, want 403", status)
 			}
-			if seen.count() != 0 {
+			if got := seen.count(); got != 0 && (!c.asksForge || got != 1 || seen.last().Method != http.MethodGet) {
 				t.Fatal("the refused request reached the forge")
 			}
 			logged := c.loggedPath
