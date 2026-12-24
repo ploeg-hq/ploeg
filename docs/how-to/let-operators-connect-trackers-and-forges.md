@@ -78,7 +78,7 @@ A release whose forges are all runtime connections needs no static forge block: 
 
 A `token` connection for GitLab takes a service account's token an administrator made by hand; it is accepted only for an instance without `oauth`, and it mints per Run when its probe finds `api` scope and Maintainer reach. Ploeg does not rotate or revoke a pasted token.
 
-Read connections with `GET /api/v1/operator/tracker-connections` and `/forge-connections`, probe one with `POST .../{id}/probe`, reconnect by starting a flow with `connection: <id>`, and remove one with `DELETE .../{id}`. The full contract is in [the operator API schema](../contracts/operator-api.v1.schema.json).
+Read connections with `GET /api/v1/operator/tracker-connections` and `/forge-connections`, probe one with `POST .../{id}/probe`, reconnect by starting a flow with `connection: <id>` (a GitLab service account connection keeps its own account), and remove one with `DELETE .../{id}`. The full contract is in [the operator API schema](../contracts/operator-api.v1.schema.json).
 
 ## Hand work over by assigning the connection's own account
 

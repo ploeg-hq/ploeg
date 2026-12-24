@@ -397,3 +397,36 @@ func TestAnAccountAnEarlierReleaseNamedServesOnlyTheGroupItIsAMemberOf(t *testin
 		t.Fatalf("north did not reuse its account: %v", sa)
 	}
 }
+
+func TestAReconnectKeepsTheConnectionsOwnServiceAccount(t *testing.T) {
+	rig := newConnRig(t)
+	gl := rig.gitlabServiceAccounts(t)
+	gl.groups[northGroup] = 20
+	code, out := rig.connectGroup(t, gl, northGroup)
+	if code != 201 {
+		t.Fatalf("connect = %d %v", code, out)
+	}
+	id := out["connection"].(map[string]any)["id"].(string)
+	username := out["serviceAccount"].(map[string]any)["username"]
+	before, err := rig.svc.Credential(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out = rig.call("POST", "/api/v1/operator/connection-flows", rig.me(), map[string]any{"port": "forge", "kind": "gitlab",
+		"instance": "gitlab-main", "method": "gitlab_service_account", "connection": id})
+	if code != 201 {
+		t.Fatalf("start = %d %v", code, out)
+	}
+	code, out = rig.call("POST", "/api/v1/operator/connection-flows/complete", rig.me(), map[string]any{
+		"state": out["flow"].(map[string]any)["state"], "token": glOwnerToken, "group": northGroup})
+	if code >= 300 {
+		t.Fatalf("reconnect = %d %v", code, out)
+	}
+	if sa := out["serviceAccount"].(map[string]any); sa["username"] != username || sa["created"] != false || len(gl.accounts) != 1 {
+		t.Fatalf("reconnect acted as %v, accounts %v", sa, gl.accounts)
+	}
+	after, err := rig.svc.Credential(context.Background(), id)
+	if err != nil || after.Token == before.Token {
+		t.Fatalf("the reconnect kept the old token, err %v", err)
+	}
+}

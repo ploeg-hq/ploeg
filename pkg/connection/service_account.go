@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -73,6 +74,21 @@ func serviceAccountUsername(start StartRequest, group string) (username, former 
 	return "ploeg-" + name, ""
 }
 
+// ownServiceAccount is the username of the service account the connection id
+// already acts as, which a reconnect must keep.
+func (s *Service) ownServiceAccount(ctx context.Context, id string) string {
+	if id == "" {
+		return ""
+	}
+	row, err := s.Store.Connection(ctx, s.tenant(), id)
+	if err != nil || row.Method != MethodGitLabServiceAccount {
+		return ""
+	}
+	var account provider.ConnectionAccount
+	_ = json.Unmarshal(row.Account, &account)
+	return account.Login
+}
+
 // completeServiceAccount turns a group Owner's short-lived token into a
 // GitLab group service account with its own token (ADR-0203). The Owner's
 // token is used only for the bootstrap and revoked with itself at the end,
@@ -86,6 +102,9 @@ func (s *Service) completeServiceAccount(ctx context.Context, caller Caller, flo
 	}
 	expires := s.now().UTC().AddDate(0, 0, s.Config.serviceAccountDays(start.Instance))
 	username, former := serviceAccountUsername(start, group)
+	if own := s.ownServiceAccount(ctx, start.Connection); own != "" {
+		username, former = own, ""
+	}
 	name := start.Label
 	if name == "" {
 		name = "Ploeg " + username
