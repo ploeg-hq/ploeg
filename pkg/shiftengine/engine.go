@@ -376,6 +376,13 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 		if err != nil || handled {
 			return err
 		}
+		writer, found, err := e.nothingToReview(ctx, si, tp, reports)
+		if err != nil {
+			return err
+		}
+		if found {
+			return e.close(ctx, si, reasonNothingChanged, nothingChangedMessage(writer), false, reports)
+		}
 	}
 
 	// The plan's next Round, or the end of the plan. si.Round counts opened
