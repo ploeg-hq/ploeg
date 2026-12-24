@@ -98,5 +98,7 @@ On 2026-10-24 each image built from `development` scanned at zero findings of an
 | CVE-2026-119586 | `sqlite` libraries | claude-runner, ploeg-worker | `vulnerable_code_not_present`: the flaw is in the `sqlite3` shell, which the images do not install | sqlite publishes a fixed release |
 | CVE-2026-146837 | `glibc-2.44` | agent-runner, claude-runner, ploeg-worker | `vulnerable_code_cannot_be_controlled_by_adversary`: only Ploeg and the agent set `LANG`, and the agent already runs code as the same user | Wolfi publishes a fixed glibc build |
 | CVE-2026-120506 (GHSA-x24x-6cph-g679), CVE-2026-111182 (GHSA-8w9h-qcf8-jg86), CVE-2026-111186 (GHSA-gxwc-9pfr-x84p) | `orjson` 3.13.0 in the OpenHands environment | agent-runner | `inline_mitigations_already_exist`: the worst case is a crashed Run or code the agent can already run, in one Run's own container | orjson publishes a fixed release |
+| CVE-2026-154740, CVE-2026-154739 | `sqlite-libs` | claude-runner, ploeg-worker | `vulnerable_code_not_in_execute_path`: only the Kerberos library under git uses it, and that has no full-text index | Wolfi publishes a fixed sqlite build |
+| CVE-2026-154740, CVE-2026-154739 | `sqlite-libs` | agent-runner | `inline_mitigations_already_exist`: Python can reach the flaw, but the worst case is a crashed Run or code the agent can already run, in one Run's own container | Wolfi publishes a fixed sqlite build |
 
-The glibc statements name the package without a version, because Wolfi rebuilds `glibc-2.44` every few days and the reasoning does not depend on the build.
+The glibc and sqlite statements for these findings name the package without a version, because Wolfi rebuilds it often and the reasoning does not depend on the build.
