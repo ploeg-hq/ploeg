@@ -940,6 +940,7 @@ func runWatchedAgent(ctx context.Context, log *slog.Logger, broker llmbroker.Bro
 	}()
 
 	harnessKey := cred.APIKey
+	outage := &modelOutage{}
 	switch {
 	case isolation == KeyIsolationProxy && cred.APIKey != "":
 		proxy, err := startLLMKeyProxy(env.LLM.BaseURL, cred.APIKey, env.Activity, proxyRun{trace: cred.Alias, log: log})
@@ -948,6 +949,7 @@ func runWatchedAgent(ctx context.Context, log *slog.Logger, broker llmbroker.Bro
 		}
 		defer proxy.close()
 		harnessKey = proxy.placeholder
+		outage = proxy.outage
 		env.LLM.BaseURL = proxy.baseURL
 		env.BaseEnv = withEnv(env.BaseEnv, "LLM_BASE_URL", proxy.baseURL)
 		log.Info("per-run key isolated behind the worker's loopback proxy", "trace", cred.Alias)
@@ -958,6 +960,7 @@ func runWatchedAgent(ctx context.Context, log *slog.Logger, broker llmbroker.Bro
 			break
 		}
 		defer proxy.close()
+		outage = proxy.outage
 		env.LLM.BaseURL = proxy.baseURL
 		env.BaseEnv = withEnv(env.BaseEnv, "LLM_BASE_URL", proxy.baseURL)
 	}
@@ -972,6 +975,7 @@ func runWatchedAgent(ctx context.Context, log *slog.Logger, broker llmbroker.Bro
 	}
 
 	report, runErr = runBounded(ctx, adapter, spec, env, limit)
+	report = blameModelOutage(report, outage.latest())
 
 	if m, ok := broker.(llmbroker.Metered); ok && cred.APIKey != "" {
 		observeCtx, observeCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)

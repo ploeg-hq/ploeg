@@ -28,6 +28,7 @@ type llmKeyProxy struct {
 	server      *http.Server
 	baseURL     string
 	placeholder string
+	outage      *modelOutage
 }
 
 type proxyRun struct {
@@ -59,6 +60,8 @@ func startLLMProxy(upstream, key, placeholder string, activity *harness.Activity
 	if err != nil {
 		return nil, fmt.Errorf("listen for the model key proxy: %w", err)
 	}
+	root := gatewayRoot(target.Path)
+	outage := &modelOutage{}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme = target.Scheme
@@ -72,7 +75,19 @@ func startLLMProxy(upstream, key, placeholder string, activity *harness.Activity
 		ModifyResponse: func(resp *http.Response) error {
 			activity.Touch()
 			resp.Body = activityBody{ReadCloser: resp.Body, activity: activity}
+			if modelCall(resp.Request, root) {
+				outage.answered(resp)
+			}
 			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if r.Context().Err() == nil && modelCall(r, root) {
+				outage.set(gatewayUnreachable)
+			}
+			if run.log != nil {
+				run.log.Warn("the model gateway gave no answer", "trace", run.trace, "err", err)
+			}
+			w.WriteHeader(http.StatusBadGateway)
 		},
 		FlushInterval: -1,
 	}
@@ -84,7 +99,7 @@ func startLLMProxy(upstream, key, placeholder string, activity *harness.Activity
 			log:     run.log,
 			secrets: func() []string { return []string{key, placeholder} },
 		}
-		handler = requireModelPlaceholder(placeholder, requireInferenceRoute(gatewayRoot(target.Path), proxy, refusals), refusals)
+		handler = requireModelPlaceholder(placeholder, requireInferenceRoute(root, proxy, refusals), refusals)
 	}
 	p := &llmKeyProxy{
 		server: &http.Server{
@@ -93,6 +108,7 @@ func startLLMProxy(upstream, key, placeholder string, activity *harness.Activity
 		},
 		baseURL:     "http://" + ln.Addr().String() + strings.TrimRight(target.Path, "/"),
 		placeholder: placeholder,
+		outage:      outage,
 	}
 	go func() { _ = p.server.Serve(ln) }()
 	return p, nil
