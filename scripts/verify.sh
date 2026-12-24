@@ -9,9 +9,13 @@ go test -count=1 ./...
 bash scripts/brand-marks.sh
 bash scripts/license-check.sh
 bash scripts/test-release-policy.sh
+uv run --no-project python scripts/check-release-tooling.py
+npm ci --prefix scripts/release-config --ignore-scripts --no-audit --no-fund
+node --test scripts/release-config/test/*.test.cjs
 bash scripts/test-package-chart.sh
 bash scripts/test-push-chart.sh
 bash scripts/test-cosign-verify.sh
+bash scripts/test-release-publish.sh
 bash scripts/test-contract-bundle.sh
 bash scripts/test-go-module-published.sh
 bash scripts/test-release-consumers.sh

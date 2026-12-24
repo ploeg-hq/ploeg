@@ -66,14 +66,14 @@ Every release renders each image's document with the product narrowed to the pub
 image=ghcr.io/ploeg-hq/ploegd@sha256:<digest>
 cosign verify-attestation --type openvex \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github\.com/ploeg-hq/ploeg/\.github/workflows/release\.yml@' \
+  --certificate-identity-regexp '^https://github\.com/ploeg-hq/ploeg/\.github/workflows/release\.yml@refs/(heads/development|heads/main|tags/v0\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?)$' \
   "$image" | jq -r '.payload' | base64 -d | jq '.predicate' > ploegd.openvex.json
 
 grype "$image" --vex ploegd.openvex.json
 trivy image --vex ploegd.openvex.json "$image"
 ```
 
-The release asset is the same document; check it against `SHA256SUMS` before use. Dependency-Track imports CycloneDX VEX only, and the release ships SPDX SBOMs, so these documents do not load there yet ([ADR 0145](../../docs/adrs/0145-a-release-publishes-no-image-over-its-cve-budget-and-attaches-signed-openvex-to-every-digest.md), point 8).
+The release asset is the same document; check it against the signed `SHA256SUMS` before use. Dependency-Track imports CycloneDX VEX only, and the release ships SPDX SBOMs, so these documents do not load there yet ([ADR 0145](../../docs/adrs/0145-a-release-publishes-no-image-over-its-cve-budget-and-attaches-signed-openvex-to-every-digest.md), point 8).
 
 ### The gate's verdict, for admission control
 
@@ -84,7 +84,7 @@ An admission controller can require it instead of re-deriving the budget. A Kyve
 ```sh
 cosign verify-attestation --type https://github.com/ploeg-hq/ploeg/attestations/cve-budget/v1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github\.com/ploeg-hq/ploeg/\.github/workflows/release\.yml@' \
+  --certificate-identity-regexp '^https://github\.com/ploeg-hq/ploeg/\.github/workflows/release\.yml@refs/(heads/development|heads/main|tags/v0\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?)$' \
   "$image" | jq -r '.payload' | base64 -d | jq '.predicate'
 ```
 

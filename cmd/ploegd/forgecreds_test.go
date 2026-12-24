@@ -71,3 +71,41 @@ func TestForgeCredentials_AnAdminTokenAloneKeepsTheSharedTokenAndSaysWhy(t *test
 		t.Errorf("no warning naming PLOEG_FORGEJO_BOT_PASSWORD:\n%s", logs.String())
 	}
 }
+
+func TestForgeCredentials_WarnsAtStartWhenTheForgejoBotIsASiteAdmin(t *testing.T) {
+	const warning = "the Forgejo bot is a site administrator"
+	for _, tc := range []struct {
+		name, account string
+		status        int
+		want          string
+	}{
+		{"a site administrator", `{"login":"robot","is_admin":true}`, http.StatusOK, warning},
+		{"an ordinary user", `{"login":"robot","is_admin":false}`, http.StatusOK, ""},
+		{"an account the forge does not show", `{}`, http.StatusUnauthorized, "could not check whether the Forgejo bot is a site administrator"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch user, password, _ := r.BasicAuth(); {
+				case r.URL.Path == "/api/v1/version":
+					_, _ = w.Write([]byte(`{"version":"15.0.10+gitea-1.22.0"}`))
+				case r.URL.Path == "/api/v1/user" && user == "robot" && password == "pw":
+					w.WriteHeader(tc.status)
+					_, _ = w.Write([]byte(tc.account))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(srv.Close)
+			var logs bytes.Buffer
+			if _, _, err := forgeCredentialsFrom(context.Background(), slog.New(slog.NewTextHandler(&logs, nil)), forgeCredentialEnv{
+				url: srv.URL, bot: "robot", botPassword: "pw",
+			}); err != nil {
+				t.Fatalf("forgeCredentialsFrom: %v", err)
+			}
+			warned := strings.Contains(logs.String(), "level=WARN")
+			if warned != (tc.want != "") || !strings.Contains(logs.String(), tc.want) {
+				t.Errorf("want the warning %q, got:\n%s", tc.want, logs.String())
+			}
+		})
+	}
+}

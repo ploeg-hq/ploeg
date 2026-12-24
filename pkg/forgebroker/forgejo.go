@@ -135,6 +135,18 @@ func (f *Forgejo) RequireRepositoryTokens(ctx context.Context) (string, error) {
 	return out.Version, nil
 }
 
+// BotIsSiteAdmin reports whether the forge says the bot administers the whole
+// site. Whoever holds such a bot's password holds the forge, and ploegd does.
+func (f *Forgejo) BotIsSiteAdmin(ctx context.Context) (bool, error) {
+	var bot struct {
+		IsAdmin bool `json:"is_admin"`
+	}
+	if err := f.do(ctx, http.MethodGet, "/api/v1/user", nil, &bot); err != nil {
+		return false, fmt.Errorf("forgebroker: read the bot's account: %w", err)
+	}
+	return bot.IsAdmin, nil
+}
+
 func majorVersion(version string) (int, bool) {
 	head, _, _ := strings.Cut(strings.TrimPrefix(version, "v"), ".")
 	major, err := strconv.Atoi(head)

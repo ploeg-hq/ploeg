@@ -1797,7 +1797,7 @@
             },
             "botUser": {
               "type": "string",
-              "description": "the forge user whose tokens are minted (default agent-builder)"
+              "description": "the forge user whose tokens are minted (default agent-builder). ploegd holds its password, so it must not be a site administrator or an organization owner, and needs write access to exactly the repositories Ploeg serves; ploegd warns at start when it is a site administrator."
             },
             "webhookSecret": {
               "$ref": "#/definitions/secretRef",

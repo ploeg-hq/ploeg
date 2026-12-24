@@ -40,14 +40,14 @@ A candidate needs no hand step. Merge a pull request with a releasable conventio
    2. `mise run verify`: build, vet, tests, Helm goldens, licence and policy checks, with the PID-namespace harness drill required
    3. `mise run docs-check`
    4. `scripts/release.sh publish`, which refuses to start if the tag already has a published release, a draft with assets, or any image or chart tag in GHCR. Then it:
-      - builds the Linux amd64 binaries and tarball
+      - builds the Linux amd64 binaries and tarball, writes the tarball's SPDX SBOM, signs the tarball and verifies that signature
       - builds and pushes each image by digest, untagged, with BuildKit SBOM and `mode=max` provenance
       - runs the CVE gate on each digest (enforce: zero Critical and High after OpenVEX) and checks its Go toolchain
       - only when every image passed, tags them with the version
       - signs each image with cosign, attests OpenVEX and the CVE budget verdict on it, and verifies each through [scripts/cosign-verify.sh](../../scripts/cosign-verify.sh), which looks again, at most 10 times 15 seconds apart, while GHCR does not show the signature or attestation it just accepted. A signature by anyone else stops the release at once
-      - packages the chart with the three digests and pushes it through [scripts/push-chart.sh](../../scripts/push-chart.sh), which pushes again, at most 10 times 15 seconds apart, while GHCR answers `not found` for the manifest it just accepted. Any other refusal stops the release at once
+      - packages the chart with the three digests, writes its SPDX SBOM and pushes it through [scripts/push-chart.sh](../../scripts/push-chart.sh), which pushes again, at most 10 times 15 seconds apart, while GHCR answers `not found` for the manifest it just accepted. Any other refusal stops the release at once
       - signs the chart last and verifies it. A cluster that follows candidates and checks the chart's signature therefore never gets a chart whose images are unsigned or not attested
-      - writes `SHA256SUMS` and the other assets, uploads them to the draft and publishes it as a pre-release
+      - writes the other assets and `SHA256SUMS`, which lists them all, signs `SHA256SUMS` and verifies that signature, uploads them to the draft and publishes it as a pre-release
 3. `contract-bundle` publishes the contract bundle ([ADR 0117](../adrs/0117-every-release-publishes-a-contract-bundle-for-consumers.md)).
 4. `consumers` opens each consumer's update when the `RELEASE_CONSUMERS` variable is set ([ADR 0127](../adrs/0127-a-release-opens-each-consumers-update-by-running-the-consumers-own-recipe.md)).
 

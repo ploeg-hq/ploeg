@@ -113,7 +113,7 @@ The worker needs a repository to clone. Ploeg refuses a repository that has no `
 ```sh
 FORGEJO_PASSWORD=$(openssl rand -hex 24)
 kubectl create secret generic agent-builder-password --from-literal=FORGEJO_BOT_PASSWORD="$FORGEJO_PASSWORD"
-kubectl exec deploy/forgejo -- forgejo admin user create --admin --username quickstart \
+kubectl exec deploy/forgejo -- forgejo admin user create --username quickstart \
   --email quickstart@example.invalid --password "$FORGEJO_PASSWORD" --must-change-password=false > /dev/null
 FORGEJO_TOKEN=$(kubectl exec deploy/forgejo -- forgejo admin user generate-access-token \
   --username quickstart --token-name ploeg --scopes all --raw)
@@ -129,7 +129,7 @@ kubectl exec deploy/forgejo -- curl -sS -o /dev/null -w '%{http_code}\n' \
   -d "{\"message\":\"Add AGENTS.md\",\"content\":\"$AGENTS_MD\"}"
 ```
 
-Both requests print `201`. `ploegd` uses the password to give each Run a token of its own, which reaches only that Run's repository and is deleted when the Run ends. Forgejo hands out such tokens only to a user who signs in with a password.
+Both requests print `201`. `ploegd` uses the password to give each Run a token of its own, which reaches only that Run's repository and is deleted when the Run ends. Forgejo hands out such tokens only to a user who signs in with a password. That is why `quickstart` is an ordinary user: never give Ploeg a bot that administers the forge or owns an organization, and let it write only to the repositories Ploeg serves.
 
 ## 5. Create Ploeg's own secrets
 
@@ -167,7 +167,7 @@ The log shows `registered target ready` for `hello` and then `ploegd ready`. On 
 
 The chart also installs a NetworkPolicy for `ploegd` and one for the worker pods (`kubectl get networkpolicy`). They are the same objects a production install gets, and on this cluster they do nothing: kind's default network plugin, kindnet, does not enforce NetworkPolicy. The guide keeps them anyway, so what you render here is what you would render on a cluster that does. [Network policies](ops/network.md) explains what they allow.
 
-The values also set `supportProfile: P1`. P1 is the one deployment profile the [threat model](security/threat-model.md#the-supported-deployment-profile) covers, and under it the chart refuses to render any value that leaves the profile, such as a credential proxy turned off or a worker that runs as root ([ADR 0154](adrs/0154-the-chart-refuses-values-that-leave-profile-p1-unless-they-declare-the-deployment-unsupported.md)). So the Ploeg objects you install here are the P1 objects. The install as a whole is not a P1 deployment, for reasons the chart cannot check and the profile leaves to the installer. kindnet does not enforce NetworkPolicy. The stand-in PostgreSQL, Forgejo and LiteLLM pods share the namespace, so it cannot enforce the restricted Pod Security level. The bot that owns the practice repository is a Forgejo admin. The P1 table in the threat model lists what a real deployment adds, and the [support matrix](reference/support-matrix.md) shows which parts of this install CI tests and which a supported deployment replaces.
+The values also set `supportProfile: P1`. P1 is the one deployment profile the [threat model](security/threat-model.md#the-supported-deployment-profile) covers, and under it the chart refuses to render any value that leaves the profile, such as a credential proxy turned off or a worker that runs as root ([ADR 0154](adrs/0154-the-chart-refuses-values-that-leave-profile-p1-unless-they-declare-the-deployment-unsupported.md)). So the Ploeg objects you install here are the P1 objects. The install as a whole is not a P1 deployment, for reasons the chart cannot check and the profile leaves to the installer. kindnet does not enforce NetworkPolicy. The stand-in PostgreSQL, Forgejo and LiteLLM pods share the namespace, so it cannot enforce the restricted Pod Security level. The P1 table in the threat model lists what a real deployment adds, and the [support matrix](reference/support-matrix.md) shows which parts of this install CI tests and which a supported deployment replaces.
 
 ## 7. Hand Ploeg a piece of work
 
@@ -289,7 +289,7 @@ rm -f "$KUBECONFIG"
 
 **Use a real model.** Only the gateway changes. In `ops/quickstart/litellm.yaml`, replace the `mock_response` model with a provider [LiteLLM supports](https://docs.litellm.ai/docs/providers), and give the provider key to the LiteLLM pod from a Secret. Keep the caps: the Team's `budget` is the most one Run's key may spend, and the operator consumer's `maxBudgetUsd` is the most one Work Item may spend. With the quickstart harness a Run makes one short request, so it costs a fraction of a cent. This path is not tested by this guide.
 
-**Use a real agent.** Ploeg publishes no agent image. A real harness, such as OpenHands, Claude Code or an [ACP](contracts/acp-profiles.md) agent, runs in an image you build with that agent and `git` in it. Set `executor.harness.name` and `executor.harness.image` to it. [Give Runs a toolchain and checks](how-to/give-runs-a-toolchain-and-checks.md) adds the tools your repository's checks need.
+**Use a real agent.** Each release publishes `ghcr.io/ploeg-hq/agent-runner`, for amd64, with the OpenHands, OpenCode, Qwen Code and goose harnesses ([ADR 0200](adrs/0200-ploeg-publishes-an-agent-image-with-the-harnesses-it-runs-from-its-own-release.md)). Set `executor.harness.image` to it with the digest from the release's `signed-artifacts.txt`, and `executor.harness.name` to `openhands`, or to `acp` for one of the [ACP profiles](contracts/acp-profiles.md). Another harness runs in an image you build with that agent and `git` in it. [Give Runs a toolchain and checks](how-to/give-runs-a-toolchain-and-checks.md) adds the tools your repository's checks need.
 
 **Connect a work source and a forge.** [Connect GitHub Issues](how-to/connect-github-issues.md) and [connect GitHub as a forge](how-to/connect-github-as-a-forge.md) replace the `curl` request and the local Forgejo. [Tracker configuration](ops/board.md) covers Vikunja and ClickUp.
 

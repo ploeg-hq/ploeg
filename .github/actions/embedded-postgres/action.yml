@@ -6,6 +6,8 @@ runs:
     - name: Resolve the embedded PostgreSQL binary
       id: binary
       shell: bash
+      env:
+        ACTION_DIRECTORY: ${{ github.action_path }}
       run: |
         set -euo pipefail
         module=github.com/fergusstrange/embedded-postgres
@@ -27,6 +29,7 @@ runs:
           echo "key=ploeg-embedded-postgres-$RUNNER_OS-$arch-$library-$postgres"
           echo "file=$HOME/.embedded-postgres-go/$name.txz"
           echo "url=https://repo1.maven.org/maven2/io/zonky/test/postgres/embedded-postgres-binaries-linux-$arch/$postgres/$name.jar"
+          echo "checksum=$(awk -v jar="$name.jar" '$2 == jar { print $1 }' "$ACTION_DIRECTORY/binaries.sha256")"
         } >> "$GITHUB_OUTPUT"
     - name: Restore embedded PostgreSQL binaries
       id: cache
@@ -40,12 +43,16 @@ runs:
       env:
         BINARY_URL: ${{ steps.binary.outputs.url }}
         BINARY_FILE: ${{ steps.binary.outputs.file }}
+        BINARY_CHECKSUM: ${{ steps.binary.outputs.checksum }}
       run: |
         set -euo pipefail
+        if [ -z "$BINARY_CHECKSUM" ]; then
+          echo "::error::no recorded checksum for $BINARY_URL; add its sha256 to .github/actions/embedded-postgres/binaries.sha256"
+          exit 1
+        fi
         work=$(mktemp -d)
         curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 10 --output "$work/binaries.jar" "$BINARY_URL"
-        curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 10 --output "$work/binaries.jar.sha256" "$BINARY_URL.sha256"
-        echo "$(cat "$work/binaries.jar.sha256")  $work/binaries.jar" | sha256sum --check --strict
+        echo "$BINARY_CHECKSUM  $work/binaries.jar" | sha256sum --check --strict
         mkdir -p "$(dirname "$BINARY_FILE")"
         unzip -p "$work/binaries.jar" '*.txz' > "$work/binaries.txz"
         test -s "$work/binaries.txz"

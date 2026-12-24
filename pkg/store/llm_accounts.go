@@ -463,10 +463,18 @@ type WorkerRejection struct {
 	LimitedFor time.Duration
 }
 
+// WorkerRejectionLimits caps how many rejected worker requests are recorded
+// one by one within Window: PerSource for one address, and Total for all of
+// them, so that many addresses together cannot fill the audit log.
+type WorkerRejectionLimits struct {
+	PerSource, Total int
+	Window           time.Duration
+}
+
 // RecordWorkerRejection counts the worker rejections every ploegd replica
-// recorded within window and records this one unless that count already
-// reached limit. The check and the insert are serialized across replicas.
-func (s *Store) RecordWorkerRejection(ctx context.Context, limit int, window time.Duration) (WorkerRejection, error) {
+// recorded within the window and records this one of source unless a limit is
+// already reached. The check and the insert are serialized across replicas.
+func (s *Store) RecordWorkerRejection(ctx context.Context, source string, limits WorkerRejectionLimits) (WorkerRejection, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return WorkerRejection{}, err
@@ -475,17 +483,34 @@ func (s *Store) RecordWorkerRejection(ctx context.Context, limit int, window tim
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('ploeg.worker-rejections', 0))`); err != nil {
 		return WorkerRejection{}, err
 	}
-	var counted int
-	var remaining float64
-	if err = tx.QueryRow(ctx, `SELECT count(*), COALESCE(EXTRACT(EPOCH FROM min(at)+make_interval(secs=>$1)-clock_timestamp()),0)::float8
-		FROM audit_log WHERE action='worker.request_rejected' AND at > clock_timestamp()-make_interval(secs=>$1)`, window.Seconds()).Scan(&counted, &remaining); err != nil {
+	var total, ofSource int
+	var totalFor, sourceFor float64
+	if err = tx.QueryRow(ctx, `SELECT count(*), COALESCE(EXTRACT(EPOCH FROM min(at)+make_interval(secs=>$1)-clock_timestamp()),0)::float8,
+			count(*) FILTER (WHERE detail->>'source'=$2),
+			COALESCE(EXTRACT(EPOCH FROM min(at) FILTER (WHERE detail->>'source'=$2)+make_interval(secs=>$1)-clock_timestamp()),0)::float8
+		FROM audit_log WHERE action='worker.request_rejected' AND at > clock_timestamp()-make_interval(secs=>$1)`,
+		limits.Window.Seconds(), source).Scan(&total, &totalFor, &ofSource, &sourceFor); err != nil {
 		return WorkerRejection{}, err
 	}
-	if counted >= limit {
-		return WorkerRejection{Limited: true, LimitedFor: time.Duration(max(remaining, 0) * float64(time.Second))}, tx.Commit(ctx)
+	switch {
+	case ofSource >= limits.PerSource:
+		return WorkerRejection{Limited: true, LimitedFor: seconds(sourceFor)}, tx.Commit(ctx)
+	case total >= limits.Total:
+		return WorkerRejection{Limited: true, LimitedFor: seconds(totalFor)}, tx.Commit(ctx)
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO audit_log(at,actor,action) VALUES(clock_timestamp(),'ploegd:auth','worker.request_rejected')`); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO audit_log(at,actor,action,detail)
+		VALUES(clock_timestamp(),'ploegd:auth','worker.request_rejected',jsonb_build_object('source',$1::text))`, source); err != nil {
 		return WorkerRejection{}, err
 	}
 	return WorkerRejection{}, tx.Commit(ctx)
+}
+
+func seconds(s float64) time.Duration { return time.Duration(max(s, 0) * float64(time.Second)) }
+
+// RecordSuppressedWorkerRejections records how many worker requests of
+// source were rejected past the limit, in one row instead of one each.
+func (s *Store) RecordSuppressedWorkerRejections(ctx context.Context, source string, suppressed int) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO audit_log(actor,action,detail)
+		VALUES('ploegd:auth','worker.rejections_suppressed',jsonb_build_object('source',$1::text,'suppressed',$2::int))`, source, suppressed)
+	return err
 }

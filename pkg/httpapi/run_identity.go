@@ -69,7 +69,7 @@ func (s *Server) handleRunIdentity(w http.ResponseWriter, r *http.Request) {
 	}
 	facts, err := s.Store.RunIdentityFacts(r.Context(), r.PathValue("token"))
 	if err != nil {
-		runError(w, err)
+		s.runError(w, err)
 		return
 	}
 	if facts.State != "running" || !facts.Deadline.After(time.Now()) {
@@ -119,7 +119,7 @@ func (s *Server) handleRunIdentityKeys(w http.ResponseWriter, _ *http.Request) {
 	}
 	body, err := json.Marshal(s.RunIdentity.KeySet())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		s.internalError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/jwk-set+json")

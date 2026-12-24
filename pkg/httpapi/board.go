@@ -108,7 +108,7 @@ func (s *Server) handleRunBoard(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this Run recorded no board versions", http.StatusConflict)
 		return
 	case err != nil:
-		runError(w, err)
+		s.runError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)

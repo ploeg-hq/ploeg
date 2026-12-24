@@ -61,7 +61,7 @@ func (s *Server) handleRunTranscript(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.Store.AppendTranscript(r.Context(), token, req.Entries)
 	if err != nil {
-		runError(w, err)
+		s.runError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, transcriptAppendResponse{Accepted: res.Accepted, Truncated: res.Truncated})

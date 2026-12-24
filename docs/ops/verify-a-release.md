@@ -12,7 +12,7 @@ Every Ploeg release, candidate or stable, can be checked by anyone with no accou
 
 1. the assets you downloaded are the ones the release lists
 2. they come from the commit the tag names
-3. every image and the chart were signed by the project's release workflow at that commit
+3. the list of assets, every image and the chart were signed by the project's release workflow at that commit
 4. the chart pins those images
 5. each image carries the project's signed OpenVEX statement and CVE budget verdict
 6. the SBOM and build provenance name that commit too
@@ -26,11 +26,12 @@ VERSION=0.2.0-rc.72
 mkdir -p "ploeg-$VERSION" && cd "ploeg-$VERSION"
 base="https://github.com/ploeg-hq/ploeg/releases/download/v$VERSION"
 curl -fsSLO "$base/SHA256SUMS"
+curl -fsSLO "$base/SHA256SUMS.sigstore.json"
 awk '{print $2}' SHA256SUMS | xargs -I{} curl -fsSLO "$base/{}"
 sha256sum -c SHA256SUMS
 ```
 
-This fetches `SHA256SUMS` and every file it lists, which is every other release asset, without the GitHub API. Every line must end in `OK`. `SHA256SUMS` covers the binary tarball, the chart, the image metadata, `signed-artifacts.txt`, `source-commit.txt`, `PROVENANCE.md`, `registry-values.yaml` and the OpenVEX and CVE budget documents.
+This fetches `SHA256SUMS`, its signature and every file it lists, which is every other release asset, without the GitHub API. Every line must end in `OK`. `SHA256SUMS` covers the binary tarball and its signature, the chart, an SPDX SBOM for each of the two archives, the image metadata, `signed-artifacts.txt`, `source-commit.txt`, `PROVENANCE.md`, `registry-values.yaml` and the OpenVEX and CVE budget documents.
 
 ## 2. Match the source revision to the tag
 
@@ -46,11 +47,15 @@ Release tags cannot be moved or deleted (repository rule `Release tags are immut
 
 ## 3. Check the signatures
 
-`signed-artifacts.txt` lists the chart and every image by digest. Each is signed keyless with cosign by `.github/workflows/release.yml` in `ploeg-hq/ploeg`, through GitHub Actions OIDC, and the signature is in the public Rekor log. No signing key exists.
+`SHA256SUMS` lists every asset, and `signed-artifacts.txt` lists the chart and every image by digest. The release workflow, `.github/workflows/release.yml` in `ploeg-hq/ploeg`, signs `SHA256SUMS` and each of those digests keyless with cosign, through GitHub Actions OIDC, and the signatures are in the public Rekor log. No signing key exists.
 
 ```sh
 ISSUER=https://token.actions.githubusercontent.com
 IDENTITY='^https://github\.com/ploeg-hq/ploeg/\.github/workflows/release\.yml@refs/(heads/development|heads/main|tags/v0\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?)$'
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-oidc-issuer "$ISSUER" --certificate-identity-regexp "$IDENTITY" \
+  --certificate-github-workflow-repository ploeg-hq/ploeg \
+  --certificate-github-workflow-sha "$COMMIT"
 while read -r artifact; do
   cosign verify "$artifact" \
     --certificate-oidc-issuer "$ISSUER" --certificate-identity-regexp "$IDENTITY" \
@@ -59,7 +64,7 @@ while read -r artifact; do
 done < signed-artifacts.txt
 ```
 
-cosign prints one `Verification for <artifact>` block per line of the file and exits non-zero on the first failure. The identity is exact per release kind:
+cosign prints `Verified OK` for `SHA256SUMS`, which with step 1 covers every asset, and then one `Verification for <artifact>` block per line of `signed-artifacts.txt`. It exits non-zero on a failure. A release without `SHA256SUMS.sigstore.json` was published before the checksums were signed; leave out `cosign verify-blob` for it. To check only the binary tarball, use the same command with the tarball and `ploeg_<version>_linux_amd64.tar.gz.sigstore.json`. The identity is exact per release kind:
 
 | Release | Certificate identity |
 | --- | --- |
@@ -67,7 +72,7 @@ cosign prints one `Verification for <artifact>` block per line of the file and e
 | Stable, cut by a tag push | `https://github.com/ploeg-hq/ploeg/.github/workflows/release.yml@refs/tags/v0.x.y` |
 | Re-published by hand ([runbook](release-runbook.md#recover-a-failed-publication)) | `…/release.yml@refs/heads/<branch it was dispatched from>` |
 
-`--certificate-github-workflow-sha` ties each signature to the commit from step 2, so a signature from another release does not pass. A release re-published by hand was signed by the run that published it, whose commit is the head of the branch it was dispatched from; for such a release that check fails while the identity check passes. Drop `--certificate-github-workflow-sha` for it and read the `GitHub Workflow Ref` and `GitHub Workflow SHA` lines cosign prints instead.
+To accept one kind only, pass its line to `--certificate-identity` instead of the expression; the notes of each release name the identity that signed it. A candidate is cut and published in one run on `development`, so its certificate names that branch and not the tag. `--certificate-github-workflow-sha` ties each signature to the commit from step 2, so a signature from another release does not pass. A release re-published by hand was signed by the run that published it, whose commit is the head of the branch it was dispatched from; for such a release that check fails while the identity check passes. Drop `--certificate-github-workflow-sha` for it and read the `GitHub Workflow Ref` and `GitHub Workflow SHA` lines cosign prints instead.
 
 ## 4. Check the chart
 
@@ -119,9 +124,15 @@ docker buildx imagetools inspect "$image" --format '{{json .SBOM}}' \
 
 The provenance's `IMAGE_REVISION` is the commit from step 2; the image's `org.opencontainers.image.revision` label carries it too. `.SLSA.buildDefinition.resolvedDependencies` lists the base images and BuildKit frontends by digest. The SBOM lists each Go module and OS package syft found, with its version; `| jq '.SPDX.packages[] | {name, versionInfo}'` prints them. The same holds for `ploeg-worker` and `claude-runner`.
 
+The two archives have an SPDX SBOM of their own among the assets, which the signed `SHA256SUMS` covers. `ploeg_<version>_linux_amd64.tar.gz.spdx.json` lists both binaries, the Go toolchain and every module they were built with. `ploeg-<version>.tgz.spdx.json` lists the images the chart pins by digest:
+
+```sh
+jq -r '.packages[] | "\(.name) \(.versionInfo)"' "ploeg_${VERSION}_linux_amd64.tar.gz.spdx.json" "ploeg-$VERSION.tgz.spdx.json"
+```
+
 `PROVENANCE.md` is the project's statement of where the code came from and under which licence, and `THIRD-PARTY-NOTICES` inside the tarball and the images lists the licences of every bundled dependency.
 
 ## What this does not prove
 
-- The binary tarball `ploeg_<version>_linux_amd64.tar.gz`, `SHA256SUMS` itself and the [contract bundle](../adrs/0117-every-release-publishes-a-contract-bundle-for-consumers.md) are not signed. Step 1 shows the tarball matches `SHA256SUMS`, and both come from the same GitHub release; nothing ties the tarball to the release workflow the way step 3 ties the images and the chart. Prefer the images or the chart where that matters.
+- The [contract bundle](../adrs/0117-every-release-publishes-a-contract-bundle-for-consumers.md) is not signed. In a release without `SHA256SUMS.sigstore.json` nothing ties the binary tarball to the release workflow either; prefer the images or the chart there.
 - A candidate is a pre-release. Passing these checks says who built it and from what, not that it is fit for production; see [releases](release-versioning.md) and the [threat model](../security/threat-model.md).

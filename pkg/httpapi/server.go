@@ -6,6 +6,7 @@ package httpapi
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1141,7 +1142,7 @@ func (s *Server) handleRenew(w http.ResponseWriter, r *http.Request) {
 	token := r.PathValue("token")
 	deadline, err := s.Store.Renew(r.Context(), token, s.LeaseTTL)
 	if err != nil {
-		runError(w, err)
+		s.runError(w, err)
 		return
 	}
 	body := map[string]any{"deadline": deadline, "expiresInMs": leaseExpiresInMs(deadline)}
@@ -1176,7 +1177,7 @@ func (s *Server) handleCheckpoint(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		runError(w, err)
+		s.runError(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -1248,15 +1249,15 @@ func (s *Server) handleOutcome(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, store.ErrUnknownRun):
-		runError(w, err)
+		s.runError(w, err)
 	case errors.Is(err, errOutcomeStore):
-		runError(w, errors.Unwrap(err))
+		s.internalError(w, err)
 	default:
 		http.Error(w, err.Error(), http.StatusBadRequest)
 	}
 }
 
-// errOutcomeStore wraps a store failure applyOutcome hit before the outcome,
+// errOutcomeStore wraps a store failure applyOutcome hit on a valid report,
 // which the route answers as a server error rather than a refusal.
 var errOutcomeStore = errors.New("outcome store failure")
 
@@ -1315,8 +1316,11 @@ func (s *Server) applyOutcome(ctx context.Context, token string, req harness.Out
 		}
 	}
 	res, err := s.Store.ReportOutcome(ctx, token, report)
-	if err != nil {
+	if errors.Is(err, store.ErrUnknownRun) {
 		return err
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", errOutcomeStore, err)
 	}
 	if s.ForgeCreds != nil && res.ForgeTokenID != "" {
 		revokeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), forgeCleanupTimeout)
@@ -1371,12 +1375,22 @@ func (s *Server) handleQueue(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, items)
 }
 
-func runError(w http.ResponseWriter, err error) {
+func (s *Server) runError(w http.ResponseWriter, err error) {
 	if errors.Is(err, store.ErrUnknownRun) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	http.Error(w, err.Error(), http.StatusInternalServerError)
+	s.internalError(w, err)
+}
+
+// internalError answers 500 with a request id and logs err under it. The
+// error itself may name tables, hosts or other Runs, so no caller sees it.
+func (s *Server) internalError(w http.ResponseWriter, err error) {
+	id := strings.ToLower(rand.Text()[:12])
+	if s.Log != nil {
+		s.Log.Error("request failed", "request_id", id, "err", err)
+	}
+	http.Error(w, "internal error; ploegd logged the cause under request_id "+id, http.StatusInternalServerError)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
