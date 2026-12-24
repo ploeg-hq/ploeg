@@ -86,6 +86,31 @@ done
 for name in "${names[@]}"; do
   oras tag "${repositories[$name]}@${digests[$name]}" "$version"
 done
+signer_identity="^https://github\.com/ploeg-hq/ploeg/\.github/workflows/release\.yml@refs/(heads/development|heads/main|tags/v0\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?)$"
+sign_and_verify() {
+  [[ "$1" =~ @sha256:[a-f0-9]{64}$ ]] || { echo "No digest resolved for $1; refusing to publish unsigned" >&2; exit 1; }
+  cosign sign --yes "$1"
+  bash scripts/cosign-verify.sh verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    --certificate-identity-regexp "$signer_identity" "$1"
+}
+for name in "${names[@]}"; do sign_and_verify "${repositories[$name]}@${digests[$name]}"; done
+attestation_assets=()
+for name in "${names[@]}"; do
+  subject="${repositories[$name]}@${digests[$name]}"
+  IMAGE_NAME="$name" IMAGE_DIGEST="${digests[$name]}" VEX_TIMESTAMP="$created" \
+    VEX_ID="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$name.openvex.json" \
+    dist/bin/cve-gate release-vex > "dist/$name.openvex.json"
+  cosign attest --yes --type openvex --predicate "dist/$name.openvex.json" "$subject"
+  bash scripts/cosign-verify.sh verify-attestation --type openvex --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    --certificate-identity-regexp "$signer_identity" "$subject"
+  cp "dist/cve/$name/cve-budget.json" "dist/$name.cve-budget.json"
+  jq -e --arg subject "$subject" '.image == $subject and .verdict == "pass" and .mode == "enforce"' "dist/$name.cve-budget.json" > /dev/null \
+    || { echo "The CVE budget verdict of $name does not pass $subject under enforcement" >&2; exit 1; }
+  cosign attest --yes --type https://github.com/ploeg-hq/ploeg/attestations/cve-budget/v1 --predicate "dist/$name.cve-budget.json" "$subject"
+  bash scripts/cosign-verify.sh verify-attestation --type https://github.com/ploeg-hq/ploeg/attestations/cve-budget/v1 --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    --certificate-identity-regexp "$signer_identity" "$subject"
+  attestation_assets+=("$name.openvex.json" "$name.cve-budget.json")
+done
 metadata_files=()
 for name in "${names[@]}"; do metadata_files+=("$(metadata_file "$name")"); done
 image_digest=${digests[ploegd]}
@@ -94,33 +119,10 @@ worker_digest=${digests[ploeg-worker]}
 bash scripts/package-chart.sh "$version" "$image_digest" "$runner_digest" "$worker_digest" dist
 printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 bash scripts/push-chart.sh "dist/ploeg-$version.tgz" oci://ghcr.io/ploeg-hq/charts dist/chart-push.txt
-chart_digest=$(sed -n 's/^Digest: *//p' dist/chart-push.txt)
-signed_artifacts=("ghcr.io/ploeg-hq/charts/ploeg@$chart_digest")
+chart_artifact="ghcr.io/ploeg-hq/charts/ploeg@$(sed -n 's/^Digest: *//p' dist/chart-push.txt)"
+sign_and_verify "$chart_artifact"
+signed_artifacts=("$chart_artifact")
 for name in "${names[@]}"; do signed_artifacts+=("${repositories[$name]}@${digests[$name]}"); done
-signer_identity="^https://github\.com/ploeg-hq/ploeg/\.github/workflows/release\.yml@refs/(heads/development|heads/main|tags/v0\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?)$"
-for artifact in "${signed_artifacts[@]}"; do
-  [[ "$artifact" =~ @sha256:[a-f0-9]{64}$ ]] || { echo "No digest resolved for $artifact; refusing to publish unsigned" >&2; exit 1; }
-  cosign sign --yes "$artifact"
-  cosign verify --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-    --certificate-identity-regexp "$signer_identity" "$artifact" > /dev/null
-done
-attestation_assets=()
-for name in "${names[@]}"; do
-  subject="${repositories[$name]}@${digests[$name]}"
-  IMAGE_NAME="$name" IMAGE_DIGEST="${digests[$name]}" VEX_TIMESTAMP="$created" \
-    VEX_ID="https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$name.openvex.json" \
-    dist/bin/cve-gate release-vex > "dist/$name.openvex.json"
-  cosign attest --yes --type openvex --predicate "dist/$name.openvex.json" "$subject"
-  cosign verify-attestation --type openvex --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-    --certificate-identity-regexp "$signer_identity" "$subject" > /dev/null
-  cp "dist/cve/$name/cve-budget.json" "dist/$name.cve-budget.json"
-  jq -e --arg subject "$subject" '.image == $subject and .verdict == "pass" and .mode == "enforce"' "dist/$name.cve-budget.json" > /dev/null \
-    || { echo "The CVE budget verdict of $name does not pass $subject under enforcement" >&2; exit 1; }
-  cosign attest --yes --type https://github.com/ploeg-hq/ploeg/attestations/cve-budget/v1 --predicate "dist/$name.cve-budget.json" "$subject"
-  cosign verify-attestation --type https://github.com/ploeg-hq/ploeg/attestations/cve-budget/v1 --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-    --certificate-identity-regexp "$signer_identity" "$subject" > /dev/null
-  attestation_assets+=("$name.openvex.json" "$name.cve-budget.json")
-done
 printf '%s\n' "${signed_artifacts[@]}" > dist/signed-artifacts.txt
 printf '%s\n' "$commit" > dist/source-commit.txt
 cp PROVENANCE.md dist/PROVENANCE.md
