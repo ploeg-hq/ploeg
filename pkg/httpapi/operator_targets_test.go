@@ -669,6 +669,44 @@ func TestTheReconcilerCatchesAWithdrawnGrantAndNeverFollowsARename(t *testing.T)
 	}
 }
 
+func TestARuntimeTargetReadsReadyAsSoonAsItsInstructionFileIsMergedAndKeepsItsVerdictWhenTheForgeIsSilent(t *testing.T) {
+	rig := newTargetRig(t, nil, AttributionProven)
+	if code, out := rig.call("POST", targetsPath, rig.me(), `{"connection":"gh-acme","repository":"acme/bare","key":"bare"}`); code != 201 {
+		t.Fatalf("register = %d %v", code, out)
+	}
+	readiness := func() map[string]any {
+		t.Helper()
+		code, out := rig.call("GET", targetsPath, rig.consumer, "")
+		if code != 200 {
+			t.Fatalf("list = %d %v", code, out)
+		}
+		for _, v := range out["targets"].([]any) {
+			if tg := v.(map[string]any); tg["key"] == "bare" {
+				return tg["readiness"].(map[string]any)
+			}
+		}
+		t.Fatalf("no target bare in %v", out)
+		return nil
+	}
+	if got := readiness(); got["state"] != "not_ready" || got["prepareAvailable"] != true {
+		t.Fatalf("before the merge = %v", got)
+	}
+	rig.forge.mu.Lock()
+	bare := rig.forge.repos["acme/bare"]
+	delete(rig.forge.repos, "acme/bare")
+	rig.forge.mu.Unlock()
+	if got := readiness(); got["state"] != "not_ready" || got["prepareAvailable"] != true {
+		t.Fatalf("while the forge cannot answer = %v; want the recorded verdict", got)
+	}
+	rig.forge.mu.Lock()
+	bare.Agents = true
+	rig.forge.repos["acme/bare"] = bare
+	rig.forge.mu.Unlock()
+	if got := readiness(); got["state"] != "ready" || got["prepareAvailable"] != false {
+		t.Fatalf("after the merge, before any reconcile = %v", got)
+	}
+}
+
 func TestAReplicaThatHasNotRebuiltRefusesTheClaimOfARemovedTarget(t *testing.T) {
 	rig := newTargetRig(t, nil, AttributionProven)
 	if code, out := rig.call("POST", targetsPath, rig.me(), `{"connection":"gh-acme","repository":"acme/app","key":"acme-app"}`); code != 201 {

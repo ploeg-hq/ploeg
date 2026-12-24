@@ -200,7 +200,9 @@ func (s *Server) handleListTargets(w http.ResponseWriter, r *http.Request) {
 	p, _ := OperatorPrincipalFromContext(r.Context())
 	views := []worktarget.View{}
 	if svc := s.targetService(); svc != nil {
-		views = svc.List(s.targetsVisible(p))
+		ctx, cancel := context.WithTimeout(r.Context(), connectionReadinessTimeout)
+		defer cancel()
+		views = svc.List(ctx, s.targetsVisible(p))
 	}
 	operatorJSON(w, 200, map[string]any{"schemaVersion": "1.0", "targets": views})
 }

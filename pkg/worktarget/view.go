@@ -1,9 +1,11 @@
 package worktarget
 
 import (
+	"context"
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/store"
+	"github.com/ploeg-hq/ploeg/pkg/target"
 )
 
 // ReadinessView is a target's readiness as the operator API answers it.
@@ -76,8 +78,12 @@ func RuntimeView(t store.WorkTarget) View {
 }
 
 // List returns every static target and every live runtime target, static
-// first, each sorted by key. visible filters by key; nil shows all.
-func (s *Service) List(visible func(key string) bool) []View {
+// first, each sorted by key. visible filters by key; nil shows all. An active
+// runtime target that was not ready when last inspected is inspected again,
+// so a merged instruction file shows without waiting for the hourly
+// reconcile; a forge that does not answer before ctx ends leaves the recorded
+// readiness.
+func (s *Service) List(ctx context.Context, visible func(key string) bool) []View {
 	out := []View{}
 	for _, k := range sortedKeys(s.Static) {
 		if visible != nil && !visible(k) {
@@ -101,8 +107,24 @@ func (s *Service) List(visible func(key string) bool) []View {
 	}
 	for _, t := range s.Live() {
 		if visible == nil || visible(t.Key) {
+			t.Readiness = s.currentReadiness(ctx, t)
 			out = append(out, RuntimeView(t))
 		}
 	}
 	return out
+}
+
+func (s *Service) currentReadiness(ctx context.Context, t store.WorkTarget) store.TargetReadiness {
+	if t.State != store.WorkTargetActive || t.Readiness.Ready || s.Gate == nil || ctx.Err() != nil {
+		return t.Readiness
+	}
+	v := s.Gate.Check(ctx, t.Key)
+	if v.Unknown {
+		return t.Readiness
+	}
+	return inspected(v, s.now().UTC())
+}
+
+func inspected(v target.Readiness, at time.Time) store.TargetReadiness {
+	return store.TargetReadiness{Ready: v.Ready, Reasons: v.Reasons, Reason: v.Reason, PrepareAvailable: v.PrepareAvailable(), CheckedAt: &at}
 }
