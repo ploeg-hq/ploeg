@@ -446,6 +446,18 @@ func TestLauncherKillsItsProcessesWhenTheWorkerGoes(t *testing.T) {
 	}
 }
 
+func TestAProcessWhoseHarnessContainerEndedSaysItWasKilled(t *testing.T) {
+	client, _, _ := connectedPair(t)
+	proc, err := client.Start(context.Background(), harness.Command{Argv: []string{"/bin/sh", "-c", "sleep 60"}, Env: []string{"PATH=/usr/bin:/bin"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = client.conn.Close()
+	if _, err := proc.Wait(); !errors.Is(err, harness.ErrContainerLost) || harness.KilledReason(err) == "" {
+		t.Fatalf("Wait = %v, want an error that says the container ended", err)
+	}
+}
+
 func TestLauncherWithAnotherProtocolIsRefused(t *testing.T) {
 	_, failed, r := acceptInBackground(t, rendezvousPath(t))
 	helloWith(t, r.Address, hello{Protocol: ProtocolVersion + 1, PID: 1, Token: r.Token})

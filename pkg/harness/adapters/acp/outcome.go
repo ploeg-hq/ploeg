@@ -33,6 +33,7 @@ type result struct {
 	stop       StopReason
 	err        error // transport/exec error, if any
 	exitCode   int
+	exitErr    error // how the process ended when it ended by itself mid-prompt
 	ctxErr     error // non-nil = the lease was lost and the run was cancelled
 	watchdog   *watchdogFire
 	permStorm  bool // permission-request cap tripped
@@ -122,6 +123,10 @@ func Build(s *sessionState, r result) harness.OutcomeReport {
 		rep.Summary = "acp agent exited before answering the prompt"
 		rep.FailureReason = string(work.FailureAgentError)
 		rep.StuckReason = detail(r, s)
+		if reason := harness.KilledReason(r.exitErr); reason != "" {
+			rep.Summary = "acp agent was killed before answering the prompt"
+			rep.StuckReason = strings.TrimSpace(reason + "\n\n" + rep.StuckReason)
+		}
 		return rep
 	}
 

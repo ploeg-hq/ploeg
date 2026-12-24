@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -24,6 +25,7 @@ func discardLog() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
 func TestResolveOutcome_Precedence(t *testing.T) {
 	usage := &harness.Usage{CostUSD: 0.5, SessionID: "s"}
+	killedReason := harness.KilledReason(harness.ErrContainerLost)
 	tests := []struct {
 		name        string
 		report      harness.OutcomeReport
@@ -190,6 +192,41 @@ func TestResolveOutcome_Precedence(t *testing.T) {
 			wantSummary: "openhands run failed",
 			wantReason:  "tail-of-log",
 			wantFailure: "agent_error",
+		},
+		{
+			name:        "a harness the kernel killed says so, and names memory",
+			runErr:      &harness.ExitError{Code: -1, Status: "signal: killed"},
+			wantOutcome: work.OutcomeStuck,
+			wantSummary: "openhands run was killed before it finished",
+			wantReason:  killedReason + "\n\ntail-of-log",
+			wantFailure: "agent_error",
+		},
+		{
+			name:        "a harness whose container ended says so, and names memory",
+			runErr:      fmt.Errorf("%w: EOF", harness.ErrContainerLost),
+			wantOutcome: work.OutcomeStuck,
+			wantSummary: "openhands run was killed before it finished",
+			wantReason:  killedReason + "\n\ntail-of-log",
+			wantFailure: "agent_error",
+		},
+		{
+			name:        "a harness killed after it opened a PR keeps the PR and says it was killed",
+			runErr:      &harness.ExitError{Code: -1, Status: "signal: killed"},
+			prURL:       "http://forge/pr/7",
+			wantOutcome: work.OutcomePROpened,
+			wantSummary: "openhands run opened a PR for fix the thing, then was killed before finishing, most often for lack of memory",
+			wantReason:  "tail-of-log",
+			wantLinks:   []string{"http://forge/pr/7"},
+			wantPhase:   "pr_opened",
+			wantFailure: "agent_error",
+		},
+		{
+			name:        "a harness killed because its pod was shut down stays infra_node",
+			runErr:      &harness.ExitError{Code: -1, Status: "signal: killed"},
+			ctxErr:      errTerminated,
+			wantOutcome: work.OutcomeFailed,
+			wantSummary: "openhands run was terminated mid-run (pod shutdown)",
+			wantFailure: "infra_node",
 		},
 		// VIK-586: LLM adapter with zero spend and no PR → failed/infra_llm
 		{
