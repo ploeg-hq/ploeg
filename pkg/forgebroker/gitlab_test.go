@@ -17,21 +17,69 @@ type gitLabMinted struct {
 	Name        string   `json:"name"`
 	Scopes      []string `json:"scopes"`
 	AccessLevel int      `json:"access_level"`
+	CreatedAt   string   `json:"created_at"`
 	ExpiresAt   string   `json:"expires_at"`
+	Revoked     bool     `json:"revoked"`
 	project     string
-	revoked     bool
+	family      int64
 }
 
 // projectTokensAPI answers like GitLab's /projects/:id/access_tokens for one
-// service account token.
+// service account token. Like GitLab it blocks a token's bot, and with it the
+// bot's running pipelines, once the bot holds no active token, and it revokes
+// the whole family when a revoked token is rotated.
 type projectTokensAPI struct {
-	mu      sync.Mutex
-	srv     *httptest.Server
-	tokens  []*gitLabMinted
-	next    int64
-	onList  func()
-	refuse  int
-	account string
+	mu           sync.Mutex
+	srv          *httptest.Server
+	tokens       []*gitLabMinted
+	next         int64
+	onList       func()
+	refuse       int
+	refuseRotate int
+	account      string
+	now          time.Time
+}
+
+func (api *projectTokensAPI) find(project, id string) *gitLabMinted {
+	for _, m := range api.tokens {
+		if m.project == project && fmt.Sprint(m.ID) == id {
+			return m
+		}
+	}
+	return nil
+}
+
+func (api *projectTokensAPI) botIsBlocked(family int64) bool {
+	for _, m := range api.tokens {
+		if m.family == family && !m.Revoked {
+			return false
+		}
+	}
+	return true
+}
+
+func (api *projectTokensAPI) rotate(w http.ResponseWriter, r *http.Request, old *gitLabMinted) {
+	switch {
+	case api.refuseRotate != 0:
+		w.WriteHeader(api.refuseRotate)
+		return
+	case old == nil:
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	case old.Revoked:
+		for _, m := range api.tokens {
+			m.Revoked = m.Revoked || m.family == old.family
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	fresh := *old
+	_ = json.NewDecoder(r.Body).Decode(&fresh)
+	api.next++
+	fresh.ID, fresh.CreatedAt = api.next, api.now.UTC().Format(time.RFC3339)
+	old.Revoked = true
+	api.tokens = append(api.tokens, &fresh)
+	_ = json.NewEncoder(w).Encode(map[string]any{"id": fresh.ID, "name": fresh.Name, "token": fmt.Sprintf("run-pat-%d", fresh.ID), "expires_at": fresh.ExpiresAt})
 }
 
 func newProjectTokensAPI(t *testing.T) *projectTokensAPI {
@@ -50,6 +98,8 @@ func newProjectTokensAPI(t *testing.T) *projectTokensAPI {
 			return
 		}
 		switch {
+		case r.Method == http.MethodPost && len(parts) == 5 && parts[4] == "rotate":
+			api.rotate(w, r, api.find(parts[1], parts[3]))
 		case r.Method == http.MethodPost:
 			if api.refuse != 0 {
 				w.WriteHeader(api.refuse)
@@ -59,28 +109,34 @@ func newProjectTokensAPI(t *testing.T) *projectTokensAPI {
 			var m gitLabMinted
 			_ = json.NewDecoder(r.Body).Decode(&m)
 			api.next++
-			m.ID, m.project = api.next, parts[1]
+			m.ID, m.project, m.family = api.next, parts[1], api.next
+			m.CreatedAt = api.now.UTC().Format(time.RFC3339)
 			api.tokens = append(api.tokens, &m)
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": m.ID, "name": m.Name, "token": fmt.Sprintf("run-pat-%d", m.ID), "expires_at": m.ExpiresAt})
+		case r.Method == http.MethodGet && len(parts) == 4:
+			m := api.find(parts[1], parts[3])
+			if m == nil {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(m)
 		case r.Method == http.MethodGet:
 			if api.onList != nil {
 				api.onList()
 			}
 			out := []*gitLabMinted{}
 			for _, m := range api.tokens {
-				if m.project == parts[1] && !m.revoked {
+				if m.project == parts[1] && !m.Revoked {
 					out = append(out, m)
 				}
 			}
 			_ = json.NewEncoder(w).Encode(out)
 		case r.Method == http.MethodDelete && len(parts) == 4:
-			for _, m := range api.tokens {
-				if m.project == parts[1] && fmt.Sprint(m.ID) == parts[3] && !m.revoked {
-					m.revoked = true
-					w.WriteHeader(http.StatusNoContent)
-					return
-				}
+			if m := api.find(parts[1], parts[3]); m != nil && !m.Revoked {
+				m.Revoked = true
+				w.WriteHeader(http.StatusNoContent)
+				return
 			}
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -90,7 +146,8 @@ func newProjectTokensAPI(t *testing.T) *projectTokensAPI {
 }
 
 func (api *projectTokensAPI) broker(now time.Time) *GitLab {
-	return &GitLab{APIURL: api.srv.URL + "/api/v4", Token: api.account, Now: func() time.Time { return now }}
+	api.now = now
+	return &GitLab{APIURL: api.srv.URL + "/api/v4", Token: api.account, Now: func() time.Time { return api.now }}
 }
 
 func TestAGitLabMintIsAProjectTokenOfTheRunsProjectByIdWithTheRunsRole(t *testing.T) {
@@ -151,11 +208,66 @@ func TestAGitLabRevokeIsIdempotent(t *testing.T) {
 			t.Fatalf("revoke = %v", err)
 		}
 	}
-	if !api.tokens[0].revoked {
+	if !api.tokens[0].Revoked {
 		t.Fatal("the token was not revoked")
 	}
 	if err := g.Revoke(context.Background(), Credential{}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSettlingAGitLabWriterEndsItsPushRightAndKeepsItsPipelinesRunning(t *testing.T) {
+	api := newProjectTokensAPI(t)
+	g := api.broker(time.Date(2026, 12, 24, 23, 59, 0, 0, time.UTC))
+	ctx := context.Background()
+	writer, err := g.Mint(ctx, MintRequest{RunToken: strings.Repeat("a", 12), RepositoryID: "500"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := g.Mint(ctx, MintRequest{RunToken: strings.Repeat("b", 12), RepositoryID: "500", Read: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		for _, cred := range []Credential{writer, reader} {
+			if err := g.Revoke(ctx, cred); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if !api.tokens[0].Revoked || !api.tokens[1].Revoked {
+		t.Fatalf("a settled Run still holds a live token: %+v %+v", api.tokens[0], api.tokens[1])
+	}
+	if api.botIsBlocked(api.tokens[0].family) {
+		t.Fatal("GitLab blocked the writer's bot, so it fails the pipeline the writer's push started")
+	}
+	if !api.botIsBlocked(api.tokens[1].family) {
+		t.Fatal("a reader starts no pipeline, yet its bot was kept")
+	}
+	if len(api.tokens) != 3 {
+		t.Fatalf("%d tokens, want the two minted and one retired", len(api.tokens))
+	}
+	noLease := func(context.Context) ([]string, error) { return nil, nil }
+	api.now = api.now.Add(23 * time.Hour)
+	if n, err := g.SweepOrphans(ctx, noLease); err != nil || n != 0 || api.botIsBlocked(api.tokens[0].family) {
+		t.Fatalf("sweep = %d, %v; a retired token stays for a day, so its pipelines can finish", n, err)
+	}
+	api.now = api.now.Add(2 * time.Hour)
+	if n, err := g.SweepOrphans(ctx, noLease); err != nil || n != 1 || !api.botIsBlocked(api.tokens[0].family) || len(api.tokens) != 3 {
+		t.Fatalf("sweep = %d, %v with %d tokens; a day later the retired token goes", n, err, len(api.tokens))
+	}
+}
+
+func TestAGitLabThatCannotRotateStillEndsTheWritersPushRight(t *testing.T) {
+	api := newProjectTokensAPI(t)
+	api.refuseRotate = http.StatusNotFound
+	g := api.broker(time.Now())
+	cred, err := g.Mint(context.Background(), MintRequest{RunToken: "abc", RepositoryID: "500"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Revoke(context.Background(), cred); err != nil || !api.tokens[0].Revoked {
+		t.Fatalf("revoke = %v, token %+v", err, api.tokens[0])
 	}
 }
 
@@ -184,10 +296,10 @@ func TestAGitLabSweepRevokesOnlyOrphansAndListsBeforeItReadsLeases(t *testing.T)
 	if err != nil || n != 2 {
 		t.Fatalf("sweep = %d, %v", n, err)
 	}
-	for _, m := range api.tokens {
+	for _, m := range api.tokens[:4] {
 		want := m.Name == "ploeg-run-"+strings.Repeat("a", 12) || m.Name == "ploeg-run-"+strings.Repeat("c", 12)
-		if m.revoked != want {
-			t.Errorf("%s on %s revoked = %v, want %v", m.Name, m.project, m.revoked, want)
+		if m.Revoked != want {
+			t.Errorf("%s on %s revoked = %v, want %v", m.Name, m.project, m.Revoked, want)
 		}
 	}
 }
@@ -201,7 +313,7 @@ func TestARouterSendsAGitLabForgesMintAndRevocationToTheGitLabBroker(t *testing.
 	if err != nil || !strings.HasPrefix(cred.ID, GitLabIDPrefix) || base.mints != 0 {
 		t.Fatalf("mint = %+v, %v, forgejo mints %d", cred, err, base.mints)
 	}
-	if err := r.Revoke(context.Background(), cred); err != nil || !api.tokens[0].revoked || len(base.revoked) != 0 {
+	if err := r.Revoke(context.Background(), cred); err != nil || !api.tokens[0].Revoked || len(base.revoked) != 0 {
 		t.Fatalf("revoke = %v, forgejo revoked %v", err, base.revoked)
 	}
 }
