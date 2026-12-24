@@ -698,6 +698,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		if hooksFence != nil {
 			fences = append(fences, hooksFence)
 		}
+		fences = append(fences, &overwriteFence{dir: cloneDir, cloneURL: cloneURL, base: ref.BaseBranch, token: forgeCred.current, identity: identity})
 		forgeProxy, err := startForgeTokenProxy(ref, forgeCred, forgeWriter, branch, leaks, fences...)
 		if err != nil {
 			return stuckReport("could not isolate the forge token", err.Error())

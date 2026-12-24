@@ -119,8 +119,8 @@ func TestTheGatewayRefusesAPrepareRunsPushWithPushOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if got := resp.Header.Get(RefusalHeader); resp.StatusCode != http.StatusForbidden || got != string(refusalPushOptions) {
-		t.Fatalf("status %d reason %q, want 403 %s", resp.StatusCode, got, refusalPushOptions)
+	if got := resp.Header.Get(RefusalHeader); got != string(refusalPushOptions) {
+		t.Fatalf("status %d reason %q, want %s", resp.StatusCode, got, refusalPushOptions)
 	}
 }
 

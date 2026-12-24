@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -58,6 +59,27 @@ func (l refusalLog) refuse(w http.ResponseWriter, r *http.Request, reason refusa
 	l.record(r, reason)
 	w.Header().Set(RefusalHeader, string(reason))
 	http.Error(w, message, http.StatusForbidden)
+}
+
+// refusePush refuses a push in git's own protocol. git drops the body of an
+// HTTP error and ends with "Everything up-to-date", so an agent that was
+// answered 403 cannot tell what to change, or that nothing was pushed.
+func (l refusalLog) refusePush(w http.ResponseWriter, r *http.Request, push pushCommands, reason refusalReason, message string) {
+	if !push.readsAReport() {
+		l.refuse(w, r, reason, message)
+		return
+	}
+	l.record(r, reason)
+	_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, maxFencedPushBytes))
+	report := pktLine("unpack ok\n")
+	for _, u := range push.updates {
+		report += pktLine("ng " + u.ref + " " + string(reason) + "\n")
+	}
+	w.Header().Set(RefusalHeader, string(reason))
+	w.Header().Set("Content-Type", "application/x-git-receive-pack-result")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = io.WriteString(w, sideBandPackets(sideBandMessage, "Ploeg refused this push: "+message+"\n")+
+		sideBandPackets(sideBandReport, report+flushPkt)+flushPkt)
 }
 
 func (l refusalLog) record(r *http.Request, reason refusalReason) {

@@ -53,6 +53,28 @@ func TestGitLabMergeRequestFromAForkIsNotTheRunsMergeRequest(t *testing.T) {
 	}
 }
 
+func TestAPushGitLabHasNotShownOnTheMergeRequestYetIsStillTheRunsDelivery(t *testing.T) {
+	const branch = "/api/v4/projects/g%2Fp/repository/branches/agent%2Fvik-1"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.EscapedPath() == branch {
+			_, _ = w.Write([]byte(`{"name":"agent/vik-1","commit":{"id":"` + shaAfter + `"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`[{"iid":3,"web_url":"https://gl/g/p/-/merge_requests/3","source_branch":"agent/vik-1","target_branch":"main","sha":"` + shaBefore + `","source_project_id":4,"target_project_id":4}]`))
+	}))
+	t.Cleanup(srv.Close)
+	ref := harness.RepoRef{Forge: harness.ForgeGitLab, ForgeURL: srv.URL, Owner: "g", Name: "p", BaseBranch: "main"}
+	after, err := readChangeRequest(ref, "tok", "agent/vik-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := after
+	before.HeadSHA = shaBefore
+	if d := observedDelivery(ref, "agent/vik-1", before, after, nil); d.Observed != harness.DeliveryUpdated || d.Head != shaAfter {
+		t.Fatalf("delivery = %+v, want the pushed commit observed as an update", d)
+	}
+}
+
 func TestAForgeReadIsTriedThreeTimesBeforeItIsUnknown(t *testing.T) {
 	var reads atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

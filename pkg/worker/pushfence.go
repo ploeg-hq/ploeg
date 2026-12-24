@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -20,6 +21,8 @@ const (
 	pushCertificate     = "push-cert"
 	shallowAdvertised   = "shallow "
 	pushOptions         = "push-options"
+	reportStatus        = "report-status"
+	sideBand            = "side-band-64k"
 	branchRefPrefix     = "refs/heads/"
 )
 
@@ -61,22 +64,24 @@ func isReceivePack(r *http.Request) bool {
 	return r.Method == http.MethodPost && strings.HasSuffix(strings.ToLower(r.URL.Path), "/git-receive-pack")
 }
 
-func (f pushFence) admit(r *http.Request) (refusalReason, error) {
+// admit reports the push's command list with a refusal, so the refusal can
+// be answered in git's own terms. The list is empty when it could not be read.
+func (f pushFence) admit(r *http.Request) (pushCommands, refusalReason, error) {
 	body, err := decodedPushBody(r)
 	if err != nil {
-		return refusalUninspectablePush, err
+		return pushCommands{}, refusalUninspectablePush, err
 	}
 	if f.fromPack && len(f.content) > 0 {
 		return f.admitWithPack(r, body)
 	}
 	var inspected bytes.Buffer
-	updates, err := readRefUpdates(io.LimitReader(io.TeeReader(body, &inspected), maxCommandListBytes))
+	push, err := readPushCommands(io.LimitReader(io.TeeReader(body, &inspected), maxCommandListBytes))
 	if err != nil {
-		return refusedCommandList(err), err
+		return push, refusedCommandList(err), err
 	}
-	for _, u := range updates {
+	for _, u := range push.updates {
 		if reason, err := f.permits(u); err != nil {
-			return reason, err
+			return push, reason, err
 		}
 	}
 	replay := io.MultiReader(&inspected, body)
@@ -84,7 +89,7 @@ func (f pushFence) admit(r *http.Request) (refusalReason, error) {
 		io.Reader
 		io.Closer
 	}{replay, r.Body}
-	return "", nil
+	return push, "", nil
 }
 
 func decodedPushBody(r *http.Request) (io.Reader, error) {
@@ -109,42 +114,59 @@ type refUpdate struct {
 	oldID, newID, ref string
 }
 
+func (u refUpdate) creates() bool {
+	return strings.Trim(u.oldID, "0") == ""
+}
+
 func (u refUpdate) deletes() bool {
 	return strings.Trim(u.newID, "0") == ""
 }
 
-func (f pushFence) admitWithPack(r *http.Request, body io.Reader) (refusalReason, error) {
+type pushCommands struct {
+	updates      []refUpdate
+	capabilities string
+}
+
+// readsAReport reports whether the client reads a result per ref and a
+// message beside it, as git does whenever the forge offers both.
+func (p pushCommands) readsAReport() bool {
+	asked := strings.Fields(p.capabilities)
+	return len(p.updates) > 0 && slices.Contains(asked, sideBand) &&
+		(slices.Contains(asked, reportStatus) || slices.Contains(asked, reportStatus+"-v2"))
+}
+
+func (f pushFence) admitWithPack(r *http.Request, body io.Reader) (pushCommands, refusalReason, error) {
 	raw, err := io.ReadAll(io.LimitReader(body, maxFencedPushBytes+1))
 	if err != nil {
-		return refusalUninspectablePush, errUnparseablePush
+		return pushCommands{}, refusalUninspectablePush, errUnparseablePush
 	}
 	if len(raw) > maxFencedPushBytes {
-		return refusalUninspectablePush, fmt.Errorf("a prepare Run's push larger than %d bytes cannot be checked against its one deliverable", maxFencedPushBytes)
+		return pushCommands{}, refusalUninspectablePush, fmt.Errorf("a prepare Run's push larger than %d bytes cannot be checked against its one deliverable", maxFencedPushBytes)
 	}
 	commands := bytes.NewReader(raw)
-	updates, err := readRefUpdates(commands)
+	push, err := readPushCommands(commands)
 	if err != nil {
-		return refusedCommandList(err), err
+		return push, refusedCommandList(err), err
 	}
 	pack := raw[len(raw)-commands.Len():]
-	for _, u := range updates {
+	for _, u := range push.updates {
 		if reason, err := f.permitsBranch(u); err != nil {
-			return reason, err
+			return push, reason, err
 		}
 		for _, content := range f.content {
 			packed, ok := content.(packedContentFence)
 			if !ok {
-				return refusalUninspectablePush, errors.New("this push cannot be checked from its pack")
+				return push, refusalUninspectablePush, errors.New("this push cannot be checked from its pack")
 			}
 			if reason, err := packed.admitPacked(u, pack); err != nil {
-				return reason, err
+				return push, reason, err
 			}
 		}
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	r.ContentLength = int64(len(raw))
 	r.Header.Set("Content-Length", strconv.Itoa(len(raw)))
-	return "", nil
+	return push, "", nil
 }
 
 func (f pushFence) permits(u refUpdate) (refusalReason, error) {
@@ -169,37 +191,56 @@ func (f pushFence) permitsBranch(u refUpdate) (refusalReason, error) {
 	return "", nil
 }
 
-// readRefUpdates reads a push's command list. It refuses a push that carries
-// push options, because a forge acts on them as the pusher: GitLab opens,
-// retargets and auto-merges a merge request and skips checks that way.
-func readRefUpdates(r io.Reader) ([]refUpdate, error) {
-	var updates []refUpdate
+// readPushCommands reads a push's command list. It refuses a push that
+// carries push options, because a forge acts on them as the pusher: GitLab
+// opens, retargets and auto-merges a merge request and skips checks that way.
+func readPushCommands(r io.Reader) (pushCommands, error) {
+	var push pushCommands
 	for {
 		payload, flush, err := readPktLine(r)
 		if err != nil {
-			return nil, err
+			return pushCommands{}, err
 		}
 		if flush {
-			return updates, nil
+			if strings.Contains(push.capabilities, pushOptions) {
+				return push, errPushOptions
+			}
+			return push, nil
 		}
 		line := strings.TrimSuffix(payload, "\n")
-		if len(updates) == 0 && strings.HasPrefix(line, shallowAdvertised) {
+		if len(push.updates) == 0 && strings.HasPrefix(line, shallowAdvertised) {
 			continue
 		}
-		if len(updates) == 0 {
+		if len(push.updates) == 0 {
 			if command, capabilities, found := strings.Cut(line, "\x00"); found {
-				if strings.Contains(capabilities, pushOptions) {
-					return nil, errPushOptions
-				}
+				push.capabilities = capabilities
 				line = command
 			}
 		}
 		u, err := parseRefUpdate(line)
 		if err != nil {
-			return nil, err
+			return pushCommands{}, err
 		}
-		updates = append(updates, u)
+		push.updates = append(push.updates, u)
 	}
+}
+
+func pktLine(payload string) string {
+	return fmt.Sprintf("%04x%s", len(payload)+pktLengthSize, payload)
+}
+
+const (
+	sideBandReport     = "\x01"
+	sideBandMessage    = "\x02"
+	maxSideBandPayload = maxPktLength - pktLengthSize - 1
+)
+
+func sideBandPackets(band, payload string) string {
+	var b strings.Builder
+	for chunk := range slices.Chunk([]byte(payload), maxSideBandPayload) {
+		b.WriteString(pktLine(band + string(chunk)))
+	}
+	return b.String()
 }
 
 func readPktLine(r io.Reader) (payload string, flush bool, err error) {
@@ -223,7 +264,7 @@ func readPktLine(r io.Reader) (payload string, flush bool, err error) {
 
 func parseRefUpdate(line string) (refUpdate, error) {
 	fields := strings.Split(line, " ")
-	if len(fields) != 3 || fields[0] == pushCertificate {
+	if len(fields) != 3 || fields[0] == pushCertificate || strings.Contains(line, "\x00") {
 		return refUpdate{}, errUnparseablePush
 	}
 	u := refUpdate{oldID: fields[0], newID: fields[1], ref: fields[2]}
