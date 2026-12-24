@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -284,11 +285,11 @@ func compatibilityBreaks(old, new tree) ([]surfaceBreak, error) {
 	return breaks, nil
 }
 
-func readExceptions(t *testing.T, root string) []exception {
+func readExceptions(t *testing.T, from tree) []exception {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(root, exceptionsPath))
-	if err != nil {
-		t.Fatalf("%s: %v", exceptionsPath, err)
+	raw, found := from.read(exceptionsPath)
+	if _, checkout := from.(workingTree); checkout && !found {
+		t.Fatalf("%s is missing", exceptionsPath)
 	}
 	var register exceptionRegister
 	decoder := yaml.NewDecoder(bytes.NewReader(raw))
@@ -299,9 +300,13 @@ func readExceptions(t *testing.T, root string) []exception {
 	return register.Exceptions
 }
 
-func excused(b surfaceBreak, base string, exceptions []exception) bool {
+func addedSince(released, current []exception) []exception {
+	return slices.DeleteFunc(slices.Clone(current), func(e exception) bool { return slices.Contains(released, e) })
+}
+
+func excused(b surfaceBreak, exceptions []exception) bool {
 	for _, e := range exceptions {
-		if e.Base != base || e.Surface != b.surface {
+		if e.Surface != b.surface {
 			continue
 		}
 		if b.pointer == e.Pointer || strings.HasPrefix(b.pointer, e.Pointer+"/") {
@@ -314,13 +319,14 @@ func excused(b surfaceBreak, base string, exceptions []exception) bool {
 func TestNothingPublishedBreaksSinceTheLastRelease(t *testing.T) {
 	root := repositoryRoot(t)
 	base := baseRelease(t, root)
-	breaks, err := compatibilityBreaks(releaseTree{root: root, tag: base}, workingTree{root: root})
+	released, current := releaseTree{root: root, tag: base}, workingTree{root: root}
+	breaks, err := compatibilityBreaks(released, current)
 	if err != nil {
 		t.Fatal(err)
 	}
-	exceptions := readExceptions(t, root)
+	exceptions := addedSince(readExceptions(t, released), readExceptions(t, current))
 	for _, b := range breaks {
-		if !excused(b, base, exceptions) {
+		if !excused(b, exceptions) {
 			t.Errorf("%s (since %s). Keep the old form and deprecate it (docs/ops/compatibility.md), or record the break under base %s in %s with its ADR and ship it as feat! with a BREAKING CHANGE footer", b, base, base, exceptionsPath)
 		}
 	}
@@ -339,7 +345,7 @@ func TestEveryBreakingChangeNamesAnADR(t *testing.T) {
 		}
 	}
 	tagPattern := regexp.MustCompile(`^v0\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$`)
-	for _, e := range readExceptions(t, root) {
+	for _, e := range readExceptions(t, workingTree{root: root}) {
 		if !tagPattern.MatchString(e.Base) {
 			t.Errorf("%s: base %q is not a release tag", exceptionsPath, e.Base)
 		}

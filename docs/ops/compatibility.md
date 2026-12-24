@@ -58,7 +58,7 @@ A deprecation:
 2. keeps the old form working and equal to the new one, as [ADR 0093](../adrs/0093-the-working-state-is-active-and-budget-kept-back-is-a-hold.md) did with `leased` and `active`;
 3. is listed in the release notes of the minor that announces it.
 
-The removal is a `feat!` with a `BREAKING CHANGE:` footer and an ADR, and adds an entry to [breaking-changes.yaml](../contracts/breaking-changes.yaml) under the release it breaks against. After a value, variable or key is removed, the chart render or `ploegd` start fails with a message naming the replacement for one more minor, so the error is actionable rather than a silently ignored setting.
+The removal is a `feat!` with a `BREAKING CHANGE:` footer and an ADR, and adds an entry to [breaking-changes.yaml](../contracts/breaking-changes.yaml) under the release it breaks against. The entry excuses the break until a release carries the entry, so a candidate cut while the pull request waits asks for no change. After that it is history and excuses nothing new. After a value, variable or key is removed, the chart render or `ploegd` start fails with a message naming the replacement for one more minor, so the error is actionable rather than a silently ignored setting.
 
 ## Database
 
