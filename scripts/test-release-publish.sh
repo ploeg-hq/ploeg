@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+fixture=$(mktemp -d)
+trap 'rm -rf "$fixture"' EXIT
+fail() { echo "release publish: $*" >&2; exit 1; }
+tag=v0.2.0-rc.99999
+real_go=$(command -v go) || fail "needs go"
+real_helm=$(command -v helm) || fail "needs helm"
+mkdir "$fixture/bin"
+stub() { { printf '#!/usr/bin/env bash\nset -euo pipefail\necho "%s $*" >> "$FAKE_LOG"\n' "$1"; cat; } > "$fixture/bin/$1"; chmod +x "$fixture/bin/$1"; }
+stub curl <<'STUB'
+while (($#)); do case "$1" in --output) echo '{}' > "$2"; shift ;; esac; shift; done
+printf 404
+STUB
+stub gh <<'STUB'
+case "$1 $2" in
+  "api repos/ploeg-hq/ploeg/releases?per_page=100") echo 7 ;;
+  "api repos/ploeg-hq/ploeg/releases/7") echo '## Generated notes' ;;
+  "release upload") shift 3; while [[ "$1" != --repo ]]; do cp "$1" "$FAKE_UPLOADS/"; shift; done ;;
+  "release edit") while (($#)); do [[ "$1" != --notes-file ]] || cp "$2" "$FAKE_UPLOADS.notes"; shift; done ;;
+  *) echo "unexpected gh $*" >&2; exit 2 ;;
+esac
+STUB
+stub docker <<'STUB'
+case "$1 ${2:-}" in
+  "manifest inspect") echo 'manifest unknown' >&2; exit 1 ;;
+  "buildx build")
+    while (($#)); do
+      [[ "$1" != --metadata-file ]] || printf '{"containerimage.digest": "sha256:%s"}\n' "$(printf '%s' "$2" | sha256sum | cut -d' ' -f1)" > "$2"
+      shift
+    done ;;
+esac
+STUB
+stub cosign <<'STUB'
+case "$1" in
+  sign-blob) while (($#)); do [[ "$1" != --bundle ]] || echo '{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json"}' > "$2"; shift; done ;;
+  verify-blob) exit "${FAKE_BLOB_REFUSED:-0}" ;;
+esac
+STUB
+stub oras < /dev/null
+stub helm <<STUB
+case "\$1" in
+  package) "$real_helm" "\$@" ;;
+  push) echo "Digest: sha256:\$(sha256sum "\$2" | cut -d' ' -f1)" ;;
+esac
+STUB
+cat > "$fixture/cve-gate" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$1" in
+  images) for name in ploegd claude-runner ploeg-worker; do echo "$name ghcr.io/ploeg-hq/$name Dockerfile false linux/amd64"; done ;;
+  gate) mkdir -p "$OUT_DIR"; printf '{"image": "%s", "verdict": "pass", "mode": "enforce"}\n' "$IMAGE_REF" > "$OUT_DIR/cve-budget.json" ;;
+  release-vex) echo '{}' ;;
+esac
+STUB
+chmod +x "$fixture/cve-gate"
+cat > "$fixture/bin/go" <<STUB
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "\$*" == *internal/cvegate/cmd/cve-gate ]]; then cp "$fixture/cve-gate" "\$3"; exit; fi
+exec "$real_go" "\$@"
+STUB
+chmod +x "$fixture/bin/go"
+
+git clone --quiet --shared --no-tags "$root" "$fixture/checkout"
+cd "$fixture/checkout"
+git -C "$root" ls-files -z --cached --others --exclude-standard | tar -C "$root" --null --files-from=- --ignore-failed-read -cf - | tar -xf -
+git -c user.name=test -c user.email=test@example.invalid tag "$tag"
+git update-ref refs/remotes/origin/development HEAD
+publish() {
+  rm -rf dist "$fixture/uploads" "$fixture/uploads.notes"
+  mkdir "$fixture/uploads"
+  : > "$fixture/log"
+  PATH="$fixture/bin:$PATH" FAKE_LOG="$fixture/log" FAKE_UPLOADS="$fixture/uploads" FAKE_BLOB_REFUSED=$1 \
+    GITHUB_REPOSITORY=ploeg-hq/ploeg GITHUB_ACTOR=test GH_TOKEN=not-a-token GITHUB_REF=refs/heads/development \
+    bash scripts/release.sh publish "$tag" > "$fixture/output" 2>&1
+}
+line_of() { grep -nm1 -- "$1" "$fixture/log" | cut -d: -f1; }
+
+publish 0 || { cat "$fixture/output" >&2; fail 'a release whose every step succeeds was not published'; }
+binaries="ploeg_${tag#v}_linux_amd64.tar.gz"
+chart="ploeg-${tag#v}.tgz"
+(cd "$fixture/uploads" && sha256sum --check --strict --quiet SHA256SUMS) || fail 'an asset does not match SHA256SUMS'
+uploaded=$(cd "$fixture/uploads" && printf '%s\n' * | sort)
+covered=$({ awk '{ print $2 }' "$fixture/uploads/SHA256SUMS"; printf 'SHA256SUMS\nSHA256SUMS.sigstore.json\n'; } | sort)
+[[ "$uploaded" == "$covered" ]] || fail "SHA256SUMS and its signature do not cover exactly the uploaded assets: $(diff <(echo "$covered") <(echo "$uploaded") || true)"
+for signed in "$binaries" SHA256SUMS; do
+  [[ -s "$fixture/uploads/$signed.sigstore.json" ]] || fail "$signed is published without a signature"
+  grep -Eq "^cosign verify-blob .*dist/$signed\$" "$fixture/log" || fail "the signature of $signed was not verified before publication"
+done
+(($(line_of 'cosign sign-blob') < $(line_of 'docker buildx build'))) || fail 'signing is first tried after an image was pushed'
+for described in "$binaries" "$chart"; do
+  sum=$(sha256sum "$fixture/uploads/$described" | cut -d' ' -f1)
+  jq -e --arg sum "$sum" '.spdxVersion == "SPDX-2.3" and .packages[0].checksums[0].checksumValue == $sum and (.packages | length) > 3' "$fixture/uploads/$described.spdx.json" > /dev/null \
+    || fail "$described has no SPDX SBOM that describes it"
+done
+grep -qF -- "--certificate-identity https://github.com/ploeg-hq/ploeg/.github/workflows/release.yml@refs/heads/development. " "$fixture/uploads.notes" \
+  || fail 'the release notes do not name the exact identity that signed the release'
+
+if publish 1; then fail 'published a release whose binaries carry a signature of someone else'; fi
+grep -q '^docker buildx build\|^oras tag\|^gh release' "$fixture/log" && fail 'a refused signature did not stop the release before the images'
+echo 'Release publication signs and lists every asset'
