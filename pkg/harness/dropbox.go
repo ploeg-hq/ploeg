@@ -1,12 +1,14 @@
 package harness
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -70,7 +72,8 @@ func OpenAgentFile(path string) (*os.File, error) {
 // ReadDropBox reads the report an agent wrote. An empty path or a missing
 // file is "no structured signal": the zero report, no error. A drop box that
 // is not a regular file, or holds more than MaxDropBoxBytes, is never read
-// into memory; the report is then stuck, so a person looks at the Run.
+// into memory; the report is then stuck, so a person looks at the Run. A
+// report whose JSON is broken comes back as findings in the agent's own words.
 func ReadDropBox(path string) (OutcomeReport, error) {
 	if path == "" {
 		return OutcomeReport{}, nil
@@ -92,11 +95,82 @@ func ReadDropBox(path string) (OutcomeReport, error) {
 	if len(b) > MaxDropBoxBytes {
 		return refusedDropBox(fmt.Sprintf("it is larger than %d bytes", MaxDropBoxBytes)), nil
 	}
+	b = withoutCodeFence(b)
 	report, err := decodeReport(b)
-	if err != nil {
+	if err == nil {
+		return report, nil
+	}
+	if !bytes.HasPrefix(b, []byte("{")) {
 		return OutcomeReport{}, fmt.Errorf("decode %s: %w", path, err)
 	}
-	return report, nil
+	if repaired, err := decodeReport(escapeLineBreaksInStrings(b)); err == nil {
+		return repaired, nil
+	}
+	return brokenReport(b), nil
+}
+
+// withoutCodeFence drops the Markdown fence some agents write around JSON.
+func withoutCodeFence(b []byte) []byte {
+	b = bytes.TrimSpace(b)
+	fence, body, found := bytes.Cut(b, []byte("\n"))
+	if !found || !bytes.HasPrefix(fence, []byte("```")) {
+		return b
+	}
+	return bytes.TrimSpace(bytes.TrimSuffix(body, []byte("```")))
+}
+
+// asksForChanges finds a rejection in a report that is not valid JSON.
+var asksForChanges = regexp.MustCompile(`"verdict"\s*:\s*"` + VerdictRequestChanges + `"`)
+
+// maxBrokenReport bounds what a person and the next Run are shown of a report
+// Ploeg could not read.
+const maxBrokenReport = 20_000
+
+// brokenReport keeps the words of a report whose JSON is broken as its
+// findings, because a review that vanishes reads as a review with no remarks.
+// A rejection in it counts and sends the work back. An approval does not: a
+// person decides on a review Ploeg could not read.
+func brokenReport(b []byte) OutcomeReport {
+	text := []rune(strings.TrimSpace(strings.ToValidUTF8(string(b), "�")))
+	if len(text) > maxBrokenReport {
+		text = append(text[:maxBrokenReport-1], '…')
+	}
+	report := OutcomeReport{Findings: "The agent's report is not valid JSON, so Ploeg shows it as the agent wrote it:\n\n" + string(text)}
+	if asksForChanges.Match(b) {
+		report.Verdict = VerdictRequestChanges
+	}
+	return report
+}
+
+// escapeLineBreaksInStrings repairs the mistake agents make most in a report
+// they write by hand: a text over several lines whose line breaks and tabs
+// stand in the JSON string as they are.
+func escapeLineBreaksInStrings(b []byte) []byte {
+	out := make([]byte, 0, len(b)+16)
+	inString, escaped := false, false
+	for _, c := range b {
+		switch {
+		case !inString:
+			inString = c == '"'
+		case escaped:
+			escaped = false
+		case c == '\\':
+			escaped = true
+		case c == '"':
+			inString = false
+		case c == '\n':
+			out = append(out, '\\', 'n')
+			continue
+		case c == '\r':
+			out = append(out, '\\', 'r')
+			continue
+		case c == '\t':
+			out = append(out, '\\', 't')
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // decodeReport reads what an agent wrote. A value of the wrong type, such as

@@ -96,12 +96,12 @@ func TestReadDropBox_ReadsAReportUpToTheLimit(t *testing.T) {
 		t.Fatalf("a report of exactly the limit = verdict %q, %d bytes of findings, %v", report.Verdict, len(report.Findings), err)
 	}
 
-	for _, content := range []string{"not json", `["approve"]`, `"approve"`} {
+	for _, content := range []string{"not json", `["approve"]`, `"approve"`, " \n"} {
 		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := ReadDropBox(path); err == nil {
-			t.Fatalf("a drop box holding %s was read as a report", content)
+			t.Fatalf("a drop box holding %q was read as a report", content)
 		}
 	}
 }
@@ -154,4 +154,38 @@ func readWritten(t *testing.T, content string) OutcomeReport {
 		t.Fatal(err)
 	}
 	return report
+}
+
+func TestReadDropBox_LineBreaksInAStringAreRead(t *testing.T) {
+	got := readWritten(t, "{\"verdict\":\"request_changes\",\"findings\":\"The \\\"free\\\" text is wrong.\nSay\twhen it starts.\",\n\"findingItems\":[{\"title\":\"Wrong date\"}]}")
+	if got.Verdict != VerdictRequestChanges || got.Findings != "The \"free\" text is wrong.\nSay\twhen it starts." || len(got.FindingItems) != 1 {
+		t.Fatalf("report = %+v", got)
+	}
+}
+
+func TestReadDropBox_ACodeFenceAroundTheReportIsIgnored(t *testing.T) {
+	got := readWritten(t, "```json\n{\"verdict\":\"approve\",\"findings\":\"Good.\"}\n```\n")
+	if got.Verdict != VerdictApprove || got.Findings != "Good." {
+		t.Fatalf("report = %+v", got)
+	}
+}
+
+// A review that vanishes reads as a review with no remarks, so a report whose
+// JSON is broken keeps its words. A rejection in it counts, an approval does
+// not.
+func TestReadDropBox_ABrokenReportKeepsItsWords(t *testing.T) {
+	for name, tc := range map[string]struct{ written, verdict string }{
+		"rejection": {`{"verdict": "request_changes", "findings": "The text says "open" too early"}`, VerdictRequestChanges},
+		"approval":  {`{"verdict": "approve", "findings": "The text says "open" on time"}`, ""},
+		"cut off":   {`{"findings": "The text says`, ""},
+	} {
+		got := readWritten(t, tc.written)
+		if got.Verdict != tc.verdict || !strings.HasSuffix(got.Findings, tc.written) || got.Outcome != "" {
+			t.Errorf("%s: report = %+v", name, got)
+		}
+	}
+	long := readWritten(t, "{"+strings.Repeat("é", maxBrokenReport))
+	if n := len([]rune(long.Findings)); n > maxBrokenReport+200 || !strings.HasSuffix(long.Findings, "é…") {
+		t.Errorf("a long broken report keeps %d characters", n)
+	}
 }
