@@ -51,3 +51,15 @@ func TestQuestions_AnOpenQuestionYieldsToAWorkItemThatSettlesIt(t *testing.T) {
 		}
 	}
 }
+
+func TestQuestions_AKeyInAnAnswerStaysOutAndIsNotAskedForAgain(t *testing.T) {
+	key := "sk-live-" + strings.Repeat("4f9a8b7c", 5)
+	for _, answeredBy := range []string{harness.AnsweredByPerson, harness.AnsweredOnTracker} {
+		text, _ := Questions([]harness.BriefedQuestion{
+			{ID: "q1-1", Role: "builder", Round: 1, To: harness.AskPerson, Text: "Which key?", Answer: "Use " + key, AnsweredBy: answeredBy},
+		}, true)
+		if strings.Contains(text, key) || !strings.Contains(text, "Use [redacted]") || !strings.Contains(text, "do not ask for it again") {
+			t.Errorf("an answer by %s with a key reads:\n%s", answeredBy, text)
+		}
+	}
+}

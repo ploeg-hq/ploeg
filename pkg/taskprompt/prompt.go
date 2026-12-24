@@ -13,6 +13,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/boardview"
 	"github.com/ploeg-hq/ploeg/pkg/githubapi"
 	"github.com/ploeg-hq/ploeg/pkg/harness"
+	"github.com/ploeg-hq/ploeg/pkg/transcript"
 	"github.com/ploeg-hq/ploeg/pkg/untrusted"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
@@ -355,9 +356,20 @@ func writeWorkItem(b *strings.Builder, ref string, item work.WorkItem) {
 	fmt.Fprintf(b, "# Work Item %s\n\n", ref)
 	b.WriteString(untrusted.Statement)
 	b.WriteString("\n")
-	b.WriteString(untrusted.Frame(untrusted.SourceTracker, workItemText(item)))
+	text, masked := transcript.MaskKeys(workItemText(item))
+	b.WriteString(untrusted.Frame(untrusted.SourceTracker, text))
 	b.WriteString("\n")
+	if masked {
+		b.WriteString(maskedKeyNotice)
+	}
 }
+
+const maskedKeyNotice = `A person put a key or password in the text above, and Ploeg replaced it with
+[redacted]. You do not need its value and must not ask for it. Have the code
+read it from an environment variable or the project's own secret store, and
+say in your report which name a person must set.
+
+`
 
 func workItemText(item work.WorkItem) string {
 	text := "Title: " + item.Title
