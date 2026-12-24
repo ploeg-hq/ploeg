@@ -208,12 +208,16 @@ type RepositoryGrantProber interface {
 // the short-lived token of a person who may create service accounts in the
 // top-level group of Group, the group whose projects the account may reach,
 // the account's username and display name, and when its token expires.
+// FormerUsername, when set, is a username an earlier release would have given
+// the account: an account by that name is reused only when it is already a
+// member of Group, because another group's account can carry the same name.
 type ServiceAccountRequest struct {
-	OwnerToken string
-	Group      string
-	Username   string
-	Name       string
-	ExpiresAt  time.Time
+	OwnerToken     string
+	Group          string
+	Username       string
+	FormerUsername string
+	Name           string
+	ExpiresAt      time.Time
 }
 
 // ServiceAccountGrant is what a bootstrap made at the vendor. Token is the

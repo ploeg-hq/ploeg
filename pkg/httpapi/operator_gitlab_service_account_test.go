@@ -23,6 +23,7 @@ const glOwnerToken = "owner-pat-7"
 type fakeGroupGitLab struct {
 	mu           sync.Mutex
 	srv          *httptest.Server
+	groups       map[string]int64
 	accounts     map[int64]string
 	members      map[string]int
 	tokens       map[string]int64
@@ -35,7 +36,7 @@ type fakeGroupGitLab struct {
 }
 
 func newFakeGroupGitLab(t *testing.T) *fakeGroupGitLab {
-	f := &fakeGroupGitLab{accounts: map[int64]string{}, members: map[string]int{}, tokens: map[string]int64{glOwnerToken: 1},
+	f := &fakeGroupGitLab{groups: map[string]int64{"acme": 10, "acme/team": 11}, accounts: map[int64]string{}, members: map[string]int{}, tokens: map[string]int64{glOwnerToken: 1},
 		revoked: map[string]bool{}, expires: map[string]string{}, next: 300}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
@@ -87,19 +88,21 @@ func (f *fakeGroupGitLab) serve(w http.ResponseWriter, r *http.Request) {
 		f.tokens[value], f.expires[value] = user, body["expires_at"].(string)
 		answer(200, map[string]any{"id": f.next, "token": value, "expires_at": body["expires_at"]})
 	case r.Method == "GET" && path == "/projects":
-		if f.members["11/"+strconv.FormatInt(user, 10)] >= 40 {
-			answer(200, []map[string]any{{"id": 500}})
-			return
+		for member, level := range f.members {
+			if strings.HasSuffix(member, "/"+strconv.FormatInt(user, 10)) && level >= 40 {
+				answer(200, []map[string]any{{"id": 500}})
+				return
+			}
 		}
 		answer(200, []map[string]any{})
 	case r.Method == "GET" && len(parts) == 2 && parts[0] == "groups":
-		ids := map[string]int64{"acme": 10, "acme%2Fteam": 11}
-		id, ok := ids[parts[1]]
+		full := strings.ReplaceAll(parts[1], "%2F", "/")
+		id, ok := f.groups[full]
 		if !ok {
 			answer(404, map[string]string{"message": "404 Group Not Found"})
 			return
 		}
-		answer(200, map[string]any{"id": id, "full_path": strings.ReplaceAll(parts[1], "%2F", "/")})
+		answer(200, map[string]any{"id": id, "full_path": full})
 	case len(parts) == 3 && parts[1] == "10" && parts[2] == "service_accounts":
 		if r.Method == "GET" {
 			out := []map[string]any{}
@@ -138,7 +141,12 @@ func (f *fakeGroupGitLab) serve(w http.ResponseWriter, r *http.Request) {
 		f.members[key] = int(body["access_level"].(float64))
 		answer(201, map[string]any{})
 	case len(parts) == 4 && parts[2] == "members" && r.Method == "GET":
-		answer(200, map[string]any{"access_level": f.members[parts[1]+"/"+parts[3]]})
+		level, ok := f.members[parts[1]+"/"+parts[3]]
+		if !ok {
+			answer(404, map[string]string{"message": "404 Member Not Found"})
+			return
+		}
+		answer(200, map[string]any{"access_level": level})
 	case len(parts) == 4 && parts[2] == "members" && r.Method == "DELETE":
 		delete(f.members, parts[1]+"/"+parts[3])
 		answer(204, nil)
@@ -321,5 +329,104 @@ func TestAServiceAccountFlowRefusesAMissingGroupOrAnotherMethodsBody(t *testing.
 		"instance": "clickup-cloud", "method": "gitlab_service_account"})
 	if code != 422 || errCode(out) != "method_not_allowed" {
 		t.Fatalf("another kind = %d %v", code, out)
+	}
+}
+
+const (
+	northGroup = "acme/platform/websites/public/north"
+	southGroup = "acme/platform/websites/public/south"
+	cutAccount = "ploeg-service-account-for-acme-platform-websites-publi"
+)
+
+func (rig *connRig) connectGroup(t *testing.T, gl *fakeGroupGitLab, group string) (int, map[string]any) {
+	t.Helper()
+	gl.mu.Lock()
+	gl.next++
+	owner := fmt.Sprintf("owner-pat-%d", gl.next)
+	gl.tokens[owner] = 1
+	gl.mu.Unlock()
+	state := rig.startServiceAccount(t, "Service account for "+group)
+	return rig.call("POST", "/api/v1/operator/connection-flows/complete", rig.me(), map[string]any{"state": state, "token": owner, "group": group})
+}
+
+func TestGroupsWhoseLongNamesStartAlikeGetTheirOwnServiceAccounts(t *testing.T) {
+	rig := newConnRig(t)
+	gl := rig.gitlabServiceAccounts(t)
+	gl.groups[northGroup], gl.groups[southGroup] = 20, 21
+	usernames := map[string]bool{}
+	for _, group := range []string{northGroup, southGroup} {
+		code, out := rig.connectGroup(t, gl, group)
+		if code != 201 {
+			t.Fatalf("connect %s = %d %v", group, code, out)
+		}
+		username := out["serviceAccount"].(map[string]any)["username"].(string)
+		if len(username) > len(cutAccount) || !strings.HasPrefix(username, "ploeg-service-account-for-acme") {
+			t.Fatalf("username = %q", username)
+		}
+		usernames[username] = true
+	}
+	if len(usernames) != 2 || len(gl.accounts) != 2 {
+		t.Fatalf("usernames %v, accounts %v", usernames, gl.accounts)
+	}
+	if code, out := rig.connectGroup(t, gl, southGroup); code != 409 || errCode(out) != "already_connected" || len(gl.accounts) != 2 {
+		t.Fatalf("the same group again = %d %v, accounts %v", code, out, gl.accounts)
+	}
+}
+
+func TestAnAccountAnEarlierReleaseNamedServesOnlyTheGroupItIsAMemberOf(t *testing.T) {
+	rig := newConnRig(t)
+	gl := rig.gitlabServiceAccounts(t)
+	gl.groups[northGroup], gl.groups[southGroup] = 20, 21
+	gl.accounts[200], gl.members["20/200"] = cutAccount, 40
+
+	code, out := rig.connectGroup(t, gl, southGroup)
+	if code != 201 {
+		t.Fatalf("connect south = %d %v", code, out)
+	}
+	if sa := out["serviceAccount"].(map[string]any); sa["created"] != true || sa["username"] == cutAccount {
+		t.Fatalf("south took north's account: %v", sa)
+	}
+	if _, ok := gl.members["21/200"]; ok {
+		t.Fatal("north's account was made a member of south")
+	}
+	code, out = rig.connectGroup(t, gl, northGroup)
+	if code != 201 {
+		t.Fatalf("connect north = %d %v", code, out)
+	}
+	if sa := out["serviceAccount"].(map[string]any); sa["created"] != false || sa["username"] != cutAccount {
+		t.Fatalf("north did not reuse its account: %v", sa)
+	}
+}
+
+func TestAReconnectKeepsTheConnectionsOwnServiceAccount(t *testing.T) {
+	rig := newConnRig(t)
+	gl := rig.gitlabServiceAccounts(t)
+	gl.groups[northGroup] = 20
+	code, out := rig.connectGroup(t, gl, northGroup)
+	if code != 201 {
+		t.Fatalf("connect = %d %v", code, out)
+	}
+	id := out["connection"].(map[string]any)["id"].(string)
+	username := out["serviceAccount"].(map[string]any)["username"]
+	before, err := rig.svc.Credential(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out = rig.call("POST", "/api/v1/operator/connection-flows", rig.me(), map[string]any{"port": "forge", "kind": "gitlab",
+		"instance": "gitlab-main", "method": "gitlab_service_account", "connection": id})
+	if code != 201 {
+		t.Fatalf("start = %d %v", code, out)
+	}
+	code, out = rig.call("POST", "/api/v1/operator/connection-flows/complete", rig.me(), map[string]any{
+		"state": out["flow"].(map[string]any)["state"], "token": glOwnerToken, "group": northGroup})
+	if code >= 300 {
+		t.Fatalf("reconnect = %d %v", code, out)
+	}
+	if sa := out["serviceAccount"].(map[string]any); sa["username"] != username || sa["created"] != false || len(gl.accounts) != 1 {
+		t.Fatalf("reconnect acted as %v, accounts %v", sa, gl.accounts)
+	}
+	after, err := rig.svc.Credential(context.Background(), id)
+	if err != nil || after.Token == before.Token {
+		t.Fatalf("the reconnect kept the old token, err %v", err)
 	}
 }

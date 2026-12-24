@@ -3,7 +3,10 @@ package connection
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -27,10 +30,16 @@ func newSigningToken() string {
 	return "whsec_" + base64.StdEncoding.EncodeToString(b)
 }
 
+// serviceAccountNameMax is the longest name after the ploeg- prefix.
+const serviceAccountNameMax = 48
+
 // serviceAccountUsername derives the service account's username from the
 // connection id or label the flow names, else from the group, so a second
-// flow for the same connection reuses the account.
-func serviceAccountUsername(start StartRequest, group string) string {
+// flow for the same connection reuses the account. A name too long to keep
+// whole ends in a hash of that name and the group, so two groups whose names
+// start alike keep their own accounts. former is the username releases before
+// the hash gave a cut name, and is empty when nothing was cut.
+func serviceAccountUsername(start StartRequest, group string) (username, former string) {
 	base := start.ID
 	if base == "" && start.Connection != "" {
 		base = start.Connection
@@ -53,13 +62,31 @@ func serviceAccountUsername(start StartRequest, group string) string {
 		}
 	}
 	name := strings.Trim(b.String(), "-")
-	if len(name) > 48 {
-		name = strings.Trim(name[:48], "-")
+	if len(name) > serviceAccountNameMax {
+		sum := sha256.Sum256([]byte(name + "\n" + strings.ToLower(strings.Trim(group, "/"))))
+		suffix := "-" + hex.EncodeToString(sum[:4])
+		return "ploeg-" + strings.Trim(name[:serviceAccountNameMax-len(suffix)], "-") + suffix,
+			"ploeg-" + strings.Trim(name[:serviceAccountNameMax], "-")
 	}
 	if name == "" {
 		name = "connection"
 	}
-	return "ploeg-" + name
+	return "ploeg-" + name, ""
+}
+
+// ownServiceAccount is the username of the service account the connection id
+// already acts as, which a reconnect must keep.
+func (s *Service) ownServiceAccount(ctx context.Context, id string) string {
+	if id == "" {
+		return ""
+	}
+	row, err := s.Store.Connection(ctx, s.tenant(), id)
+	if err != nil || row.Method != MethodGitLabServiceAccount {
+		return ""
+	}
+	var account provider.ConnectionAccount
+	_ = json.Unmarshal(row.Account, &account)
+	return account.Login
 }
 
 // completeServiceAccount turns a group Owner's short-lived token into a
@@ -74,14 +101,17 @@ func (s *Service) completeServiceAccount(ctx context.Context, caller Caller, flo
 		return Completed{}, refuse(422, "capability_missing", "This kind cannot bootstrap a service account (ServiceAccountBootstrapper).")
 	}
 	expires := s.now().UTC().AddDate(0, 0, s.Config.serviceAccountDays(start.Instance))
-	username := serviceAccountUsername(start, group)
+	username, former := serviceAccountUsername(start, group)
+	if own := s.ownServiceAccount(ctx, start.Connection); own != "" {
+		username, former = own, ""
+	}
 	name := start.Label
 	if name == "" {
 		name = "Ploeg " + username
 	}
 	out, e := func() (Completed, *Error) {
 		grant, err := conn.ServiceAccounts.BootstrapServiceAccount(ctx, inst, provider.ServiceAccountRequest{OwnerToken: ownerToken, Group: group,
-			Username: username, Name: name, ExpiresAt: expires})
+			Username: username, FormerUsername: former, Name: name, ExpiresAt: expires})
 		switch {
 		case errors.Is(err, provider.ErrVendorUnavailable):
 			return Completed{}, refuse(503, "vendor_unavailable", "GitLab could not be reached to make the service account; whatever was made was undone.")
