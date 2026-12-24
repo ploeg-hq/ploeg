@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/plan"
 	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -147,5 +148,53 @@ func TestFloorSweepParksRealSpendAsExhausted(t *testing.T) {
 	}
 	if got := itemState(t, itemID); got != "needs_human" {
 		t.Errorf("item state = %q, want needs_human", got)
+	}
+}
+
+// Money a finished Run still holds is not spent. A review that asks for
+// changes before the gateway settled the writer's Run gets its fix round, and
+// that round's claim waits.
+func TestFixRoundWaitsForHeldMoneyInsteadOfGivingUp(t *testing.T) {
+	ctx := context.Background()
+	e := loopEngine(t, 1.06, 1)
+	id := budgetLoopShift(t, e, "1280")
+	si, err := testStore.LiveShiftForItem(ctx, id)
+	if err != nil || si == nil {
+		t.Fatalf("no live shift: %v", err)
+	}
+	builder, err := testStore.ClaimRole(ctx, "bronze", "builder", time.Minute, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	account := store.LLMAccount{RunToken: builder.RunToken, Alias: "a-builder", Authorized: builder.Authorized, Models: []string{"model"}, TTLSeconds: 60}
+	if err := testStore.ReserveLLMAccount(ctx, account); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testStore.BeginLLMMint(ctx, builder.RunToken); err != nil {
+		t.Fatal(err)
+	}
+	if err := testStore.RecordLLMIssued(ctx, builder.RunToken, "key-builder"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testStore.ReportOutcome(ctx, builder.RunToken, store.Report(work.OutcomePROpened, "built", "", []string{"https://forgejo.webgrip.dev/webgrip/ploeg/pulls/12"}, nil, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := testStore.AwaitingSettlement(ctx, si.ID, unsettledHoldPatience); err != nil || held != builder.Authorized {
+		t.Fatalf("awaiting settlement = %v, %v, want the builder's %v", held, err, builder.Authorized)
+	}
+	if err := e.EvaluateItem(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	spendRound(t, e, id, "reviewer", "0.02", harness.VerdictRequestChanges, nil)
+
+	if _, closed, reason := shiftRow(t, si.ID); closed {
+		t.Fatalf("shift gave up on money that is only awaiting settlement: %q", reason)
+	}
+	if n, _ := testStore.PendingRuns(ctx, "bronze", "builder"); n != 1 {
+		t.Fatalf("pending builders = %d, want the fix round waiting", n)
+	}
+	settle(t, []string{builder.RunToken}, 0.1)
+	if _, err := testStore.ClaimRole(ctx, "bronze", "builder", time.Minute, 1); err != nil {
+		t.Fatalf("claim after settlement: %v", err)
 	}
 }

@@ -119,7 +119,7 @@ func (e *Engine) fixRoundBounds(ctx context.Context, si store.ShiftInfo, tp plan
 		e.Log.Error("fix round: ledger read failed", "shift", si.ID, "err", err)
 		return reasonPlanExhausted, false
 	}
-	if ledger.Budget > 0 && ledger.Remaining() < minViableFixRound {
+	if ledger.Budget > 0 && ledger.Remaining() < minViableFixRound && !e.settlementFundsFixRound(ctx, si.ID, ledger) {
 		e.Log.Info("fix round refused: budget", "shift", si.ID,
 			"remaining", ledger.Remaining(), "spent", ledger.Spent)
 		return reasonLoopBudget, false
@@ -132,6 +132,18 @@ func (e *Engine) fixRoundBounds(ctx context.Context, si store.ShiftInfo, tp plan
 		return reasonFixCap, false
 	}
 	return "", true
+}
+
+// settlementFundsFixRound reports whether money that finished Runs still hold
+// lifts the pool back above the floor. The fix round then opens and its claim
+// waits for the settlement, as the claim of a planned Round does.
+func (e *Engine) settlementFundsFixRound(ctx context.Context, shiftID int64, ledger store.ShiftLedger) bool {
+	held, err := e.Store.AwaitingSettlement(ctx, shiftID, unsettledHoldPatience)
+	if err != nil {
+		e.Log.Error("fix round: unsettled holds read failed", "shift", shiftID, "err", err)
+		return false
+	}
+	return ledger.Remaining()+held >= minViableFixRound
 }
 
 // checksHoldBackReview reports whether the pull request's current commit

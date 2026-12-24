@@ -1189,6 +1189,21 @@ func (s *Store) ShiftsBelowFloor(ctx context.Context, patience time.Duration) ([
 	return out, rows.Err()
 }
 
+// AwaitingSettlement is what finished Runs of a Shift still hold because
+// their model-key account is not reconciled yet, counting only Runs that
+// finished less than patience ago.
+func (s *Store) AwaitingSettlement(ctx context.Context, shiftID int64, patience time.Duration) (float64, error) {
+	var held float64
+	err := s.pool.QueryRow(ctx, `
+		SELECT COALESCE(SUM(b.reserved), 0)
+		FROM run_budget_holds b
+		JOIN agent_runs r USING (run_token)
+		JOIN run_llm_accounts a USING (run_token)
+		WHERE b.shift_id = $1 AND r.state = 'finished' AND a.state <> 'reconciled'
+		  AND r.finished_at > now() - make_interval(secs => $2)`, shiftID, patience.Seconds()).Scan(&held)
+	return held, err
+}
+
 // ShiftLedgerEntry is a Shift plus its money view, for sweeper decisions.
 type ShiftLedgerEntry struct {
 	ShiftID    int64
