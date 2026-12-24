@@ -8,6 +8,7 @@ import (
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
+	"github.com/ploeg-hq/ploeg/pkg/shiftengine"
 	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/transcript"
 	"github.com/ploeg-hq/ploeg/pkg/untrusted"
@@ -67,9 +68,14 @@ func (s *Server) repairFailedCheck(ctx context.Context, providerName string, ev 
 	if !policy.RepairFailedChecks {
 		return
 	}
+	rebased, err := shiftengine.RebasedByAPerson(ctx, s.Store, s.Forges[providerName], ev.Repo, ev.Branch, ev.PR, ev.PullRequest.HeadSHA)
+	if err != nil {
+		s.Log.Warn("whether a person only rebased the pull request is unknown; a commit no Run delivered is left to them",
+			"work_item", owner.WorkItemID, "pr", ev.PR, "head", ev.PullRequest.HeadSHA, "err", err)
+	}
 	s.queueRepair(ctx, owner, store.RepairRequest{
 		SourceWorkItemID: owner.WorkItemID, Provider: providerName, Repo: ev.Repo,
-		Branch: ev.Branch, PR: ev.PR, HeadSHA: ev.PullRequest.HeadSHA, Detail: ev.Body, Cap: policy.RepairCap(),
+		Branch: ev.Branch, PR: ev.PR, HeadSHA: ev.PullRequest.HeadSHA, Rebased: rebased, Detail: ev.Body, Cap: policy.RepairCap(),
 	})
 }
 
