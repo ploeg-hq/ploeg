@@ -119,7 +119,12 @@ func (n *liveNotes) poll(ctx context.Context) {
 }
 
 func (n *liveNotes) readLocked() {
-	f, err := os.Open(n.path)
+	f, err := harness.OpenAgentFile(n.path)
+	if errors.Is(err, harness.ErrNotRegularFile) {
+		n.log.Warn("notes file refused: the agent replaced it with something that is not a file")
+		n.off = true
+		return
+	}
 	if err != nil {
 		return
 	}

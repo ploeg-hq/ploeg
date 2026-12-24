@@ -13,7 +13,9 @@ import (
 	"time"
 )
 
-func mintServer(t *testing.T, grant string, revoked *[]string) *httptest.Server {
+const widgetsAlone = `[{"id":301,"full_name":"Acme/Widgets"}]`
+
+func mintServer(t *testing.T, grant, repositories string, revoked *[]string) *httptest.Server {
 	t.Helper()
 	var mints atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -31,7 +33,7 @@ func mintServer(t *testing.T, grant string, revoked *[]string) *httptest.Server 
 			}
 			n := mints.Add(1)
 			w.WriteHeader(http.StatusCreated)
-			_, _ = io.WriteString(w, `{"token":"ghs_`+string(rune('a'+n))+`","expires_at":"2027-01-15T09:00:00Z","permissions":`+grant+`}`)
+			_, _ = io.WriteString(w, `{"token":"ghs_`+string(rune('a'+n))+`","expires_at":"2027-01-15T09:00:00Z","permissions":`+grant+`,"repositories":`+repositories+`}`)
 		case "DELETE /installation/token":
 			*revoked = append(*revoked, r.Header.Get("Authorization"))
 			w.WriteHeader(http.StatusNoContent)
@@ -55,7 +57,7 @@ func testMinter(t *testing.T, apiURL string) *Minter {
 
 func TestMintGivesEachCallerItsOwnToken(t *testing.T) {
 	var revoked []string
-	m := testMinter(t, mintServer(t, `{"contents":"write","metadata":"read"}`, &revoked).URL)
+	m := testMinter(t, mintServer(t, `{"contents":"write","metadata":"read"}`, widgetsAlone, &revoked).URL)
 	first, err := m.Mint(context.Background(), "acme", "widgets", WriterPermissions())
 	if err != nil {
 		t.Fatal(err)
@@ -76,13 +78,25 @@ func TestMintGivesEachCallerItsOwnToken(t *testing.T) {
 }
 
 func TestMintRefusesAndRevokesAWiderGrant(t *testing.T) {
-	var revoked []string
-	m := testMinter(t, mintServer(t, `{"contents":"write","administration":"write"}`, &revoked).URL)
-	if _, err := m.Mint(context.Background(), "acme", "widgets", WriterPermissions()); err == nil {
-		t.Fatal("a token with administration:write was accepted")
-	}
-	if len(revoked) != 1 {
-		t.Fatalf("the over-wide token was not revoked: %v", revoked)
+	asked := `{"contents":"write","metadata":"read"}`
+	for name, c := range map[string]struct{ grant, repositories string }{
+		"a permission nobody asked for":    {`{"contents":"write","administration":"write"}`, widgetsAlone},
+		"admin where write was asked":      {`{"contents":"admin","metadata":"read"}`, widgetsAlone},
+		"write where read was asked":       {`{"contents":"write","checks":"write"}`, widgetsAlone},
+		"every repository":                 {asked, `null`},
+		"a second repository":              {asked, `[{"id":301,"full_name":"acme/widgets"},{"id":302,"full_name":"acme/payroll"}]`},
+		"another account's same-named one": {asked, `[{"id":303,"full_name":"other/widgets"}]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var revoked []string
+			m := testMinter(t, mintServer(t, c.grant, c.repositories, &revoked).URL)
+			if tok, err := m.Mint(context.Background(), "acme", "widgets", WriterPermissions()); err == nil {
+				t.Fatalf("accepted %+v", tok)
+			}
+			if len(revoked) != 1 {
+				t.Fatalf("the over-wide token was not revoked: %v", revoked)
+			}
+		})
 	}
 }
 

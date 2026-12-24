@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/ploeg-hq/ploeg/pkg/harness"
 )
 
 const (
 	claimBodyLimit      int64 = 64 << 10
 	checkpointBodyLimit int64 = 1 << 20
-	outcomeBodyLimit    int64 = 8 << 20
+	outcomeBodyLimit    int64 = harness.MaxDropBoxBytes
 
 	contextTransferBudget = 5 * time.Minute
 )

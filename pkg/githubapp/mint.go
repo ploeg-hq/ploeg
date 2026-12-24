@@ -40,8 +40,8 @@ type Token struct {
 
 // Mint mints a fresh installation token for owner/repo with perms, bypassing
 // the cache Token keeps, so the caller owns it alone and can revoke it
-// without affecting anyone else. A token GitHub grants beyond perms is
-// revoked and refused. A Minter pinned to one Installation mints only
+// without affecting anyone else. A token GitHub grants beyond perms, or for
+// anything but owner/repo alone, is revoked and refused. A Minter pinned to one Installation mints only
 // through MintRepository: GitHub reads a bare repository name against the
 // installation's own account, which may hold a same-named repository.
 func (m *Minter) Mint(ctx context.Context, owner, repo string, perms Permissions) (Token, error) {
@@ -61,6 +61,9 @@ func (m *Minter) Mint(ctx context.Context, owner, repo string, perms Permissions
 			m.forgetInstallation(strings.ToLower(owner + "/" + repo))
 		}
 		return Token{}, err
+	}
+	if !minted.coversOnly(owner, repo) {
+		return Token{}, m.refuse(ctx, minted, fmt.Errorf("githubapp: the token GitHub minted is not for %s/%s alone", owner, repo))
 	}
 	return m.accepted(ctx, minted, owner, repo, perms)
 }
@@ -83,10 +86,8 @@ func (m *Minter) MintRepository(ctx context.Context, owner, repo string, reposit
 	if err != nil {
 		return Token{}, err
 	}
-	if len(minted.Repositories) != 1 || minted.Repositories[0].ID != repositoryID ||
-		!strings.EqualFold(minted.Repositories[0].FullName, owner+"/"+repo) {
-		_ = m.Revoke(context.WithoutCancel(ctx), minted.Token)
-		return Token{}, fmt.Errorf("%w: the token GitHub minted is not for %s/%s alone", ErrNotGranted, owner, repo)
+	if !minted.coversOnly(owner, repo) || minted.Repositories[0].ID != repositoryID {
+		return Token{}, m.refuse(ctx, minted, fmt.Errorf("%w: the token GitHub minted is not for %s/%s alone", ErrNotGranted, owner, repo))
 	}
 	return m.accepted(ctx, minted, owner, repo, perms)
 }
@@ -99,6 +100,15 @@ type mintedToken struct {
 		ID       int64  `json:"id"`
 		FullName string `json:"full_name"`
 	} `json:"repositories"`
+}
+
+func (t mintedToken) coversOnly(owner, repo string) bool {
+	return len(t.Repositories) == 1 && strings.EqualFold(t.Repositories[0].FullName, owner+"/"+repo)
+}
+
+func (m *Minter) refuse(ctx context.Context, minted mintedToken, reason error) error {
+	_ = m.Revoke(context.WithoutCancel(ctx), minted.Token)
+	return reason
 }
 
 func (m *Minter) mintable(owner, repo string, perms Permissions) error {
@@ -123,9 +133,8 @@ func (m *Minter) accepted(ctx context.Context, minted mintedToken, owner, repo s
 		return Token{}, errors.New("githubapp: GitHub returned no installation token")
 	}
 	for name, level := range minted.Permissions {
-		if want, asked := perms[name]; !asked || (want == "read" && level != "read") {
-			_ = m.Revoke(context.WithoutCancel(ctx), minted.Token)
-			return Token{}, fmt.Errorf("githubapp: GitHub granted %s:%s beyond what was asked for %s/%s", name, level, owner, repo)
+		if want, asked := perms[name]; !asked || (level != want && level != "read") {
+			return Token{}, m.refuse(ctx, minted, fmt.Errorf("githubapp: GitHub granted %s:%s beyond what was asked for %s/%s", name, level, owner, repo))
 		}
 	}
 	return Token{Value: minted.Token, ExpiresAt: minted.ExpiresAt}, nil
