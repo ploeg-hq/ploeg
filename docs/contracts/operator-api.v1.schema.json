@@ -7608,12 +7608,13 @@
         "webhook": {
           "enum": [
             "present",
+            "undelivered",
             "missing",
             "unreadable",
             "unresolved",
             "unchecked"
           ],
-          "description": "Whether the board has a webhook delivering assignments to Ploeg; unresolved when the board's name matched no project, unchecked for a tracker Ploeg does not check or before the first check."
+          "description": "Whether the board has a webhook delivering assignments to Ploeg; undelivered when it has one and the newest assignment did not arrive by it, unresolved when the board's name matched no project, unchecked for a tracker Ploeg does not check or before the first check."
         },
         "teams": {
           "type": "array",
