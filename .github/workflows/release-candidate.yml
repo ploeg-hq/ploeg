@@ -42,6 +42,7 @@ jobs:
     needs: cut
     if: needs.cut.outputs.tag != ''
     permissions:
+      actions: read
       contents: write
       packages: write
       id-token: write

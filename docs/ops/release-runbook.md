@@ -17,7 +17,7 @@ No release credential is long-lived except the consumer credentials (the Forgejo
 | Who | Credential | Scope | Used for |
 | --- | --- | --- | --- |
 | `cut` job of [release-candidate.yml](../../.github/workflows/release-candidate.yml) | workflow `GITHUB_TOKEN` | `contents: write` | semantic-release's tag and draft release |
-| `release` job of [release.yml](../../.github/workflows/release.yml) | workflow `GITHUB_TOKEN` | `contents: write`, `packages: write`, `id-token: write` | release assets, GHCR pushes, the OIDC token Fulcio turns into a signing certificate |
+| `release` job of [release.yml](../../.github/workflows/release.yml) | workflow `GITHUB_TOKEN` | `actions: read`, `contents: write`, `packages: write`, `id-token: write` | reading what the merge queue passed, release assets, GHCR pushes, the OIDC token Fulcio turns into a signing certificate |
 | [contract-bundle.yml](../../.github/workflows/contract-bundle.yml) | workflow `GITHUB_TOKEN` | `packages: write` | the contract bundle on GHCR |
 | [release-consumers.yml](../../.github/workflows/release-consumers.yml) | repository secret `RELEASE_CONSUMER_TOKEN_FORGEJO` | a Forgejo user with write access to the consumer repositories only; `write:repository`, `write:issue`, `read:user` | consumer pull requests on Forgejo ([details](release-versioning.md#consumer-pull-requests)) |
 | [release-consumers.yml](../../.github/workflows/release-consumers.yml) | repository secrets `RELEASE_CONSUMER_GITHUB_APP_ID` and `RELEASE_CONSUMER_GITHUB_APP_PRIVATE_KEY`, turned into an installation token per job | a GitHub App installed on the consumer repository; the token reaches that one repository with Contents, Pull requests, Issues and Workflows write | consumer pull requests on GitHub ([details](release-versioning.md#consumer-pull-requests)) |
@@ -37,9 +37,10 @@ A candidate needs no hand step. Merge a pull request with a releasable conventio
 1. `Release candidate` / `cut` runs semantic-release, which runs `scripts/release.sh check` (refuses anything but a new `v0.x.y-rc.N`), tags the merge commit and opens a draft release with the generated notes. A non-releasable merge ends here with no tag.
 2. `publish` calls `release.yml` with the tag, which runs:
    1. `scripts/release.sh validate`: the tag's commit is on `development` (or `main`) and is the checkout
-   2. `mise run verify`: build, vet, tests, Helm goldens, licence and policy checks, with the PID-namespace harness drill required
-   3. `mise run docs-check`
-   4. `scripts/release.sh publish`, which refuses to start if the tag already has a published release, a draft with assets, or any image or chart tag in GHCR. Then it:
+   2. `scripts/queue-checks.sh`: asks GitHub whether a merge queue run of CI passed on the tagged commit. When it did, which is the normal case, the next two steps are skipped. When it did not, when GitHub gives no answer, and for a stable release, they run
+   3. `mise run verify`: build, vet, tests, Helm goldens, licence and policy checks, with the PID-namespace harness drill required
+   4. `mise run docs-check`
+   5. `scripts/release.sh publish`, which refuses to start if the tag already has a published release, a draft with assets, or any image or chart tag in GHCR. Then it:
       - builds the Linux amd64 binaries and tarball, writes the tarball's SPDX SBOM, signs the tarball and verifies that signature
       - builds and pushes each image by digest, untagged, with BuildKit SBOM and `mode=max` provenance
       - runs the CVE gate on each digest (enforce: zero Critical and High after OpenVEX) and checks its Go toolchain

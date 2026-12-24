@@ -9,6 +9,7 @@ go test -count=1 ./...
 bash scripts/brand-marks.sh
 bash scripts/license-check.sh
 bash scripts/test-release-policy.sh
+bash scripts/test-queue-checks.sh
 uv run --no-project python scripts/check-release-tooling.py
 npm ci --prefix scripts/release-config --ignore-scripts --no-audit --no-fund
 node --test scripts/release-config/test/*.test.cjs
