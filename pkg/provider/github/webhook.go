@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -140,6 +139,12 @@ type hook struct {
 	Sender login `json:"sender"`
 }
 
+// maxPayloadBytes bounds a delivery before its signature is checked. GitHub
+// sends up to 25 MiB, but not for the events Ploeg reads: the largest are an
+// App installation, at about 200 bytes per repository, and a check run with
+// 128 KiB of output.
+const maxPayloadBytes = 2 << 20
+
 // ParseWebhook verifies X-Hub-Signature-256 over the raw body, requires a
 // delivery id, and normalizes pull_request, pull_request_review, check_run
 // and status events. installation and installation_repositories become
@@ -150,7 +155,7 @@ type hook struct {
 // provider has a credential, so a replayed delivery cannot settle a pull
 // request that is open again.
 func (p *Provider) ParseWebhook(r *http.Request) ([]provider.ForgeEvent, error) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 25<<20))
+	body, err := provider.ReadWebhookBody(r, maxPayloadBytes)
 	if err != nil {
 		return nil, err
 	}

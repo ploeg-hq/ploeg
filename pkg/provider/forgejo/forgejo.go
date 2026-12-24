@@ -491,12 +491,14 @@ func checkDetail(h hook) string {
 	return strings.Join(parts, " — ")
 }
 
+const maxPayloadBytes = 1 << 20
+
 // ParseWebhook verifies the signature against the RAW body before JSON
 // parsing (backlog #2), then normalizes. Events Ploeg does not act on are
 // dropped without error: a forge subscribes wider than the core consumes,
 // and erroring would turn every unrelated push into a failed delivery.
 func (p *Provider) ParseWebhook(r *http.Request) ([]provider.ForgeEvent, error) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	body, err := provider.ReadWebhookBody(r, maxPayloadBytes)
 	if err != nil {
 		return nil, err
 	}

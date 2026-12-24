@@ -439,7 +439,7 @@ func (s *Server) handleTrackerWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.Log.Warn("webhook rejected", "provider", name, "err", err)
-		http.Error(w, "webhook rejected", http.StatusBadRequest)
+		refuseWebhook(w, err)
 		return
 	}
 	var delivery string
@@ -556,7 +556,7 @@ func (s *Server) handleForgeWebhook(w http.ResponseWriter, r *http.Request) {
 	events, err := fp.ParseWebhook(r)
 	if err != nil {
 		s.Log.Warn("forge webhook rejected", "provider", name, "err", err)
-		http.Error(w, "webhook rejected", http.StatusBadRequest)
+		refuseWebhook(w, err)
 		return
 	}
 

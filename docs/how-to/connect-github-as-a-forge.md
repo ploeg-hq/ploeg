@@ -133,6 +133,7 @@ The GitHub Issues tracker has its own webhook at `/webhooks/tracker/github` with
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | Webhook deliveries answer `400` | Wrong secret, or the delivery has no `X-GitHub-Delivery` | Set the same secret on both sides |
+| Webhook deliveries answer `413` | The payload is over 2 MiB, which none of the four events above reaches | Subscribe the webhook to those events only |
 | The claim is released with "could not mint a push credential" or "could not mint a read credential" | The App is not installed on the repository, or lacks a permission | Install it on the repository; check step 1 |
 | ploegd refuses to start: "each must mint per-Run credentials" | Two forge blocks set `url` and one cannot mint | Set the missing `botPasswordSecret` or GitHub App, or unset the other block's `url` |
 | A push is refused with `refusing to allow a GitHub App to create or update workflow` | The Run changed `.github/workflows` | Intended; a person changes workflows |

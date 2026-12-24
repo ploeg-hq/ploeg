@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -39,12 +40,23 @@ func SyntheticDeliveryID(fields ...string) string {
 	return "synthetic:" + hex.EncodeToString(h.Sum(nil))
 }
 
-// ReadWebhookBody reads at most limit bytes of the request body and puts
-// them back, so ParseWebhook and DeliveryID can both read the same payload.
+// ErrPayloadTooLarge is returned for a webhook delivery over its provider's
+// limit. Nothing of such a delivery is acted on, its signature included.
+var ErrPayloadTooLarge = errors.New("webhook payload too large")
+
+// ReadWebhookBody reads a request body of at most limit bytes and puts it
+// back, so ParseWebhook and DeliveryID can both read the same payload. A
+// larger body is ErrPayloadTooLarge.
 func ReadWebhookBody(r *http.Request, limit int64) ([]byte, error) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, limit))
+	if r.ContentLength > limit {
+		return nil, fmt.Errorf("%w: %d bytes, more than %d", ErrPayloadTooLarge, r.ContentLength, limit)
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	if err != nil {
 		return nil, err
+	}
+	if int64(len(body)) > limit {
+		return nil, fmt.Errorf("%w: more than %d bytes", ErrPayloadTooLarge, limit)
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	return body, nil

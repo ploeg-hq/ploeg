@@ -23,7 +23,7 @@ func (s *Server) handleAppWebhook(w http.ResponseWriter, r *http.Request, key, n
 	events, err := app.ParseWebhook(r)
 	if err != nil {
 		s.Log.Warn("app webhook rejected", "provider", name, "err", err)
-		http.Error(w, "webhook rejected", http.StatusBadRequest)
+		refuseWebhook(w, err)
 		return
 	}
 	var delivery string
