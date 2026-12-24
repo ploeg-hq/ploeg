@@ -397,6 +397,8 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 			message := closeMessage(reason)
 			if missing, found := missingReview(reports); found && reason == reasonPlanExhausted {
 				reason, message = reasonReviewFailed, missing.message()
+			} else if silent := noVerdictMessage(reports); silent != "" && reason == reasonPlanExhausted {
+				message = silent
 			}
 			if checksHoldBackReview(reports) {
 				reason, message = checksCloseReason(reason, message, reports)
