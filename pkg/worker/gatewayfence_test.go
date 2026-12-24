@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -136,5 +137,54 @@ func TestTheGatewayFencesAnOpenHandsRunOffTheRepositoryHooksFile(t *testing.T) {
 	}
 	if rig.forgeHasBranch(t) {
 		t.Fatal("the forge has the run branch after a refused push")
+	}
+}
+
+func TestTheGatewayLetsARunReadBackThePullRequestItOpened(t *testing.T) {
+	const branch, head = "agent/CU-1", "9f2c1e7"
+	for _, c := range []struct {
+		dialect, lists, pull string
+	}{
+		{harness.ForgeForgejo, "/api/v1/repos/group/example/pulls",
+			`[{"number":7,"head":{"ref":"agent/CU-1","sha":"9f2c1e7","repo":{"full_name":"group/example"}},
+				"base":{"ref":"development","repo":{"full_name":"group/example"}}}]`},
+		{harness.ForgeGitHub, "/api/v3/repos/group/example/pulls",
+			`[{"number":7,"head":{"ref":"agent/CU-1","sha":"9f2c1e7","repo":{"full_name":"group/example"}},
+				"base":{"ref":"development","repo":{"full_name":"group/example"}}}]`},
+		{harness.ForgeGitLab, "/api/v4/projects/group%2Fexample/merge_requests",
+			`[{"iid":7,"source_branch":"agent/CU-1","target_branch":"development","sha":"0ld5ha0"}]`},
+	} {
+		for role, writes := range map[string]bool{"writer": true, "reader": false} {
+			t.Run(c.dialect+" "+role, func(t *testing.T) {
+				forge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					switch r.URL.EscapedPath() {
+					case c.lists:
+						_, _ = io.WriteString(w, c.pull)
+					case "/api/v4/projects/group%2Fexample/repository/branches/agent%2FCU-1":
+						_, _ = io.WriteString(w, `{"commit":{"id":"`+head+`"}}`)
+					default:
+						t.Errorf("the forge got %s", r.URL.EscapedPath())
+						w.WriteHeader(http.StatusTeapot)
+					}
+				}))
+				t.Cleanup(forge.Close)
+				ref := harness.RepoRef{Forge: c.dialect, ForgeURL: forge.URL, Owner: "group", Name: "example", BaseBranch: "development"}
+				fenced, err := NewFencedForge(FencedForgeRun{Repo: ref, Writes: writes, Branch: branch,
+					Token: func(context.Context) string { return "real-forge-token" }})
+				if err != nil {
+					t.Fatal(err)
+				}
+				gateway := httptest.NewServer(fenced)
+				t.Cleanup(gateway.Close)
+				ref.ForgeURL = gateway.URL
+				got, err := findOpenChangeRequest(ref, "the-runs-capability", branch)
+				if err != nil {
+					t.Fatalf("the Run could not read back its own pull request: %v", err)
+				}
+				if got.Number != 7 || got.HeadSHA != head {
+					t.Fatalf("read pull request %d at %q, want 7 at %q", got.Number, got.HeadSHA, head)
+				}
+			})
+		}
 	}
 }
