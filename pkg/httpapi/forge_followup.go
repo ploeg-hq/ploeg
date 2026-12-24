@@ -69,7 +69,7 @@ func (s *Server) repairFailedCheck(ctx context.Context, providerName string, ev 
 	}
 	s.queueRepair(ctx, owner, store.RepairRequest{
 		SourceWorkItemID: owner.WorkItemID, Provider: providerName, Repo: ev.Repo,
-		Branch: ev.Branch, PR: ev.PR, Detail: ev.Body, Cap: policy.RepairCap(),
+		Branch: ev.Branch, PR: ev.PR, HeadSHA: ev.PullRequest.HeadSHA, Detail: ev.Body, Cap: policy.RepairCap(),
 	})
 }
 

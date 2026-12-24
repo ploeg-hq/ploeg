@@ -254,6 +254,12 @@ func (w *ReviewWatch) gateOnForgeCI(ctx context.Context, t reviewTarget, facts p
 		reason = reasonCINotPassed
 		message = "the forge's CI failed on the pull request's head after it was handed to review, and the Shift that wrote it has closed, so no fix round runs: " +
 			checkList(step.reading.failing) + ". The pull request stays open and a person is asked to take over"
+		if byPerson, err := w.Store.PushedByAPerson(ctx, t.repo, t.item.Branch, facts.HeadSHA); err != nil {
+			w.log().Warn("review reconcile: who pushed the head is unknown", "work_item", t.item.WorkItemID, "head", facts.HeadSHA, "err", err)
+		} else if byPerson {
+			message = "the forge's CI failed on a commit a person pushed after the pull request was handed to review: " +
+				checkList(step.reading.failing) + ". No agent works on it, so whoever pushed it can finish it"
+		}
 	}
 	moved, err := w.Store.LeaveReviewForCI(ctx, t.item.WorkItemID, reason, message)
 	if err != nil || !moved {

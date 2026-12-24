@@ -2,6 +2,9 @@ package shiftengine
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,5 +99,108 @@ func setItemState(t *testing.T, id int64, state work.State) {
 	t.Helper()
 	if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET state = $2 WHERE id = $1`, id, string(state)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestTheItemStaysInReviewWhenAFollowUpAppearsAfterItWasRead(t *testing.T) {
+	_, _, id := handedToReviewWithARedCheck(t)
+	queueRebase(t, id, shiftBranch(t, id))
+
+	moved, err := testStore.LeaveReviewForCI(context.Background(), id, reasonCINotPassed, "red")
+
+	if err != nil || moved {
+		t.Fatalf("left review = %v, %v; want it to wait for the follow-up", moved, err)
+	}
+	if got := itemState(t, id); got != "awaiting_review" {
+		t.Errorf("item state = %q, want awaiting_review", got)
+	}
+}
+
+func deliverAt(t *testing.T, id int64, head string) {
+	t.Helper()
+	if head == "" {
+		return
+	}
+	if _, err := testPool.Exec(context.Background(), `UPDATE agent_runs
+		SET delivery = jsonb_build_object('url', 'https://forgejo/o/r/pulls/1', 'number', 1, 'head', $2::text)
+		WHERE work_item_id = $1 AND writes`, id, head); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestARedCheckNamesWhosePushItIs(t *testing.T) {
+	for name, tc := range map[string]struct{ delivered, said string }{
+		"the agent's":  {ciHead, "a person is asked to take over"},
+		"a person's":   {"2222222222222222222222222222222222222222", "failed on a commit a person pushed after the pull request was handed to review"},
+		"not recorded": {"", "a person is asked to take over"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, tracker, id := handedToReviewWithARedCheck(t)
+			deliverAt(t, id, tc.delivered)
+
+			w.Reconcile(context.Background())
+
+			if got := lastTrackerComment(t, tracker); !strings.Contains(got, tc.said) {
+				t.Errorf("the tracker was told %q, want %q", got, tc.said)
+			}
+		})
+	}
+}
+
+func TestAFollowUpThatStopsTellsTheTaskItCameFrom(t *testing.T) {
+	ctx := context.Background()
+	forge := newCIForge()
+	e, tracker, id := ciEngine(t, 2, forge)
+	forge.setCI(ciHead, provider.CommitCheck{Context: "ci/test", State: provider.CommitSuccess})
+	writeAndApprove(t, e, id, work.OutcomePROpened)
+	followUp := queueRebase(t, id, shiftBranch(t, id))
+	item, err := testStore.WorkItem(ctx, followUp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.EnsureShift(ctx, followUp, item); err != nil {
+		t.Fatal(err)
+	}
+
+	run, err := testStore.ClaimRole(ctx, "bronze", "builder", time.Minute, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testStore.ReportOutcome(ctx, run.RunToken,
+		store.Report(work.OutcomeStuck, "blocked", "CHANGELOG.md conflicts", nil, nil, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.EvaluateItem(ctx, followUp); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := itemState(t, followUp); got != "needs_human" {
+		t.Fatalf("setup: follow-up state = %q, want needs_human", got)
+	}
+	got := lastTrackerComment(t, tracker)
+	for _, want := range []string{"pull request 1 of this item", "not ready to merge", "Rebase onto main: t", "CHANGELOG.md conflicts", "assign this item again"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the task was told %q, want it to say %q", got, want)
+		}
+	}
+}
+
+type heardRequests struct{ calls []string }
+
+func (h *heardRequests) HearRequestsForChanges(_ context.Context, forge, repo, branch string, pr int, head string) {
+	h.calls = append(h.calls, fmt.Sprintf("%s %s %s #%d %s", forge, repo, branch, pr, head))
+}
+
+func TestReconcileAsksForRequestsForChangesOnWorkInReviewOnly(t *testing.T) {
+	w, _, id := handedToReviewWithARedCheck(t)
+	heard := &heardRequests{}
+	w.Requests = heard
+
+	w.Reconcile(context.Background())
+	w.Reconcile(context.Background())
+
+	want := []string{fmt.Sprintf("%s o/r %s #1 %s", w.Forges["webgrip"].Name(), shiftBranch(t, id), ciHead)}
+	if !slices.Equal(heard.calls, want) {
+		t.Errorf("asked for %q, want %q: once in review, and not again once a person has the work", heard.calls, want)
 	}
 }
