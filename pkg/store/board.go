@@ -285,6 +285,8 @@ func eventSummary(action string) string {
 	switch action {
 	case "work_item.withdrawn":
 		return "The Work Item was withdrawn. Stop, push nothing more and report what you have."
+	case ActionTaskClosed:
+		return "A person closed the task in the tracker. Start nothing new, push nothing more and report what you have."
 	case "review.changes_requested":
 		return "A reviewer requested changes on the pull request. Read the review before you push or judge."
 	case "pull_request.conflicted":

@@ -404,6 +404,22 @@ func findingsComment(r store.RunReport) string {
 //
 // Called for every TERMINAL settle — see Engine.close. It was called only for
 // needs_human, which meant the successful path said nothing.
+// deliveredPullRequest is the link to the pull request these Runs delivered.
+// unknownForge reports that an agent named one on a forge Ploeg does not know,
+// which is never shown to a person.
+func (e *Engine) deliveredPullRequest(item work.WorkItem, reports []store.RunReport) (link string, unknownForge bool) {
+	var repository string
+	if item.Target != nil {
+		repository = item.Target.Owner + "/" + item.Target.Repo
+	}
+	link, _ = pullRequest(reports, repository)
+	if link == "" || item.Target != nil || observedPullRequest(reports) {
+		return link, false
+	}
+	link = e.linkOnForge(link)
+	return link, link == ""
+}
+
 func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled work.State, closeReason, reason string, budget *store.ShiftLedger) {
 	if len(e.Trackers) == 0 {
 		return
@@ -427,15 +443,9 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	if err != nil {
 		e.Log.Error("tracker write-back: reports read failed", "shift", si.ID, "err", err)
 	}
-	var repository string
-	if item.Target != nil {
-		repository = item.Target.Owner + "/" + item.Target.Repo
-	}
-	link, _ := pullRequest(reports, repository)
-	if link != "" && item.Target == nil && !observedPullRequest(reports) {
-		if link = e.linkOnForge(link); link == "" {
-			reason += "; the agent named a pull request on a forge Ploeg is not configured for, which is not shown here"
-		}
+	link, unknownForge := e.deliveredPullRequest(item, reports)
+	if unknownForge {
+		reason += "; the agent named a pull request on a forge Ploeg is not configured for, which is not shown here"
 	}
 
 	notice := trackerNotice{settled: settled, reason: reason, link: link, runs: len(reports), rounds: si.Round, budget: budget,

@@ -249,6 +249,15 @@ release the item's live-Shift slot so a later re-mandate can open a fresh one.
 - **THEN** the Shift closes, no further Round opens, and the item goes
   `needs_human` carrying that reason
 
+#### Scenario: A person closes the task while a Run works
+
+- **GIVEN** a Shift with a running Run whose tracker task a person closes and
+  leaves closed
+- **WHEN** that Run finishes
+- **THEN** no further Round opens and the Work Item becomes `withdrawn`
+- **AND** Ploeg does not change the status of the task
+- **AND** a comment names the pull request when one is still open
+
 ### Requirement: A pull request is ready for review only when its checks passed on the pushed commit
 
 After a writing Run opens or updates a pull request, the worker SHALL run the
