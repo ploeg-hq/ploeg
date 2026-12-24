@@ -675,6 +675,12 @@ func (g *standInGitLab) serveMerges(w http.ResponseWriter, r *http.Request, rest
 			answerJSON(w, 400, map[string]any{"message": []string{"Source branch \"" + source + "\" does not exist"}})
 			return true
 		}
+		for _, other := range p.merges {
+			if other.state == "opened" && other.source == source && other.target == target {
+				answerJSON(w, 409, map[string]any{"message": []string{fmt.Sprintf("Another open merge request already exists for this source branch: !%d", other.iid)}})
+				return true
+			}
+		}
 		m := &gitLabMerge{iid: len(p.merges) + 1, title: fmt.Sprint(body["title"]), description: fmt.Sprint(body["description"]), source: source, target: target,
 			state: "opened", author: by, created: time.Now(), baseSHA: g.head(p, target)}
 		p.merges = append(p.merges, m)
@@ -692,6 +698,9 @@ func (g *standInGitLab) serveMerges(w http.ResponseWriter, r *http.Request, rest
 	case "GET ":
 		answerJSON(w, 200, g.mergeJSON(p, m))
 	case "PUT ":
+		if t, ok := body["title"].(string); ok && t != "" {
+			m.title = t
+		}
 		if d, ok := body["description"].(string); ok {
 			m.description = d
 		}
