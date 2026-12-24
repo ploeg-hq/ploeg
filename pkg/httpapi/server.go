@@ -410,8 +410,8 @@ func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleTrackerWebhook verifies + parses via the provider, then fast-acks:
-// assigned events queue work, unassigned events withdraw it, everything else
-// is dropped after normalization.
+// assigned events queue work, unassigned events withdraw it, an edit refreshes
+// the text of work Ploeg holds, everything else is dropped after normalization.
 func (s *Server) handleTrackerWebhook(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("provider")
 	if app, ok := s.AppWebhooks[name]; ok {
@@ -480,6 +480,9 @@ func (s *Server) applyTrackerEvents(w http.ResponseWriter, r *http.Request, name
 			}
 			continue
 		}
+		if ev.Kind == provider.TrackerUpdated {
+			s.followEdit(r.Context(), name, tp, ev)
+		}
 		if ev.Kind != provider.TrackerAssigned {
 			continue
 		}
@@ -497,6 +500,7 @@ func (s *Server) applyTrackerEvents(w http.ResponseWriter, r *http.Request, name
 			}
 			continue
 		}
+		s.answerFromTracker(r.Context(), name, tp, ev)
 		id, state, err := s.Store.IngestAssigned(r.Context(), item)
 		if err != nil {
 			s.Log.Error("ingest failed", "provider", name, "external_id", ev.ExternalID, "err", err)

@@ -438,7 +438,15 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 		}
 	}
 
-	body := trackerMessage(settled, reason, link, len(reports), si.Round, budget, closeReason == reasonReviewFailed, stuckRun(reports))
+	notice := trackerNotice{settled: settled, reason: reason, link: link, runs: len(reports), rounds: si.Round, budget: budget,
+		reviewMissing: closeReason == reasonReviewFailed, stuck: stuckRun(reports), doneOnMerge: e.TrackerDoneOnMerge}
+	if closeReason == reasonQuestionForPerson {
+		if notice.questions, err = e.Store.QuestionsForPerson(ctx, si.WorkItemID, si.ID, si.Round); err != nil {
+			e.Log.Error("tracker write-back: questions read failed", "shift", si.ID, "err", err)
+		}
+		_, notice.answerHere = tp.(provider.ReplyReader)
+	}
+	body := trackerMessage(notice)
 
 	// Write-back failure is logged, never propagated: the Work Item state and
 	// the audit rows are already correct, and losing them to a tracker outage
@@ -468,21 +476,36 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	}
 }
 
+// trackerNotice is what a closed Shift tells its tracker item. A non-nil
+// budget adds the budget-exhaustion notice with the pool's amounts.
+type trackerNotice struct {
+	settled       work.State
+	reason, link  string
+	runs, rounds  int
+	budget        *store.ShiftLedger
+	reviewMissing bool
+	stuck         *store.RunReport
+	questions     []harness.BriefedQuestion
+	answerHere    bool
+	doneOnMerge   bool
+}
+
 // trackerMessage is what the board is told, per terminal state. Pure so the
 // wording is table-testable without an embedded Postgres.
-// A non-nil budget adds the budget-exhaustion notice with the pool's amounts.
-func trackerMessage(settled work.State, reason, link string, runs, rounds int, budget *store.ShiftLedger, reviewMissing bool, stuck *store.RunReport) string {
+func trackerMessage(n trackerNotice) string {
 	var b strings.Builder
 	switch {
-	case settled == work.StateStale:
+	case len(n.questions) > 0:
+		writeQuestions(&b, n)
+	case n.settled == work.StateStale:
 		b.WriteString("Ploeg gave up on this item after repeated failures.\n\n")
-	case settled == work.StateAwaitingReview && reviewMissing:
+	case n.settled == work.StateAwaitingReview && n.reviewMissing:
 		b.WriteString("Ploeg finished this item, but an agent review of its pull request is missing. Please review it yourself.\n\n")
-	case settled == work.StateAwaitingReview:
+	case n.settled == work.StateAwaitingReview:
 		b.WriteString("Ploeg finished this item. Its pull request is ready for review.\n\n")
-	case stuck != nil:
-		fmt.Fprintf(&b, "Ploeg is stuck on this item: %s could not finish it in round %d.\n\n", stuck.Role, stuck.Round)
-	case link != "":
+	case n.stuck != nil:
+		fmt.Fprintf(&b, "Ploeg is stuck on this item: %s could not finish it in round %d.\n\n", n.stuck.Role, n.stuck.Round)
+	case n.link != "":
 		// A pull request exists, so the Shift produced work — say so, whatever
 		// state the item settled in.
 		//
@@ -493,35 +516,57 @@ func trackerMessage(settled work.State, reason, link string, runs, rounds int, b
 		// a link to the pull request it had just produced. The state describes
 		// who owes the next move; it does not describe how the run went.
 		b.WriteString("Ploeg finished this item and opened a pull request.\n\n")
-	case settled == work.StateDone:
+	case n.settled == work.StateDone:
 		b.WriteString("Ploeg finished this item without needing to change anything.\n\n")
 	default:
 		b.WriteString("Ploeg stopped working this item without opening a pull request.\n\n")
 	}
-	fmt.Fprintf(&b, "**Outcome:** %s\n", untrusted.PlainText(reason))
-	if budget != nil {
-		fmt.Fprintf(&b, "**Budget exhausted:** %s\n", budgetSummary(*budget))
+	if len(n.questions) == 0 {
+		fmt.Fprintf(&b, "**Outcome:** %s\n", untrusted.PlainText(n.reason))
 	}
-	if stuck != nil && strings.TrimSpace(stuck.StuckReason) != "" {
-		fmt.Fprintf(&b, "**Could not be done:** %s\n", untrusted.PlainText(clipped(oneLine(stuck.StuckReason), maxStuckReasonRunes)))
+	if n.budget != nil {
+		fmt.Fprintf(&b, "**Budget exhausted:** %s\n", budgetSummary(*n.budget))
+	}
+	if n.stuck != nil && strings.TrimSpace(n.stuck.StuckReason) != "" {
+		fmt.Fprintf(&b, "**Could not be done:** %s\n", untrusted.PlainText(clipped(oneLine(n.stuck.StuckReason), maxStuckReasonRunes)))
 	}
 	switch {
-	case link != "" && stuck != nil:
-		fmt.Fprintf(&b, "**Pull request (partial work):** %s\n", link)
+	case n.link != "" && len(n.questions) > 0:
+		fmt.Fprintf(&b, "\n**Pull request (not finished):** %s\n", n.link)
+	case n.link != "" && n.stuck != nil:
+		fmt.Fprintf(&b, "**Pull request (partial work):** %s\n", n.link)
 		b.WriteString("\nThe pull request holds partial work and does not complete this item. Decide what happens to the rest before anyone merges it.\n")
-	case link != "":
-		fmt.Fprintf(&b, "**Pull request:** %s\n", link)
+	case n.link != "":
+		fmt.Fprintf(&b, "**Pull request:** %s\n", n.link)
 		b.WriteString("\nPlease review and merge — the agents never merge their own work.\n")
-	default:
+	case len(n.questions) == 0:
 		b.WriteString("\nNo pull request was opened.\n")
 	}
-	// Left open on purpose: Ploeg's part is done, the item's is not. See the
+	// Ploeg's part ends at the pull request; the item's does not. See the
 	// SetStatus comment above.
-	b.WriteString("\nThis task stays open until it is in production and its first telemetry has been seen.\n")
-	if runs > 0 {
-		fmt.Fprintf(&b, "\n<sub>%d agent run(s) across %d round(s).</sub>", runs, rounds)
+	switch {
+	case n.stuck != nil || len(n.questions) > 0 || n.link == "" && n.settled != work.StateDone:
+	case n.doneOnMerge && n.link != "":
+		b.WriteString("\nPloeg marks this task done when the pull request is merged.\n")
+	default:
+		b.WriteString("\nThis task stays open until it is in production and its first telemetry has been seen.\n")
+	}
+	if n.runs > 0 {
+		fmt.Fprintf(&b, "\n<sub>%d agent run(s) across %d round(s).</sub>", n.runs, n.rounds)
 	}
 	return b.String()
+}
+
+func writeQuestions(b *strings.Builder, n trackerNotice) {
+	b.WriteString("Ploeg needs an answer before it can go on with this item.\n\n")
+	for _, q := range n.questions {
+		fmt.Fprintf(b, "**Question %s** from %s in round %d: %s\n\n", q.ID, q.Role, q.Round, untrusted.PlainText(clipped(oneLine(q.Text), maxQuestionMessageRunes)))
+	}
+	if n.answerHere {
+		b.WriteString("Answer in a comment on this task, then take Ploeg's account off the task and assign it again. The next run reads every comment people wrote here since this question.\n")
+		return
+	}
+	b.WriteString("Answer each question by its id through Ploeg's operator API or the application you follow this work in, then resume the Work Item. A comment on this task is not read as an answer.\n")
 }
 
 const maxStuckReasonRunes = 500

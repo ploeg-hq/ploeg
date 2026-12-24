@@ -69,6 +69,10 @@ type Engine struct {
 	// pull request (PLOEG_USAGE_REPORT). Default on; false is the kill switch
 	// and the report path does nothing else.
 	UsageReport bool
+	// TrackerDoneOnMerge says a merge marks the tracker item done
+	// (PLOEG_TRACKER_DONE_ON_MERGE, ReviewWatch.MarkTrackerDone), so the
+	// tracker comment of a finished Shift can say so.
+	TrackerDoneOnMerge bool
 	// ReportLinks are the optional link templates the usage report offers
 	// (PLOEG_REPORT_*_URL). None configured omits the links section and the
 	// rest of the report still renders.
@@ -371,6 +375,13 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 		handled, err := e.retryFailedRuns(ctx, si, reports)
 		if err != nil || handled {
 			return err
+		}
+		writer, found, err := e.nothingToReview(ctx, si, tp, reports)
+		if err != nil {
+			return err
+		}
+		if found {
+			return e.close(ctx, si, reasonNothingChanged, nothingChangedMessage(writer), false, reports)
 		}
 	}
 

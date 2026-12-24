@@ -350,6 +350,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 	// additive transport and changes no lifecycle state). The two base URLs
 	// are where its links point; unset omits the links section.
 	usageReport := usageReportFromEnv()
+	trackerDoneOnMerge := envOr("PLOEG_TRACKER_DONE_ON_MERGE", "false") == "true"
 
 	// The engine is nil only when it would have nothing to do: no plans AND
 	// no uniform dispatch. Then dispatch is exactly the pre-Shift path.
@@ -357,13 +358,14 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 	if len(plans) > 0 || uniform {
 		engine = &shiftengine.Engine{
 			Store: st, Plans: plans, Log: log,
-			Forges:       forges,
-			DefaultForge: forgeID,
-			Trackers:     trackers,
-			Uniform:      uniform,
-			UsageReport:  usageReport,
-			CIWaits:      ciWaits(cfg),
-			ReworkCaps:   reworkCaps(cfg),
+			Forges:             forges,
+			DefaultForge:       forgeID,
+			Trackers:           trackers,
+			Uniform:            uniform,
+			UsageReport:        usageReport,
+			CIWaits:            ciWaits(cfg),
+			ReworkCaps:         reworkCaps(cfg),
+			TrackerDoneOnMerge: trackerDoneOnMerge,
 			ReportLinks: shiftengine.ReportLinks{
 				WorkItem:       os.Getenv("PLOEG_REPORT_WORK_ITEM_URL"),
 				TeamDashboard:  os.Getenv("PLOEG_REPORT_TEAM_DASHBOARD_URL"),
@@ -599,7 +601,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 			Forges:          forges,
 			DefaultForge:    forgeID,
 			Trackers:        trackers,
-			MarkTrackerDone: envOr("PLOEG_TRACKER_DONE_ON_MERGE", "false") == "true",
+			MarkTrackerDone: trackerDoneOnMerge,
 			OutcomeNotes:    srv.Notes != nil,
 			CIWaits:         ciWaits(cfg),
 			ClaimFor:        reviewClaim(reviewEvery),

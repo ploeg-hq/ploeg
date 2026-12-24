@@ -32,9 +32,18 @@ type Run struct {
 }
 
 // PersonAnswer is a person's answer to a question addressed to a person.
+// OnTracker says it was read from comments on the tracker item.
 type PersonAnswer struct {
-	Answer string
-	Actor  string
+	Answer    string
+	Actor     string
+	OnTracker bool
+}
+
+func (p PersonAnswer) answeredBy() string {
+	if p.OnTracker {
+		return harness.AnsweredOnTracker
+	}
+	return harness.AnsweredByPerson
 }
 
 // MaxBriefedPersonQuestions caps the person questions a briefing carries,
@@ -208,7 +217,7 @@ func briefQuestions(runs []Run, shiftID int64, round int, writes bool, persons m
 			switch q.To {
 			case harness.AskPerson:
 				if p, ok := persons[q.ID]; ok {
-					bq.Answer, bq.AnsweredBy = p.Answer, "person"
+					bq.Answer, bq.AnsweredBy = p.Answer, p.answeredBy()
 				}
 				personQs = append(personQs, bq)
 			case harness.AskReviewer, harness.AskNextRun:

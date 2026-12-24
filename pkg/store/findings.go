@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -69,6 +70,11 @@ func findingRuns(ctx context.Context, q querier, workItemID int64) ([]findings.R
 	return out, rows.Err()
 }
 
+// TrackerActor is the actor of an answer read from comments on a tracker
+// item, named by its tracker and authors. An operator's actor starts with
+// "operator:", so the two never read as each other.
+func TrackerActor(who string) string { return "webhook:" + who }
+
 func personAnswers(ctx context.Context, q querier, workItemID int64) (map[string]findings.PersonAnswer, error) {
 	rows, err := q.Query(ctx, `SELECT question_id, answer, actor FROM question_answers WHERE work_item_id = $1`, workItemID)
 	if err != nil {
@@ -82,6 +88,7 @@ func personAnswers(ctx context.Context, q querier, workItemID int64) (map[string
 		if err := rows.Scan(&id, &a.Answer, &a.Actor); err != nil {
 			return nil, err
 		}
+		a.OnTracker = strings.HasPrefix(a.Actor, TrackerActor(""))
 		out[id] = a
 	}
 	return out, rows.Err()
@@ -420,6 +427,8 @@ type ParkedQuestion struct {
 	// Reason is why the Shift parked: question_for_person, or taken_over
 	// when a person took its Run over (ADR-0142).
 	Reason string
+	// Since is when the Shift parked.
+	Since time.Time
 }
 
 // ParkedOnQuestion returns the Work Item's parked Shift, or false when its
@@ -428,8 +437,8 @@ type ParkedQuestion struct {
 func (s *Store) ParkedOnQuestion(ctx context.Context, workItemID int64) (ParkedQuestion, bool, error) {
 	p := ParkedQuestion{WorkItemID: workItemID}
 	var state, reason string
-	var closed bool
-	err := s.pool.QueryRow(ctx, `SELECT i.state, i.team, sh.id, sh.round, COALESCE(sh.close_reason, ''), sh.closed_at IS NOT NULL
+	var closed *time.Time
+	err := s.pool.QueryRow(ctx, `SELECT i.state, i.team, sh.id, sh.round, COALESCE(sh.close_reason, ''), sh.closed_at
 		FROM work_items i JOIN LATERAL (SELECT * FROM shifts WHERE work_item_id = i.id ORDER BY id DESC LIMIT 1) sh ON true
 		WHERE i.id = $1`, workItemID).Scan(&state, &p.Team, &p.ShiftID, &p.Round, &reason, &closed)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -438,10 +447,10 @@ func (s *Store) ParkedOnQuestion(ctx context.Context, workItemID int64) (ParkedQ
 	if err != nil {
 		return p, false, err
 	}
-	if !closed || (reason != CloseReasonQuestionForPerson && reason != work.CloseReasonTakenOver) || state != "needs_human" {
+	if closed == nil || (reason != CloseReasonQuestionForPerson && reason != work.CloseReasonTakenOver) || state != "needs_human" {
 		return p, false, nil
 	}
-	p.Reason = reason
+	p.Reason, p.Since = reason, closed.UTC()
 	ledger, err := s.Ledger(ctx, p.ShiftID)
 	if err != nil {
 		return p, false, err

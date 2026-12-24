@@ -47,8 +47,8 @@ func TestFindingsCommentQuotesWhatTheAgentWrote(t *testing.T) {
 
 func TestTrackerCommentsCarryAnAgentsTextAsPlainText(t *testing.T) {
 	stuck := &store.RunReport{Role: "builder", Round: 1, Outcome: string(work.OutcomeStuck), StuckReason: actingText}
-	assertInert(t, "the stuck reason", trackerMessage(work.StateNeedsHuman, "run stuck", "", 1, 1, nil, false, stuck))
-	assertInert(t, "the outcome", trackerMessage(work.StateNeedsHuman, actingText, "", 1, 1, nil, false, nil))
+	assertInert(t, "the stuck reason", trackerMessage(trackerNotice{settled: work.StateNeedsHuman, reason: "run stuck", runs: 1, rounds: 1, stuck: stuck}))
+	assertInert(t, "the outcome", trackerMessage(trackerNotice{settled: work.StateNeedsHuman, reason: actingText, runs: 1, rounds: 1}))
 	assertInert(t, "the premise question", premiseMessage(store.PremiseCheck{Question: actingText}))
 	assertInert(t, "the premise reason", premiseMessage(store.PremiseCheck{Question: "q", Reason: actingText}))
 }

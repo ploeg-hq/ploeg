@@ -17,6 +17,7 @@ const (
 	CapabilityScopeNamer         = "scope_namer"
 	CapabilityScopeWebhooks      = "scope_webhook_registrar"
 	CapabilityWebhookRemover     = "webhook_remover"
+	CapabilityReplyReader        = "reply_reader"
 )
 
 // TrackerCapabilities names the optional tracker port interfaces t
@@ -69,6 +70,9 @@ func TrackerCapabilities(t TrackerProvider) []string {
 	}
 	if _, ok := t.(WebhookRemover); ok {
 		out = append(out, CapabilityWebhookRemover)
+	}
+	if _, ok := t.(ReplyReader); ok {
+		out = append(out, CapabilityReplyReader)
 	}
 	return out
 }

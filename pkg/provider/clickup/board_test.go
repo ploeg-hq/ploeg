@@ -3,6 +3,7 @@ package clickup
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -102,4 +103,56 @@ func TestBoardCommentsReadsTextAuthorAndDate(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("comments = %+v", got)
 	}
+}
+
+func TestPeopleCommentsLeavesOutPloegAndEarlierComments(t *testing.T) {
+	const comments = `{"comments":[
+		{"comment_text":"and at 16:00","date":"5000","user":{"id":7,"username":"robin"}},
+		{"comment_text":"on Friday","date":"4000","user":{"id":"8","username":"sam"}},
+		{"comment_text":"which day?","date":"3000","user":{"id":4242,"username":"Ploeg"}},
+		{"comment_text":"noted","date":"3500","user":{"id":9,"username":"Extra-Agent"}},
+		{"comment_text":"team note","date":"3600","user":{"id":10,"username":"team-web"}},
+		{"comment_text":"asked at the same moment","date":"3000","user":{"id":7,"username":"robin"}},
+		{"comment_text":"before the question","date":"2000","user":{"id":7,"username":"robin"}}]}`
+	api := func(t *testing.T, user string) *httptest.Server {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/task/abc/comment":
+				_, _ = w.Write([]byte(comments))
+			case "/user":
+				if user == "" {
+					http.Error(w, "unavailable", http.StatusBadGateway)
+					return
+				}
+				_, _ = w.Write([]byte(`{"user":{"id":` + user + `}}`))
+			}
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	since := time.UnixMilli(3000).UTC()
+	provider := func(url string) *Provider {
+		return &Provider{BaseURL: url, Token: "pk_x", Agents: []string{"extra-agent"}, TeamMap: map[string]string{"team-web": "web"}, Log: slog.New(slog.DiscardHandler)}
+	}
+	assertReplies := func(t *testing.T, p *Provider) {
+		t.Helper()
+		got, err := p.PeopleComments(context.Background(), "abc", since)
+		if err != nil || len(got) != 2 || got[0].Text != "on Friday" || got[0].Author != "sam" || got[1].Text != "and at 16:00" {
+			t.Fatalf("PeopleComments = %+v, %v; want the two replies, oldest first", got, err)
+		}
+	}
+	t.Run("the static token's account", func(t *testing.T) {
+		assertReplies(t, provider(api(t, "4242").URL))
+	})
+	t.Run("the connection's own account", func(t *testing.T) {
+		p := provider("http://127.0.0.1:1")
+		p.Connections = fakeConnections{conn: Connection{ID: "c", Agent: "4242", Token: "pk_c", BaseURL: api(t, "").URL},
+			bound: map[string]bool{"901": true}, held: map[string]string{"abc": "901"}}
+		assertReplies(t, p)
+	})
+	t.Run("an account that cannot be read", func(t *testing.T) {
+		if got, err := provider(api(t, "").URL).PeopleComments(context.Background(), "abc", since); err == nil {
+			t.Fatalf("PeopleComments = %+v without knowing which comments are Ploeg's", got)
+		}
+	})
 }

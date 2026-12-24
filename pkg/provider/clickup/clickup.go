@@ -33,6 +33,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -758,30 +759,71 @@ func (p *Provider) BoardStatus(ctx context.Context, externalID string) (provider
 // BoardComments reads the task's most recent comments through
 // GET /task/{id}/comment, which returns at most 25, newest first.
 func (p *Provider) BoardComments(ctx context.Context, externalID string) ([]provider.BoardComment, error) {
+	comments, err := p.via(ctx, externalID).taskComments(ctx, externalID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]provider.BoardComment, 0, len(comments))
+	for _, c := range comments {
+		out = append(out, c.board())
+	}
+	return out, nil
+}
+
+// PeopleComments returns the comments on the task made after since by an
+// account that is not Ploeg's own, oldest first, from the 25 most recent
+// ones ClickUp returns. Ploeg's own accounts are the ones whose assignment
+// hands work over (ADR-0205, ADR-0207); when the commenting account cannot
+// be read, nothing is returned as a person's.
+func (p *Provider) PeopleComments(ctx context.Context, externalID string, since time.Time) ([]provider.BoardComment, error) {
 	p = p.via(ctx, externalID)
+	comments, err := p.taskComments(ctx, externalID)
+	if err != nil {
+		return nil, err
+	}
+	self := p.ownID(ctx)
+	if self == "" {
+		return nil, errors.New("clickup: the account Ploeg comments with could not be read; comments cannot be told apart from its own")
+	}
+	var out []provider.BoardComment
+	for _, c := range slices.Backward(comments) {
+		if string(c.User.ID) == self || p.isAgent(c.User.Username, c.User.Email) || p.isTeamAccount(c.User.Username, c.User.Email) {
+			continue
+		}
+		if comment := c.board(); comment.At.After(since) {
+			out = append(out, comment)
+		}
+	}
+	return out, nil
+}
+
+type taskComment struct {
+	CommentText string `json:"comment_text"`
+	Date        string `json:"date"`
+	User        struct {
+		ID       flexID `json:"id"`
+		Username string `json:"username"`
+		Email    string `json:"email"`
+	} `json:"user"`
+}
+
+func (c taskComment) board() provider.BoardComment {
+	out := provider.BoardComment{Text: c.CommentText, Author: firstNonEmpty(c.User.Username, c.User.Email)}
+	if ms, err := strconv.ParseInt(c.Date, 10, 64); err == nil && ms > 0 {
+		out.At = time.UnixMilli(ms).UTC()
+	}
+	return out
+}
+
+func (p *Provider) taskComments(ctx context.Context, externalID string) ([]taskComment, error) {
 	if !p.configured() {
 		return nil, errors.New("clickup: no API credentials configured; cannot read comments")
 	}
 	var body struct {
-		Comments []struct {
-			CommentText string `json:"comment_text"`
-			Date        string `json:"date"`
-			User        struct {
-				Username string `json:"username"`
-				Email    string `json:"email"`
-			} `json:"user"`
-		} `json:"comments"`
+		Comments []taskComment `json:"comments"`
 	}
 	if err := p.do(ctx, http.MethodGet, "/task/"+url.PathEscape(externalID)+"/comment", nil, &body); err != nil {
 		return nil, err
 	}
-	out := make([]provider.BoardComment, 0, len(body.Comments))
-	for _, c := range body.Comments {
-		comment := provider.BoardComment{Text: c.CommentText, Author: firstNonEmpty(c.User.Username, c.User.Email)}
-		if ms, err := strconv.ParseInt(c.Date, 10, 64); err == nil && ms > 0 {
-			comment.At = time.UnixMilli(ms).UTC()
-		}
-		out = append(out, comment)
-	}
-	return out, nil
+	return body.Comments, nil
 }
