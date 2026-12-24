@@ -396,7 +396,9 @@ func changesCount(raw *string) *int {
 // GitLab's own combined pipeline status is not used, because a commit may
 // carry external statuses outside any pipeline. Every page is read, and when
 // a check name repeats its newest status counts. Skipped and manual jobs are
-// left out. A page that cannot be read fails the whole read.
+// left out. A job with allow_failure that ended red is reported red and does
+// not count against the combined state, as in GitLab's own pipeline status. A
+// page that cannot be read fails the whole read.
 func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider.CommitStatus, bool, error) {
 	if err := validRepo(repo); err != nil {
 		return provider.CommitStatus{}, false, err
@@ -415,8 +417,12 @@ func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider
 		if !known {
 			continue
 		}
-		out.Checks = append(out.Checks, provider.CommitCheck{Context: st.Name, State: state, Description: st.Description,
-			TargetURL: st.TargetURL, Cancelled: st.Status == "canceled"})
+		check := provider.CommitCheck{Context: st.Name, State: state, Description: st.Description,
+			TargetURL: st.TargetURL, Cancelled: st.Status == "canceled", AllowedToFail: st.AllowFailure}
+		out.Checks = append(out.Checks, check)
+		if st.AllowFailure && state != provider.CommitPending {
+			state = provider.CommitSuccess
+		}
 		states = append(states, state)
 	}
 	combined, known := provider.CombineCommitStates(states)
@@ -430,11 +436,12 @@ func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider
 const commitStatusMaxPages = 50
 
 type commitStatus struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Status      string `json:"status"`
-	Description string `json:"description"`
-	TargetURL   string `json:"target_url"`
+	ID           int64  `json:"id"`
+	Name         string `json:"name"`
+	Status       string `json:"status"`
+	Description  string `json:"description"`
+	TargetURL    string `json:"target_url"`
+	AllowFailure bool   `json:"allow_failure"`
 }
 
 func (p *Provider) commitStatuses(ctx context.Context, repo, sha string) ([]commitStatus, error) {

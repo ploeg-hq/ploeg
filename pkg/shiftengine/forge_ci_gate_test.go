@@ -315,6 +315,20 @@ func TestGreenForgeCIAwaitsReview(t *testing.T) {
 	}
 }
 
+func TestACheckAllowedToFailIsNeverTheReasonForAFixRoundOrAWait(t *testing.T) {
+	allowed := provider.CommitCheck{Context: "spelling", State: provider.CommitFailure, AllowedToFail: true}
+	red := provider.CommitCheck{Context: "ci/test", State: provider.CommitFailure}
+	forge := newCIForge()
+	forge.setCI(ciHead, allowed, red)
+	reading, err := readForgeCI(context.Background(), forge, "acme/app", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reading.verdict != ciWritersToFix || len(reading.failing) != 1 || reading.failing[0].Context != "ci/test" || len(reading.excused) != 0 {
+		t.Errorf("reading = %+v, want only ci/test for the writer", reading)
+	}
+}
+
 func TestNoForgeStatusesAwaitReview(t *testing.T) {
 	forge := newCIForge()
 	e, _, id := ciEngine(t, 2, forge)

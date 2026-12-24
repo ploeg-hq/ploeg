@@ -108,3 +108,28 @@ func TestCommitStatus_AFailedPageIsAnErrorNotAPartialSuccess(t *testing.T) {
 		t.Fatalf("status = %+v, ok = %v, err = %v; want an error and no state", status, ok, err)
 	}
 }
+
+func TestCommitStatus_AJobAllowedToFailDoesNotFailTheCommit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		jobs   string
+		want   provider.CommitState
+		failed bool
+	}{
+		"red and allowed":         {`{"id":2,"name":"spelling","status":"failed","allow_failure":true}`, provider.CommitSuccess, false},
+		"cancelled and allowed":   {`{"id":2,"name":"spelling","status":"canceled","allow_failure":true}`, provider.CommitSuccess, false},
+		"still running":           {`{"id":2,"name":"spelling","status":"running","allow_failure":true}`, provider.CommitPending, false},
+		"red and not allowed":     {`{"id":2,"name":"spelling","status":"failed","allow_failure":false}`, provider.CommitFailure, true},
+		"allowed beside required": {`{"id":2,"name":"spelling","status":"failed","allow_failure":true},{"id":3,"name":"lint","status":"failed"}`, provider.CommitFailure, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv, _ := pagedStatuses(t, []string{`[{"id":1,"name":"verify","status":"success"},` + tc.jobs + `]`}, 0)
+			status, ok, err := (&Provider{BaseURL: srv.URL}).CommitStatus(context.Background(), "g/p", "abc")
+			if err != nil || !ok || status.State != tc.want {
+				t.Fatalf("status = %+v, ok = %v, err = %v; want %s", status, ok, err, tc.want)
+			}
+			if got := status.Checks[len(status.Checks)-1].Failed(); got != tc.failed {
+				t.Errorf("the last check failed = %v, want %v", got, tc.failed)
+			}
+		})
+	}
+}

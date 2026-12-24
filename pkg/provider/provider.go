@@ -229,20 +229,23 @@ const (
 // CommitCheck is one named check on a commit, in the CommitState vocabulary.
 // Description and TargetURL are what the forge says about the check and where
 // its run is. Cancelled is the provider's reading that the check did not fail
-// on its own but was stopped (ADR-0119). UpdatedAt is when the forge last
-// changed the check, zero when it did not say.
+// on its own but was stopped (ADR-0119). AllowedToFail is the repository's
+// own statement that the check may be red without failing its CI. UpdatedAt is
+// when the forge last changed the check, zero when it did not say.
 type CommitCheck struct {
-	Context     string
-	State       CommitState
-	Description string
-	TargetURL   string
-	Cancelled   bool
-	UpdatedAt   time.Time
+	Context       string
+	State         CommitState
+	Description   string
+	TargetURL     string
+	Cancelled     bool
+	AllowedToFail bool
+	UpdatedAt     time.Time
 }
 
-// Failed reports whether the check ended in failure or error.
+// Failed reports whether the check ended in failure or error and is not
+// allowed to.
 func (c CommitCheck) Failed() bool {
-	return c.State == CommitFailure || c.State == CommitError
+	return !c.AllowedToFail && (c.State == CommitFailure || c.State == CommitError)
 }
 
 // CommitStatus is the combined state of every check a forge reports on one
