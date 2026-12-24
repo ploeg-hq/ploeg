@@ -27,7 +27,7 @@ func (s *Server) handleTransactionTokenKeys(w http.ResponseWriter, _ *http.Reque
 	}
 	body, err := json.Marshal(s.TransactionTokens.KeySet())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		s.internalError(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/jwk-set+json")

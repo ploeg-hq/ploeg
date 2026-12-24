@@ -121,7 +121,8 @@ func (s *Server) sessionGrant(ctx context.Context, run store.ClaudeSessionRun, c
 	}
 	if grant.ForgeToken == "" || (grant.ForgeTokenExpiresAt != nil && time.Now().Add(gatewayForgeRefreshMargin).After(*grant.ForgeTokenExpiresAt)) {
 		if grant, err = s.refreshGatewayGrant(ctx, grant); err != nil {
-			return GatewayGrant{}, http.StatusServiceUnavailable, errors.New("grant refresh failed: " + err.Error())
+			s.Log.Error("credential gateway session grant refresh failed", "run", prefix12(run.RunToken), "err", err)
+			return GatewayGrant{}, http.StatusServiceUnavailable, errors.New("grant refresh failed")
 		}
 	}
 	return grant, http.StatusOK, nil

@@ -117,6 +117,19 @@ A failed or interrupted execution does not authorize another paid attempt. An ex
 
 Legacy compatibility is configured deliberately with `PLOEG_WORKER_AUTH_MODE=legacy` and worker `PLOEG_LLM_CREDENTIAL_MODE=static-compatibility`. Its optional static inference Secret is configured through `executor.workerAuth.staticInferenceSecret`. This path keeps historical behavior and does not provide managed authority or conservative account guarantees for unmanaged Runs.
 
+## See rejected worker requests
+
+ploegd answers 401 to a worker request whose token, Run or worker id does not fit, and records the address it came from. An address gets 30 such records a minute, and all addresses together 600. After that ploegd answers its rejected requests with 429 and counts them, and when the minute ends it records the sum once. Requests that carry a valid token are never limited. ploegd does not trust forwarded headers, so callers behind one proxy share that proxy's address.
+
+```sql
+SELECT detail->>'source' AS source, sum(COALESCE((detail->>'suppressed')::int, 1)) AS rejected, max(at) AS last
+FROM audit_log
+WHERE action IN ('worker.request_rejected', 'worker.rejections_suppressed') AND at > now() - interval '1 day'
+GROUP BY 1 ORDER BY 2 DESC;
+```
+
+A sum that is still open when ploegd stops is lost; the log line for each of the first 30 is not.
+
 ## Operating limits
 
 Gateway budgets and TTLs bound exposure but cannot prove an exact monetary ceiling for requests already in flight. A confirmed pause in the operator workbench can retain the same capped inference key for an explicit resume; the key remains usable until blocked or expired. A strict per-request pause or generation fence would require an additional gateway enforcement mechanism.
