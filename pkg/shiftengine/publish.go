@@ -337,6 +337,8 @@ func (e *Engine) writeUsageReport(ctx context.Context, si store.ShiftInfo, t prT
 		Evidence: parseEvidence(reports),
 		Checks:   e.forgeChecks(ctx, si, t),
 		Links:    e.ReportLinks,
+		SentBackByReview: e.SentBackByReview != nil && e.SentBackByReview(usage.Team) &&
+			si.Origin != work.OriginPullRequest && si.Kind != work.KindPrepareRepository,
 	})
 
 	comments, err := fp.Comments(ctx, repo, pr)

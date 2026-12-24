@@ -54,6 +54,9 @@ type Engine struct {
 	// ReworkCaps is each Team's cap on re-queues by requests for changes per
 	// Work Item (F-36). Nil applies work.DefaultMaxReworks to every Team.
 	ReworkCaps store.ReworkCaps
+	// SentBackByReview reports whether a request for changes on a pull
+	// request puts a Team's agents to work again. Nil means none.
+	SentBackByReview func(team string) bool
 	// Trackers asks a person to merge when a Shift closes. Keyed by provider
 	// name, matching the Work Item's. Nil = no write-back.
 	Trackers map[string]provider.TrackerProvider

@@ -365,6 +365,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 			UsageReport:        usageReport,
 			CIWaits:            ciWaits(cfg),
 			ReworkCaps:         reworkCaps(cfg),
+			SentBackByReview:   sentBackByReview(cfg),
 			TrackerDoneOnMerge: trackerDoneOnMerge,
 			ReportLinks: shiftengine.ReportLinks{
 				WorkItem:       os.Getenv("PLOEG_REPORT_WORK_ITEM_URL"),
@@ -833,6 +834,11 @@ func fastChecks(cfg *config.File) map[string][]string {
 func reworkCaps(cfg *config.File) store.ReworkCaps {
 	policies := cfg.ForgeFollowUps()
 	return func(team string) int { return policies[team].ReworkCap() }
+}
+
+func sentBackByReview(cfg *config.File) func(team string) bool {
+	policies := cfg.ForgeFollowUps()
+	return func(team string) bool { return policies[team].ReworkOnChangesRequested }
 }
 
 func ciWaits(cfg *config.File) shiftengine.CIWaits {

@@ -47,6 +47,9 @@ type usageReportInput struct {
 	Checks   ForgeChecks
 	// Links carries the optional dashboard bases.
 	Links ReportLinks
+	// SentBackByReview is set when a request for changes on this pull
+	// request starts its agents again.
+	SentBackByReview bool
 }
 
 // Evidence is the writing Run's verification as stored; the zero value means
@@ -249,6 +252,9 @@ func usageReport(in usageReportInput) string {
 	b.WriteString(evidenceSection(in.Evidence))
 	b.WriteString(forgeChecksSection(in.Checks))
 	b.WriteString("\nAn agent's words about tests are its own claim. The lines above are what Ploeg read itself.\n")
+	if in.SentBackByReview {
+		b.WriteString("\nTo have something changed, choose \"Request changes\" on this pull request: an agent starts and gets your comments. A comment alone starts nobody and gets no answer.\n")
+	}
 
 	if links := linksSection(in.Links, u, in.TraceID); links != "" {
 		b.WriteString("\n")
