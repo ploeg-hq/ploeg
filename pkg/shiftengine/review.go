@@ -282,7 +282,7 @@ func (w *ReviewWatch) returnAfterCI(ctx context.Context, t reviewTarget, facts p
 	if t.link != "" {
 		fmt.Fprintf(&b, "**Pull request:** %s\n\n", t.link)
 	}
-	b.WriteString("Ploeg moved the item back to awaiting_review. Please review and merge; the agents never merge their own work.\n")
+	b.WriteString("This task waits for a review again. Please review and merge; the agents never merge their own work.\n")
 	if err := tp.Comment(ctx, t.item.ExternalID, b.String()); err != nil {
 		w.log().Error("tracker comment failed", "work_item", t.item.WorkItemID, "external_id", t.item.ExternalID, "err", err)
 	}
@@ -301,7 +301,7 @@ func (w *ReviewWatch) notifyCI(ctx context.Context, t reviewTarget, message stri
 	if t.link != "" {
 		fmt.Fprintf(&b, "**Pull request:** %s\n\n", t.link)
 	}
-	b.WriteString("Ploeg moved the item to needs_human. Assign it again to start a new attempt.\n")
+	b.WriteString("This task now waits for a person. Assign it again to start a new attempt.\n")
 	if err := tp.Comment(ctx, t.item.ExternalID, b.String()); err != nil {
 		w.log().Error("tracker comment failed", "work_item", t.item.WorkItemID, "external_id", t.item.ExternalID, "err", err)
 	}
@@ -406,7 +406,7 @@ func reviewMessage(next work.State, link string, markDone bool) string {
 	}
 	switch {
 	case next != work.StateDone:
-		b.WriteString("Ploeg moved the item to needs_human. Assign it again to start a new attempt.\n")
+		b.WriteString("This task now waits for a person. Assign it again to start a new attempt.\n")
 	case markDone:
 		b.WriteString("Ploeg marked the item done.\n")
 	default:

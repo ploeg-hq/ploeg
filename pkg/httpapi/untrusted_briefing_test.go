@@ -45,3 +45,13 @@ func TestForgeCIStatusTextReachesTheBriefingAsAnUntrustedFrameAfterPloegsLead(t 
 		t.Errorf("finding = %+v", got)
 	}
 }
+
+func TestAKeyInAReviewOrACommentStaysOutOfTheBriefing(t *testing.T) {
+	key := "sk-live-" + strings.Repeat("4f9a8b7c", 5)
+	for _, comment := range []bool{false, true} {
+		got := reviewBriefing([]store.ReviewNote{{Reviewer: "maintainer", PR: 7, Round: 1, Comment: comment, Body: "Try it with " + key}})
+		if len(got) != 1 || strings.Contains(got[0].Findings, key) || !strings.Contains(got[0].Findings, "Try it with [redacted]") {
+			t.Errorf("comment=%v: briefing = %+v", comment, got)
+		}
+	}
+}

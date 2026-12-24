@@ -3,6 +3,8 @@ package clickup
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -76,4 +78,63 @@ func describedAs(t *testing.T, fields string) string {
 		t.Fatal(err)
 	}
 	return item.Description
+}
+
+func TestATaskCarriesTheFieldsPeopleWriteTextIn(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, want string
+	}{
+		{"none", `"description":"Fix it","custom_fields":[]`, "Fix it"},
+		{"acceptance criteria", `"description":"See the field","custom_fields":[{"name":"Acceptance criteria","type":"text","value":"1. It works.\n2. It is tested."},{"name":"Design","type":"url","value":"https://design.example/7"}]`,
+			"See the field\n\n## Fields on the task\n\n**Acceptance criteria:**\n\n1. It works.\n2. It is tested.\n\n**Design:**\n\nhttps://design.example/7"},
+		{"nobody filled it in", `"description":"Fix it","custom_fields":[{"name":"Acceptance criteria","type":"text"},{"name":"Note","type":"short_text","value":" "}]`, "Fix it"},
+		{"amounts, people and contact details", `"description":"Fix it","custom_fields":[{"name":"Rate","type":"currency","value":"95"},{"name":"Client","type":"email","value":"kim@client.example"},{"name":"Owner","type":"users","value":[{"id":1}]}]`, "Fix it"},
+		{"hidden from guests", `"description":"Fix it","custom_fields":[{"name":"Internal","type":"text","value":"Do not tell the client","hide_from_guests":true}]`, "Fix it"},
+		{"a value in a shape Ploeg does not know", `"description":"Fix it","custom_fields":[{"name":"Odd","type":"text","value":{"a":1}},{"name":"Fine","type":"short_text","value":"yes"}]`,
+			"Fix it\n\n## Fields on the task\n\n**Fine:**\n\nyes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := describedAs(t, tc.body); got != tc.want {
+				t.Errorf("description = %q\nwant %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestATaskNamesItsSubtasks(t *testing.T) {
+	got := describedAs(t, `"description":"Let people pick a moment","subtasks":[{"id":"a","name":"Morning or\nafternoon","status":{"type":"open"}},{"id":"b","name":"In the mail","status":{"type":"closed"}}]`)
+	want := "Let people pick a moment\n\n## Subtasks of the task\n\nEach is a task of its own, which people can hand over separately.\n\n- [ ] Morning or afternoon\n- [x] In the mail"
+	if got != want {
+		t.Errorf("description = %q\nwant %q", got, want)
+	}
+}
+
+func TestASubtaskIsBriefedWithTheLargerTaskItBelongsTo(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/task/a":
+			fmt.Fprint(w, `{"id":"a","name":"Morning or afternoon","list":{"id":"1"},"parent":"big"}`)
+		case "/task/big":
+			fmt.Fprint(w, `{"id":"big","name":"Pick a moment","list":{"id":"1"},"description":"People choose when we deliver.","subtasks":[{"id":"a","name":"Morning or afternoon"}]}`)
+		case "/task/orphan":
+			fmt.Fprint(w, `{"id":"orphan","name":"n","list":{"id":"1"},"description":"Fix it","parent":"gone"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	p := &Provider{BaseURL: srv.URL, Token: "pk", HC: srv.Client()}
+	for id, want := range map[string]string{
+		"a": "## The larger task this belongs to\n\nThis task is a subtask of \"Pick a moment\". Do only this subtask; the larger task explains it:\n\n" +
+			"People choose when we deliver.\n\n## Subtasks of the task\n\nEach is a task of its own, which people can hand over separately.\n\n- [ ] Morning or afternoon",
+		"orphan": "Fix it",
+	} {
+		item, err := p.FetchItem(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if item.Description != want {
+			t.Errorf("%s: description = %q\nwant %q", id, item.Description, want)
+		}
+	}
 }

@@ -196,3 +196,26 @@ func TestAWorkItemWithoutADescriptionFramesItsTitleAlone(t *testing.T) {
 		t.Errorf("the title is not framed on its own:\n%s", prompt)
 	}
 }
+
+// The task keeps what a person pasted; the model provider, the agent and the
+// repository never see it.
+func TestAKeyPastedInATaskNeverReachesTheAgent(t *testing.T) {
+	key := "sk-live-" + strings.Repeat("4f9a8b7c", 5)
+	spec := hostileSpec()
+	spec.WorkItem.Description = "Connect the mailing list.\nAPI key: " + key
+	for name, prompt := range map[string]string{
+		"writer":  Compose(spec, true, "", false),
+		"reader":  Compose(spec, false, "", true),
+		"planner": ComposePlanner(spec),
+	} {
+		if strings.Contains(prompt, key) || !strings.Contains(prompt, "API key: [redacted]") {
+			t.Errorf("the %s prompt carries the pasted key:\n%s", name, prompt)
+		}
+		if !strings.Contains(prompt, "say in your report which name a person must set") {
+			t.Errorf("the %s is not told what to do without the key", name)
+		}
+	}
+	if prompt := Compose(hostileSpec(), true, "", false); strings.Contains(prompt, "[redacted]") {
+		t.Error("a task without a key says that Ploeg replaced one")
+	}
+}

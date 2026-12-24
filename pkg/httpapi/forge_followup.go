@@ -8,6 +8,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/store"
+	"github.com/ploeg-hq/ploeg/pkg/transcript"
 	"github.com/ploeg-hq/ploeg/pkg/untrusted"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
@@ -232,11 +233,11 @@ func reviewBriefing(notes []store.ReviewNote) []harness.Finding {
 	var newest store.ReviewNote
 	for _, n := range notes {
 		if n.Comment {
-			comments, newest = append(comments, provider.BoardComment{Author: n.Reviewer, At: n.ReceivedAt, Text: n.Body}), n
+			comments, newest = append(comments, provider.BoardComment{Author: n.Reviewer, At: n.ReceivedAt, Text: transcript.WithoutKeys(n.Body)}), n
 			continue
 		}
 		body := "(the review requested changes without a summary; read the pull request's review comments)"
-		if text := strings.TrimSpace(n.Body); text != "" {
+		if text := strings.TrimSpace(transcript.WithoutKeys(n.Body)); text != "" {
 			body = untrusted.Frame(untrusted.SourceForgeReview, text)
 		}
 		role := "human review by " + n.Reviewer

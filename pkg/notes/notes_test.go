@@ -200,3 +200,14 @@ func TestFromWire_ReadsAnOlderPloegdsNoteAsAnUntrustedRunNote(t *testing.T) {
 		t.Errorf("round trip %+v", back)
 	}
 }
+
+func TestBody_LeavesAKeyOutOfEveryNote(t *testing.T) {
+	key := "sk-live-" + strings.Repeat("4f9a8b7c", 5)
+	n := runNote("a", "1", "The list wants "+key, t0)
+	for _, trust := range []Trust{Trusted, Untrusted} {
+		n.Trust = trust
+		if body := Body(n); strings.Contains(body, key) || !strings.Contains(body, "The list wants [redacted]") {
+			t.Errorf("a %s note reads:\n%s", trust, body)
+		}
+	}
+}
