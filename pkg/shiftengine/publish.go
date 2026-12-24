@@ -378,13 +378,26 @@ func (e *Engine) forgeChecks(ctx context.Context, si store.ShiftInfo, t prThread
 	if ci == nil {
 		return ForgeChecks{}
 	}
-	checks := ForgeChecks{State: ci.State, Commit: facts.HeadSHA}
+	checks := ForgeChecks{State: ci.State, Commit: facts.HeadSHA, Weakened: e.weakenedChecks(ctx, si, t)}
 	for _, c := range ci.Checks {
 		if c.Failed() {
 			checks.Failing = append(checks.Failing, c.Context)
 		}
 	}
 	return checks
+}
+
+func (e *Engine) weakenedChecks(ctx context.Context, si store.ShiftInfo, t prThread) []string {
+	reader, ok := t.forge.(provider.ChangedPathsReader)
+	if !ok {
+		return nil
+	}
+	changed, err := reader.ChangedPaths(ctx, t.repo, t.pr)
+	if err != nil {
+		e.Log.Warn("usage report without changes to the checks: changed paths", "shift", si.ID, "repo", t.repo, "pr", t.pr, "err", err)
+		return nil
+	}
+	return changesToChecks(changed.Paths)
 }
 
 // RefreshUsageReport re-renders and updates the usage report after a late
