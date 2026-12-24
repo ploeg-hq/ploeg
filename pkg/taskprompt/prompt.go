@@ -155,6 +155,7 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
 		fmt.Fprintf(&b, `- A %[3]s is ALREADY OPEN on this branch: %[1]s
   Push your commits to %[2]s to update it. Do NOT open a second %[3]s.
 `, priorPR, spec.Branch, noun)
+		b.WriteString(readReviewCommentsInstruction(spec.Repo, path.Base(priorPR)))
 	} else {
 		b.WriteString(openChangeRequestInstruction(spec.Repo, base, ref))
 		fmt.Fprintf(&b, `- Start the %[1]s description with a "Problem" and a "Solution" section
@@ -389,6 +390,31 @@ func openChangeRequestInstruction(repo harness.RepoRef, base, ref string) string
   branch %[4]s via the Forgejo API (%[1]s/api/v1/repos/%[2]s/%[3]s/pulls)
   authenticated as agent-builder. Put "%[5]s" in the PR body.
 `, repo.ForgeURL, repo.Owner, repo.Name, base, ref)
+}
+
+// readReviewCommentsInstruction tells a writer where the comments of a review
+// are. A forge sends Ploeg at most the review's summary; what the reviewer
+// wrote on single lines is only on the forge.
+func readReviewCommentsInstruction(repo harness.RepoRef, number string) string {
+	const lead = `- When a finding above is a person's review, read that person's comments on the
+  %s first, the ones on single lines included, and handle each one:
+`
+	switch repo.Dialect() {
+	case harness.ForgeGitLab:
+		return fmt.Sprintf(lead+`  GET %s/api/v4/projects/%s/merge_requests/%s/notes,
+  sending the token in AGENT_BUILDER_TOKEN as the PRIVATE-TOKEN header.
+`, "merge request", repo.ForgeURL, url.QueryEscape(repo.ProjectPath()), number)
+	case harness.ForgeGitHub:
+		return fmt.Sprintf(lead+`  GET %[2]s/repos/%[3]s/pulls/%[4]s/comments for single lines and
+  .../pulls/%[4]s/reviews for summaries, sending the token in
+  AGENT_BUILDER_TOKEN as the "Authorization: Bearer" header.
+`, "pull request", githubapi.APIURL(repo.ForgeURL), repo.ProjectPath(), number)
+	default:
+		return fmt.Sprintf(lead+`  GET %[2]s/api/v1/repos/%[3]s/pulls/%[4]s/reviews, then
+  .../pulls/%[4]s/reviews/<id>/comments for each review's single lines,
+  authenticated as agent-builder.
+`, "pull request", repo.ForgeURL, repo.ProjectPath(), number)
+	}
 }
 
 func writeWriterRepositoryInstructions(b *strings.Builder, noun string) {

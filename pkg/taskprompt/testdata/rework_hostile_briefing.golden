@@ -63,6 +63,11 @@ The forge's CI failed on the pull request's head. The checks, as the forge repor
   Agent-Trace-Id: ploeg-000000000000
 - A pull request is ALREADY OPEN on this branch: https://forge.example/o/r/pulls/7
   Push your commits to agent/vik-1304 to update it. Do NOT open a second pull request.
+- When a finding above is a person's review, read that person's comments on the
+  pull request first, the ones on single lines included, and handle each one:
+  GET https://forge.example/api/v1/repos/o/r/pulls/7/reviews, then
+  .../pulls/7/reviews/<id>/comments for each review's single lines,
+  authenticated as agent-builder.
 - Before your last push, put your branch on top of the base branch: run
   "git fetch origin development", then "git rebase origin/development", and resolve every
   conflict so that both sides' intent survives. Regenerate generated files

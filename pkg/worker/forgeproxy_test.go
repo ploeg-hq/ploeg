@@ -361,6 +361,29 @@ func TestForgeProxyScopesTheGitLabAPIToTheEncodedProject(t *testing.T) {
 	}
 }
 
+func TestForgeProxyLetsARunReadWhatAReviewerWroteOnSingleLines(t *testing.T) {
+	for _, c := range []struct {
+		forge, header, sent string
+		paths               []string
+	}{
+		{harness.ForgeForgejo, "Authorization", "token real-forge-token",
+			[]string{"/api/v1/repos/acme/example/pulls/7/reviews", "/api/v1/repos/acme/example/pulls/7/reviews/12/comments"}},
+		{harness.ForgeGitHub, "Authorization", "Bearer real-forge-token",
+			[]string{"/api/v3/repos/acme/example/pulls/7/reviews", "/api/v3/repos/acme/example/pulls/7/comments"}},
+		{harness.ForgeGitLab, "Private-Token", "real-forge-token",
+			[]string{"/api/v4/projects/acme%2Fexample/merge_requests/7/notes", "/api/v4/projects/acme%2Fexample/merge_requests/7/discussions"}},
+	} {
+		t.Run(c.forge, func(t *testing.T) {
+			forge, seen := fakeForge(t)
+			p := startTestForgeProxyFor(t, harness.RepoRef{Forge: c.forge, ForgeURL: forge.URL, Owner: "acme", Name: "example"}, forgeReader)
+			for _, path := range c.paths {
+				assertForwardedWithToken(t, p, seen, http.MethodGet, path, c.header, c.sent)
+				assertRefusedUnforwarded(t, p, seen, http.MethodDelete, path)
+			}
+		})
+	}
+}
+
 func TestForgeProxyRefusesRequestsWithoutThePlaceholder(t *testing.T) {
 	for _, c := range []struct {
 		name string

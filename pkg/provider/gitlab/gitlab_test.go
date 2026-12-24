@@ -358,6 +358,47 @@ func TestParseWebhookApprovalCarriesHead(t *testing.T) {
 	}
 }
 
+func TestAReviewersRequestForChangesIsAChangesRequestedReview(t *testing.T) {
+	reviewer := func(username, state string) map[string]any {
+		return map[string]any{"username": username, "state": state}
+	}
+	delivered := func(mergeStatus string, previous, current []map[string]any) []provider.ForgeEvent {
+		t.Helper()
+		evs, err := post(t, &Provider{Secret: "s3cret"}, "", map[string]any{
+			"object_kind": "merge_request",
+			"project":     map[string]any{"path_with_namespace": "g/p"},
+			"user":        map[string]any{"username": "sam"},
+			"object_attributes": map[string]any{
+				"iid": 9, "action": "update", "merge_status": mergeStatus, "source_branch": "agent/vik-1", "last_commit": map[string]any{"id": "1111aaaa"},
+			},
+			"changes": map[string]any{"reviewers": map[string]any{"previous": previous, "current": current}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return evs
+	}
+	for name, previous := range map[string][]map[string]any{
+		"nobody was a reviewer yet": {},
+		"the reviewer was asked":    {reviewer("anna", "unreviewed"), reviewer("sam", "review_started")},
+	} {
+		evs := delivered("cannot_be_merged", previous, []map[string]any{reviewer("anna", "unreviewed"), reviewer("sam", "requested_changes")})
+		if len(evs) != 1 || evs[0].Kind != provider.ForgeReviewSubmitted || evs[0].Review != provider.ForgeReviewChangesRequested ||
+			evs[0].Actor != "sam" || evs[0].PR != 9 || evs[0].Branch != "agent/vik-1" || evs[0].PullRequest.HeadSHA != "1111aaaa" {
+			t.Errorf("%s: events = %+v", name, evs)
+		}
+	}
+	for name, change := range map[string][2][]map[string]any{
+		"someone else's request stands": {{reviewer("anna", "requested_changes")}, {reviewer("anna", "requested_changes"), reviewer("sam", "unreviewed")}},
+		"the request was there before":  {{reviewer("sam", "requested_changes")}, {reviewer("sam", "requested_changes"), reviewer("anna", "unreviewed")}},
+		"a review without a verdict":    {{}, {reviewer("sam", "reviewed")}},
+	} {
+		if evs := delivered("can_be_merged", change[0], change[1]); len(evs) != 0 {
+			t.Errorf("%s: events = %+v, want none", name, evs)
+		}
+	}
+}
+
 func TestPullRequestFacts(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"state":"merged","sha":"1111aaaa","merge_commit_sha":null,"squash_commit_sha":"3333cccc",
