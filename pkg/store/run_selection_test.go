@@ -300,7 +300,7 @@ func TestTheChartsScalerQueryCountsWhatItsWorkerClaims(t *testing.T) {
 	}
 }
 
-var roleLessScalerQuery = regexp.MustCompile(`query: "(SELECT COUNT\(\*\) FROM work_items WHERE team = '([^']+)'[^"]*)"`)
+var roleLessScalerQuery = regexp.MustCompile(`query: "(SELECT [^"]*FROM work_items WHERE team = '([^']+)'[^"]*)"`)
 
 func TestTheChartsRoleLessScalerQueryCountsWhatItsWorkerClaims(t *testing.T) {
 	ctx := context.Background()
@@ -324,6 +324,13 @@ func TestTheChartsRoleLessScalerQueryCountsWhatItsWorkerClaims(t *testing.T) {
 		}
 	}
 	teamSelectionItem(t, "bronze", "982", "", "")
+	for _, harness := range []string{"", "openhands", "acp/opencode"} {
+		_, uniform := teamSelectionItem(t, "bronze", "984"+harness, harness, "")
+		if _, err := testStore.OpenRound(ctx, uniform, 0, []Role{{Writes: true, Selection: RoleSelection{
+			Harnesses: []string{"openhands", "acp/opencode"}, DefaultHarness: "openhands"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	deferred, _, err := testStore.IngestAssigned(ctx, work.WorkItem{Provider: "vikunja", ExternalID: "983", Team: "bronze", Title: "t"})
 	if err != nil {
 		t.Fatal(err)
@@ -337,16 +344,23 @@ func TestTheChartsRoleLessScalerQueryCountsWhatItsWorkerClaims(t *testing.T) {
 	}
 	claimed := 0
 	for {
-		if _, err := testStore.Claim(ctx, "bronze", time.Minute); err != nil {
-			if errors.Is(err, ErrNoWork) {
-				break
-			}
+		_, err := testStore.ClaimRoleFor(ctx, "bronze", "", "openhands", time.Minute, 0, 0)
+		if errors.Is(err, ErrNoWork) {
+			_, err = testStore.Claim(ctx, "bronze", time.Minute)
+		}
+		if errors.Is(err, ErrNoWork) {
+			break
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 		claimed++
 	}
+	if claimed != 4 {
+		t.Errorf("a Role-less worker claims %d Work Items, want the 2 without a Shift and the 2 pending Runs its harness may carry", claimed)
+	}
 	if scaled != claimed {
-		t.Errorf("the Role-less KEDA query counts %d, Claim yields %d", scaled, claimed)
+		t.Errorf("the Role-less KEDA query counts %d, a Role-less worker claims %d", scaled, claimed)
 	}
 }
 
@@ -358,6 +372,7 @@ func TestTheChartsScalerQueriesUseTheClaimableIndexes(t *testing.T) {
 	}{
 		{"executor-harness-selection.yaml", scalerQuery, "agent_runs_claimable_harness"},
 		{"executor.yaml", roleLessScalerQuery, "work_items_claimable"},
+		{"executor.yaml", roleLessScalerQuery, "agent_runs_claimable"},
 	}
 	for _, tc := range cases {
 		golden, err := os.ReadFile("../../ops/helm/ploeg/ci/golden/" + tc.golden)

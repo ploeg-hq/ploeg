@@ -566,10 +566,14 @@ spec:
         userName: "ploeg_scaler"
         dbName: "app"
         sslmode: "require"
-        # The one poll-query shape, served by work_items_claimable (backlog
-        # #24/#47). Must stay identical in predicate to store.Claim's
-        # nextClaimableQuery, live-Shift clause included.
-        query: "SELECT COUNT(*) FROM work_items WHERE team = 'silver' AND state = 'queued' AND NOT operator_owned AND (next_eligible_at IS NULL OR next_eligible_at <= now()) AND NOT EXISTS (SELECT 1 FROM shifts sh WHERE sh.work_item_id = work_items.id AND sh.closed_at IS NULL)"
+        # What a Role-less worker claims, in the order handleClaim tries it:
+        # a pending Run with the empty role, which every ticket of a team
+        # without a plan gets under uniform dispatch, and then a queued Work
+        # Item without a live Shift (store.nextClaimableQuery). Counting the
+        # second alone starts no worker once ploegd has opened the Shift.
+        # TestTheChartsRoleLessScalerQueryCountsWhatItsWorkerClaims runs this
+        # rendered query against both claims.
+        query: "SELECT (SELECT COUNT(*) FROM agent_runs WHERE team = 'silver' AND role = '' AND state = 'pending' AND (harness_requested IS NULL OR harness_requested = 'openhands') AND carrier IS NULL) + (SELECT COUNT(*) FROM work_items WHERE team = 'silver' AND state = 'queued' AND NOT operator_owned AND (next_eligible_at IS NULL OR next_eligible_at <= now()) AND NOT EXISTS (SELECT 1 FROM shifts sh WHERE sh.work_item_id = work_items.id AND sh.closed_at IS NULL))"
         targetQueryValue: "1"
         activationTargetQueryValue: "0"
       authenticationRef:
