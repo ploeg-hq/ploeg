@@ -523,6 +523,48 @@ func TestTheCapabilityStopsWhenItsRunSettles(t *testing.T) {
 	}
 }
 
+type settledAtHeader struct {
+	*httptest.ResponseRecorder
+	gateway *Gateway
+	run     string
+	settled bool
+}
+
+func (w *settledAtHeader) WriteHeader(status int) {
+	w.settled = w.gateway.hasSettled(w.run)
+	w.ResponseRecorder.WriteHeader(status)
+}
+
+func TestARunSettlesBeforeItsOutcomeIsAnswered(t *testing.T) {
+	f := newFixture(t, Limits{})
+	r := httptest.NewRequest(http.MethodPost, "/api/v1/runs/run-1/outcome", strings.NewReader(`{}`))
+	r.RemoteAddr = "127.0.0.1:40000"
+	r.Header.Set("Authorization", "Bearer "+runCapability)
+	r.Header.Set(workerIDHeader, podName)
+	w := &settledAtHeader{ResponseRecorder: httptest.NewRecorder(), gateway: f.gateway, run: "run-1"}
+	f.gateway.ControlHandler().ServeHTTP(w, r)
+	if w.Code != http.StatusOK || !w.settled {
+		t.Fatalf("outcome answered %d with the Run settled %v, want 200 and true", w.Code, w.settled)
+	}
+}
+
+func TestARefusedOutcomeLeavesTheRunUnsettled(t *testing.T) {
+	f := newFixture(t, Limits{})
+	outcome := func() int {
+		return do(t, http.MethodPost, f.control.URL+"/api/v1/runs/run-1/outcome", strings.NewReader(`{}`),
+			map[string]string{"Authorization": "Bearer " + runCapability, workerIDHeader: podName}).StatusCode
+	}
+	if resp := do(t, http.MethodGet, f.forgeGW.URL+"/api/v1/repos/acme/widgets/pulls", nil, map[string]string{"Authorization": "token " + runCapability}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("before the outcome: %d", resp.StatusCode)
+	}
+	f.mu.Lock()
+	f.down = true
+	f.mu.Unlock()
+	if status := outcome(); status != http.StatusServiceUnavailable || f.gateway.hasSettled("run-1") {
+		t.Fatalf("ploegd answered %d with the Run settled %v, want 503 and false", status, f.gateway.hasSettled("run-1"))
+	}
+}
+
 func TestACachedGrantLapsesSoonAfterItsRunSettlesElsewhere(t *testing.T) {
 	f := newFixture(t, Limits{})
 	now := time.Now()

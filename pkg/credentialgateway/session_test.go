@@ -325,3 +325,15 @@ func TestARoutineSessionWritesOnlyItsOwnRunBranchsMergeRequestOnGitLab(t *testin
 		t.Fatalf("the forge saw %v, want the minted credential", last)
 	}
 }
+
+func TestARoutineSessionSettlesBeforeItsReportIsAnswered(t *testing.T) {
+	f := newSessionFixture(t)
+	r := httptest.NewRequest(http.MethodPost, sessionReportPath, strings.NewReader(`{"exitReason":"completed"}`))
+	r.RemoteAddr = "127.0.0.1:40000"
+	r.Header.Set("Authorization", "Bearer "+routineToken)
+	w := &settledAtHeader{ResponseRecorder: httptest.NewRecorder(), gateway: f.gateway, run: "run-9"}
+	f.gateway.SessionHandler().ServeHTTP(w, r)
+	if w.Code != http.StatusNoContent || !w.settled {
+		t.Fatalf("report answered %d with the Run settled %v, want 204 and true", w.Code, w.settled)
+	}
+}

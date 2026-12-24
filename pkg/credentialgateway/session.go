@@ -105,10 +105,8 @@ func (g *Gateway) SessionHandler() http.Handler {
 			return
 		}
 		if reporting {
+			rec.beforeSuccess = func() { g.settle(grant.Run) }
 			report.ServeHTTP(rec, r)
-			if rec.status/100 == 2 {
-				g.settle(grant.Run)
-			}
 			return
 		}
 		if r.URL.Path == sessionRunPath && r.Method == http.MethodGet {

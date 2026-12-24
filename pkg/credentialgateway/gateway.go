@@ -292,13 +292,17 @@ func routeOf(r *http.Request, capability string) string {
 
 type recorder struct {
 	http.ResponseWriter
-	status      int
-	wroteHeader bool
+	status        int
+	wroteHeader   bool
+	beforeSuccess func()
 }
 
 func (r *recorder) WriteHeader(status int) {
 	if !r.wroteHeader {
 		r.status, r.wroteHeader = status, true
+	}
+	if status/100 == 2 && r.beforeSuccess != nil {
+		r.beforeSuccess()
 	}
 	r.ResponseWriter.WriteHeader(status)
 }

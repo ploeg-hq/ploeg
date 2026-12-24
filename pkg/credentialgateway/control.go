@@ -120,10 +120,10 @@ func (g *Gateway) serveRunRoute(w http.ResponseWriter, r *http.Request, ip strin
 	r.Header.Set(gatewaycontract.PodNameHeader, grant.Pin.PodName)
 	r.Header.Set(gatewaycontract.PodUIDHeader, grant.Pin.PodUID)
 	r.Header.Set(gatewaycontract.PodIPHeader, grant.Pin.PodIP)
-	proxy.ServeHTTP(rec, r)
-	if route == "outcome" && r.Method == http.MethodPost && rec.status/100 == 2 {
-		g.settle(grant.Run)
+	if route == "outcome" && r.Method == http.MethodPost {
+		rec.beforeSuccess = func() { g.settle(grant.Run) }
 	}
+	proxy.ServeHTTP(rec, r)
 }
 
 var runCredentialHeaders = []string{"Authorization", "Private-Token", "X-Api-Key", "Api-Key", "X-Litellm-Api-Key"}
