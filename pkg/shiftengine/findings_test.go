@@ -253,7 +253,7 @@ func runID(run store.ClaimedRun) string {
 func TestFindingsCommentListsFindingsAndAnswersByID(t *testing.T) {
 	review := findingsComment(store.RunReport{Role: "reviewer", Round: 2, Findings: "prose",
 		FindingItems: []harness.ReviewFinding{{ID: "f9-1", Severity: harness.SeverityBlocking, Title: "no\ntests", Path: "a.go", Line: 4, Body: "add one"}}})
-	for _, want := range []string{"#### Findings", "- `f9-1` (blocking) **no tests** in `a.go:4`", "  add one"} {
+	for _, want := range []string{"#### Findings", "- `f9-1` (blocking) **no tests** in `a.go:4`", "\n  > add one"} {
 		if !strings.Contains(review, want) {
 			t.Errorf("review comment lacks %q:\n%s", want, review)
 		}

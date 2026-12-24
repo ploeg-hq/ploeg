@@ -35,6 +35,7 @@ func twoReviewerPlan(pool float64) plan.Plans {
 func trackedEngine(plans plan.Plans) (*Engine, *fakeTracker) {
 	tracker := &fakeTracker{}
 	e := newEngine(plans)
+	e.ForgeURLs = []string{"https://forgejo"}
 	e.Trackers = map[string]provider.TrackerProvider{"vikunja": tracker}
 	return e, tracker
 }

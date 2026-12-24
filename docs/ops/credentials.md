@@ -10,7 +10,7 @@ Before you add a secret, use the first of these that works:
 2. **A GitHub App of the organisation**, whose installation token lives one hour.
 3. **A stored secret**, with the narrowest permissions and an end date.
 
-Never use a token that belongs to a person's own account. `RELEASE_CONSUMER_TOKEN_FORGEJO` does not meet this yet.
+Never use a token that belongs to a person's own account.
 
 What the project holds besides these secrets is in [GOVERNANCE.md](../../GOVERNANCE.md#what-the-project-holds).
 
@@ -72,6 +72,6 @@ After a leak, revoke the old value first, and accept that its job fails until st
 - **Without it:** no consumer on Forgejo gets a pull request for a new candidate. Releases are unaffected.
 - **Issued by:** the consumer's Forgejo, as an access token with the scopes `write:repository`, `write:issue` and `read:user`. Make it for a bot user that can write to the consumer repositories only, never for a person.
 - **Who can replace it:** an owner of `ploeg-hq`, with a token from an administrator of that Forgejo.
-- **Ends:** unknown
+- **Ends:** not set
 - **Set it:** `gh secret set RELEASE_CONSUMER_TOKEN_FORGEJO --repo ploeg-hq/ploeg`
 - **Check it:** `gh workflow run release-consumers.yml --repo ploeg-hq/ploeg --ref development -f tag=<newest release tag>`

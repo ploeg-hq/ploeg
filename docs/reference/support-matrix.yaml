@@ -521,8 +521,8 @@ rows:
           workflow: ci.yml
           job: verify
           contains: ["mise run verify"]
-          test: {package: pkg/httpapi, name: TestARuntimeOnlyGitLabReleaseAdmitsClaimsReceivesAndPostsThroughTheConnection}
-    limits: Implemented as a forge. A project access token per Run through a group service account (ADR-0203), with `executor.gitlab.mintPerRun` or a `gitlab_service_account` connection, is tested against a fake only and not qualified against a live GitLab (F-31). A release whose only forge is a runtime GitLab connection (no `executor.gitlab.url`) admits, claims, receives merge request webhooks and posts its card through the connection in fixture tests only.
+          test: {package: cmd/ploegd, name: TestQualificationAClickUpTicketBecomesAGitLabMergeRequest}
+    limits: Implemented as a forge. A project access token per Run through a group service account (ADR-0203), with `executor.gitlab.mintPerRun` or a `gitlab_service_account` connection, is tested against a fake only and not qualified against a live GitLab (F-31). A release whose only forge is a runtime GitLab connection (no `executor.gitlab.url`) admits, claims, receives merge request webhooks and posts its card through the connection against a stand-in GitLab only; [the live run](../how-to/qualify-clickup-with-gitlab.md) is opt-in.
 
   - id: tracker-github-issues
     axis: tracker
@@ -560,8 +560,8 @@ rows:
           workflow: ci.yml
           job: verify
           contains: ["mise run verify"]
-          test: {package: pkg/provider/clickup, name: TestExecutionReaderRequiresUnarchivedKnownOpenStatus}
-    limits: Fixture tests only, including the webhook coverage check, the status map and the CU- branch reference. No record qualifies the tracker against a live ClickUp, and ploegd cannot register a ClickUp webhook until a secret store exists.
+          test: {package: cmd/ploegd, name: TestQualificationAClickUpTicketBecomesAGitLabMergeRequest}
+    limits: Tested against a stand-in ClickUp only, from a connection and a registered List webhook to the comment, the status and a refused token. No record qualifies the tracker against a live ClickUp yet; [the live run](../how-to/qualify-clickup-with-gitlab.md) is opt-in.
 
   - id: tracker-operator-api
     axis: tracker

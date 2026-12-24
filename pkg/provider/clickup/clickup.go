@@ -202,7 +202,10 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.TrackerEvent, error
 	var actor string
 	removed := false
 	if pl.Event == "taskAssigneeUpdated" {
-		h, ok := p.ownAssignment(r.Context(), pl)
+		h, ok, err := p.ownAssignment(r.Context(), pl)
+		if err != nil {
+			return nil, err
+		}
 		if !ok {
 			p.log().Debug("clickup assignment ignored: none of Ploeg's own accounts was assigned or removed", "task", pl.TaskID)
 			return nil, nil

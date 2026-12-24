@@ -11,6 +11,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/target"
+	"github.com/ploeg-hq/ploeg/pkg/untrusted"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -294,7 +295,7 @@ func (w *ReviewWatch) notifyCI(ctx context.Context, t reviewTarget, message stri
 		return
 	}
 	var b strings.Builder
-	b.WriteString("This item is no longer ready for review: " + message + ".\n\n")
+	b.WriteString("This item is no longer ready for review: " + untrusted.PlainText(message) + ".\n\n")
 	if t.link != "" {
 		fmt.Fprintf(&b, "**Pull request:** %s\n\n", t.link)
 	}

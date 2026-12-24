@@ -97,4 +97,4 @@ The network policy keeps a runtime forge closed by default: list each instance U
 
 - `ploeg_work_targets{state}` counts live runtime targets; alert on `invalid`.
 - The audit log holds `work_target.*` events with the proven person, or the connection for what Ploeg found, as actor.
-- `GET /api/v1/operator/targets` lists static and runtime targets with `source`, `state` and readiness.
+- `GET /api/v1/operator/targets` lists static and runtime targets with `source`, `state` and readiness. An active runtime target that was not ready when last inspected is inspected again on each read, so it shows `ready` as soon as its `AGENTS.md` is on the base branch; every other readiness is the one of the last inspection, at most an hour old.

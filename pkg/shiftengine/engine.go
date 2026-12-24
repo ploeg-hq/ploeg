@@ -46,6 +46,10 @@ type Engine struct {
 	// registered, guessing would post an internal review onto whichever
 	// instance happened to answer.
 	DefaultForge string
+	// ForgeURLs are the web roots of the configured forges. A pull request an
+	// agent names for a Work Item without a Target is shown to people only
+	// when it is on one of them.
+	ForgeURLs []string
 	// ReworkCaps is each Team's cap on re-queues by requests for changes per
 	// Work Item (F-36). Nil applies work.DefaultMaxReworks to every Team.
 	ReworkCaps store.ReworkCaps
