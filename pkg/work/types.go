@@ -71,7 +71,8 @@ const (
 // CostStatuses lists every Cost Status from least to most settled, unknown last.
 var CostStatuses = []CostStatus{CostObserved, CostProvisional, CostSettled, CostUnknown}
 
-// Origin records whether a WorkItem came from the tracker (assignment), from
+// Origin records whether a WorkItem came from the tracker (assignment), from a
+// person who asked for it through an operator consumer (operator), from
 // other work as a follow-up: a forge event (R9) or a Run that created it
 // (Product R12), or from a pull request someone else opened that a Team
 // reads (OriginPullRequest, ADR-0109).
@@ -79,6 +80,7 @@ type Origin string
 
 const (
 	OriginAssignment Origin = "assignment"
+	OriginOperator   Origin = "operator"
 	OriginFollowUp   Origin = "follow_up"
 )
 

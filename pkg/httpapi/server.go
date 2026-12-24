@@ -534,10 +534,12 @@ func (s *Server) applyAssignment(ctx context.Context, name string, tp provider.T
 		return nil
 	}
 	s.answerFromTracker(ctx, name, tp, ev)
+	asked := s.premiseQuestion(ctx, name, ev.ExternalID)
 	id, state, err := s.Store.IngestAssigned(ctx, item)
 	if err != nil {
 		return err
 	}
+	s.notePremiseAnswer(ctx, name, tp, ev.ExternalID, id, asked)
 	s.observeEpics(ctx, name, tp, ev.ExternalID)
 	if ev.Actor != "" {
 		if err := s.Store.RecordHandedBy(ctx, id, ev.Actor, s.TrackerPeople[name][strings.ToLower(ev.Actor)]); err != nil {

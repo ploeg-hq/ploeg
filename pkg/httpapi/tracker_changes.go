@@ -102,6 +102,56 @@ func (s *Server) answerFromTracker(ctx context.Context, name string, tp provider
 	}
 }
 
+// premiseQuestion returns the premise check (ADR-0123) the tracker item's Work
+// Item waits on a person for, nil when there is none.
+func (s *Server) premiseQuestion(ctx context.Context, name, externalID string) *store.PremiseCheck {
+	id, err := s.Store.TrackedWorkItem(ctx, name, externalID)
+	if errors.Is(err, store.ErrWorkItemNotFound) {
+		return nil
+	}
+	var asked *store.PremiseCheck
+	if err == nil {
+		asked, err = s.Store.PremiseQuestionOpen(ctx, id)
+	}
+	if err != nil {
+		s.Log.Error("premise question not read; the agents are briefed without it", "provider", name, "external_id", externalID, "err", err)
+		return nil
+	}
+	return asked
+}
+
+// notePremiseAnswer leaves the premise check's question and what people wrote
+// on the tracker item since as one note for every agent. An answer such as
+// "the second one" says nothing without its question, and the question is
+// Ploeg's own comment, which the briefing leaves out.
+func (s *Server) notePremiseAnswer(ctx context.Context, name string, tp provider.TrackerProvider, externalID string, id int64, asked *store.PremiseCheck) {
+	reader, ok := tp.(provider.ReplyReader)
+	if !ok || asked == nil || asked.CheckedAt == nil {
+		return
+	}
+	comments, err := reader.PeopleComments(ctx, externalID, *asked.CheckedAt)
+	if err != nil {
+		s.Log.Warn("premise answer not read: comments read failed; the agents are briefed without it", "work_item", id, "external_id", externalID, "err", err)
+		return
+	}
+	answer, authors := joinReplies(comments)
+	if answer == "" {
+		return
+	}
+	if _, err := s.Store.AddOperatorNote(ctx, id, nil, store.OperatorNoteCommand{
+		Consumer: "webhook:" + name, CommandID: fmt.Sprintf("premise-answer-%d", id), Actor: store.TrackerActor(name + ":" + authors),
+		Text: premiseAsked(*asked) + "\n\nThe answer: " + answer}); err != nil {
+		s.Log.Error("premise answer not stored; the agents are briefed without it", "work_item", id, "err", err)
+	}
+}
+
+func premiseAsked(check store.PremiseCheck) string {
+	if check.Verdict == store.PremiseTooBig {
+		return "Before the work started, Ploeg found it too big for one pull request and suggested this split: " + check.Question
+	}
+	return "Before the work started, Ploeg asked: " + check.Question
+}
+
 // maxTrackerAnswerRunes keeps an answer inside the briefing's budget for
 // questions (boardview.QuestionsBudget), which leaves out what does not fit.
 const maxTrackerAnswerRunes = 2000
