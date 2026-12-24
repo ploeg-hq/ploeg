@@ -601,7 +601,7 @@ func trackerMessage(n trackerNotice) string {
 	default:
 		b.WriteString("Ploeg stopped working this item without opening a pull request.\n\n")
 	}
-	if len(n.questions) == 0 {
+	if len(n.questions) == 0 && !n.takenBack {
 		fmt.Fprintf(&b, "**Outcome:** %s\n", untrusted.PlainText(n.reason))
 	}
 	if n.budget != nil {
