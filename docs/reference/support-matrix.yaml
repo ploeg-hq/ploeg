@@ -361,10 +361,11 @@ rows:
           at: 0.2.0-rc.68
           contains: ["Harness: `acp`, profile `openhands`, writer Role `builder`.", "outcome `pr_opened`"]
       - ci:
-          workflow: attack-drill.yml
-          job: real-binary
-          contains: ["OPENHANDS_VERSION", "PLOEG_HOSTILE_REPOSITORY=1"]
-    limits: One writer Role in one cluster; a reader Role was not exercised. The attack drill runs the real binary without a model.
+          workflow: ci.yml
+          job: hostile-repository
+          contains: ["install-agent-harnesses.sh", "PLOEG_HOSTILE_REPOSITORY=1", '"PLOEG_HARNESS_DELIVERY": "1"', "openhands opencode goose qwen-code"]
+          test: {package: pkg/worker, name: TestHarnessDelivery_AWriterOpensItsPullRequestThroughBothProxies}
+    limits: One writer Role in one cluster; a reader Role was exercised only in CI, which runs the real binary with a scripted model.
 
   - id: harness-openhands
     axis: harness
@@ -420,10 +421,11 @@ rows:
           label: threat model, excluded
           contains: ["`claude-code`, `acp/opencode`, `acp/qwen-code`, `acp/goose`, `acp/custom`"]
       - ci:
-          workflow: attack-drill.yml
-          job: real-binary
-          contains: ["OPENCODE_VERSION", "GOOSE_VERSION"]
-    limits: The attack drill runs opencode and goose against a hostile repository, which does not qualify the proxies. Since 2026-11-18 the chart refuses to render them and ploegd refuses their claim (`credential_isolation_required`, ADR-0034).
+          workflow: ci.yml
+          job: hostile-repository
+          contains: ["install-agent-harnesses.sh", '"PLOEG_HARNESS_DELIVERY": "1"', "openhands opencode goose qwen-code"]
+          test: {package: pkg/worker, name: TestHarnessDelivery_AWriterOpensItsPullRequestThroughBothProxies}
+    limits: CI runs opencode, goose and qwen-code through a writer and a reviewer Run with both proxies on and a scripted model; no Run with a real model has qualified them. Since 2026-11-18 the chart refuses to render them and ploegd refuses their claim (`credential_isolation_required`, ADR-0034).
 
   - id: harness-dind
     axis: harness

@@ -48,7 +48,7 @@ must_pass 'the committed matrix and page' --output "$root/docs/reference/support
 valid_row=$(mutate valid-row "
 matrix['rows'].append({'id': 'harness-goose-hostile', 'axis': 'harness', 'item': 'goose against a hostile repository',
   'cells': {'0.2.0-rc': 'tested-in-ci', '0.2.0': 'tested-in-ci'},
-  'evidence': [{'ci': {'workflow': 'ci.yml', 'job': 'hostile-repository', 'contains': ['GOOSE_VERSION'],
+  'evidence': [{'ci': {'workflow': 'ci.yml', 'job': 'hostile-repository', 'contains': ['install-agent-harnesses.sh'],
     'test': {'package': 'pkg/harness/adapters/acp', 'name': 'TestHostileRepository_NoRepositorySuppliedCodeStarts', 'enabledBy': 'PLOEG_HOSTILE_REPOSITORY=1'}}}]})
 ")
 "${python_with_yaml[@]}" "$root/scripts/support-matrix.py" --matrix "$valid_row" --output "$fixture/valid-row.md" > /dev/null
