@@ -48,11 +48,30 @@ The chart references these Secrets by name and creates none of them. The names a
 | `ploeg-worker-bootstrap` (`registry.json`, plus one `<team>--<role>` key per worker) | managed worker mode: the bootstrap registry, a JSON array; `[]` while no team runs |
 | `agent-builder-token` (`FORGEJO_TOKEN`, `GITLAB_TOKEN` or `GITHUB_TOKEN`) | a forge URL is set |
 | `agent-builder-password` (`FORGEJO_BOT_PASSWORD`) | Forgejo with an executor: the bot user's password, named by `executor.forgejo.botPasswordSecret` |
-| `ploeg-scaler` (`password`) | the `keda` or `sandbox` executor |
+| `ploeg-scaler` (`password`) | the `keda` or `sandbox` executor: the password of [the login KEDA reads the queue with](#the-database-login-keda-uses) |
 
 [Managed workers](../../../docs/ops/managed-workers.md) describes the bootstrap registry and the signing key.
 
 On Forgejo, `executor.forgejo.botUser` must be an ordinary user: not a site administrator and not an owner of an organization. `ploegd` holds its password, and with it everything the account may do. Give the account write access to exactly the repositories Ploeg serves. `ploegd` warns at start when the bot is a site administrator; it does not look for organization ownership.
+
+### The database login KEDA uses
+
+KEDA counts the waiting work in PostgreSQL with a login of its own, `executor.scaler.userName` (`ploeg_scaler`). Neither the chart nor `ploegd` creates it. As a superuser in `psql`:
+
+```sql
+CREATE ROLE ploeg_observer NOLOGIN;
+CREATE ROLE ploeg_scaler LOGIN;
+GRANT ploeg_observer TO ploeg_scaler;
+\password ploeg_scaler
+```
+
+With CloudNativePG, declare both roles on the `Cluster` instead ([dashboards and exporters](../../../docs/how-to/give-dashboards-read-access.md) has an example).
+
+1. Put the same password in the `ploeg-scaler` Secret, in the namespace of the workers.
+2. Set `executor.scaler.dbName` to the database `ploegd` uses (default `app`), and `executor.scaler.sslmode: disable` when the server speaks no TLS (default `require`).
+3. Restart `ploegd`. It gives `ploeg_observer` its grants at start and logs `ploeg_observer grants applied`.
+
+`kubectl get scaledjobs` then shows `READY` as `True` for every workload. Until it does, no ticket starts: `kubectl describe scaledjob` names the cause in a `KEDAScalerFailed` event, such as a refused TLS connection, a failed password or `permission denied for table work_items`. `helm upgrade --wait` fails on the same cause.
 
 ## ploeg-mcp and claude-runner
 
