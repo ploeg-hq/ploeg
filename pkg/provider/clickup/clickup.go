@@ -475,9 +475,12 @@ type task struct {
 		Username string `json:"username"`
 		Email    string `json:"email"`
 	} `json:"assignees"`
-	// Checklists and Attachments are read by task.text, leniently.
-	Checklists  json.RawMessage `json:"checklists"`
-	Attachments json.RawMessage `json:"attachments"`
+	Parent *string `json:"parent"`
+	// These lists are read by task.text, leniently.
+	Checklists   json.RawMessage `json:"checklists"`
+	Attachments  json.RawMessage `json:"attachments"`
+	CustomFields json.RawMessage `json:"custom_fields"`
+	Subtasks     json.RawMessage `json:"subtasks"`
 }
 
 func (t task) closed() bool {
@@ -494,7 +497,7 @@ func (t task) tagNames() []string {
 
 func (p *Provider) readTask(ctx context.Context, externalID string) (task, error) {
 	var t task
-	if err := p.do(ctx, http.MethodGet, "/task/"+url.PathEscape(externalID)+"?include_markdown_description=true", nil, &t); err != nil {
+	if err := p.do(ctx, http.MethodGet, "/task/"+url.PathEscape(externalID)+"?include_markdown_description=true&include_subtasks=true", nil, &t); err != nil {
 		return task{}, err
 	}
 	if t.ID == "" {
@@ -540,7 +543,7 @@ func (p *Provider) FetchExecutionItem(ctx context.Context, externalID string) (p
 	}
 	// Only markdown_description keeps headings, lists, code and links; the
 	// other two are plain text and may each be empty where another is not.
-	desc := t.text()
+	desc := joined(t.text(), p.largerTaskText(ctx, t))
 	link := t.URL
 	if link == "" {
 		link = p.TaskURL(t.ID)
