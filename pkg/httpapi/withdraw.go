@@ -90,8 +90,9 @@ func (s *Server) trackerUnassigned(ctx context.Context, name string, ev provider
 
 // trackerClosed withdraws a Work Item whose tracker task was closed before any
 // Run started, and settles a stopped one (needs_human, awaiting_review)
-// without a tracker comment. Started work is left to finish: stopping paid
-// work takes an unassignment or an operator cancel.
+// without a tracker comment. A running Run is left to finish: stopping it
+// takes an unassignment or an operator cancel. The close is recorded, so the
+// engine opens no further Run and does not reopen the task.
 func (s *Server) trackerClosed(ctx context.Context, name string, ev provider.TrackerEvent) error {
 	id, item, err := s.Store.TrackerWorkItemID(ctx, name, ev.ExternalID)
 	if errors.Is(err, store.ErrWorkItemNotFound) {
@@ -109,6 +110,10 @@ func (s *Server) trackerClosed(ctx context.Context, name string, ev provider.Tra
 			s.Log.Info("work item settled: its task was closed in the tracker", "id", id, "previous_state", string(item.State))
 		}
 		return err
+	}
+	if item.State == work.StateActive {
+		s.Log.Info("task closed while agents work on it: no further Run opens", "provider", name, "external_id", ev.ExternalID)
+		return s.Store.NoteTaskClosed(ctx, id, "webhook:"+name)
 	}
 	if item.State != work.StateQueued {
 		return nil

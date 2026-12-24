@@ -359,6 +359,12 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 		}
 	}
 
+	// A person who closes the task wants no more of it. The Run that was working
+	// has finished; no further Run is paid for.
+	if _, _, closed := e.closedTask(ctx, si); closed {
+		return e.close(ctx, si, store.CloseReasonWithdrawnClosed, "the task was closed in the tracker", false, reports)
+	}
+
 	// A Run that failed re-opens its Round in place, capped: a WRITING Run
 	// because the plan must not step over an unwritten branch (ADR-0019), a
 	// READING Run because a review that never happened must not read as one
@@ -483,6 +489,10 @@ func (e *Engine) close(ctx context.Context, si store.ShiftInfo, closeReason, hum
 	// notify decision lives HERE, not inside CloseShiftAndSettle, so that cancellation
 	// (backlog #8) can close a Shift WITHOUT notifying — a human who
 	// unassigned a ticket does not need to be told Ploeg finished it.
+	if work.Terminal(settled) && e.settleClosedTask(ctx, si) {
+		e.publishUsageReport(ctx, si)
+		return nil
+	}
 	if settled == work.StateAwaitingReview && e.remandForReview(ctx, si.WorkItemID) {
 		return nil
 	}

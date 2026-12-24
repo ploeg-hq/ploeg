@@ -72,6 +72,35 @@ func (s *Store) WorkItemStarted(ctx context.Context, workItemID int64) (bool, er
 	return started, err
 }
 
+// ActionTaskClosed is the audit action for a tracker task a person closed
+// while agents worked on it.
+const ActionTaskClosed = "work_item.task_closed"
+
+// NoteTaskClosed records that a person closed the tracker task of a Work Item
+// agents are working on. The Run that works is left to finish; the engine
+// opens no further Run and leaves the task closed.
+func (s *Store) NoteTaskClosed(ctx context.Context, workItemID int64, actor string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	if err := audit(ctx, tx, actor, ActionTaskClosed, &workItemID, map[string]any{}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// TaskClosedDuringShift reports whether a person closed the tracker task since
+// the Shift opened.
+func (s *Store) TaskClosedDuringShift(ctx context.Context, shiftID int64) (bool, error) {
+	var closed bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM shifts s
+		JOIN audit_log a ON a.work_item_id = s.work_item_id AND a.at >= s.opened_at
+		WHERE s.id = $1 AND a.action = $2)`, shiftID, ActionTaskClosed).Scan(&closed)
+	return closed, err
+}
+
 // SettleClosedInTracker withdraws a stopped Work Item whose tracker task a
 // person closed. Only needs_human and awaiting_review items settle; an item
 // with a running Run, or in any other state, is left as it is and reported

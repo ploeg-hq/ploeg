@@ -95,6 +95,13 @@ func (c *clickupTicket) written() []string {
 	return out
 }
 
+func (c *clickupTicket) statusType() string {
+	if c.status == "complete" {
+		return "closed"
+	}
+	return "custom"
+}
+
 func (c *clickupTicket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -122,7 +129,7 @@ func (c *clickupTicket) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		_ = json.NewEncoder(w).Encode(map[string]any{"id": strings.TrimPrefix(r.URL.Path, "/task/"), "name": c.name,
 			"text_content": c.description, "description": c.description, "date_updated": fmt.Sprint(c.revision),
-			"status": map[string]string{"status": c.status, "type": "custom"}, "list": map[string]string{"id": "10"}})
+			"status": map[string]string{"status": c.status, "type": c.statusType()}, "list": map[string]string{"id": "10"}})
 	}
 }
 
@@ -390,6 +397,21 @@ func TestARunningAgentReadsACommentMadeWhileItWorks(t *testing.T) {
 	hook("taskCommentPosted", "comment")
 	if second := catchUp(); len(second) != 1 || second[0].Cite == first[0].Cite || !strings.HasSuffix(second[0].Untrusted, "> Nor on Mondays.") {
 		t.Fatalf("after a second comment the agent is told %+v", second)
+	}
+}
+
+func TestARunningAgentHearsThatItsTaskWasClosed(t *testing.T) {
+	f, ticket, hook := ticketFixture(t)
+	_, claim := postClaim(t, f.server.Handler(), `{"team":"bronze","role":"builder","harness":"openhands","forgeTokenIsolation":"proxy","llmKeyIsolation":"proxy"}`)
+	ticket.move("complete")
+	hook("taskStatusUpdated", "status")
+
+	if item := trackedItem(t); item.State != work.StateActive {
+		t.Fatalf("closing the task moved work with a running agent to %q", item.State)
+	}
+	_, resp := postBoard(t, f.server.Handler(), claim.RunToken, work.BoardChangesRequest{Checkpoint: work.CatchUpRefresh, Delivery: work.DeliveryFile})
+	if len(resp.Changes) != 1 || resp.Changes[0].Kind != store.ActionTaskClosed || !strings.Contains(resp.Changes[0].Summary, "push nothing more") {
+		t.Fatalf("the agent is told %+v", resp.Changes)
 	}
 }
 
