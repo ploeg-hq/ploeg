@@ -171,6 +171,40 @@ func (s *Store) RecordPullRequestFacts(ctx context.Context, f PullRequestFacts) 
 	return true, tx.Commit(ctx)
 }
 
+// PullRequestsSettled reports whether a Work Item has pull requests and the
+// forge reported every one of them merged or closed, so none is left to
+// review.
+func (s *Store) PullRequestsSettled(ctx context.Context, workItemID int64) (bool, error) {
+	var settled bool
+	err := s.pool.QueryRow(ctx, `SELECT count(*) > 0 AND count(*) = count(*) FILTER (WHERE state IN ('merged', 'closed'))
+		FROM pull_requests WHERE work_item_id = $1`, workItemID).Scan(&settled)
+	return settled, err
+}
+
+// MergedPullRequest is a pull request of a Work Item that was merged.
+type MergedPullRequest struct {
+	Number   int
+	MergedAt time.Time
+}
+
+// MergedBeforeShift returns the pull requests of a Shift's Work Item that
+// were merged before the Shift opened, oldest first: the work a person handed
+// over again after they had taken it.
+func (s *Store) MergedBeforeShift(ctx context.Context, shiftID int64) ([]MergedPullRequest, error) {
+	rows, err := s.pool.Query(ctx, `SELECT p.number, p.merged_at FROM pull_requests p
+		JOIN shifts sh ON sh.work_item_id = p.work_item_id
+		WHERE sh.id = $1 AND p.state = 'merged' AND p.merged_at <= sh.opened_at
+		ORDER BY p.merged_at, p.id`, shiftID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (MergedPullRequest, error) {
+		var m MergedPullRequest
+		err := row.Scan(&m.Number, &m.MergedAt)
+		return m, err
+	})
+}
+
 type ciRow struct {
 	state      *string
 	checks     []byte
