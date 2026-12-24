@@ -347,7 +347,7 @@ func (g *GitLab) listTokens(ctx context.Context, project string) ([]gitLabListed
 // one after gitLabRetiredFor. It lists the tokens before it asks which Runs
 // are leased. A token it did not mint is never touched; a project it cannot
 // list does not stop the others.
-func (g *GitLab) SweepOrphans(ctx context.Context, leased func(context.Context) ([]string, error)) (int, error) {
+func (g *GitLab) SweepOrphans(ctx context.Context, ended EndedRuns) (int, error) {
 	projects, err := g.projects(ctx)
 	if err != nil {
 		return 0, err
@@ -362,18 +362,20 @@ func (g *GitLab) SweepOrphans(ctx context.Context, leased func(context.Context) 
 		}
 		tokens = append(tokens, listed...)
 	}
-	runTokens, err := leased(ctx)
+	runs := make([]string, 0, len(tokens))
+	for _, t := range tokens {
+		if run, ours := gitLabRunOf(t.Name); ours {
+			runs = append(runs, run)
+		}
+	}
+	orphaned, err := ended(ctx, runs)
 	if err != nil {
 		return 0, errors.Join(append(errs, err)...)
-	}
-	held := make(map[string]bool, len(runTokens))
-	for _, rt := range runTokens {
-		held[runPrefix(rt)] = true
 	}
 	revoked := 0
 	for _, t := range tokens {
 		run, ours := gitLabRunOf(t.Name)
-		if !ours || held[run] || t.stillRunsPipelines(g.now()) {
+		if !ours || !slices.Contains(orphaned, run) || t.stillRunsPipelines(g.now()) {
 			continue
 		}
 		if err := g.Revoke(ctx, Credential{ID: GitLabIDPrefix + t.project + "/" + strconv.FormatInt(t.ID, 10)}); err != nil {

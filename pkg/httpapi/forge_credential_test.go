@@ -203,7 +203,7 @@ func TestForgeSweep_AfterARestartRevokesATokenWhoseRevokeFailed(t *testing.T) {
 
 	forge.setRefuseRevoke(false)
 	restarted := forge.broker()
-	n, err := restarted.SweepOrphans(context.Background(), testStore.LeasedRunTokens)
+	n, err := restarted.SweepOrphans(context.Background(), testStore.EndedRuns)
 	if err != nil || n != 1 || forge.live() != 0 {
 		t.Errorf("sweep after restart = %d, %v with %d token(s) left; want 1 revoked and none left", n, err, forge.live())
 	}
@@ -222,7 +222,7 @@ func TestForgeSweep_SparesARunningWritersToken(t *testing.T) {
 	if _, err := testPool.Exec(context.Background(), `UPDATE leases SET forge_token_id = ''`); err != nil {
 		t.Fatal(err)
 	}
-	n, err := forge.broker().SweepOrphans(context.Background(), testStore.LeasedRunTokens)
+	n, err := forge.broker().SweepOrphans(context.Background(), testStore.EndedRuns)
 	if err != nil || n != 0 || forge.live() != 1 {
 		t.Errorf("sweep = %d, %v with %d token(s) left; want the running writer's token kept", n, err, forge.live())
 	}

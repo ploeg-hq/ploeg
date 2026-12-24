@@ -76,26 +76,6 @@ func New(ctx context.Context, databaseURL string, poolCfg PoolConfig) (*Store, e
 func (s *Store) Close()                         { s.pool.Close() }
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 
-// UnfinishedRunTokens returns the run tokens of all runs that have not yet
-// finished. Used by the boot-time orphan sweep to distinguish live keys from
-// leaked ones.
-func (s *Store) UnfinishedRunTokens(ctx context.Context) ([]string, error) {
-	rows, err := s.pool.Query(ctx, `SELECT run_token FROM agent_runs WHERE finished_at IS NULL`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var tokens []string
-	for rows.Next() {
-		var tok string
-		if err := rows.Scan(&tok); err != nil {
-			return nil, err
-		}
-		tokens = append(tokens, tok)
-	}
-	return tokens, rows.Err()
-}
-
 const migrationLockKey = `hashtextextended('ploeg.schema-migrations', 0)`
 
 const migrationLockTimeout = 5 * time.Second

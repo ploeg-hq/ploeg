@@ -631,28 +631,22 @@ func (s *Store) SwapReaderForgeToken(ctx context.Context, runToken, tokenID stri
 	return previous, err
 }
 
-// LeasedRunTokens lists the run token of every Run that holds a Lease or
-// still runs: the Runs whose forge credentials the forge sweep must leave
-// alone. A running reader counts before its credential is recorded, because
-// a reader takes no Lease before it mints (ADR-0192).
-func (s *Store) LeasedRunTokens(ctx context.Context) ([]string, error) {
+// EndedRuns returns which of runs, each a run token's first 12 characters,
+// this database holds with nothing left running: the Runs whose credentials
+// the gateway and forge sweeps revoke. A Run that still runs or holds a Lease
+// is left out, also before its credential is recorded, because a claim
+// records its Run before it mints (ADR-0192). So is a Run this database never
+// held: another installation can share the gateway or the forge user, and
+// revoking its credentials would stop its work.
+func (s *Store) EndedRuns(ctx context.Context, runs []string) ([]string, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT run_token FROM leases
-		UNION
-		SELECT run_token FROM agent_runs WHERE state = 'running'`)
+		SELECT left(run_token, 12) FROM agent_runs r
+		WHERE left(run_token, 12) = ANY($1) AND finished_at IS NOT NULL AND state <> 'running'
+		  AND NOT EXISTS (SELECT 1 FROM leases l WHERE l.run_token = r.run_token)`, runs)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		ids = append(ids, id)
-	}
-	return ids, rows.Err()
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // PendingRuns is the KEDA scaler query.

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -269,29 +270,30 @@ func (f *Forgejo) listTokens(ctx context.Context) ([]listedToken, error) {
 	}
 }
 
-// SweepOrphans revokes every ploeg-minted token whose Run is not in leased,
+// SweepOrphans revokes every ploeg-minted token whose Run ended reports,
 // paging through the whole token list. It retries every revocation that
 // failed and reaps a token minted by a ploegd that died before recording it.
 // A token it cannot revoke does not stop the rest; the errors are joined.
 // Tokens this package did not mint are never touched.
-func (f *Forgejo) SweepOrphans(ctx context.Context, leased func(context.Context) ([]string, error)) (int, error) {
+func (f *Forgejo) SweepOrphans(ctx context.Context, ended EndedRuns) (int, error) {
 	tokens, err := f.listTokens(ctx)
 	if err != nil {
 		return 0, err
 	}
-	runTokens, err := leased(ctx)
+	runs := make([]string, 0, len(tokens))
+	for _, t := range tokens {
+		if run, ours := mintedFor(t.Name); ours {
+			runs = append(runs, run)
+		}
+	}
+	orphaned, err := ended(ctx, runs)
 	if err != nil {
 		return 0, err
-	}
-	held := make(map[string]bool, len(runTokens))
-	for _, rt := range runTokens {
-		held[runPrefix(rt)] = true
 	}
 	revoked := 0
 	var errs []error
 	for _, t := range tokens {
-		run, ours := mintedFor(t.Name)
-		if !ours || held[run] {
+		if run, ours := mintedFor(t.Name); !ours || !slices.Contains(orphaned, run) {
 			continue
 		}
 		if err := f.Revoke(ctx, Credential{ID: fmt.Sprint(t.ID), Name: t.Name}); err != nil {

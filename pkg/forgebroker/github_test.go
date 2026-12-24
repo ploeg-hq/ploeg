@@ -93,7 +93,7 @@ func TestGitHubAppSweepRevokesTokensOfRunsWithoutALeaseAndForgetsExpiredOnes(t *
 	b, api := fakeGitHubApp(t, func() time.Time { return now })
 	held, _ := b.Mint(context.Background(), MintRequest{RunToken: "111111111111aa", Owner: "acme", Repo: "widgets"})
 	orphan, _ := b.Mint(context.Background(), MintRequest{RunToken: "222222222222bb", Owner: "acme", Repo: "widgets"})
-	n, err := b.SweepOrphans(context.Background(), leasedRuns("111111111111aa"))
+	n, err := b.SweepOrphans(context.Background(), allEndedBut("111111111111aa"))
 	if err != nil || n != 1 {
 		t.Fatalf("sweep = %d, %v", n, err)
 	}
@@ -101,7 +101,7 @@ func TestGitHubAppSweepRevokesTokensOfRunsWithoutALeaseAndForgetsExpiredOnes(t *
 		t.Fatalf("revoked = %v, want only the orphan", api.revoked)
 	}
 	now = now.Add(2 * time.Hour)
-	if n, err := b.SweepOrphans(context.Background(), leasedRuns()); err != nil || n != 0 {
+	if n, err := b.SweepOrphans(context.Background(), allEndedBut()); err != nil || n != 0 {
 		t.Fatalf("sweep after expiry = %d, %v", n, err)
 	}
 	if len(b.minted) != 0 || len(api.revoked) != 1 {
@@ -129,7 +129,7 @@ func (r *recordingBroker) RevokeByID(_ context.Context, id string) error {
 	return nil
 }
 
-func (r *recordingBroker) SweepOrphans(context.Context, func(context.Context) ([]string, error)) (int, error) {
+func (r *recordingBroker) SweepOrphans(context.Context, EndedRuns) (int, error) {
 	return 2, nil
 }
 
@@ -155,7 +155,7 @@ func TestRouterSendsEachForgeToItsBroker(t *testing.T) {
 	if len(api.revoked) != 1 || len(fj.revoked) != 1 || fj.revoked[0] != "17" {
 		t.Fatalf("github revoked %v, forgejo revoked %v", api.revoked, fj.revoked)
 	}
-	if n, err := r.SweepOrphans(context.Background(), leasedRuns()); err != nil || n != 2 {
+	if n, err := r.SweepOrphans(context.Background(), allEndedBut()); err != nil || n != 2 {
 		t.Fatalf("sweep = %d, %v", n, err)
 	}
 }

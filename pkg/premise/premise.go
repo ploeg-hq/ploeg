@@ -47,8 +47,9 @@ const (
 )
 
 // AliasPrefix starts the alias of every key a premise check mints. It sits
-// under litellm.AliasPrefix, so the orphan sweep revokes a key a crashed
-// check left behind.
+// under litellm.AliasPrefix with the other keys Ploeg mints. No Run holds one,
+// so the orphan sweep leaves it, and keyTTL ends a key a crashed check left
+// behind.
 const AliasPrefix = litellm.AliasPrefix + "premise-"
 
 // ErrNotFree reports a model the gateway does not price at zero for every

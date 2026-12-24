@@ -16,7 +16,7 @@ func forgeOrphanSweep(ctx context.Context, log *slog.Logger, st *store.Store, sw
 	if sweeper == nil {
 		return
 	}
-	n, err := sweeper.SweepOrphans(ctx, st.LeasedRunTokens)
+	n, err := sweeper.SweepOrphans(ctx, st.EndedRuns)
 	if n > 0 {
 		log.Info("forge orphan sweep: revoked stale push credentials", "count", n)
 	}
@@ -43,8 +43,7 @@ func gatewayGrantSweep(ctx context.Context, log *slog.Logger, st *store.Store, e
 	}
 }
 
-// orphanSweep revokes gateway credentials that no longer correspond to a
-// live (unfinished) run.
+// orphanSweep revokes gateway credentials of Runs that ended.
 //
 // It runs once after boot AND on orphanSweepEvery, because boot-only left a real
 // hole: a run that finishes normally but whose deferred Revoke call fails is
@@ -56,12 +55,7 @@ func orphanSweep(ctx context.Context, log *slog.Logger, st *store.Store, sweeper
 	if sweeper == nil {
 		return
 	}
-	alive, err := st.UnfinishedRunTokens(ctx)
-	if err != nil {
-		log.Error("orphan sweep: failed to query active runs", "err", err)
-		return
-	}
-	n, err := sweeper.SweepOrphans(ctx, alive)
+	n, err := sweeper.SweepOrphans(ctx, st.EndedRuns)
 	if err != nil {
 		log.Error("orphan sweep failed", "err", err)
 		return

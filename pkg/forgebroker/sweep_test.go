@@ -4,13 +4,24 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-func leasedRuns(runTokens ...string) func(context.Context) ([]string, error) {
-	return func(context.Context) ([]string, error) { return runTokens, nil }
+// allEndedBut answers for an installation that ran every Run it is asked
+// about and has ended all of them but running.
+func allEndedBut(running ...string) EndedRuns {
+	return func(_ context.Context, runs []string) ([]string, error) {
+		var ended []string
+		for _, run := range runs {
+			if !slices.ContainsFunc(running, func(token string) bool { return runPrefix(token) == run }) {
+				ended = append(ended, run)
+			}
+		}
+		return ended, nil
+	}
 }
 
 // A claim takes its Lease before it mints, so a token the listing shows
@@ -29,15 +40,15 @@ func TestSweepOrphans_SparesATokenMintedWhileTheSweepRuns(t *testing.T) {
 		listed = true
 		_ = json.NewEncoder(w).Encode([]map[string]any{{"id": 7, "name": namePrefix + "ccccccccdddd-webgrip-ploeg"}})
 	})
-	leased := func(context.Context) ([]string, error) {
+	ended := func(ctx context.Context, runs []string) ([]string, error) {
 		if !listed {
-			return nil, nil
+			return runs, nil
 		}
-		return []string{"ccccccccdddd0123456789"}, nil
+		return allEndedBut("ccccccccdddd0123456789")(ctx, runs)
 	}
 
 	b := &Forgejo{BaseURL: srv.URL, Bot: "agent-builder", Password: "bot-password"}
-	if n, err := b.SweepOrphans(context.Background(), leased); err != nil || n != 0 {
+	if n, err := b.SweepOrphans(context.Background(), ended); err != nil || n != 0 {
 		t.Fatalf("SweepOrphans = %d, %v; want 0, nil", n, err)
 	}
 	if len(deleted) != 0 {
@@ -69,7 +80,7 @@ func TestSweepOrphans_PagesThroughEveryToken(t *testing.T) {
 	})
 
 	b := &Forgejo{BaseURL: srv.URL, Bot: "agent-builder", Password: "bot-password"}
-	n, err := b.SweepOrphans(context.Background(), leasedRuns())
+	n, err := b.SweepOrphans(context.Background(), allEndedBut())
 	if err != nil || n != 1 {
 		t.Fatalf("SweepOrphans = %d, %v; want 1, nil", n, err)
 	}
@@ -99,8 +110,41 @@ func TestSweepOrphans_ARefusedRevokeDoesNotStopTheRest(t *testing.T) {
 	})
 
 	b := &Forgejo{BaseURL: srv.URL, Bot: "agent-builder", Password: "bot-password"}
-	n, err := b.SweepOrphans(context.Background(), leasedRuns())
+	n, err := b.SweepOrphans(context.Background(), allEndedBut())
 	if err == nil || n != 1 || len(deleted) != 1 {
 		t.Errorf("SweepOrphans = %d, %v, deleted %v; want 1 revoked and an error", n, err, deleted)
+	}
+}
+
+// Two installations can mint as the same forge user, such as staging beside
+// production. Each sees the other's tokens in the listing, and revoking one
+// stops a Run it knows nothing about.
+func TestSweepOrphans_LeavesATokenOfAnotherInstallation(t *testing.T) {
+	var deleted []string
+	srv := forgejoTokensAPI(t, "agent-builder", "bot-password", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			parts := strings.Split(r.URL.Path, "/")
+			deleted = append(deleted, parts[len(parts)-1])
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]map[string]any{
+			{"id": 1, "name": namePrefix + "aaaaaaaaaaaa-acme-widgets"},
+			{"id": 2, "name": namePrefix + "bbbbbbbbbbbb-acme-widgets"},
+		})
+	})
+	var asked []string
+	onlyKnows := func(_ context.Context, runs []string) ([]string, error) {
+		asked = runs
+		return []string{"aaaaaaaaaaaa"}, nil
+	}
+
+	b := &Forgejo{BaseURL: srv.URL, Bot: "agent-builder", Password: "bot-password"}
+	n, err := b.SweepOrphans(context.Background(), onlyKnows)
+	if err != nil || n != 1 || len(deleted) != 1 || deleted[0] != namePrefix+"aaaaaaaaaaaa-acme-widgets" {
+		t.Fatalf("SweepOrphans = %d, %v, deleted %v; want only this installation's ended Run", n, err, deleted)
+	}
+	if !slices.Equal(asked, []string{"aaaaaaaaaaaa", "bbbbbbbbbbbb"}) {
+		t.Fatalf("asked about %v, want every Run a token names", asked)
 	}
 }

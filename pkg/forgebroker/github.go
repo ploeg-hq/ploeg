@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -121,22 +122,20 @@ func (g *GitHubApp) RevokeByID(ctx context.Context, id string) error {
 	return g.Revoke(ctx, Credential{ID: id})
 }
 
-// SweepOrphans revokes every token this broker holds whose Run holds no
-// Lease, and forgets tokens GitHub has expired.
-func (g *GitHubApp) SweepOrphans(ctx context.Context, leased func(context.Context) ([]string, error)) (int, error) {
+// SweepOrphans revokes every token this broker holds whose Run ended
+// reports, and forgets tokens GitHub has expired.
+func (g *GitHubApp) SweepOrphans(ctx context.Context, ended EndedRuns) (int, error) {
 	g.mu.Lock()
 	snapshot := make(map[string]githubMinted, len(g.minted))
+	runs := make([]string, 0, len(g.minted))
 	for id, m := range g.minted {
 		snapshot[id] = m
+		runs = append(runs, m.run)
 	}
 	g.mu.Unlock()
-	runTokens, err := leased(ctx)
+	orphaned, err := ended(ctx, runs)
 	if err != nil {
 		return 0, err
-	}
-	held := make(map[string]bool, len(runTokens))
-	for _, rt := range runTokens {
-		held[runPrefix(rt)] = true
 	}
 	revoked := 0
 	var errs []error
@@ -147,7 +146,7 @@ func (g *GitHubApp) SweepOrphans(ctx context.Context, leased func(context.Contex
 			g.mu.Unlock()
 			continue
 		}
-		if held[m.run] {
+		if !slices.Contains(orphaned, m.run) {
 			continue
 		}
 		if err := g.Revoke(ctx, Credential{ID: id}); err != nil {
@@ -247,21 +246,21 @@ func (r *Router) RevokeByID(ctx context.Context, id string) error {
 }
 
 // SweepOrphans sweeps every broker the router holds.
-func (r *Router) SweepOrphans(ctx context.Context, leased func(context.Context) ([]string, error)) (int, error) {
+func (r *Router) SweepOrphans(ctx context.Context, ended EndedRuns) (int, error) {
 	total := 0
 	var errs []error
 	if r.ForgejoSweeper != nil {
-		n, err := r.ForgejoSweeper.SweepOrphans(ctx, leased)
+		n, err := r.ForgejoSweeper.SweepOrphans(ctx, ended)
 		total += n
 		errs = append(errs, err)
 	}
 	if r.GitHub != nil {
-		n, err := r.GitHub.SweepOrphans(ctx, leased)
+		n, err := r.GitHub.SweepOrphans(ctx, ended)
 		total += n
 		errs = append(errs, err)
 	}
 	if r.GitLab != nil {
-		n, err := r.GitLab.SweepOrphans(ctx, leased)
+		n, err := r.GitLab.SweepOrphans(ctx, ended)
 		total += n
 		errs = append(errs, err)
 	}

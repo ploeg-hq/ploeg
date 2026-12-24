@@ -89,7 +89,7 @@ GROUP BY a.state;
 
 The restored database is missing everything after the backup point. The gateway and the forge still hold what happened in that gap. Ploeg has no tool to compare the two. **Not implemented yet:** a post-restore reconciliation command. Work through the gap by hand:
 
-1. **Keys minted in the gap.** `ploegd` runs an orphan sweep once it is ready after a start, and every 15 minutes. It blocks every `ploeg-*` gateway key that no unfinished Run in the database accounts for, and revokes every per-Run forge push token whose Run holds no Lease. Confirm with `orphan sweep: revoked stale keys` and `forge orphan sweep: revoked stale push credentials` in the log.
+1. **Keys minted in the gap.** `ploegd` runs an orphan sweep once it is ready after a start, and every 15 minutes. It ends the gateway keys and per-Run forge tokens of the Runs the restored database holds and knows to have ended. A Run claimed in the gap is not in that database, so its credentials stay: they could as well belong to another installation on the same gateway or forge user. Its worker stops at its next renewal. A gateway key then ends after `executor.litellm.keyDuration` (4 hours by default), a GitHub token within an hour and a GitLab token on its expiry date. A Forgejo token has no expiry: sign in as the bot user and delete the `ploeg-run-*` tokens created after the backup time. To end a gateway key sooner, block the `ploeg-*` keys LiteLLM made after the backup time.
 2. **Spend in the gap.** Blocking a key does not account for its spend. In the LiteLLM logs, find spend from `ploeg-*` aliases after the backup time whose alias is not in the database:
 
    ```sql
@@ -97,8 +97,8 @@ The restored database is missing everything after the backup point. The gateway 
    ```
 
    That spend belongs to no Shift, and Ploeg cannot record it. **Not implemented yet:** importing it. Record it with its evidence in the operational record.
-3. **Assignments in the gap.** Tracker webhooks received after the backup point are gone, and Ploeg does not replay them. Compare the tickets assigned to agent users in the tracker with `SELECT provider, external_id, state FROM work_items WHERE updated_at > '<backup time>';` and re-assign the missing ones.
-4. **Branches and pull requests from the gap.** A writer that ran in the gap may have pushed an `agent/<tracker>-<ticket id>` branch or opened a pull request that Ploeg no longer knows about. Review or close them on the forge before re-assigning, so that a new Run does not start on top of an unknown branch.
+3. **Assignments in the gap.** At its first start on the restored database `ploegd` compares the assigned open items of each routed Scope with the list in the backup and [hands over every item assigned since](../ops/board.md#assignments-whose-webhook-was-lost), also one that was already finished in the gap. Such a Work Item runs again on its own branch and updates the pull request it had. To avoid paying for it twice, unassign the items whose pull request is good before you start `ploegd`. A tracker adapter that cannot list its assigned items needs them assigned again by hand; compare the tracker with `SELECT provider, external_id, state FROM work_items WHERE updated_at > '<backup time>';`.
+4. **Branches and pull requests from the gap.** A writer that ran in the gap may have pushed an `agent/<tracker>-<ticket id>` branch or opened a pull request that Ploeg no longer knows about. Review them on the forge before you resume dispatch, and close or delete what a new Run must not build on.
 
 ## 6. Resume dispatch
 
