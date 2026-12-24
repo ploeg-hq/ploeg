@@ -79,7 +79,8 @@ Add a /healthz route.
   answers it). Ask only what the Work Item, the code and the briefing cannot
   tell you.
 - Your review will be posted as a comment on this pull request: https://forge.example/o/r/pulls/7
-  Read it for the author's own description of the change before you judge it.
+  It opens for you only when it is public: this run holds no forge token. What
+  the writer says it changed, if it said so, is above under its round.
 
 ## Repository instructions
 

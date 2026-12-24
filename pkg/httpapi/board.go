@@ -71,7 +71,8 @@ func settledBriefing(settled []store.SettledPullRequest) harness.Finding {
 // shiftBriefing assembles a Shift Run's findings briefing from what the
 // Shift recorded: the restart and earlier pull requests first, then earlier Rounds'
 // findings, the reviews, and what changed on the board while earlier Runs
-// worked (ADR-0124).
+// worked (ADR-0124). The newest writing Run's account of its change stands
+// ahead of its findings.
 // Prior Rounds only: Runs in one Round never observe each other (ADR-0010).
 // The claim and the replay both build it here, so they agree.
 func shiftBriefing(in store.ReplayInputs, round int) []harness.Finding {
@@ -82,9 +83,17 @@ func shiftBriefing(in store.ReplayInputs, round int) []harness.Finding {
 	if len(in.Settled) > 0 {
 		out = append(out, settledBriefing(in.Settled))
 	}
+	newest := newestAccount(in.Reports, round)
 	for _, rep := range in.Reports {
-		if rep.Round < round && rep.Findings != "" && !rep.Shadow {
-			out = append(out, harness.Finding{Role: rep.Role, Round: rep.Round, Findings: rep.Findings})
+		if rep.Round >= round || rep.Shadow {
+			continue
+		}
+		findings := rep.Findings
+		if newest != nil && rep.RunID == newest.RunID {
+			findings = strings.TrimSpace(writerAccount(*newest) + "\n\n" + findings)
+		}
+		if findings != "" {
+			out = append(out, harness.Finding{Role: rep.Role, Round: rep.Round, Findings: findings})
 		}
 	}
 	out = append(out, reviewBriefing(in.Reviews)...)
@@ -92,6 +101,40 @@ func shiftBriefing(in store.ReplayInputs, round int) []harness.Finding {
 		out = append(out, boardview.NextRoundFinding(c.Role, c.Round, c.Changes))
 	}
 	return out
+}
+
+// newestAccount is the report of the last writing Run before round that said
+// what it changed, or nil. A fix Round replaces the account (ADR-0042).
+func newestAccount(reports []store.RunReport, round int) *store.RunReport {
+	var newest *store.RunReport
+	for i, rep := range reports {
+		if rep.Writes && rep.Round < round && (rep.Problem != "" || rep.Solution != "") {
+			newest = &reports[i]
+		}
+	}
+	return newest
+}
+
+// writerAccountLimit bounds each half of a writer's account in a briefing, in
+// characters, so that it never crowds out what other agents and people found.
+const writerAccountLimit = 1500
+
+// writerAccount quotes what a writing Run says it changed, for the agent that
+// reads its branch next. That agent holds no forge credentials, so it cannot
+// open the description of a pull request that is not public.
+func writerAccount(rep store.RunReport) string {
+	var b strings.Builder
+	b.WriteString("The writer's own account of its change. Check it against the diff.")
+	for _, part := range []struct{ title, text string }{{"Problem", rep.Problem}, {"Solution", rep.Solution}} {
+		if part.text != "" {
+			text := []rune(strings.TrimSpace(part.text))
+			if len(text) > writerAccountLimit {
+				text = append(text[:writerAccountLimit], '…')
+			}
+			fmt.Fprintf(&b, "\n\n**%s**\n\n%s", part.title, string(text))
+		}
+	}
+	return b.String()
 }
 
 const boardRequestLimit = 4 << 10

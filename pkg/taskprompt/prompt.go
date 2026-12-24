@@ -134,7 +134,8 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
 		// could only ever review a branch it had not been given either.
 		if priorPR != "" {
 			fmt.Fprintf(&b, `- Your review will be posted as a comment on this %[2]s: %[1]s
-  Read it for the author's own description of the change before you judge it.
+  It opens for you only when it is public: this run holds no forge token. What
+  the writer says it changed, if it said so, is above under its round.
 `, priorPR, noun)
 		}
 		writeReaderRepositoryInstructions(&b, base, onReviewBranch)
