@@ -204,7 +204,9 @@ func (s *Store) ClaimStoppedTrackerChecks(ctx context.Context, providers []strin
 //
 // teams scopes the lookup the way the operator reads do: nil allows every
 // team. An item with nothing live (already settled or withdrawn) is left as
-// it is and reported with Withdrawn false. Operator-owned items return
+// it is and reported with Withdrawn false. An item that waits on a person or
+// its review is settled by closing its tracker task; one that no tracker holds
+// has no task to close, so it is withdrawn here. Operator-owned items return
 // ErrOperatorOwned.
 func (s *Store) WithdrawWorkItem(ctx context.Context, workItemID int64, teams []string, actor, closeReason string) (Withdrawal, error) {
 	return s.WithdrawWorkItemGuarded(ctx, workItemID, teams, actor, closeReason, WithdrawGuard{})
@@ -232,8 +234,9 @@ func (s *Store) WithdrawWorkItemGuarded(ctx context.Context, workItemID int64, t
 	var state string
 	var operatorOwned bool
 	var kind work.Kind
-	err = tx.QueryRow(ctx, `SELECT state, operator_owned, kind FROM work_items
-		WHERE id = $1 AND ($2::text[] IS NULL OR team = ANY($2)) FOR UPDATE`, workItemID, teams).Scan(&state, &operatorOwned, &kind)
+	var provider string
+	err = tx.QueryRow(ctx, `SELECT state, operator_owned, kind, provider FROM work_items
+		WHERE id = $1 AND ($2::text[] IS NULL OR team = ANY($2)) FOR UPDATE`, workItemID, teams).Scan(&state, &operatorOwned, &kind, &provider)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrWorkItemNotFound
 	}
@@ -272,7 +275,9 @@ func (s *Store) WithdrawWorkItemGuarded(ctx context.Context, workItemID int64, t
 	switch out.State {
 	case work.StateIngested, work.StateQueued, work.StateActive:
 		live = true
-	case work.StateNeedsHuman, work.StateAwaitingReview, work.StateStale, work.StateProposed:
+	case work.StateNeedsHuman, work.StateAwaitingReview, work.StateStale:
+		live = live || kind == work.KindPrepareRepository || work.HeldByNoTracker(provider)
+	case work.StateProposed:
 		live = live || kind == work.KindPrepareRepository
 	}
 	if !live {

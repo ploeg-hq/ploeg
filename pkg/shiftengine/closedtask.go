@@ -97,5 +97,5 @@ func (e *Engine) openPullRequest(ctx context.Context, si store.ShiftInfo, item w
 func closedTaskMessage(pullRequest string) string {
 	return "You closed this task while agents worked on it, so Ploeg stopped. Their pull request is still open.\n\n" +
 		"Pull request: " + pullRequest + "\n\n" +
-		"Close it if nobody needs it. To go on, open this task again and assign it again."
+		"Close it if nobody needs it. To go on, open this task again, take Ploeg's account off it and assign it again."
 }

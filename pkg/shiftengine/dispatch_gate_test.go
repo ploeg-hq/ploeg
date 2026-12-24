@@ -242,6 +242,35 @@ func TestAnAskVerdictParksTheWorkItemWithTheQuestionAndARequeueProceeds(t *testi
 	}
 }
 
+func TestWorkAPersonStartedThroughAConsumerIsCheckedLikeAnAssignedTask(t *testing.T) {
+	ctx := context.Background()
+	resetGateTables(t)
+	check := &fakePremise{result: premise.Result{Verdict: premise.Ask, Question: "Who is a regular customer?", Reason: "not defined"}}
+	e, tr := premiseEngine(check)
+	admit := func(request string, kind work.Kind) int64 {
+		t.Helper()
+		a, err := testStore.AdmitOperatorWorkItem(ctx, "workbench", "alice", store.AdmitOperatorWorkItem{
+			RequestID: request, Team: "bronze", Target: "example", Title: "Discount", Description: "Regular customers get 10%.", Kind: kind,
+		}, work.Target{Forge: "forgejo", Owner: "o", Repo: request, BaseBranch: "main"}, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.WorkItemID
+	}
+	asked, prepare := admit("discount", work.KindChange), admit("prepare", work.KindPrepareRepository)
+
+	e.EvaluateAll(ctx)
+	if got := itemState(t, asked); got != string(work.StateNeedsHuman) || liveShift(t, asked) || check.calls != 1 {
+		t.Errorf("work a person started: state = %s, live = %v, calls = %d; want it to wait for the answer", got, liveShift(t, asked), check.calls)
+	}
+	if !liveShift(t, prepare) {
+		t.Error("preparing a repository did not start; its text is Ploeg's own, so there is nothing to check")
+	}
+	if len(tr.comments) != 0 || len(tr.statuses) != 0 {
+		t.Errorf("tracker = %v / %v; this work has no tracker task", tr.comments, tr.statuses)
+	}
+}
+
 func TestAFailingPremiseCheckIsRetriedThenSkipped(t *testing.T) {
 	ctx := context.Background()
 	resetGateTables(t)

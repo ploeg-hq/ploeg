@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -239,6 +240,34 @@ func TestAnAnswerWrittenOnTheClickUpTaskReachesTheNextRun(t *testing.T) {
 	var actor string
 	if err := testPool.QueryRow(context.Background(), `SELECT actor FROM audit_log WHERE work_item_id = $1 AND action = 'question.answered'`, id).Scan(&actor); err != nil || actor != "webhook:clickup:robin" {
 		t.Fatalf("answer is audited as %q, %v", actor, err)
+	}
+}
+
+func TestTheAnswerToTheQuestionBeforeTheStartReachesTheAgentsWithItsQuestion(t *testing.T) {
+	ctx := context.Background()
+	f, ticket, hook := ticketFixture(t)
+	id := trackedID(t)
+	if _, err := testPool.Exec(ctx, `DELETE FROM agent_runs; DELETE FROM shifts`); err != nil {
+		t.Fatal(err)
+	}
+	asked := store.PremiseCheck{Verdict: store.PremiseAsk, Question: "Which day do we close early, Friday or Saturday?", Reason: "the task names no day"}
+	if _, parked, err := testStore.RecordPremiseVerdict(ctx, id, "bronze", "free-model", asked); err != nil || !parked {
+		t.Fatalf("parked = %v, %v", parked, err)
+	}
+	time.Sleep(2 * time.Millisecond)
+	ticket.say(personClickUpUser, "robin", "The second one.")
+	hook("taskAssigneeUpdated", "assignee_add")
+
+	run, err := testStore.ClaimRole(ctx, "bronze", "builder", time.Minute, 0)
+	if err != nil || run == nil {
+		t.Fatalf("claim builder after the answer: %v", err)
+	}
+	briefing := f.server.operatorNotesBriefing(ctx, strconv.FormatInt(id, 10), run.RunToken, 1)
+	if len(briefing) != 1 || !strings.Contains(briefing[0].Findings, asked.Question) || !strings.Contains(briefing[0].Findings, "The second one.") {
+		t.Fatalf("the builder is briefed with %+v, want the question and its answer", briefing)
+	}
+	if !strings.Contains(briefing[0].Findings, "webhook:clickup:robin") {
+		t.Errorf("the note does not say who answered: %q", briefing[0].Findings)
 	}
 }
 

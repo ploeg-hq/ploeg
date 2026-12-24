@@ -55,6 +55,22 @@ func (s *Store) WorkItemPremiseCheck(ctx context.Context, workItemID int64) (*Pr
 	return &p, nil
 }
 
+// PremiseQuestionOpen returns the premise check a Work Item waits on a person
+// for, nil when it waits for no answer: no check parked it, or it went on.
+func (s *Store) PremiseQuestionOpen(ctx context.Context, workItemID int64) (*PremiseCheck, error) {
+	check, err := s.WorkItemPremiseCheck(ctx, workItemID)
+	if err != nil || check == nil || !check.Parks() {
+		return nil, err
+	}
+	var waiting bool
+	err = s.pool.QueryRow(ctx, `SELECT state = 'needs_human' AND NOT EXISTS (SELECT 1 FROM shifts WHERE work_item_id = w.id)
+		FROM work_items w WHERE w.id = $1`, workItemID).Scan(&waiting)
+	if err != nil || !waiting {
+		return nil, err
+	}
+	return check, nil
+}
+
 // RecordPremiseFailure counts one premise check attempt that got no
 // verdict. After giveUpAfter attempts the check is recorded as skipped and
 // dispatch goes on. A Work Item that already has a verdict is left alone.
