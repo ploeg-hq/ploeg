@@ -231,6 +231,16 @@ func TestAReviewerIsToldWhenTheirRequestForChangesStartsNobody(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "already waits for a person"},
+		"the pull request was merged": {func(t *testing.T, item int64) {
+			if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET state = 'done' WHERE id = $1`, item); err != nil {
+				t.Fatal(err)
+			}
+		}, "this work is finished"},
+		"a person took the task back": {func(t *testing.T, item int64) {
+			if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET state = 'withdrawn' WHERE id = $1`, item); err != nil {
+				t.Fatal(err)
+			}
+		}, "taken off Ploeg"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newGitLabReview(t, "agent/vik-773")

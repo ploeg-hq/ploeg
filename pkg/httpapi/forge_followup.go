@@ -238,8 +238,8 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 		s.answerUnstartedRequest(ctx, providerName, ev, fmt.Sprintf(
 			"requests for changes already sent this work back %d times, the most its Team allows", policy.ReworkCap()))
 	case store.ReviewRecorded:
-		if owner.State == work.StateNeedsHuman || owner.State == work.StateStale {
-			s.answerUnstartedRequest(ctx, providerName, ev, "this work already waits for a person")
+		if why, stopped := stoppedWork(owner.State); stopped {
+			s.answerUnstartedRequest(ctx, providerName, ev, why)
 		}
 	case store.ReviewLiveShift:
 		if err := s.Engine.EvaluateItem(ctx, owner.WorkItemID); err != nil {
@@ -255,6 +255,19 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 			s.Log.Error("shift open failed; sweeper will repair", "work_item", owner.WorkItemID, "err", err)
 		}
 	}
+}
+
+// stoppedWork says why nothing starts by itself on work in this state.
+func stoppedWork(state work.State) (why string, stopped bool) {
+	switch state {
+	case work.StateNeedsHuman, work.StateStale:
+		return "this work already waits for a person", true
+	case work.StateDone:
+		return "this work is finished", true
+	case work.StateWithdrawn:
+		return "the task was taken off Ploeg", true
+	}
+	return "", false
 }
 
 // answerUnstartedRequest tells the reviewer on the pull request that their
