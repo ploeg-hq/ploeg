@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"errors"
 	"io"
 	"net/http/httptest"
 	"strings"
@@ -45,5 +46,21 @@ func TestReadWebhookBody_LeavesTheBodyForTheNextReader(t *testing.T) {
 	second, err := io.ReadAll(r.Body)
 	if err != nil || string(first) != "payload" || string(second) != "payload" {
 		t.Fatalf("reads = %q then %q, %v", first, second, err)
+	}
+}
+
+func TestReadWebhookBody_RefusesABodyOverTheLimit(t *testing.T) {
+	for name, announced := range map[string]int64{"announced": 6, "chunked": -1} {
+		t.Run(name, func(t *testing.T) {
+			r := httptest.NewRequest("POST", "/", strings.NewReader("123456"))
+			r.ContentLength = announced
+			if body, err := ReadWebhookBody(r, 5); !errors.Is(err, ErrPayloadTooLarge) || body != nil {
+				t.Fatalf("body = %q, err = %v; want ErrPayloadTooLarge", body, err)
+			}
+		})
+	}
+	r := httptest.NewRequest("POST", "/", strings.NewReader("12345"))
+	if body, err := ReadWebhookBody(r, 5); err != nil || string(body) != "12345" {
+		t.Fatalf("a body at the limit = %q, %v", body, err)
 	}
 }

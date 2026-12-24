@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
+	"github.com/ploeg-hq/ploeg/pkg/provider"
 )
 
 const (
@@ -29,6 +30,14 @@ func refuseOversizedBody(w http.ResponseWriter, err error) bool {
 	}
 	http.Error(w, fmt.Sprintf("request body exceeds %d bytes", tooLarge.Limit), http.StatusRequestEntityTooLarge)
 	return true
+}
+
+func refuseWebhook(w http.ResponseWriter, err error) {
+	if errors.Is(err, provider.ErrPayloadTooLarge) {
+		http.Error(w, "webhook payload too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	http.Error(w, "webhook rejected", http.StatusBadRequest)
 }
 
 func extendTransferDeadline(w http.ResponseWriter, budget time.Duration) {

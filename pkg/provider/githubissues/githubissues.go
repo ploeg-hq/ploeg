@@ -197,12 +197,9 @@ func (p *Provider) DeliveryID(r *http.Request) string {
 // the normalized events of an "issues" delivery. Other events, pull
 // requests and repositories outside Repositories yield no events.
 func (p *Provider) ParseWebhook(r *http.Request) ([]provider.TrackerEvent, error) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxPayloadBytes+1))
+	body, err := provider.ReadWebhookBody(r, maxPayloadBytes)
 	if err != nil {
 		return nil, err
-	}
-	if len(body) > maxPayloadBytes {
-		return nil, errors.New("payload larger than 1 MiB")
 	}
 	if p.Secret == "" {
 		return nil, errors.New("no webhook secret configured; set PLOEG_GITHUB_TRACKER_SECRET")
