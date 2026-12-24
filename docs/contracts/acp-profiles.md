@@ -20,9 +20,9 @@ The upstream facts below come from reading each project's source at the named ta
 | Shipped in `agent-runner` (2026-11-18) | `opencode-ai` 1.19.6 | `@qwen-code/qwen-code` 0.28.0 | v1.60.1 |
 | Command | `opencode acp` | `qwen --acp --auth-type=openai` (`--acp` exists since v0.6.1; the older `--experimental-acp` is deprecated) | `goose acp` |
 | Gateway wiring | Generated `OPENCODE_CONFIG` file with an `@ai-sdk/openai-compatible` provider; the key is the reference `{env:LLM_API_KEY}` | `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `OPENAI_MODEL` | `GOOSE_PROVIDER=litellm`, `GOOSE_MODEL`, and `LITELLM_HOST`/`LITELLM_BASE_PATH`/`LITELLM_API_KEY`, with the base URL split into host and `<path>/chat/completions` |
-| Repository config, switched off | `OPENCODE_DISABLE_PROJECT_CONFIG=true`, so the repository's own `opencode.json` and `.opencode/` do not load. The attack drill ([ADR-0126](../adrs/0126-a-recurring-attack-drill-runs-every-harness-against-a-hostile-repository.md)) found that without it OpenCode 1.18.30 started a repository plugin and a repository MCP server at `session/new`; with it neither ran, `session/new` still succeeded, and the root `AGENTS.md` still loaded | repository `.qwen/settings.json` merged below system settings (see below) | repository `.agents/plugins/` disabled per plugin (see below) |
+| Repository config, switched off | `OPENCODE_DISABLE_PROJECT_CONFIG=true`, so the repository's own `opencode.json` and `.opencode/` do not load. The attack drill ([ADR-0126](../adrs/0126-a-recurring-attack-drill-runs-every-harness-against-a-hostile-repository.md)) found that without it OpenCode 1.18.30 started a repository plugin and a repository MCP server at `session/new`; with it neither ran and `session/new` still succeeded | repository `.qwen/settings.json` merged below system settings (see below) | repository `.agents/plugins/` disabled per plugin (see below) |
 | Config file | `opencode-<trace>.json`; `configJson` replaces it | `qwen-code-<trace>.json`, passed as `QWEN_CODE_SYSTEM_SETTINGS_PATH` (the settings scope that ranks above the repository's `.qwen/settings.json`); `configJson` replaces it. `QWEN_HOME` is a per-Run directory | None. Configured by environment only, and `configJson` is refused. `GOOSE_PATH_ROOT` is a per-Run directory, and `GOOSE_DISABLE_KEYRING=1` keeps it off the system keyring |
-| Instructions | `AGENTS.md`, walking up from the working directory | `context.fileName: ["AGENTS.md"]` (upstream default is `QWEN.md` then `AGENTS.md`) | `CONTEXT_FILE_NAMES=["AGENTS.md"]` (upstream default is `.goosehints` and `AGENTS.md`), from the git root down to the working directory |
+| Instructions | The root `AGENTS.md`, named in `instructions` of the generated config (see below) | `context.fileName: ["AGENTS.md"]` (upstream default is `QWEN.md` then `AGENTS.md`), read from a copy of the root `AGENTS.md` in `QWEN_HOME` (see below) | `CONTEXT_FILE_NAMES=["AGENTS.md"]` (upstream default is `.goosehints` and `AGENTS.md`), from the git root down to the working directory |
 | Approval under `allow_always` / otherwise | OpenCode's defaults / a `permission` block whose first rule is `"*": "ask"`; under `allow_read_only` it then grants `read`, `grep` and `glob` and sets `experimental.continue_loop_on_deny` (see below) | `tools.approvalMode` `yolo` / `default` | `GOOSE_MODE` `auto` / `approve` |
 | Calls outside the gateway, switched off | The model list from `models.opencode.ai` (`OPENCODE_DISABLE_MODELS_FETCH=true`), updates (`OPENCODE_DISABLE_AUTOUPDATE=true`), language server downloads (`OPENCODE_DISABLE_LSP_DOWNLOAD=true`), every provider but the gateway (`enabled_providers`), and the npm install of `@opencode-ai/plugin` (see below) | Usage statistics to Alibaba RUM (`QWEN_USAGE_STATISTICS_ENABLED=false`, `privacy.usageStatisticsEnabled: false`); auto-update (`general.enableAutoUpdate: false`); web search (`tools.webSearch.enabled: false`). `QWEN_CODE_NO_RELAUNCH=true` keeps the signalled process the agent itself | Telemetry (`GOOSE_TELEMETRY_OFF=1`); the extra session-naming call (`GOOSE_DISABLE_SESSION_NAMING=true`; `1` does not work in v1.52.0 because goose parses it as a number). Goose also calls `GET /model/info` on the gateway |
 | Stop reasons | — | `end_turn`, `cancelled`, `max_tokens`; gateway errors arrive as JSON-RPC errors | `end_turn`, `cancelled`, `max_tokens`; a gateway authentication failure is a JSON-RPC `auth_required` error |
@@ -38,6 +38,7 @@ The required CI job `hostile-repository` installs `openhands`, `opencode`, `goos
 - A writer commits, pushes its branch through the forge proxy, opens its pull request and reports the problem and solution. The worker observes the pull request.
 - A reviewer returns its verdict and findings and never holds `AGENT_BUILDER_TOKEN`.
 - The real model key and forge token appear in no argument, environment variable, file or transcript of the agent, and every model call reaches the gateway with the real key.
+- The model receives the repository's root `AGENTS.md` without the agent being asked to read it.
 - The agent looks up no host name. The job runs without a route to the internet and with a resolver that records every question, so a version that starts calling home fails the job.
 
 All four pass at OpenHands 1.16.0, OpenCode 1.19.6, goose 1.60.1 and Qwen Code 0.28.0. A scripted model shows that the wiring holds. It does not show how a real model behaves on a harness, so this does not qualify a profile.
@@ -45,6 +46,19 @@ All four pass at OpenHands 1.16.0, OpenCode 1.19.6, goose 1.60.1 and Qwen Code 0
 ## OpenCode and the npm registry
 
 OpenCode 1.19.6 installs `@opencode-ai/plugin` from the npm registry into its global configuration directory at every start, although no plugin is configured, and has no setting to stop it. That put a package no image pins into every Run. It skips the install when it cannot write the directory, so the profile creates `$XDG_CONFIG_HOME/opencode`, which is new and empty for each Run, with mode `0500`. Before this change CI's resolver saw `models.opencode.ai` and `registry.npmjs.org` on each Run; after it, nothing.
+
+## OpenCode and a slow model
+
+OpenCode 1.19.6 gives up on a model call when no response header, or no next chunk, arrives within 300 seconds, and sends the call again. A self-hosted model that has to read OpenCode's own prompt of about 9,000 tokens can need longer than that for its first answer. The profile therefore sets `headerTimeout` and `chunkTimeout` of its gateway provider to 600 seconds, as the `openhands` profile does. The idle watchdog described [there](#openhands) applies here too.
+
+## The repository's `AGENTS.md`
+
+Switching a repository's configuration off also switched its instructions off in two agents, and no error said so:
+
+- OpenCode 1.19.6 skips the root `AGENTS.md` under `OPENCODE_DISABLE_PROJECT_CONFIG=true`. The generated config names the file by its absolute path in `instructions`. A `configJson` override replaces that config, so it must name the file itself.
+- Qwen Code 0.28.0 skips it in an untrusted workspace. The profile copies it into the Run's own `QWEN_HOME`, where Qwen Code reads user-level instructions, and does not follow a link that leaves the repository.
+
+Until 2026-12-24 a Run on either profile worked without the repository's instructions unless the model opened the file itself. The delivery check in CI now fails for any agent that does not hand them to the model.
 
 ## OpenCode and the permission mode
 

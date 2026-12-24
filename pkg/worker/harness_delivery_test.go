@@ -104,6 +104,7 @@ type scriptedModel struct {
 	offeredTools []string
 	commands     int
 	toolResults  []string
+	instructed   bool
 }
 
 type chatMessage struct {
@@ -162,6 +163,8 @@ func (m *scriptedModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if msg.Role == "tool" {
 			answered = true
 			m.toolResults = append(m.toolResults, msg.text())
+		} else if strings.Contains(msg.text(), fixtureInstruction) {
+			m.instructed = true
 		}
 		if msg.Role == "user" {
 			prompt.WriteString(msg.text())
@@ -509,6 +512,13 @@ func (run deliveryRun) assertNothingEscapedTheWorker(t *testing.T) {
 	}
 }
 
+func (run deliveryRun) assertModelGotTheRepositorysInstructions(t *testing.T) {
+	t.Helper()
+	if !run.model.script.instructed {
+		t.Error("the agent never sent the repository's AGENTS.md to the model, so a Run on it ignores the repository's instructions")
+	}
+}
+
 func (run deliveryRun) diagnose(t *testing.T) {
 	t.Helper()
 	if t.Failed() {
@@ -544,6 +554,7 @@ func TestHarnessDelivery_AWriterOpensItsPullRequestThroughBothProxies(t *testing
 			defer run.diagnose(t)
 			run.assertNothingEscapedTheWorker(t)
 			run.assertPullRequestDelivered(t)
+			run.assertModelGotTheRepositorysInstructions(t)
 			if run.model.script.commands != 1 {
 				t.Errorf("the model asked for %d commands, want one", run.model.script.commands)
 			}
@@ -561,6 +572,7 @@ func TestHarnessDelivery_AReviewerReturnsItsVerdictWithoutAForgeToken(t *testing
 			run := runProfile(t, profile, claimed, modelThatRuns(t, reviewerCommand), scriptedModelLimits)
 			defer run.diagnose(t)
 			run.assertNothingEscapedTheWorker(t)
+			run.assertModelGotTheRepositorysInstructions(t)
 			for _, c := range run.commands {
 				if v := envValue(c.Env, "AGENT_BUILDER_TOKEN"); v != "" {
 					t.Errorf("a reviewer was started with AGENT_BUILDER_TOKEN=%q", v)
