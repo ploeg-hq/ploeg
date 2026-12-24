@@ -116,3 +116,4 @@ These were made under delegation and are the ones most likely to be wrong:
 * Ticket VIK-2031; the blackboard design brief of 2026-10-18.
 * Migration `pkg/store/migrations/0060_run_findings_and_questions.sql`.
 * 2026-10-18: accepted, decided by the owner's delegation.
+* 2026-12-24: the worker now keeps its side of "an agent's mistake costs that entry only" when a value has the wrong JSON type; before, one such value lost the whole report, verdict included. A question written as plain text, or naming no addressee Ploeg knows, goes to a person instead of being dropped.

@@ -92,11 +92,65 @@ func ReadDropBox(path string) (OutcomeReport, error) {
 	if len(b) > MaxDropBoxBytes {
 		return refusedDropBox(fmt.Sprintf("it is larger than %d bytes", MaxDropBoxBytes)), nil
 	}
-	var report OutcomeReport
-	if err := json.Unmarshal(b, &report); err != nil {
+	report, err := decodeReport(b)
+	if err != nil {
 		return OutcomeReport{}, fmt.Errorf("decode %s: %w", path, err)
 	}
 	return report, nil
+}
+
+// decodeReport reads what an agent wrote. A value of the wrong type, such as
+// a line written as "14-20", costs that value and nothing else: a reviewer's
+// verdict beside it must not be lost with it (ADR-0121).
+func decodeReport(b []byte) (OutcomeReport, error) {
+	var report OutcomeReport
+	var mistyped *json.UnmarshalTypeError
+	if err := json.Unmarshal(b, &report); err != nil && (!errors.As(err, &mistyped) || mistyped.Field == "") {
+		return OutcomeReport{}, err
+	}
+	report.Questions = writtenQuestions(b)
+	return report, nil
+}
+
+// writtenQuestions reads the questions of a report whose JSON is sound. An
+// agent asks because it must not guess, so a question goes to a person rather
+// than being dropped when it is written as plain text or names no addressee
+// Ploeg knows.
+func writtenQuestions(b []byte) []Question {
+	var written struct {
+		Questions []json.RawMessage `json:"questions"`
+	}
+	_ = json.Unmarshal(b, &written)
+	var out []Question
+	for _, raw := range written.Questions {
+		var entry struct {
+			To       string `json:"to"`
+			Text     string `json:"text"`
+			Question string `json:"question"`
+		}
+		if json.Unmarshal(raw, &entry.Text) != nil {
+			_ = json.Unmarshal(raw, &entry)
+		}
+		if strings.TrimSpace(entry.Text) == "" {
+			entry.Text = entry.Question
+		}
+		if strings.TrimSpace(entry.Text) == "" {
+			continue
+		}
+		if !ValidQuestionTo(entry.To) {
+			entry.To = AskPerson
+		}
+		out = append(out, Question{To: entry.To, Text: clipQuestion(entry.Text)})
+	}
+	return out
+}
+
+func clipQuestion(text string) string {
+	runes := []rune(strings.TrimSpace(text))
+	if len(runes) <= MaxQuestionTextLen {
+		return string(runes)
+	}
+	return string(runes[:MaxQuestionTextLen-1]) + "…"
 }
 
 func refusedDropBox(reason string) OutcomeReport {
