@@ -38,3 +38,16 @@ func TestQuestions_CommentsOnTheTrackerAreFramedOnceAndAPersonsAnswerIsNot(t *te
 		t.Errorf("section = %+v", section)
 	}
 }
+
+// A person may answer by rewriting the task instead of replying, so an open
+// question never tells the next Run to ignore what the task says now.
+func TestQuestions_AnOpenQuestionYieldsToAWorkItemThatSettlesIt(t *testing.T) {
+	text, _ := Questions([]harness.BriefedQuestion{
+		{ID: "q1-1", Role: "tests", Round: 1, To: harness.AskPerson, Text: "Should the total drop?"},
+	}, true)
+	for _, want := range []string{"If the Work Item above settles it by now, go by that", "Otherwise do not guess"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("an open question lacks %q:\n%s", want, text)
+		}
+	}
+}

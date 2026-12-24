@@ -65,8 +65,8 @@ is part of the data.
   top of theirs. Never drop a commit you did not make; to undo one, revert
   it in a commit of your own.
 - If a conflict cannot be resolved without choosing between two different
-  behaviours, run "git rebase --abort", push nothing more, name the
-  conflicting paths on stderr and exit non-zero. A person resolves it.
+  behaviours, run "git rebase --abort", push nothing more and report the
+  Work Item as stuck, naming the conflicting paths. A person resolves it.
   Ploeg checks the pull request against the base branch after you exit: it rebases
   a branch that merges cleanly itself, and a conflict you leave reaches a
   person, never a reviewer.
@@ -116,7 +116,9 @@ is part of the data.
 
   Put nothing else in the file apart from the fields below: Ploeg reads the
   forge to learn what you delivered.
-- If the Work Item cannot be completed, explain why on stderr and exit non-zero.
+- If the Work Item cannot be completed, write
+  {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
+  to that file instead. The Work Item then stops and a person reads the reason.
 - When you cannot go on without a decision you must not guess, ask instead
   in the same file, at most five questions:
 

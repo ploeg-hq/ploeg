@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
+	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
 // The prompt is the least verifiable seam in the whole pipeline — the only
@@ -174,8 +175,10 @@ func TestComposePrompt_WriterReportsItsProblemAndSolution(t *testing.T) {
 			t.Errorf("writer prompt missing %q:\n%s", want, opening)
 		}
 	}
-	if strings.Contains(opening, `"outcome"`) {
-		t.Errorf("writer prompt asks for an outcome; the forge poll decides that:\n%s", opening)
+	for _, delivery := range []string{string(work.OutcomePROpened), string(work.OutcomePRUpdated), string(work.OutcomeNoChangeNeeded)} {
+		if strings.Contains(opening, delivery) {
+			t.Errorf("writer prompt asks for %s; the forge poll decides that:\n%s", delivery, opening)
+		}
 	}
 	fixing := ComposePrompt(roleSpec("builder", nil), true, "https://forgejo.example/webgrip/ploeg/pulls/7", true)
 	if !strings.Contains(fixing, `"problem"`) || strings.Contains(fixing, `"Problem" and a "Solution" section`) {
@@ -329,7 +332,7 @@ func TestComposePrompt_WriterRebasesOntoTheBaseBeforeItsLastPush(t *testing.T) {
 		`"git rebase origin/development"`,
 		`"git push --force-with-lease"`,
 		`"git rebase --abort"`,
-		"name the\n  conflicting paths",
+		"naming the conflicting paths",
 	} {
 		if !strings.Contains(writer, want) {
 			t.Errorf("writer prompt missing %q:\n%s", want, writer)
@@ -348,6 +351,24 @@ func TestFastCheckSection_NamesTheScriptAndItsCommandsOnlyWhenDeclared(t *testin
 	for _, want := range []string{"$" + fastCheckScriptEnv, "      go vet ./...\n", "      go test -short ./...\n", "after every rebase"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("section lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+// A model behind an adapter cannot set the process's exit code or write to
+// its stderr, so every contract names the one route it does have.
+func TestComposePrompt_EveryContractSaysHowToReportWorkThatCannotBeDone(t *testing.T) {
+	for name, prompt := range map[string]string{
+		"writer":             ComposePrompt(roleSpec("builder", nil), true, "", false),
+		"reader with a diff": ComposePrompt(roleSpec("reviewer", nil), false, "https://forge.example/o/r/pulls/7", true),
+		"reader before it":   ComposePrompt(roleSpec("tests", nil), false, "", true),
+		"planner":            ComposePlannerPrompt(roleSpec("planner", nil)),
+	} {
+		if !strings.Contains(prompt, `{"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}`) {
+			t.Errorf("the %s is not told how to say the work cannot be done:\n%s", name, prompt)
+		}
+		if strings.Contains(prompt, "exit non-zero") || strings.Contains(prompt, "exit\n  non-zero") {
+			t.Errorf("the %s is still told to exit non-zero:\n%s", name, prompt)
 		}
 	}
 }

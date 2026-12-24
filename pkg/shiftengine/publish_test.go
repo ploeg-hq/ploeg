@@ -1046,6 +1046,55 @@ func TestTrackerMessage_AMergeThatClosesTheTaskIsAnnounced(t *testing.T) {
 	}
 }
 
+// A person who reads "please review and merge" merges. Work whose last review
+// asked for changes, or that ran out of money or tries, must not say that.
+func TestTrackerMessage_WorkThatIsNotReadyNeverAsksForAMerge(t *testing.T) {
+	const link = "https://forge.example/o/r/pulls/30"
+	rejection := &store.RunReport{Role: "reviewer", Round: 5, Verdict: harness.VerdictRequestChanges, Summary: "Prices above a thousand miss the point."}
+	for name, tc := range map[string]struct {
+		notice trackerNotice
+		want   []string
+	}{
+		"the reviewer kept asking": {trackerNotice{reason: closeMessage(reasonFixCap), notReady: true, rejection: rejection},
+			[]string{"still asks for changes", "**The review says:** Prices above a thousand miss the point."}},
+		"the checks failed": {trackerNotice{reason: closeMessage(reasonChecksNotPassed), notReady: true},
+			[]string{"before its pull request was ready"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.notice.settled, tc.notice.link, tc.notice.runs, tc.notice.rounds = work.StateNeedsHuman, link, 5, 5
+			got := trackerMessage(tc.notice)
+			for _, want := range append(tc.want, "stopped working on this item", "**Pull request (not ready):** "+link, "Do not merge it as it is") {
+				if !strings.Contains(got, want) {
+					t.Errorf("message misses %q:\n%s", want, got)
+				}
+			}
+			for _, absent := range []string{"finished this item", "Please review and merge"} {
+				if strings.Contains(got, absent) {
+					t.Errorf("message says %q:\n%s", absent, got)
+				}
+			}
+		})
+	}
+}
+
+func TestStoppedBeforeReady_KnowsEveryReasonThatLeavesAnUnfinishedPullRequest(t *testing.T) {
+	for reason, want := range map[string]bool{
+		reasonFixCap:          true,
+		reasonLoopBudget:      true,
+		reasonChecksNotPassed: true,
+		reasonCINotPassed:     true,
+		"budget exhausted: pool 1.00, spent 0.98, reserved 0.00":          true,
+		"budget held by unsettled runs: pool 8.00, spent 0.00, held 8.00": true,
+		reasonApproved:      false,
+		reasonPlanExhausted: false,
+		reasonReviewFailed:  false,
+	} {
+		if got := stoppedBeforeReady(reason); got != want {
+			t.Errorf("stoppedBeforeReady(%q) = %v, want %v", reason, got, want)
+		}
+	}
+}
+
 func TestTrackerMessage_AQuestionAsksAndSaysWhereToAnswer(t *testing.T) {
 	asked := trackerNotice{settled: work.StateNeedsHuman, reason: "a Run asked a person", runs: 2, rounds: 1, questions: []harness.BriefedQuestion{
 		{ID: "q12-1", Role: "tests", Round: 1, To: harness.AskPerson, Text: "Which day do we close early?"},

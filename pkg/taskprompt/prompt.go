@@ -121,8 +121,9 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
   something that must change — not for preferences, and not to be thorough.
   If you are unsure, omit the verdict: the work then goes to a human as it
   stands.
-- If the work cannot be reviewed at all, explain why on stderr and exit
-  non-zero.
+- If the work cannot be reviewed at all, write
+  {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
+  to that file instead. A person then decides.
 `, noun)
 		writeBlackboardContract(&b, spec, false)
 		// The pull request the findings will land on. A reader was never told
@@ -209,7 +210,9 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
 
   Put nothing else in the file apart from the fields below: Ploeg reads the
   forge to learn what you delivered.
-- If the Work Item cannot be completed, explain why on stderr and exit non-zero.
+- If the Work Item cannot be completed, write
+  {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
+  to that file instead. The Work Item then stops and a person reads the reason.
 `, noun)
 	writeBlackboardContract(&b, spec, true)
 	if prepare {
@@ -264,8 +267,9 @@ func writeReadPullRequestContract(b *strings.Builder, spec harness.TaskSpec, bas
   leave it out when there is none. Ploeg stores each within the Team's
   created-work limits, and a person approves them before they run unless the
   Team is configured otherwise. Omit "team".
-- If the %[3]s cannot be read at all, explain why on stderr and exit
-  non-zero.
+- If the %[3]s cannot be read at all, write
+  {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
+  to that file instead. A person then decides.
 `, spec.Branch, base, noun, link)
 }
 
@@ -339,8 +343,9 @@ func ComposePlanner(spec harness.TaskSpec) string {
 - If the Work Item is already Ready as written, create nothing: write
   {"outcome": "no_change_needed", "summary": "<one line>",
    "findings": "<why it is Ready>"}.
-- If the Work Item cannot be planned at all, explain why on stderr and exit
-  non-zero.
+- If the Work Item cannot be planned at all, write
+  {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
+  to that file instead. A person then decides.
 `, base, changeRequestNoun(spec.Repo))
 	writeReaderRepositoryInstructions(&b, base, false)
 	return b.String()
@@ -600,8 +605,8 @@ func writeRebaseOntoBase(b *strings.Builder, base, noun string) {
   top of theirs. Never drop a commit you did not make; to undo one, revert
   it in a commit of your own.
 - If a conflict cannot be resolved without choosing between two different
-  behaviours, run "git rebase --abort", push nothing more, name the
-  conflicting paths on stderr and exit non-zero. A person resolves it.
+  behaviours, run "git rebase --abort", push nothing more and report the
+  Work Item as stuck, naming the conflicting paths. A person resolves it.
   Ploeg checks the %[2]s against the base branch after you exit: it rebases
   a branch that merges cleanly itself, and a conflict you leave reaches a
   person, never a reviewer.

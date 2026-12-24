@@ -636,15 +636,22 @@ func readingPublished(closeReason string, reports []store.RunReport) bool {
 // last writing Run asked for changes. A reader that ran before the last
 // writer never saw its pull request.
 func lastReviewRequestsChanges(reports []store.RunReport) bool {
+	last := lastReview(reports)
+	return last != nil && last.Verdict == harness.VerdictRequestChanges
+}
+
+// lastReview is the last reading Run that reported after the last writing
+// Run, and nil when none did.
+func lastReview(reports []store.RunReport) *store.RunReport {
 	for i := len(reports) - 1; i >= 0; i-- {
 		if reports[i].Writes {
-			return false
+			return nil
 		}
 		if reports[i].Outcome != "" && !reports[i].Shadow {
-			return reports[i].Verdict == harness.VerdictRequestChanges
+			return &reports[i]
 		}
 	}
-	return false
+	return nil
 }
 
 // lastReportedRun is the last Run of the Shift that reported an Outcome — what

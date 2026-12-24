@@ -118,6 +118,7 @@ func TestMergeDropBox_TheAgentsSummaryStandsWhereBothSayNothingHadToChange(t *te
 		"both say so":              {OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: lastWords}, OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: "The price matches the task."}, "The price matches the task."},
 		"the agent gave no line":   {OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: lastWords}, OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: " "}, lastWords},
 		"the agent says otherwise": {OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: lastWords}, OutcomeReport{Outcome: work.OutcomePROpened, Summary: "Opened it."}, lastWords},
+		"a writer explains itself": {OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: lastWords}, OutcomeReport{Solution: "The price was already right.\n\n### For developers\n- Read cart.js."}, "The price was already right."},
 		"the adapter saw it fail":  {OutcomeReport{Outcome: work.OutcomeFailed, Summary: "acp run cancelled"}, OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: "All good."}, "acp run cancelled"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -125,5 +126,24 @@ func TestMergeDropBox_TheAgentsSummaryStandsWhereBothSayNothingHadToChange(t *te
 				t.Fatalf("MergeDropBox = %q (%s), want %q (%s)", got.Summary, got.Outcome, tc.want, tc.base.Outcome)
 			}
 		})
+	}
+}
+
+// An agent cannot choose its harness's exit code, so "this cannot be done"
+// reaches Ploeg only through the drop box.
+func TestMergeDropBox_AStuckReportStandsWhereTheAdapterSawNoChange(t *testing.T) {
+	unchanged := OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: "the agent made no changes"}
+	stuck := OutcomeReport{Outcome: work.OutcomeStuck, StuckReason: "The payment provider's key is missing."}
+	if got := MergeDropBox(unchanged, stuck); got.Outcome != work.OutcomeStuck || got.StuckReason != stuck.StuckReason {
+		t.Fatalf("report = %s %q, want the agent's reason", got.Outcome, got.StuckReason)
+	} else if got.Summary == unchanged.Summary {
+		t.Fatalf("a stuck report still says %q", got.Summary)
+	}
+	if got := MergeDropBox(unchanged, OutcomeReport{Outcome: work.OutcomeStuck, StuckReason: " "}); got.Outcome != work.OutcomeNoChangeNeeded {
+		t.Fatalf("a stuck report without a reason became %s", got.Outcome)
+	}
+	timedOut := OutcomeReport{Outcome: work.OutcomeFailed, Summary: "timed out", FailureReason: string(work.FailureTimeout)}
+	if got := MergeDropBox(timedOut, stuck); got.Outcome != work.OutcomeFailed || got.StuckReason != "" {
+		t.Fatalf("the agent overwrote what the adapter observed: %s %q", got.Outcome, got.StuckReason)
 	}
 }

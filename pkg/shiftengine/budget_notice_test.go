@@ -101,6 +101,9 @@ func TestBudgetExhaustedFixRoundTellsTrackerAndPullRequest(t *testing.T) {
 	if c := tracker.comments[0]; !strings.Contains(c, "**Budget exhausted:**") || !strings.Contains(c, amounts) {
 		t.Errorf("tracker comment does not state the exhaustion plainly:\n%s", c)
 	}
+	if c := tracker.comments[0]; strings.Contains(c, "Please review and merge") || !strings.Contains(c, "**The review says:** reviewer") {
+		t.Errorf("tracker comment asks to merge work the reviewer sent back:\n%s", c)
+	}
 	var notices []string
 	for _, c := range forge.comments {
 		if strings.HasPrefix(c.Body, "### Budget exhausted") {
