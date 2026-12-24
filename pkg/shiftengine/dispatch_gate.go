@@ -2,10 +2,12 @@ package shiftengine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/ploeg-hq/ploeg/pkg/apilimit"
 	"github.com/ploeg-hq/ploeg/pkg/premise"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/store"
@@ -46,6 +48,11 @@ func (e *Engine) admit(ctx context.Context, workItemID int64, item work.WorkItem
 	return e.premiseAdmits(ctx, workItemID, item, sweep)
 }
 
+// heldForDependencies reports whether a dependency of the Work Item is open.
+// A tracker that does not answer holds nothing that was never held (ADR-0123).
+// A first read that Ploeg itself put off, to stay inside the tracker's request
+// limit, is not such an answer: the next sweep reads it, so a backlog handed
+// over at once does not start before what it waits for.
 func (e *Engine) heldForDependencies(ctx context.Context, workItemID int64, item work.WorkItem) (bool, error) {
 	if !e.HoldDependencies {
 		return false, nil
@@ -66,6 +73,11 @@ func (e *Engine) heldForDependencies(ctx context.Context, workItemID int64, item
 		readCtx, cancel := context.WithTimeout(ctx, dependencyReadTimeout)
 		read, rerr := reader.Dependencies(readCtx, item.ExternalID)
 		cancel()
+		var putOff *apilimit.ThrottledError
+		if deps.CheckedAt == nil && errors.As(rerr, &putOff) {
+			e.Log.Info("dispatch held: Ploeg waits for its turn to read the dependencies", "work_item", workItemID, "provider", item.Provider, "err", rerr)
+			return true, nil
+		}
 		if rerr != nil {
 			e.Log.Warn("tracker dependencies not read; the last reading stands", "work_item", workItemID, "provider", item.Provider, "err", rerr)
 		} else {
