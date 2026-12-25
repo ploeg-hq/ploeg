@@ -13,6 +13,7 @@ import (
 type mergePoll struct {
 	mergeable *bool
 	head      string
+	draft     *bool
 	err       error
 }
 
@@ -31,7 +32,7 @@ func (f *mergeForge) PullRequestMergeability(_ context.Context, _ string, pr int
 		return provider.PullRequestMergeability{}, p.err
 	}
 	return provider.PullRequestMergeability{
-		Facts:     provider.PullRequestFacts{State: provider.PullRequestOpen, HeadSHA: p.head},
+		Facts:     provider.PullRequestFacts{State: provider.PullRequestOpen, HeadSHA: p.head, Draft: p.draft},
 		Mergeable: p.mergeable, BaseBranch: "development",
 	}, nil
 }
@@ -150,6 +151,25 @@ func TestReviewWatch_ReconcileMergeableIsCleanAndLeavesAConflict(t *testing.T) {
 	}
 	if got := mergeAudit(t, id); len(got) != 2 || got[1] != "pull_request.mergeable" {
 		t.Errorf("audit = %v, want conflicted then mergeable", got)
+	}
+}
+
+func TestReviewWatch_AnOperatorSeesThatACleanPullRequestIsADraftUntilAPersonMarksItReady(t *testing.T) {
+	ctx := context.Background()
+	resetTables(t)
+	id := awaitingReview(t, "1604", "51")
+	if pr := operatorPullRequest(t, id); pr.Draft != nil {
+		t.Fatalf("draft = %v before the forge said anything, want unknown", *pr.Draft)
+	}
+	w := reviewWatchOn(&mergeForge{fakeForge: &fakeForge{}, polls: []mergePoll{
+		{mergeable: yes(), head: "aaa", draft: yes()},
+		{mergeable: yes(), head: "aaa", draft: no()},
+	}})
+	for _, want := range []bool{true, false} {
+		w.Reconcile(ctx)
+		if pr := operatorPullRequest(t, id); pr.MergeState != "clean" || pr.Draft == nil || *pr.Draft != want {
+			t.Errorf("pull request = %+v, want clean and draft %v", pr, want)
+		}
 	}
 }
 

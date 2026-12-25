@@ -16,7 +16,6 @@ import (
 const (
 	fastCheckScriptName = "ploeg-fast-check"
 	fastCheckScriptEnv  = "PLOEG_FAST_CHECK_SCRIPT"
-	baseSyncHeading     = "### Ploeg base sync"
 	rebaseGitDirPattern = "ploeg-rebase-git-"
 	rebaseHeadRef       = "refs/ploeg/head"
 	rebaseBaseRef       = "refs/ploeg/base"
@@ -180,14 +179,14 @@ func (s baseSync) namedConflicts() string {
 
 func (s baseSync) markdown() string {
 	var b strings.Builder
-	b.WriteString(baseSyncHeading + "\n\n")
+	b.WriteString(harness.BaseSyncHeading + "\n\n")
 	base := "`" + s.base + "`"
 	if s.baseCommit != "" {
 		base += " at `" + shortCommit(s.baseCommit) + "`"
 	}
 	switch s.result {
 	case baseCurrent:
-		fmt.Fprintf(&b, "The pull request's head `%s` already contains %s, so Ploeg did not rebase it.\n", shortCommit(s.head), base)
+		b.WriteString(harness.BaseCurrentNote(shortCommit(s.head), base) + "\n")
 	case baseRebased:
 		fmt.Fprintf(&b, "The base branch moved after the agent pushed. Ploeg rebased `%s` onto %s and pushed `%s`.\n", shortCommit(s.head), base, shortCommit(s.rebased))
 	case baseConflicted:

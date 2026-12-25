@@ -29,6 +29,7 @@ type gitlabReview struct {
 	requests []time.Time
 	written  []map[string]any
 	versions []map[string]any
+	writers  []string
 }
 
 func newGitLabReview(t *testing.T, branch string) *gitlabReview {
@@ -48,6 +49,14 @@ func newGitLabReview(t *testing.T, branch string) *gitlabReview {
 		}
 		if strings.HasSuffix(r.URL.Path, "/merge_requests/7/versions") {
 			_ = json.NewEncoder(w).Encode(review.versions)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/members/all") {
+			members := []map[string]any{}
+			for _, login := range review.writers {
+				members = append(members, map[string]any{"username": login, "access_level": 30, "state": "active"})
+			}
+			_ = json.NewEncoder(w).Encode(members)
 			return
 		}
 		if !strings.HasSuffix(r.URL.Path, "/merge_requests/7/notes") {
@@ -78,8 +87,13 @@ func newGitLabReview(t *testing.T, branch string) *gitlabReview {
 
 func (g *gitlabReview) deliver(previousState string) {
 	g.t.Helper()
+	g.deliverBy("dana", previousState)
+}
+
+func (g *gitlabReview) deliverBy(user, previousState string) {
+	g.t.Helper()
 	reviewer := func(state string) []map[string]any {
-		return []map[string]any{{"username": "dana", "state": state}}
+		return []map[string]any{{"username": user, "state": state}}
 	}
 	changes := map[string]any{}
 	if previousState != "requested_changes" {
@@ -87,7 +101,7 @@ func (g *gitlabReview) deliver(previousState string) {
 	}
 	g.post(map[string]any{
 		"object_kind": "merge_request", "project": map[string]any{"path_with_namespace": "webgrip/ploeg"},
-		"user": map[string]any{"username": "dana"}, "changes": changes, "reviewers": reviewer("requested_changes"),
+		"user": map[string]any{"username": user}, "changes": changes, "reviewers": reviewer("requested_changes"),
 		"object_attributes": map[string]any{"iid": 7, "action": "update", "source_branch": g.branch, "last_commit": map[string]any{"id": "1111aaaa"}},
 	})
 }
@@ -260,6 +274,34 @@ func TestWhatPloegWritesOnAMergeRequestIsNoReviewersComment(t *testing.T) {
 
 			if got := scalar[int](t, `SELECT count(*) FROM work_item_reviews WHERE work_item_id = $1`, item); got != tt.want {
 				t.Errorf("%d notes wait for the next agent as a reviewer's, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAReviewBotSendsNoWorkBackUnlessItsTeamListsIt(t *testing.T) {
+	const reviewBot = "group_461_bot_416be4106dfc14cf3153f1af2623e75b"
+	for _, tt := range []struct {
+		name, reviewer string
+		listed         []string
+		heard          bool
+	}{
+		{"a person who may write", "dana", nil, true},
+		{"a review bot with a Developer's token", reviewBot, nil, false},
+		{"a review bot the Team lists", reviewBot, []string{reviewBot}, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newGitLabReview(t, "agent/vik-776")
+			g.server.FollowUps = reworkOnly(0, tt.listed...)
+			g.writers = []string{"dana", reviewBot}
+			item := awaitingReviewItem(t, "776")
+
+			g.comment(tt.reviewer, "## Walkthrough")
+			briefed := scalar[int](t, `SELECT count(*) FROM work_item_reviews WHERE work_item_id = $1`, item)
+			g.deliverBy(tt.reviewer, "unreviewed")
+
+			if (briefed == 1) != tt.heard || g.reworks(item) != tt.heard {
+				t.Errorf("comments kept for the next agent = %d, sent back = %v, want both only from a reviewer who counts", briefed, g.reworks(item))
 			}
 		})
 	}

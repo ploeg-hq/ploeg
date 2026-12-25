@@ -333,13 +333,13 @@ func (q *pairQualification) retire(ticket string) {
 }
 
 func (q *pairQualification) gitLabTokenRefused() {
+	ticket := q.newTicket("Qualification: queued when GitLab starts to refuse the token")
+	q.handOver(ticket)
 	token := q.in.storedToken(q.gitLabID)
 	if status := q.account(token).call(http.MethodDelete, "/personal_access_tokens/self", nil, nil); status != 204 {
 		q.Fatalf("revoking the service account's token answered %d", status)
 	}
 	q.tokenDies(token, "the revoked service account token")
-	ticket := q.newTicket("Qualification: handed over while GitLab refuses the token")
-	q.handOver(ticket)
 	before := len(q.in.mintedTokens())
 	started := false
 	err := q.in.work(q.in.countStart(&started))

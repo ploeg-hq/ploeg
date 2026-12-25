@@ -53,7 +53,7 @@ func TestAPullRequestThatChangesNothingAnyMoreIsNotAPersonsToMerge(t *testing.T)
 			if got := strings.Contains(second, "Nothing is left to merge") && strings.Contains(second, "Close the pull request"); got != tc.empty {
 				t.Errorf("says that nothing is left = %t, want %t: %q", got, tc.empty, second)
 			}
-			for _, ask := range []string{"Please review and merge", "a person is asked to"} {
+			for _, ask := range []string{"Please review and merge", "is ready for review"} {
 				if got := strings.Contains(second, ask); got == tc.empty {
 					t.Errorf("says %q = %t: %q", ask, got, second)
 				}

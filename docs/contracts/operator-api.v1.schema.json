@@ -352,6 +352,10 @@
           ],
           "description": "Whether the pull request merges into its base branch, as the review poll last confirmed it (ADR-0040). conflicted needs two polls in a row at one head that report a conflict; a new head resets it to unknown. unknown until a forge that reports mergeability is polled, and on a forge that does not. It never changes the Work Item's state."
         },
+        "draft": {
+          "type": "boolean",
+          "description": "Whether the pull request is a draft, which the forge lets nobody merge, whatever mergeState says. Absent until the forge reports it."
+        },
         "baseBranch": {
           "description": "The branch the forge said the pull request targets, or the Work Item's target branch when the forge has not said. Null when neither is known.",
           "anyOf": [

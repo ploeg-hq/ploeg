@@ -375,8 +375,8 @@ spec:
             severity: warning
             namespace: default
           annotations:
-            summary: "A Run of team {{ $labels.team }} failed on its node within 30m"
-            description: "A Run of team {{ $labels.team }} failed with infra_node: its sandbox or pod did not start, or its node failed under it. The failure lands on whichever Run of the team was pending, not necessarily the one that waited."
+            summary: "A Run of team {{ $labels.team }} failed on its node or its forge within 30m"
+            description: "A Run of team {{ $labels.team }} failed with infra_node: its sandbox or pod did not start, its node failed under it, or the forge did not answer or refused Ploeg. The summary of the Run says which. A sandbox that did not start fails whichever Run of the team was pending, not necessarily the one that waited."
             runbook_url: https://docs.example/ploeg/ops/alerts/#ploegsandboxstartfailing
         - alert: PloegShiftNoDelivery
           expr: max by (team) (ploeg_shift_runs_without_pr_max{job="ploeg",namespace="default"}) >= 3
