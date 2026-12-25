@@ -89,7 +89,7 @@ func (p *Provider) client() *http.Client {
 func (p *Provider) authorize(req *http.Request) error {
 	token := p.Token
 	if p.TokenFor != nil {
-		project, ok := projectOfPath(req.URL)
+		project, ok := ProjectOfPath(req.URL)
 		if !ok {
 			return fmt.Errorf("gitlab: %s names no project to authorize", req.URL.Path)
 		}
@@ -116,7 +116,7 @@ func (p *Provider) authorize(req *http.Request) error {
 // the project its path names, and returns that connection's token, or an
 // empty one when none does.
 func (p *Provider) throughConnection(req *http.Request) (string, error) {
-	project, ok := projectOfPath(req.URL)
+	project, ok := ProjectOfPath(req.URL)
 	if !ok {
 		return "", nil
 	}
@@ -133,8 +133,8 @@ func (p *Provider) throughConnection(req *http.Request) (string, error) {
 	return token, nil
 }
 
-// projectOfPath is the project an /api/v4/projects/:id path names, unescaped.
-func projectOfPath(u *url.URL) (string, bool) {
+// ProjectOfPath is the project an /api/v4/projects/:id path names, unescaped.
+func ProjectOfPath(u *url.URL) (string, bool) {
 	_, rest, found := strings.Cut(u.EscapedPath(), "/api/v4/projects/")
 	if !found {
 		return "", false

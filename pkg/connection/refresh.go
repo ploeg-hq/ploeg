@@ -77,6 +77,35 @@ func (s *Service) CredentialRefused(ctx context.Context, id string) error {
 	return s.applyProbe(ctx, row, report, "connection:"+row.ID, nil)
 }
 
+// RefusedInUse probes a live connection whose vendor refused its credential
+// while Ploeg was using it, at most once every ProbeInterval, so its state is
+// right within seconds instead of at the next hourly pass (ADR-0195 section
+// 5). A refusal the probe does not confirm changes nothing.
+func (s *Service) RefusedInUse(ctx context.Context, id string) {
+	if s.Accepting() != nil {
+		return
+	}
+	row, err := s.Store.Connection(ctx, s.tenant(), id)
+	if err != nil || row.RemovedAt != nil || row.State != StateActive {
+		return
+	}
+	if ok, err := s.Store.ClaimProbe(ctx, s.tenant(), id, ProbeInterval); err != nil || !ok {
+		return
+	}
+	if row.Method == MethodOAuth && row.ExpiresAt != nil {
+		if err := s.CredentialRefused(ctx, id); err != nil {
+			s.log().Warn("the vendor refused a connection's token and it was not refreshed", "connection", id, "err", err)
+		}
+		return
+	}
+	report := s.probeRow(ctx, row)
+	if err := s.applyProbe(ctx, row, report, "connection:"+id, nil); err != nil {
+		s.log().Error("connection probe not recorded", "connection", id, "err", err)
+		return
+	}
+	s.log().Warn("the vendor refused a connection's credential while Ploeg was using it", "connection", id, "kind", row.Kind, "probe", report.Result, "reason", report.Reason)
+}
+
 // refresh exchanges the stored refresh token under the row's lock, so a
 // rotating refresh token is never spent twice, and writes the new tokens as
 // one new version under the same reference. A service account's token is
