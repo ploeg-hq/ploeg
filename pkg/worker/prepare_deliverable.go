@@ -148,7 +148,8 @@ func (f *deliverableFence) changes(ctx context.Context, repo *workerRepository, 
 // changesSinceFork is what commit changes against its fork point from the
 // forge's base branch, fetched into baseRef of a repository the agent cannot
 // write, or against start when there is no base branch: the pull request's
-// diff.
+// diff. A shallow clone can hide the fork point of a branch the base left far
+// behind, so the base's whole history is read before the check gives up.
 func changesSinceFork(ctx context.Context, repo *workerRepository, baseBranch, start, baseRef, commit string) ([]work.ChangedPath, error) {
 	base := start
 	if baseBranch != "" {
@@ -157,16 +158,29 @@ func changesSinceFork(ctx context.Context, repo *workerRepository, baseBranch, s
 		}
 		base = baseRef
 	}
-	out, err := repo.local(ctx, "", "merge-base", commit, base).CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("git merge-base: %v: %s", err, tail(out, 400))
+	fork, err := repo.forkPoint(ctx, commit, base)
+	if err != nil && baseBranch != "" && repo.isShallow() {
+		if err := repo.fetchBranch(ctx, baseBranch, baseRef, "--unshallow"); err != nil {
+			return nil, err
+		}
+		fork, err = repo.forkPoint(ctx, commit, base)
 	}
-	fork := strings.TrimSpace(string(out))
-	out, err = repo.local(ctx, "", "diff-tree", "-r", "-z", "--no-renames", "--raw", "--no-abbrev", fork, commit).CombinedOutput()
+	if err != nil {
+		return nil, err
+	}
+	out, err := repo.local(ctx, "", "diff-tree", "-r", "-z", "--no-renames", "--raw", "--no-abbrev", fork, commit).CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("git diff-tree: %v: %s", err, tail(out, 400))
 	}
 	return parseRawDiff(string(out))
+}
+
+func (r *workerRepository) forkPoint(ctx context.Context, commit, base string) (string, error) {
+	out, err := r.local(ctx, "", "merge-base", commit, base).CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("the push shares no commit with its base branch: git merge-base: %v: %s", err, tail(out, 400))
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 // parseRawDiff reads `git diff-tree -r -z --raw`: per change a header

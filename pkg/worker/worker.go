@@ -422,6 +422,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		}
 	}
 
+	baseCommit := headCommit(ctx, cloneDir)
 	writes := claimed.Writes || claimed.Role == ""
 	var handedBack *harness.Finding
 	if writes && claimed.Handback != nil && claimed.Handback.Branch != "" {
@@ -438,6 +439,9 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		if err := trackWriterBranch(ctx, cloneDir, cloneURL, forgeToken, branch); err != nil {
 			return stuckReport("could not track the writer's branch in its clone", err.Error())
 		}
+		if out, err := reachForkPoint(ctx, cloneDir, cloneURL, forgeToken, baseCommit, "refs/remotes/origin/"+branch, cmp.Or(ref.BaseBranch, "HEAD"), branch); err != nil {
+			return historyMissingReport(branch, out)
+		}
 		recorded, err := recordWriterBaseline(ctx, cloneDir, cloneURL, forgeToken, branch)
 		if err != nil {
 			return stuckReport("could not record the commit the writer starts from", err.Error())
@@ -449,7 +453,6 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	var writerInstructions *harness.Finding
 	reader := readerCheckout{dir: cloneDir, cloneURL: cloneURL}
 	if !writes && branch != "" {
-		baseCommit := headCommit(ctx, cloneDir)
 		if baseCommit == "" {
 			return stuckReport("could not read the base branch's commit", "git rev-parse HEAD in the fresh clone named no commit")
 		}
