@@ -286,8 +286,8 @@ tests:
               namespace: ploeg
               team: alpha
             exp_annotations:
-              summary: A Run of team alpha failed on its node within 30m
-              description: "A Run of team alpha failed with infra_node: its sandbox or pod did not start, or its node failed under it. The failure lands on whichever Run of the team was pending, not necessarily the one that waited."
+              summary: A Run of team alpha failed on its node or its forge within 30m
+              description: "A Run of team alpha failed with infra_node: its sandbox or pod did not start, its node failed under it, or the forge did not answer or refused Ploeg. The summary of the Run says which. A sandbox that did not start fails whichever Run of the team was pending, not necessarily the one that waited."
       - eval_time: 45m
         alertname: PloegSandboxStartFailing
         exp_alerts: []
