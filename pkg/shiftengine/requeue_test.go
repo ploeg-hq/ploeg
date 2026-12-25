@@ -3,6 +3,7 @@ package shiftengine
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -136,6 +137,26 @@ func TestRequeuedShiftCountsFixRoundsFromItsOwnPosition(t *testing.T) {
 
 	if _, closed, reason := shiftRow(t, res.ShiftID); !closed || reason != reasonFixCap {
 		t.Fatalf("closed=%v reason=%q, want %q after one fix round", closed, reason, reasonFixCap)
+	}
+}
+
+func TestARestartMovesTheTaskBackToItsStartedStatusOnce(t *testing.T) {
+	resetTables(t)
+	e, tracker := trackedEngine(reviewPlan())
+	itemID, _ := reviewFailedItem(t, e, "1604")
+	before := len(tracker.statuses)
+	if before == 0 || tracker.statuses[before-1] == work.StateActive {
+		t.Fatalf("fixture: statuses = %v, want the stopped item moved off its started status", tracker.statuses)
+	}
+
+	cmd := store.RequeueCommand{FromRound: 1, CommandID: "try-again"}
+	requeue(t, e, itemID, cmd)
+	if res := requeue(t, e, itemID, cmd); !res.Replayed {
+		t.Fatalf("second requeue = %+v, want a replay", res)
+	}
+
+	if got := tracker.statuses[before:]; !slices.Equal(got, []work.State{work.StateActive}) {
+		t.Errorf("statuses written by the restart = %v, want one move to active", got)
 	}
 }
 
