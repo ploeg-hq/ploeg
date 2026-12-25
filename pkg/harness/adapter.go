@@ -77,6 +77,12 @@ type RunEnv struct {
 	// prompt turn by an adapter that can take one (ADR-0124). Nil, or an
 	// adapter with a single turn, sends nothing.
 	CatchUp func(context.Context) string
+	// Undelivered is called once when a writing agent ended its turn, with the
+	// report it left so far. A non-empty answer names the work that would be
+	// lost with the checkout and is sent to the agent as one further prompt
+	// turn by an adapter that can take one. Nil, or an adapter with a single
+	// turn, sends nothing.
+	Undelivered func(context.Context, OutcomeReport) string
 	// PluginDirs are Claude Code plugins the worker installed for this Run
 	// from the Team's declaration (ADR-0139). An adapter that cannot load
 	// Claude Code plugins ignores them.
