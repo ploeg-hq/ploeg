@@ -159,7 +159,7 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 - Every commit message ends with the trailers:
   %[1]s
   Agent-Trace-Id: %[2]s
-`, ref, spec.TraceID, writerBranchInstruction(spec.Branch, base, branchExists || priorPR != ""))
+`, ref, spec.TraceID, writerBranchInstruction(spec.Branch, base, branchExists || priorPR != "", spec.StartsAnew))
 	for _, trailer := range spec.Trailers {
 		fmt.Fprintf(&b, "  %s\n", trailer)
 	}
@@ -441,8 +441,15 @@ func changeRequestNoun(repo harness.RepoRef) string {
 // writerBranchInstruction says which branch a writing Run works on. Its clone
 // stands on the base branch in every Round. An agent told to create the branch
 // again leaves the earlier Rounds' commits out, and the forge refuses its push.
-func writerBranchInstruction(branch, base string, exists bool) string {
-	if !exists {
+// The forge may also keep a branch whose pull request was squashed into the
+// base: its commits conflict with their own result there.
+func writerBranchInstruction(branch, base string, exists, anew bool) string {
+	switch {
+	case anew:
+		return fmt.Sprintf(`- Start the branch %[1]s anew from %[2]s with "git checkout -B %[1]s". The
+  forge still has the %[1]s of the earlier work, which is on %[2]s already:
+  do not continue on it, and leave its commits out. NEVER commit to %[2]s.`, branch, base)
+	case !exists:
 		return fmt.Sprintf("- Work on a branch named %[1]s created from %[2]s. NEVER commit to %[2]s.", branch, base)
 	}
 	return fmt.Sprintf(`- Work on the branch %[1]s, which holds the earlier work for this Work Item.

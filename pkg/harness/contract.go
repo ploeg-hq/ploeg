@@ -59,6 +59,10 @@ type TaskSpec struct {
 	// resolved conflicts, so the prompt asks for another merge instead of a
 	// rebase. It is not part of the published Task Spec.
 	KeepsMerge bool `json:"-"`
+	// StartsAnew says that the forge still has the writer's branch, although
+	// its work was squashed into the base branch. It is not part of the
+	// published Task Spec.
+	StartsAnew bool `json:"-"`
 	// ContextIndex is the index of the unpacked context as the prompt
 	// carries it. The worker composes the prompt; it is not part of the
 	// published Task Spec.

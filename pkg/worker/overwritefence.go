@@ -35,10 +35,12 @@ var (
 // push of this Run. It counts as kept only when the same change is still there.
 // A merge in which a person resolved conflicts counts as kept only when the
 // files it resolved are unchanged, because no rebase carries a merge along.
+// The commits up to landed are on the base already, squashed or not, so a Run
+// that starts afresh on the base loses nobody's work.
 type overwriteFence struct {
-	dir, cloneURL, base, start string
-	token                      func(context.Context) string
-	identity                   commitIdentity
+	dir, cloneURL, base, start, landed string
+	token                              func(context.Context) string
+	identity                           commitIdentity
 
 	mu     sync.Mutex
 	pushed []string
@@ -128,6 +130,9 @@ func (f *overwriteFence) droppedIn(ctx context.Context, repo *workerRepository, 
 			return nil, err
 		}
 		onBase = append(onBase, overwrittenBaseRef)
+	}
+	if f.landed != "" && repo.commitIsLocal(ctx, f.landed) {
+		onBase = append(onBase, f.landed)
 	}
 	removed, err := repo.commits(ctx, append([]string{"--no-merges", u.oldID, "--not", u.newID}, onBase...)...)
 	if err != nil {
