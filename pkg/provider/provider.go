@@ -279,6 +279,15 @@ type CommitStatusReader interface {
 	CommitStatus(ctx context.Context, repo, sha string) (status CommitStatus, ok bool, err error)
 }
 
+// CIJobLogReader is implemented by a ForgeProvider that can read the log of
+// the CI job behind a check (ADR-0190 section 4). Ploeg reads it when it
+// briefs the writer of a fix round and keeps no copy.
+type CIJobLogReader interface {
+	// CIJobLog returns the end of the job's log, cut at a line and at most
+	// maxBytes long. It is empty when no job of the forge is behind check.
+	CIJobLog(ctx context.Context, repo string, check CommitCheck, maxBytes int) (string, error)
+}
+
 // ReadCommitStatus reads the combined status at sha when fp can. ok is false
 // when fp cannot read statuses, sha is empty or the commit has no check.
 func ReadCommitStatus(ctx context.Context, fp ForgeProvider, repo, sha string) (CommitStatus, bool, error) {

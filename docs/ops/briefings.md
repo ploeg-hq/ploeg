@@ -18,6 +18,7 @@ Every column is written once and is `NULL` for a Run claimed before migration `0
 | Section | Budget | Holds |
 | --- | --- | --- |
 | `findings` | 8,000 bytes | People's operator notes, the ones given with a restart included, newest first; then earlier Rounds' findings, reviews, a restart and board changes left for the Round, newest Round first |
+| `findings`, the forge's failing checks | 53,248 bytes, beside the 8,000 | In a fix Round, each failing check of the forge's CI, its link and on GitLab the end of its log. They come after the operator notes. The log is read at the claim and not stored, so a replay of such a Round does not match |
 | `work-item` | 3/8 of the knowledge budget (9,000 of 24,000 bytes) | The Work Item's `work-item` notes, newest first, and concepts from its context |
 | `repository` | 3/8 | The repository's `repository` notes, its own bundle and the graph's repository concepts |
 | `client` | 1/8 | The graph's Client concepts |

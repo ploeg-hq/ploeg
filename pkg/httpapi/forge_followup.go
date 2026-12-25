@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ploeg-hq/ploeg/pkg/boardview"
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/shiftengine"
@@ -530,10 +531,51 @@ func reviewBriefing(notes []store.ReviewNote) []harness.Finding {
 	return out
 }
 
+const (
+	ciLogJobs    = 3
+	ciLogBytes   = 16 << 10
+	ciLogTimeout = 20 * time.Second
+)
+
+// ciJobLogs reads the end of the log of the first ciLogJobs failing checks
+// whose log the forge serves, by check name (ADR-0190 section 4). A log that
+// cannot be read is left out: the briefing still names the check.
+func (s *Server) ciJobLogs(ctx context.Context, target *work.Target, failures []store.CIFailure) map[string]string {
+	if target == nil {
+		return nil
+	}
+	forge := target.Forge
+	if forge == "" && s.ClaimForges != nil {
+		forge = s.ClaimForges.Default
+	}
+	reader, can := s.Forges[forge].(provider.CIJobLogReader)
+	if !can {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, ciLogTimeout)
+	defer cancel()
+	repo := target.Owner + "/" + target.Repo
+	logs := map[string]string{}
+	for _, f := range failures {
+		if len(logs) == ciLogJobs {
+			break
+		}
+		text, err := reader.CIJobLog(ctx, repo, provider.CommitCheck{Context: f.Context, TargetURL: f.TargetURL}, ciLogBytes)
+		if err != nil {
+			s.Log.Warn("forge CI log not read; the briefing names the check without it", "repo", repo, "check", f.Context, "err", err)
+			continue
+		}
+		if text = strings.TrimSpace(transcript.WithoutKeys(text)); text != "" {
+			logs[f.Context] = text
+		}
+	}
+	return logs
+}
+
 // forgeCIBriefing tells a fix round's writer which of the forge's checks
-// failed on the pull request's head (ADR-0119). The forge serves no log
-// through Ploeg, so each check names where its log is.
-func forgeCIBriefing(failures []store.CIFailure, round int) harness.Finding {
+// failed on the pull request's head (ADR-0119), with the end of the log of
+// each check in logs. Every check names where its log is.
+func forgeCIBriefing(failures []store.CIFailure, logs map[string]string, round int) harness.Finding {
 	var b strings.Builder
 	b.WriteString("The forge's CI failed on the pull request's head, so the pull request is not ready for review. Fix what these checks report and push to the same branch. The checks, as the forge reported them:\n\n")
 	var checks strings.Builder
@@ -547,6 +589,11 @@ func forgeCIBriefing(failures []store.CIFailure, round int) harness.Finding {
 		}
 		checks.WriteString("\n")
 	}
+	for _, f := range failures {
+		if text, read := logs[f.Context]; read {
+			fmt.Fprintf(&checks, "\nThe end of the log of `%s`:\n\n%s\n", f.Context, text)
+		}
+	}
 	b.WriteString(untrusted.Frame(untrusted.SourceForgeCI, checks.String()))
-	return harness.Finding{Role: "forge CI", Round: round - 1, Findings: b.String()}
+	return harness.Finding{Role: boardview.ForgeCIRole, Round: round - 1, Findings: b.String()}
 }

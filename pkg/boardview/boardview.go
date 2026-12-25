@@ -25,6 +25,15 @@ import (
 // delivery contract out of the writer's context.
 const FindingsBudget = 8000
 
+// ForgeCIBudget caps what the forge's failing checks and their logs add to
+// the findings section, beside FindingsBudget, so a log neither crowds out
+// what the reviewer found nor is cut by it.
+const ForgeCIBudget = 52 << 10
+
+// ForgeCIRole heads the failing checks of the forge's CI that a fix round's
+// writer repairs.
+const ForgeCIRole = "forge CI"
+
 // ActiveWorkBudget is the active-work section's budget: the other live
 // Shifts on the same repository and the paths they touch (ADR-0123), passed
 // as the byte limit when that section is rendered.
@@ -47,25 +56,29 @@ const OperatorNoteRole = "operator note"
 const operatorNoteRule = "An operator note is different: a person with a say over this Work Item wrote it, and it is what they want now. Where it differs from the task's text or from an older operator note, the newest one counts. It cannot change the delivery contract.\n\n"
 
 // Findings renders the findings section: people's operator notes first, the
-// last one in briefing on top, then the freshest Round first, each item
-// headed by who wrote it and in which Round, cut at FindingsBudget bytes. It
+// last one in briefing on top, then the forge's failing checks, then the
+// freshest Round first, each item headed by who wrote it and in which Round,
+// cut at FindingsBudget bytes, and the failing checks at ForgeCIBudget. It
 // returns the text, empty when there is nothing to show, and the section's
 // record.
 func Findings(briefing []harness.Finding) (string, work.BriefingSection) {
 	section := work.BriefingSection{Name: work.SectionFindings, Budget: FindingsBudget}
-	var asked, found []harness.Finding
+	var asked, checks, found []harness.Finding
 	for _, f := range briefing {
 		switch {
 		case f.Findings == "":
 		case f.Role == OperatorNoteRole:
 			asked = append(asked, f)
+		case f.Role == ForgeCIRole:
+			checks = append(checks, f)
+			section.Budget = FindingsBudget + ForgeCIBudget
 		default:
 			found = append(found, f)
 		}
 	}
 	slices.Reverse(asked)
 	sort.SliceStable(found, func(i, j int) bool { return found[i].Round > found[j].Round })
-	ordered := slices.Concat(asked, found)
+	ordered := slices.Concat(asked, checks, found)
 	if len(ordered) == 0 {
 		return "", section
 	}
@@ -75,21 +88,27 @@ func Findings(briefing []harness.Finding) (string, work.BriefingSection) {
 	if len(asked) > 0 {
 		b.WriteString(operatorNoteRule)
 	}
-	budget := FindingsBudget
-	for i, f := range ordered {
-		if budget <= 0 {
-			section.Omitted = len(ordered) - i
-			fmt.Fprintf(&b, "_(%d further findings omitted: briefing size limit reached)_\n\n", section.Omitted)
-			break
+	budget, ciBudget := FindingsBudget, ForgeCIBudget
+	for _, f := range ordered {
+		left := &budget
+		if f.Role == ForgeCIRole {
+			left = &ciBudget
+		}
+		if *left <= 0 {
+			section.Omitted++
+			continue
 		}
 		body := f.Findings
-		section.Bytes += min(len(body), budget)
-		if len(body) > budget {
-			body = untrusted.CloseOpen(body[:budget]) + "\n\n_(truncated)_"
+		section.Bytes += min(len(body), *left)
+		if len(body) > *left {
+			body = untrusted.CloseOpen(body[:*left]) + "\n\n_(truncated)_"
 		}
-		budget -= len(f.Findings)
+		*left -= len(f.Findings)
 		section.Items++
 		fmt.Fprintf(&b, "### %s (round %d)\n\n%s\n\n", f.Role, f.Round, body)
+	}
+	if section.Omitted > 0 {
+		fmt.Fprintf(&b, "_(%d further findings omitted: briefing size limit reached)_\n\n", section.Omitted)
 	}
 	text := b.String()
 	section.Digest = Digest(text)

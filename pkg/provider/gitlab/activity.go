@@ -326,7 +326,7 @@ func systemNote(body string) (provider.ActivityKind, provider.ForgeReviewState, 
 // attempts included, from GET /projects/:id/pipelines/:pipeline_id/jobs
 // (ADR-0058). A job's queued seconds are GitLab's queued_duration. branch
 // and heads are not needed: GitLab ties every pipeline to the merge request.
-// Logs are never read.
+// Logs are not read here; CIJobLog reads one.
 func (p *Provider) PullRequestCI(ctx context.Context, repo string, mr int, _ string, _ []string) (provider.PullRequestCI, error) {
 	base, err := p.mergeRequestBase(repo, mr)
 	if err != nil {
