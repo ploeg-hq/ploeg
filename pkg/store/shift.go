@@ -245,7 +245,13 @@ func (s *Store) FailedRunsInRound(ctx context.Context, shiftID int64, round int)
 		SELECT role, bool_or(writes), bool_or(shadow), count(*),
 		       count(*) FILTER (WHERE failure_reason = ANY($3)),
 		       COALESCE((array_agg(failure_reason ORDER BY id DESC))[1] = ANY($3), false),
-		       COALESCE(EXTRACT(EPOCH FROM now() - max(finished_at)), 0)::float8
+		       COALESCE(EXTRACT(EPOCH FROM now() - max(finished_at)), 0)::float8,
+		       COALESCE(max(finished_at) < (
+		           SELECT max(t.updated_at) FROM shifts s
+		           JOIN work_items i ON i.id = s.work_item_id
+		           JOIN work_targets t ON t.removed_at IS NULL AND t.state = 'active' AND t.forge = i.target_forge
+		               AND lower(t.repository) = lower(i.target_owner || '/' || i.target_repo)
+		           WHERE s.id = $1), false)
 		FROM agent_runs
 		WHERE shift_id = $1 AND round = $2
 		GROUP BY role
@@ -259,12 +265,12 @@ func (s *Store) FailedRunsInRound(ctx context.Context, shiftID int64, round int)
 	var out []FailedRun
 	for rows.Next() {
 		var f FailedRun
-		var lastWasInfra bool
+		var lastWasInfra, targetMended bool
 		var secondsSince float64
-		if err := rows.Scan(&f.Role, &f.Writes, &f.Shadow, &f.Attempts, &f.InfraAttempts, &lastWasInfra, &secondsSince); err != nil {
+		if err := rows.Scan(&f.Role, &f.Writes, &f.Shadow, &f.Attempts, &f.InfraAttempts, &lastWasInfra, &secondsSince, &targetMended); err != nil {
 			return nil, err
 		}
-		if lastWasInfra {
+		if lastWasInfra && !targetMended {
 			f.RetryIn = max(0, infraRetryWait(f.InfraAttempts)-time.Duration(secondsSince*float64(time.Second)))
 		}
 		out = append(out, f)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
@@ -82,28 +83,44 @@ func (s *Service) CredentialRefused(ctx context.Context, id string) error {
 // right within seconds instead of at the next hourly pass (ADR-0195 section
 // 5). A refusal the probe does not confirm changes nothing.
 func (s *Service) RefusedInUse(ctx context.Context, id string) {
+	s.probeNow(ctx, id, StateActive)
+}
+
+// Recheck probes a connection whose repository could not be read, also one
+// that is already invalid, since its account may have been let in again. It
+// reports whether it did: a connection probed in the last ProbeInterval, or
+// one a person still has to consent to, is left as it is.
+func (s *Service) Recheck(ctx context.Context, id string) bool {
+	return s.probeNow(ctx, id, StateActive, StateInvalid)
+}
+
+func (s *Service) probeNow(ctx context.Context, id string, states ...string) bool {
 	if s.Accepting() != nil {
-		return
+		return false
 	}
 	row, err := s.Store.Connection(ctx, s.tenant(), id)
-	if err != nil || row.RemovedAt != nil || row.State != StateActive {
-		return
+	if err != nil || row.RemovedAt != nil || !slices.Contains(states, row.State) {
+		return false
 	}
 	if ok, err := s.Store.ClaimProbe(ctx, s.tenant(), id, ProbeInterval); err != nil || !ok {
-		return
+		return false
 	}
 	if row.Method == MethodOAuth && row.ExpiresAt != nil {
 		if err := s.CredentialRefused(ctx, id); err != nil {
 			s.log().Warn("the vendor refused a connection's token and it was not refreshed", "connection", id, "err", err)
+			return false
 		}
-		return
+		return true
 	}
 	report := s.probeRow(ctx, row)
 	if err := s.applyProbe(ctx, row, report, "connection:"+id, nil); err != nil {
 		s.log().Error("connection probe not recorded", "connection", id, "err", err)
-		return
+		return false
 	}
-	s.log().Warn("the vendor refused a connection's credential while Ploeg was using it", "connection", id, "kind", row.Kind, "probe", report.Result, "reason", report.Reason)
+	if row.State == StateActive {
+		s.log().Warn("the vendor refused a connection's credential while Ploeg was using it", "connection", id, "kind", row.Kind, "probe", report.Result, "reason", report.Reason)
+	}
+	return true
 }
 
 // refresh exchanges the stored refresh token under the row's lock, so a
