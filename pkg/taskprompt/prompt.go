@@ -232,7 +232,7 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 
   Put nothing else in the file apart from the fields below: Ploeg reads the
   forge to learn what you delivered.
-- A Work Item that only asks a question wants an answer and no change. Then
+%[2]s- A Work Item that only asks a question wants an answer and no change. Then
   push nothing and open no %[1]s: find the answer in the repository and
   write it in "solution", for the person who asked, with "problem" the question
   as you understood it. Ploeg puts the answer on the task.
@@ -245,7 +245,7 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 - If the Work Item cannot be completed, write
   {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
   to that file instead. The Work Item then stops and a person reads the reason.
-`+keepCustomersOut+"\n", noun)
+`+keepCustomersOut+"\n", noun, accountOfTheWholeChange(branchExists || priorPR != "", noun))
 	writeBlackboardContract(&b, spec, true)
 	if prepare {
 		writePrepareRepositoryInstructions(&b, noun)
@@ -253,6 +253,20 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 		writeWriterRepositoryInstructions(&b, noun)
 	}
 	return b.String()
+}
+
+// accountOfTheWholeChange tells a writer that continues earlier work to
+// describe all of it. People read the newest account only: one that names the
+// last repair hides what the work does and what an earlier round left undone.
+func accountOfTheWholeChange(continues bool, noun string) string {
+	if !continues {
+		return ""
+	}
+	return fmt.Sprintf(`- Earlier rounds worked on this too, and people read only the newest account.
+  So both fields cover the whole change as the %s holds it now,
+  not just what you did this round, and the solution repeats every "Not done:"
+  that is still true.
+`, noun)
 }
 
 // keepCustomersOut tells an agent what to leave out of everything it writes.

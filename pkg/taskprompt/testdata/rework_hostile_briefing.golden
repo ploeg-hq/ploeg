@@ -149,6 +149,10 @@ The forge's CI failed on the pull request's head. The checks, as the forge repor
 
   Put nothing else in the file apart from the fields below: Ploeg reads the
   forge to learn what you delivered.
+- Earlier rounds worked on this too, and people read only the newest account.
+  So both fields cover the whole change as the pull request holds it now,
+  not just what you did this round, and the solution repeats every "Not done:"
+  that is still true.
 - A Work Item that only asks a question wants an answer and no change. Then
   push nothing and open no pull request: find the answer in the repository and
   write it in "solution", for the person who asked, with "problem" the question
