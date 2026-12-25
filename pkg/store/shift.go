@@ -978,7 +978,7 @@ func (s *Store) CloseShift(ctx context.Context, shiftID int64, reason string) (b
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
-	closed, _, err := closeShiftTx(ctx, tx, shiftID, reason)
+	closed, _, err := closeShiftTx(ctx, tx, shiftID, nil, reason)
 	if err != nil || !closed {
 		return false, err
 	}
@@ -993,11 +993,12 @@ func (s *Store) CloseShift(ctx context.Context, shiftID int64, reason string) (b
 // a live Shift the sweep evaluates again, or a closed Shift whose item is
 // settled.
 //
-// Only the call that wins the close settles. Replaying against a Shift that
-// is already closed — by the other evaluator, a withdrawal or an operator —
-// changes nothing and reports closed false with the item's current state.
-func (s *Store) CloseShiftAndSettle(ctx context.Context, shiftID int64, closeReason string, next work.State, settleReason string) (bool, work.State, error) {
-	return s.closeShiftThen(ctx, shiftID, closeReason, func(tx pgx.Tx, workItemID int64) (work.State, error) {
+// round is the Round the caller judged the Shift at. Only the call that wins
+// the close settles. Replaying against a Shift that is already closed — by the
+// other evaluator, a withdrawal or an operator — or that opened another Round
+// since changes nothing and reports closed false with the item's current state.
+func (s *Store) CloseShiftAndSettle(ctx context.Context, shiftID int64, round int, closeReason string, next work.State, settleReason string) (bool, work.State, error) {
+	return s.closeShiftThen(ctx, shiftID, round, closeReason, func(tx pgx.Tx, workItemID int64) (work.State, error) {
 		return settleItemTx(ctx, tx, workItemID, next, settleReason)
 	})
 }
@@ -1006,20 +1007,20 @@ func (s *Store) CloseShiftAndSettle(ctx context.Context, shiftID int64, closeRea
 // Run failed without saying anything about the work. The Work Item is queued
 // again under the infrastructure budget (ADR-0021): the attempt is refunded and
 // a backoff holds back its next Shift, until MaxInfraFailures makes it stale.
-func (s *Store) CloseShiftAfterInfraFailure(ctx context.Context, shiftID int64, closeReason, settleReason string) (bool, work.State, error) {
-	return s.closeShiftThen(ctx, shiftID, closeReason, func(tx pgx.Tx, workItemID int64) (work.State, error) {
+func (s *Store) CloseShiftAfterInfraFailure(ctx context.Context, shiftID int64, round int, closeReason, settleReason string) (bool, work.State, error) {
+	return s.closeShiftThen(ctx, shiftID, round, closeReason, func(tx pgx.Tx, workItemID int64) (work.State, error) {
 		return settleItemAfterInfraFailureTx(ctx, tx, workItemID, settleReason)
 	})
 }
 
-func (s *Store) closeShiftThen(ctx context.Context, shiftID int64, closeReason string, settle func(tx pgx.Tx, workItemID int64) (work.State, error)) (bool, work.State, error) {
+func (s *Store) closeShiftThen(ctx context.Context, shiftID int64, round int, closeReason string, settle func(tx pgx.Tx, workItemID int64) (work.State, error)) (bool, work.State, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, "", err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
-	closed, workItemID, err := closeShiftTx(ctx, tx, shiftID, closeReason)
+	closed, workItemID, err := closeShiftTx(ctx, tx, shiftID, &round, closeReason)
 	if err != nil {
 		return false, "", err
 	}
@@ -1041,14 +1042,14 @@ func (s *Store) closeShiftThen(ctx context.Context, shiftID int64, closeReason s
 	return true, settled, nil
 }
 
-func closeShiftTx(ctx context.Context, tx pgx.Tx, shiftID int64, reason string) (bool, int64, error) {
+func closeShiftTx(ctx context.Context, tx pgx.Tx, shiftID int64, onlyAtRound *int, reason string) (bool, int64, error) {
 	var workItemID int64
 	var team string
 	err := tx.QueryRow(ctx, `
 		UPDATE shifts SET closed_at = now(), close_reason = $2
-		WHERE id = $1 AND closed_at IS NULL
+		WHERE id = $1 AND closed_at IS NULL AND ($3::int IS NULL OR round = $3)
 		  AND NOT EXISTS(SELECT 1 FROM operator_executions e WHERE e.shift_id=shifts.id)
-		RETURNING work_item_id, team`, shiftID, reason).Scan(&workItemID, &team)
+		RETURNING work_item_id, team`, shiftID, reason, onlyAtRound).Scan(&workItemID, &team)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if err := tx.QueryRow(ctx,
 			`SELECT work_item_id FROM shifts WHERE id = $1`, shiftID).Scan(&workItemID); err != nil {
@@ -1200,7 +1201,7 @@ func (s *Store) ShiftsBelowFloor(ctx context.Context, patience time.Duration) ([
 		return nil, errors.New("negative settlement patience")
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT sh.id, sh.work_item_id, sh.team, sh.budget, sh.spent,
+		SELECT sh.id, sh.work_item_id, sh.team, sh.round, sh.budget, sh.spent,
 		       COALESCE(h.reserved, 0), COALESCE(h.unsettled, 0), COALESCE(h.recent, 0)
 		FROM shifts sh
 		LEFT JOIN LATERAL (
@@ -1225,7 +1226,7 @@ func (s *Store) ShiftsBelowFloor(ctx context.Context, patience time.Duration) ([
 	for rows.Next() {
 		var e ShiftLedgerEntry
 		var recent float64
-		if err := rows.Scan(&e.ShiftID, &e.WorkItemID, &e.Team,
+		if err := rows.Scan(&e.ShiftID, &e.WorkItemID, &e.Team, &e.Round,
 			&e.Ledger.Budget, &e.Ledger.Spent, &e.Ledger.Reserved, &e.Unsettled, &recent); err != nil {
 			return nil, err
 		}
@@ -1256,6 +1257,7 @@ type ShiftLedgerEntry struct {
 	ShiftID    int64
 	WorkItemID int64
 	Team       string
+	Round      int
 	Ledger     ShiftLedger
 	// Unsettled is the part of Ledger.Reserved held by finished Runs whose
 	// model-key account is not reconciled yet.

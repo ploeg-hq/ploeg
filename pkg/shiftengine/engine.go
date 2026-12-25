@@ -443,6 +443,11 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 		// Past the plan: the review loop decides whether anything more runs.
 		loopRound, reason, ok := e.nextFixRound(ctx, si, tp, reports)
 		if !ok {
+			standing, err := e.standingPullRequest(ctx, si, reports)
+			if err != nil {
+				return err
+			}
+			reports = append(standing, reports...)
 			message := closeMessage(reason)
 			if missing, found := missingReview(reports); found && reason == reasonPlanExhausted {
 				reason, message = reasonReviewFailed, missing.message()
@@ -508,7 +513,7 @@ func (e *Engine) close(ctx context.Context, si store.ShiftInfo, closeReason, hum
 		return err
 	}
 	if !closed {
-		e.Log.Debug("shift close skipped: already closed", "shift", si.ID, "work_item", si.WorkItemID,
+		e.Log.Debug("shift close skipped: already closed or in another round", "shift", si.ID, "work_item", si.WorkItemID,
 			"item_state", string(settled))
 		return nil
 	}
@@ -574,9 +579,9 @@ func (e *Engine) closeAndSettle(ctx context.Context, si store.ShiftInfo, closeRe
 	synthesized bool, reports []store.RunReport) (closed bool, settled work.State, err error) {
 	next := settleState(si, closeReason, synthesized, reports)
 	if last, ok := lastReportedRun(reports); ok && next == work.StateQueued && failedOnInfrastructure(last) {
-		return e.Store.CloseShiftAfterInfraFailure(ctx, si.ID, closeReason, humanReason)
+		return e.Store.CloseShiftAfterInfraFailure(ctx, si.ID, si.Round, closeReason, humanReason)
 	}
-	return e.Store.CloseShiftAndSettle(ctx, si.ID, closeReason, next, humanReason)
+	return e.Store.CloseShiftAndSettle(ctx, si.ID, si.Round, closeReason, next, humanReason)
 }
 
 // settleState is the state close moves the Work Item to.
@@ -764,7 +769,7 @@ func (e *Engine) EvaluateAll(ctx context.Context) {
 	}
 	for _, b := range broke {
 		reason, kind := floorCloseReason(b)
-		si := store.ShiftInfo{ID: b.ShiftID, WorkItemID: b.WorkItemID, Team: b.Team}
+		si := store.ShiftInfo{ID: b.ShiftID, WorkItemID: b.WorkItemID, Team: b.Team, Round: b.Round}
 		// Always needs_human: running out of money is never retryable, under
 		// either dispatch shape (shift-orchestration spec).
 		if err := e.close(ctx, si, reason, closeMessage(kind), false, nil); err != nil {

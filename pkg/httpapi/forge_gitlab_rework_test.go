@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -216,6 +217,70 @@ func TestARequestForChangesWhoseWebhookNeverCameIsReadBack(t *testing.T) {
 	}
 }
 
+func TestALateWebhookForARequestThatWasReadBackIsTheSameRequest(t *testing.T) {
+	g := newGitLabReview(t, "agent/vik-773")
+	item := awaitingReviewItem(t, "773")
+	g.deliverOpened()
+	g.requests = append(g.requests, time.Now())
+	g.server.HearRequestsForChanges(context.Background(), "gitlab", "webgrip/ploeg", g.branch, 7, "1111aaaa")
+	if !g.reworks(item) {
+		t.Fatal("the request was not read back from the forge")
+	}
+
+	g.deliver("unreviewed")
+
+	if pending, err := testStore.PendingReviews(context.Background(), item); err != nil || pending != 0 {
+		t.Fatalf("the late webhook asks for another rework of the same request: %d pending, %v", pending, err)
+	}
+	g.handBack(item)
+	g.requests = append(g.requests, time.Now())
+	g.deliver("unreviewed")
+	if !g.reworks(item) {
+		t.Fatal("the next request for changes was taken for the first one")
+	}
+}
+
+func TestWhatPloegWritesOnAMergeRequestIsNoReviewersComment(t *testing.T) {
+	const serviceAccount = "ploeg-garden-service-account"
+	for _, tt := range []struct {
+		name, author, note string
+		want               int
+	}{
+		{"a person's comment", "dana", "The opening hours are wrong.", 1},
+		{"a note of the service account of a connection made on screen", serviceAccount, "No agent starts on the changes you asked for.", 0},
+		{"a usage report by an account nobody configured", "dana", "<!-- ploeg:usage-report -->\n\n### Ploeg usage report", 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newGitLabReview(t, "agent/vik-774")
+			g.server.FollowUps = reworkOnly(0, "dana", serviceAccount)
+			item := awaitingReviewItem(t, "774")
+			connectServiceAccount(t, serviceAccount)
+
+			g.comment(tt.author, tt.note)
+
+			if got := scalar[int](t, `SELECT count(*) FROM work_item_reviews WHERE work_item_id = $1`, item); got != tt.want {
+				t.Errorf("%d notes wait for the next agent as a reviewer's, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTheServiceAccountOfAConnectionIsNoPersonOnACard(t *testing.T) {
+	g := newGitLabReview(t, "agent/vik-775")
+	connectServiceAccount(t, "ploeg-garden-service-account")
+
+	if got := g.server.factsOptions(context.Background()).Bots; !slices.Contains(got, "ploeg-garden-service-account") {
+		t.Errorf("accounts Ploeg acts as = %q, want the connection's service account among them", got)
+	}
+}
+
+func connectServiceAccount(t *testing.T, login string) {
+	t.Helper()
+	execSQL(t, `INSERT INTO connections (id, port, kind, instance, method, account_id, account, state, created_by, updated_by)
+		VALUES ($1, 'forge', 'gitlab', 'gitlab', 'gitlab_service_account', '460', jsonb_build_object('login', $1::text), 'active', 'test', 'test')`, login)
+	t.Cleanup(func() { execSQL(t, `DELETE FROM connections WHERE id = $1`, login) })
+}
+
 func TestAReviewerIsToldWhenTheirRequestForChangesStartsNobody(t *testing.T) {
 	for name, tc := range map[string]struct {
 		arrange func(t *testing.T, item int64)
@@ -226,22 +291,31 @@ func TestAReviewerIsToldWhenTheirRequestForChangesStartsNobody(t *testing.T) {
 			if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET review_requeues = 3 WHERE id = $1`, item); err != nil {
 				t.Fatal(err)
 			}
-		}, "already sent this work back 3 times", assignAnew},
+		}, "already sent this work back 3 times", "Take Ploeg's account off the task and assign it again to start"},
 		"a person has the work": {func(t *testing.T, item int64) {
 			if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET state = 'needs_human' WHERE id = $1`, item); err != nil {
 				t.Fatal(err)
 			}
-		}, "already waits for a person", assignAnew},
+		}, "already waits for a person", "Take Ploeg's account off the task and assign it again to start"},
 		"the pull request was merged": {func(t *testing.T, item int64) {
 			if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET state = 'done' WHERE id = $1`, item); err != nil {
 				t.Fatal(err)
 			}
-		}, "this work is finished", assignAnew},
+		}, "this work is finished", "Take Ploeg's account off the task and assign it again to start"},
 		"a person took the task back": {func(t *testing.T, item int64) {
 			if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET state = 'withdrawn' WHERE id = $1`, item); err != nil {
 				t.Fatal(err)
 			}
 		}, "taken off Ploeg", "Assign the task to Ploeg again"},
+		"a person has work that no tracker holds": {func(t *testing.T, item int64) {
+			execSQL(t, `UPDATE work_items SET state = 'needs_human', provider = 'manual' WHERE id = $1`, item)
+		}, "already waits for a person", "Ploeg kept the request. Restart it in the application"},
+		"work that no tracker holds is finished": {func(t *testing.T, item int64) {
+			execSQL(t, `UPDATE work_items SET state = 'done', provider = 'manual' WHERE id = $1`, item)
+		}, "this work is finished", "Start new work for it in the application"},
+		"a person cancelled work that no tracker holds": {func(t *testing.T, item int64) {
+			execSQL(t, `UPDATE work_items SET state = 'withdrawn', provider = 'manual' WHERE id = $1`, item)
+		}, "this work was cancelled", "Start new work for it in the application"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newGitLabReview(t, "agent/vik-773")

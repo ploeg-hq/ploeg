@@ -254,6 +254,17 @@ release the item's live-Shift slot so a later re-mandate can open a fresh one.
 - **THEN** the Shift closes with a recorded reason
 - **AND** the Work Item reaches `awaiting_review` when a writer opened or updated a pull request whose checks did not fail, so a person reviews and merges it; otherwise it reaches `needs_human`
 
+#### Scenario: A writer does not follow a request for changes
+
+- **GIVEN** a Shift that a person's request for changes opened on a pull
+  request of an earlier Shift
+- **WHEN** its writing Run changes nothing and the plan ends without a review
+  that asks for changes
+- **THEN** a comment on the pull request names the person, says that nothing
+  changed and quotes the Run's reason
+- **AND** the Work Item returns to `awaiting_review` while the pull request is
+  open, so that the next request for changes opens a Shift
+
 #### Scenario: A stuck Outcome freezes the plan
 
 - **GIVEN** any Run reports `stuck` with a reason (R4)
