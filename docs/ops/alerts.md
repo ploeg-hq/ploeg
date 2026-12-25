@@ -331,6 +331,10 @@ WHERE w.state = 'awaiting_review' AND p.ci_state IS NOT NULL AND p.ci_state <> '
 
 A `ci_captured_at` that does not move means ploegd no longer reads the pull request; fix the forge connection. A Shift's wait shows in `forge_ci_gates`. A `ci.waitTimeout` longer than the `stuckShift` alert's `idleHours` makes a Shift that waits for CI fire [PloegShiftStuck](#ploegshiftstuck).
 
+## A cluster alert about a failed worker Job
+
+Many clusters alert on every failed Job, such as `KubeJobFailed` of the kube-prometheus-stack, and keep that alert for as long as the Job exists. The chart keeps a failed Job for a day. A worker whose Run a person cancelled or took back completes its Job, and a worker that starts while `ploegd` restarts waits up to a minute for it. What fails a worker Job is a worker that could not claim, one whose settings are wrong, and a pod that Kubernetes removed, for example because its node was drained. In that last case the Work Item is already back in the queue. The last lines of the pod's log say which it was. Delete the Job to clear the alert.
+
 ## Reading shadow reviews
 
 Not an alert. A Team whose plan marks a reading Role `shadow: true` runs it beside the reviewer on the same pull request, and its verdict and findings are recorded without acting ([ADR-0096](../adrs/0096-a-shadow-reader-records-its-verdict-and-never-acts.md)). `primary` is the verdict the review loop acted on for that Round: `request_changes` when any acting reader asked for changes, else `approve` when one approved, else `none`. The share of shadow Runs that agreed with the reviewer, per Team and shadow Role:

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -302,9 +303,20 @@ func (a *APIClient) Transcript(ctx context.Context, runToken string, entries []t
 // Outcome posts the full OutcomeReport (schema
 // docs/contracts/outcomereport.v1.schema.json); a final checkpoint rides
 // inline instead of a separate call.
+//
+// It returns ErrRunEnded when ploegd no longer has the Run open.
 func (a *APIClient) Outcome(token string, rep harness.OutcomeReport) error {
 	return a.post("/api/v1/runs/"+token+"/outcome", rep)
 }
+
+// ErrRunEnded says that ploegd ended the Run while its worker still held it: a
+// person cancelled the work or took it back, or the Lease expired. ploegd has
+// recorded why, so there is nothing for the worker to report.
+var ErrRunEnded = errors.New("ploegd already ended this Run")
+
+// errPloegdAway says that a request never reached ploegd, so that sending it
+// again cannot do anything twice.
+var errPloegdAway = errors.New("ploegd does not answer")
 
 // ContextBundle downloads one context item with the Run's capability. It
 // reads at most one byte more than the claim declared, so a longer body is
@@ -371,6 +383,9 @@ func (a *APIClient) post(path string, v any) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("run control: HTTP %d: %w", resp.StatusCode, ErrRunEnded)
+	}
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf("run control: HTTP %d", resp.StatusCode)
 	}
@@ -398,6 +413,10 @@ func (a *APIClient) request(ctx context.Context, method, path string, body []byt
 	}
 	resp, err := a.HC.Do(req)
 	if err != nil {
+		var network *net.OpError
+		if errors.As(err, &network) && network.Op == "dial" {
+			return nil, fmt.Errorf("run control request failed: %w", errPloegdAway)
+		}
 		return nil, fmt.Errorf("run control request failed")
 	}
 	return resp, nil

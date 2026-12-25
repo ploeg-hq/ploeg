@@ -28,7 +28,7 @@ After the database returns, `ploegd` applies any missing migrations at start (tr
 
 ## 1. Stop new dispatch
 
-Pause the worker workloads as in [Drain workers, steps 1 and 2](drain-workers.md#2-stop-new-claims). A pod that starts before `ploegd` is ready cannot claim and exits. Pausing keeps the recovery quiet, so the sweeper can finish the Runs the outage killed before new ones start.
+Pause the worker workloads as in [Drain workers, steps 1 and 2](drain-workers.md#2-stop-new-claims). A pod that starts while `ploegd` does not answer asks again for a minute, and then its Job fails. Pausing keeps the recovery quiet, so the sweeper can finish the Runs the outage killed before new ones start.
 
 ## 2. Bring the database back
 

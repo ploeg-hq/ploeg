@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -109,5 +111,22 @@ func TestTheEnvForgeIsBothOrNeither(t *testing.T) {
 	t.Setenv("AGENT_BUILDER_TOKEN", "tok")
 	if url, token, err := envForge(); err != nil || url != "https://forge.example" || token != "tok" {
 		t.Errorf("a single-forge worker = %q %q %v", url, token, err)
+	}
+}
+
+func TestOnlyAFailureOfTheWorkerFailsItsJob(t *testing.T) {
+	quiet := slog.New(slog.DiscardHandler)
+	for name, tc := range map[string]struct {
+		err  error
+		want int
+	}{
+		"work done":              {nil, 0},
+		"the Run was cancelled":  {fmt.Errorf("outcome report failed: %w", worker.ErrRunEnded), 0},
+		"the claim was refused":  {errors.New("claim: HTTP 401"), 1},
+		"the settings are wrong": {errors.New("LITELLM_KEY_BUDGET is required"), 1},
+	} {
+		if got := exitCode(quiet, tc.err); got != tc.want {
+			t.Errorf("%s: exit code %d, want %d", name, got, tc.want)
+		}
 	}
 }

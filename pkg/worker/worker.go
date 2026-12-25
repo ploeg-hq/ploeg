@@ -219,15 +219,37 @@ var (
 	errHarnessTimeout = errors.New("harness exceeded its run timeout")
 )
 
+// claimWaits are the pauses between attempts to claim while ploegd does not
+// answer. An upgrade of ploegd takes seconds, and a worker that starts in them
+// would fail its Job, which a cluster's own alerts then report for a day.
+var claimWaits = []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 30 * time.Second}
+
+func (w *Worker) claim(ctx context.Context) (sent time.Time, claimed *ClaimResponse, err error) {
+	for attempt := 0; ; attempt++ {
+		sent = w.leaseClock().Now()
+		claimed, err = w.API.Claim(w.Cfg.Team, w.Cfg.Role)
+		if !errors.Is(err, errPloegdAway) || attempt == len(claimWaits) {
+			return sent, claimed, err
+		}
+		w.Log.Warn("ploegd does not answer; asking for work again", "after", claimWaits[attempt])
+		select {
+		case <-ctx.Done():
+			return sent, nil, err
+		case <-time.After(claimWaits[attempt]):
+		}
+	}
+}
+
 // RunContext claims one work item and drives it to a reported outcome. A nil
 // claim (empty queue) is the empty-handed convention: exit 0 (backlog #49).
 // Cancelling the parent — what cmd/ploeg-worker does on SIGTERM — aborts the
 // harness and still reports an outcome, which is the only thing that stops a
 // killed pod from stranding its Lease for the full TTL and charging the Round
 // an attempt it never spent.
+//
+// It returns an error that wraps ErrRunEnded when ploegd ended the Run first.
 func (w *Worker) RunContext(parent context.Context) error {
-	claimSent := w.leaseClock().Now()
-	claimed, err := w.API.Claim(w.Cfg.Team, w.Cfg.Role)
+	claimSent, claimed, err := w.claim(parent)
 	var unsupported *UnsupportedWorkerVersion
 	if errors.As(err, &unsupported) {
 		w.Log.Error("ploegd does not serve this worker version; exiting without claiming again",
