@@ -26,12 +26,16 @@ var (
 		`@(Disabled|Ignore)\b`, `\[Ignore\b`, `\bSkip\s*=\s*"`,
 		`#\[ignore\b`,
 	}, "|"))
+	expectation = regexp.MustCompile(strings.Join([]string{
+		`(?i:\b(xct)?assert\w*[.(!<: ]|\bexpect\w*[.(]|\.should\b|\bverify\()`, `\.to(Be|Equal|StrictEqual|Match|Have|Contain|Throw)\w*\(`,
+		`\brequire\.[A-Z]\w+\(`, `\bt\.(Error|Fatal)f?\(`, `\bpytest\.raises\(`,
+	}, "|"))
 )
 
 // changesToChecks names the paths of a pull request that change what its own
-// checks cover: the forge's CI configuration, tests it takes away, and tests
-// its diff switches off. A pull request that does this can be green without
-// the change being right.
+// checks cover: the forge's CI configuration, tests it takes away, tests its
+// diff switches off, and tests that expect something else than before. A pull
+// request that does this can be green without the change being right.
 func changesToChecks(paths []provider.ChangedPath, diff []byte) []string {
 	var named []string
 	for _, p := range paths {
@@ -43,8 +47,8 @@ func changesToChecks(paths []provider.ChangedPath, diff []byte) []string {
 		}
 	}
 	for _, file := range diffmeasure.ChangedLines(diff) {
-		if isTest(file.Path) && switchesOff(file.Added) > switchesOff(file.Removed) {
-			named = append(named, untrusted.MarkdownCode(file.Path)+" (switches tests off)")
+		if how := changesToTests(file); isTest(file.Path) && len(how) > 0 {
+			named = append(named, untrusted.MarkdownCode(file.Path)+" ("+strings.Join(how, ", ")+")")
 		}
 	}
 	if more := len(named) - maxNamedCheckChanges; more > 0 {
@@ -55,6 +59,37 @@ func changesToChecks(paths []provider.ChangedPath, diff []byte) []string {
 
 func changesCIConfiguration(p provider.ChangedPath) bool {
 	return ciConfiguration.MatchString(p.Path) || ciConfiguration.MatchString(p.PreviousPath)
+}
+
+func changesToTests(file diffmeasure.Lines) []string {
+	var how []string
+	if switchesOff(file.Added) > switchesOff(file.Removed) {
+		how = append(how, "switches tests off")
+	}
+	if dropsAnExpectation(file) {
+		how = append(how, "changes what existing tests expect")
+	}
+	return how
+}
+
+// dropsAnExpectation reports whether file loses a line that checks something
+// and does not have that line elsewhere in the diff, as moved code does.
+func dropsAnExpectation(file diffmeasure.Lines) bool {
+	kept := map[string]int{}
+	for _, line := range file.Added {
+		kept[strings.Join(strings.Fields(line), " ")]++
+	}
+	for _, line := range file.Removed {
+		line = strings.Join(strings.Fields(line), " ")
+		if !expectation.MatchString(line) {
+			continue
+		}
+		if kept[line] == 0 {
+			return true
+		}
+		kept[line]--
+	}
+	return false
 }
 
 func switchesOff(lines []string) int {
