@@ -135,6 +135,8 @@ type prThread struct {
 	forgeID string
 	repo    string
 	pr      int
+	// waitsForPerson is a Work Item no request for changes starts an agent on.
+	waitsForPerson bool
 }
 
 // pullRequestThread resolves the forge, repository and number of the Shift's
@@ -163,7 +165,8 @@ func (e *Engine) thread(ctx context.Context, si store.ShiftInfo, reports []store
 		return prThread{}, "no pull request on this shift yet"
 	}
 	fp, skip := e.forgeOf(*item.Target)
-	return prThread{forge: fp, forgeID: e.forgeID(*item.Target), repo: repo, pr: pr}, skip
+	return prThread{forge: fp, forgeID: e.forgeID(*item.Target), repo: repo, pr: pr,
+		waitsForPerson: item.State == work.StateNeedsHuman || item.State == work.StateStale}, skip
 }
 
 func (e *Engine) targetForge(ctx context.Context, si store.ShiftInfo) (fp provider.ForgeProvider, repo, skip string) {
@@ -228,27 +231,38 @@ func budgetComment(l store.ShiftLedger) string {
 		"\n\nA person is asked to take over.\n\n<sub>Posted by Ploeg.</sub>"
 }
 
-// publishBudgetExhausted posts budgetComment on the Shift's pull request, if
-// one exists. Failures are logged, never returned.
-func (e *Engine) publishBudgetExhausted(ctx context.Context, si store.ShiftInfo, l store.ShiftLedger) {
+// questionsComment is the pull request comment for a Shift that waits for a
+// person's answer. The people who can answer work on the pull request, and an
+// answer in a review there reaches the next Run.
+func questionsComment(questions []harness.BriefedQuestion) string {
+	var b strings.Builder
+	b.WriteString("### Ploeg needs an answer\n\nNo agent goes on with this pull request until a person has answered.\n\n")
+	writeQuestionList(&b, questions)
+	b.WriteString("Answer in a review here that requests changes, then assign the task to Ploeg again. Or answer in the application you follow this work in.\n\n<sub>Posted by Ploeg.</sub>")
+	return b.String()
+}
+
+// publishNotice posts body on the Shift's pull request, if one exists.
+// Failures are logged, never returned.
+func (e *Engine) publishNotice(ctx context.Context, si store.ShiftInfo, notice, body string) {
 	if len(e.Forges) == 0 {
 		return
 	}
 	reports, err := e.Store.RoundReports(ctx, si.ID)
 	if err != nil {
-		e.Log.Error("budget notice not published: reports read failed", "shift", si.ID, "err", err)
+		e.Log.Error(notice+" not published: reports read failed", "shift", si.ID, "err", err)
 		return
 	}
 	fp, repo, pr, skip := e.pullRequestThread(ctx, si, reports)
 	if skip != "" {
-		e.Log.Info("budget notice not published: "+skip, "shift", si.ID, "work_item", si.WorkItemID)
+		e.Log.Info(notice+" not published: "+skip, "shift", si.ID, "work_item", si.WorkItemID)
 		return
 	}
-	if err := fp.Comment(ctx, repo, pr, budgetComment(l)); err != nil {
-		e.Log.Error("budget notice comment failed", "shift", si.ID, "repo", repo, "pr", pr, "err", err)
+	if err := fp.Comment(ctx, repo, pr, body); err != nil {
+		e.Log.Error(notice+" comment failed", "shift", si.ID, "repo", repo, "pr", pr, "err", err)
 		return
 	}
-	e.Log.Info("budget notice published", "shift", si.ID, "repo", repo, "pr", pr)
+	e.Log.Info(notice+" published", "shift", si.ID, "repo", repo, "pr", pr)
 }
 
 const (
@@ -337,7 +351,7 @@ func (e *Engine) writeUsageReport(ctx context.Context, si store.ShiftInfo, t prT
 		Evidence: parseEvidence(reports),
 		Checks:   e.forgeChecks(ctx, si, t),
 		Links:    e.ReportLinks,
-		SentBackByReview: e.SentBackByReview != nil && e.SentBackByReview(usage.Team) &&
+		SentBackByReview: e.SentBackByReview != nil && e.SentBackByReview(usage.Team) && !t.waitsForPerson &&
 			si.Origin != work.OriginPullRequest && si.Kind != work.KindPrepareRepository,
 	})
 
@@ -502,9 +516,8 @@ func (e *Engine) deliveredPullRequest(item work.WorkItem, reports []store.RunRep
 // request this Shift opened is not asked: a forge lists its files some time
 // after it opens, so an empty list proves nothing then.
 func (e *Engine) takenBack(ctx context.Context, si store.ShiftInfo, reports []store.RunReport) bool {
-	fp, repo, pr, skip := e.pullRequestThread(ctx, si, reports)
-	reader, can := fp.(provider.ChangedPathsReader)
-	if skip != "" || !can {
+	_, repo, pr, skip := e.pullRequestThread(ctx, si, reports)
+	if skip != "" {
 		return false
 	}
 	earlier, err := e.Store.LastDelivery(ctx, si.WorkItemID, si.ID)
@@ -515,6 +528,17 @@ func (e *Engine) takenBack(ctx context.Context, si store.ShiftInfo, reports []st
 	if _, before := pullRequest(earlier, repo); before != pr {
 		return false
 	}
+	return e.changesNothing(ctx, si, reports)
+}
+
+// changesNothing reports whether the forge lists no changed file on the
+// Shift's pull request. A forge that does not say, or says nothing, is no.
+func (e *Engine) changesNothing(ctx context.Context, si store.ShiftInfo, reports []store.RunReport) bool {
+	fp, repo, pr, skip := e.pullRequestThread(ctx, si, reports)
+	reader, can := fp.(provider.ChangedPathsReader)
+	if skip != "" || !can {
+		return false
+	}
 	changed, err := reader.ChangedPaths(ctx, repo, pr)
 	if err != nil {
 		e.Log.Warn("tracker write-back: changed files read failed", "shift", si.ID, "pr", pr, "err", err)
@@ -523,7 +547,7 @@ func (e *Engine) takenBack(ctx context.Context, si store.ShiftInfo, reports []st
 	return len(changed.Paths) == 0
 }
 
-func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled work.State, closeReason, reason string, budget *store.ShiftLedger) {
+func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled work.State, closeReason, reason string, budget *store.ShiftLedger, questions []harness.BriefedQuestion) {
 	if len(e.Trackers) == 0 {
 		return
 	}
@@ -534,6 +558,10 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	}
 	if item.RepairsPullRequest() && settled == work.StateNeedsHuman {
 		e.notifySourceOfFollowUp(ctx, si, item, reason)
+		return
+	}
+	if item.RepairsPullRequest() && settled == work.StateAwaitingReview {
+		e.notifySourceOfEmptyPullRequest(ctx, si, item)
 		return
 	}
 	if item.Provider == work.ProviderPloeg {
@@ -558,26 +586,26 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	notice := trackerNotice{settled: settled, reason: reason, link: link, runs: len(reports), rounds: si.Round, budget: budget,
 		reviewMissing: closeReason == reasonReviewFailed, stuck: stuckRun(reports), doneOnMerge: e.TrackerDoneOnMerge,
 		notReady: stoppedBeforeReady(closeReason), answer: answeringRun(closeReason, reports)}
+	if closeReason == reasonCINotPassed {
+		notice.stuck = nil
+	}
 	notice.takenBack = settled == work.StateAwaitingReview && link != "" && e.takenBack(ctx, si, reports)
 	if lastReviewRequestsChanges(reports) {
 		notice.notReady, notice.rejection = true, lastReview(reports)
 	}
 	if closeReason == reasonQuestionForPerson {
-		if notice.questions, err = e.Store.QuestionsForPerson(ctx, si.WorkItemID, si.ID, si.Round); err != nil {
-			e.Log.Error("tracker write-back: questions read failed", "shift", si.ID, "err", err)
-		}
+		notice.questions = questions
 		_, notice.answerHere = tp.(provider.ReplyReader)
 	}
-	body := trackerMessage(notice)
-	_, byPerson := settledByPerson(closeReason)
-	if byPerson {
-		body = reviewMessage(settled, link, e.TrackerDoneOnMerge)
+	if _, byPerson := settledByPerson(closeReason); byPerson {
+		tellTrackerSettled(ctx, e.Log.With("shift", si.ID), tp, item.ExternalID, settled, link, e.TrackerDoneOnMerge)
+		return
 	}
 
 	// Write-back failure is logged, never propagated: the Work Item state and
 	// the audit rows are already correct, and losing them to a tracker outage
 	// would be the worse trade (blackboard spec).
-	if err := tp.Comment(ctx, item.ExternalID, body); err != nil {
+	if err := tp.Comment(ctx, item.ExternalID, trackerMessage(notice)); err != nil {
 		e.Log.Error("tracker comment failed", "shift", si.ID, "external_id", item.ExternalID, "err", err)
 	}
 	// Ploeg NEVER reports an item done, whatever its own state says.
@@ -594,15 +622,11 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	// than an accidental one — keep the call, because a provider whose
 	// tracker HAS an in-review column should be free to use it.
 	//
-	// A merge is the exception an operator may ask for (TrackerDoneOnMerge).
+	// A merge is the exception an operator may ask for (TrackerDoneOnMerge),
+	// and tellTrackerSettled above makes it.
 	status := work.StateNeedsHuman
-	switch {
-	case settled == work.StateAwaitingReview:
+	if settled == work.StateAwaitingReview {
 		status = work.StateAwaitingReview
-	case byPerson && settled == work.StateDone && !e.TrackerDoneOnMerge:
-		return
-	case byPerson:
-		status = settled
 	}
 	if err := tp.SetStatus(ctx, item.ExternalID, status); err != nil {
 		e.Log.Error("tracker status write failed", "shift", si.ID, "external_id", item.ExternalID, "err", err)
@@ -613,6 +637,32 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 // Follow-Up stopped for a person. The Follow-Up has no task of its own, and
 // the source's last message still asks for a review and a merge.
 func (e *Engine) notifySourceOfFollowUp(ctx context.Context, si store.ShiftInfo, followUp work.WorkItem, reason string) {
+	reports, err := e.Store.RoundReports(ctx, si.ID)
+	if err != nil {
+		e.Log.Error("follow-up write-back: reports read failed", "shift", si.ID, "err", err)
+	}
+	if stuck := stuckRun(reports); stuck != nil && strings.TrimSpace(stuck.StuckReason) != "" {
+		reason = clipped(oneLine(stuck.StuckReason), maxStuckReasonRunes)
+	}
+	e.commentOnSource(ctx, si, followUp, followUpStoppedMessage(followUp, reason))
+}
+
+// notifySourceOfEmptyPullRequest tells the task a Follow-Up came from that its
+// pull request changes nothing any more, as after a rebase onto a base branch
+// where someone made the same change. The source's last message still asks for
+// a review and a merge.
+func (e *Engine) notifySourceOfEmptyPullRequest(ctx context.Context, si store.ShiftInfo, followUp work.WorkItem) {
+	reports, err := e.Store.RoundReports(ctx, si.ID)
+	if err != nil {
+		e.Log.Error("follow-up write-back: reports read failed", "shift", si.ID, "err", err)
+		return
+	}
+	if e.changesNothing(ctx, si, reports) {
+		e.commentOnSource(ctx, si, followUp, emptyPullRequestMessage(followUp))
+	}
+}
+
+func (e *Engine) commentOnSource(ctx context.Context, si store.ShiftInfo, followUp work.WorkItem, message string) {
 	sourceID, err := strconv.ParseInt(followUp.SourceWorkItemID, 10, 64)
 	if err != nil {
 		return
@@ -626,16 +676,19 @@ func (e *Engine) notifySourceOfFollowUp(ctx context.Context, si store.ShiftInfo,
 	if !ok {
 		return
 	}
-	reports, err := e.Store.RoundReports(ctx, si.ID)
-	if err != nil {
-		e.Log.Error("follow-up write-back: reports read failed", "shift", si.ID, "err", err)
-	}
-	if stuck := stuckRun(reports); stuck != nil && strings.TrimSpace(stuck.StuckReason) != "" {
-		reason = clipped(oneLine(stuck.StuckReason), maxStuckReasonRunes)
-	}
-	if err := tp.Comment(ctx, source.ExternalID, followUpStoppedMessage(followUp, reason)); err != nil {
+	if err := tp.Comment(ctx, source.ExternalID, message); err != nil {
 		e.Log.Error("follow-up write-back: tracker comment failed", "shift", si.ID, "external_id", source.ExternalID, "err", err)
 	}
+}
+
+func emptyPullRequestMessage(followUp work.WorkItem) string {
+	base := "the branch it targets"
+	if followUp.Target != nil && followUp.Target.BaseBranch != "" {
+		base = "`" + untrusted.PlainText(followUp.Target.BaseBranch) + "`"
+	}
+	return fmt.Sprintf("Pull request %d of this item changes nothing any more: nothing in it differs from %s. Nothing is left to merge.\n\n"+
+		"Close the pull request, and this task if you need nothing else. Otherwise say in a comment what you want and assign the task again.\n",
+		followUp.SourcePR, base)
 }
 
 func followUpStoppedMessage(followUp work.WorkItem, reason string) string {
@@ -735,7 +788,7 @@ func trackerMessage(n trackerNotice) string {
 		fmt.Fprintf(&b, "**Pull request:** %s\n", n.link)
 		b.WriteString("\nPlease review and merge — the agents never merge their own work.\n")
 	case n.stuck != nil:
-		b.WriteString("\nNo pull request was opened. Solve this first or change the task, then take Ploeg's account off it and assign it again.\n")
+		b.WriteString("\nThere is no pull request for this task. Solve this first or change the task, then take Ploeg's account off it and assign it again.\n")
 	case len(n.questions) == 0:
 		b.WriteString("\nNo pull request was opened.\n")
 	}
@@ -758,11 +811,15 @@ func runsFooter(n trackerNotice) string {
 	return fmt.Sprintf("\n<sub>%d agent run(s) across %d round(s).</sub>", n.runs, n.rounds)
 }
 
-func writeQuestions(b *strings.Builder, n trackerNotice) {
-	b.WriteString("Ploeg needs an answer before it can go on with this item.\n\n")
-	for _, q := range n.questions {
+func writeQuestionList(b *strings.Builder, questions []harness.BriefedQuestion) {
+	for _, q := range questions {
 		fmt.Fprintf(b, "**Question %s** from %s in round %d: %s\n\n", q.ID, q.Role, q.Round, untrusted.PlainText(clipped(oneLine(q.Text), maxQuestionMessageRunes)))
 	}
+}
+
+func writeQuestions(b *strings.Builder, n trackerNotice) {
+	b.WriteString("Ploeg needs an answer before it can go on with this item.\n\n")
+	writeQuestionList(b, n.questions)
 	if n.answerHere {
 		b.WriteString("Answer in a comment on this task, then take Ploeg's account off the task and assign it again. The next run reads every comment people wrote here since this question.\n")
 		return

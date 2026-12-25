@@ -148,7 +148,7 @@ func TestComposePrompt_AReworkingWriterIsToldWhereTheReviewersCommentsAre(t *tes
 			[]string{"/pulls/7/reviews", "/pulls/7/reviews/<id>/comments"}},
 	} {
 		task := ComposePrompt(c.spec, true, c.pr, true)
-		for _, want := range append(c.want, "read that person's comments") {
+		for _, want := range append(c.want, "read that person's comments", "When two people ask for opposite things there, do not pick one") {
 			if !strings.Contains(task, want) {
 				t.Errorf("rework prompt for %s missing %q:\n%s", c.pr, want, task)
 			}

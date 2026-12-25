@@ -273,7 +273,7 @@ func TestWorkAnAgentProposedDoesNotSpeakForTheTaskItCameFrom(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	e.notifyTracker(ctx, store.ShiftInfo{WorkItemID: proposed}, work.StateNeedsHuman, "stuck", "it needs a key", nil)
+	e.notifyTracker(ctx, store.ShiftInfo{WorkItemID: proposed}, work.StateNeedsHuman, "stuck", "it needs a key", nil, nil)
 
 	if len(tracker.comments) != told {
 		t.Errorf("the task was told %q about a pull request it does not have", lastTrackerComment(t, tracker))

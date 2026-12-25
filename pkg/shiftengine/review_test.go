@@ -165,6 +165,21 @@ func TestReviewWatch_DoneStatusCanBeLeftToAHuman(t *testing.T) {
 	}
 }
 
+func TestReviewWatch_ATaskTheTrackerKeepsOpenIsNotCalledDone(t *testing.T) {
+	resetTables(t)
+	awaitingReview(t, "614", "45")
+	tracker := &fakeTracker{frozen: errors.New("HTTP 400")}
+
+	if err := newReviewWatch(&fakeForge{}, tracker).HandleForgeEvent(context.Background(), "forgejo", provider.ForgeEvent{
+		Kind: provider.ForgePRMerged, Repo: "webgrip/ploeg", PR: 45,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := lastTrackerComment(t, tracker); strings.Contains(got, "marked the item done") || !strings.Contains(got, "could not mark this task done") {
+		t.Errorf("the task is still open and its comment reads %q", got)
+	}
+}
+
 func TestReviewWatch_ReconcileSettlesFromForgeState(t *testing.T) {
 	ctx := context.Background()
 	resetTables(t)

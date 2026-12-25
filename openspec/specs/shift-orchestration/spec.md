@@ -323,9 +323,10 @@ the route's `ci.waitTimeout` (default 60 minutes) has passed. A failing check
 the provider does not mark cancelled, and that does not also fail on the pull
 request's base commit, SHALL re-open the writing Round as a fix round within
 the fix-round cap and budget, whatever a reviewer's verdict, with each failing
-check in the writer's briefing. When a person pushed the head, and did more
-than rebase what a Run delivered, the Shift SHALL instead close
-`ci_not_passed`. A cancelled check, or one failing on the base commit too,
+check in the writer's briefing. When the writer of that fix round changes
+nothing and the check still fails, the Shift SHALL close `ci_not_passed`. When
+a person pushed the head, and did more than rebase what a Run delivered, the
+Shift SHALL instead close `ci_not_passed`. A cancelled check, or one failing on the base commit too,
 SHALL NOT open a fix round: Ploeg SHALL ask the forge to re-run CI once, and
 SHALL close `ci_not_passed` when it still does not pass. On a forge
 that cannot re-run CI, Ploeg SHALL instead wait up to the route's
@@ -345,6 +346,15 @@ new Shift, when the forge's CI is `success` on the head it was delivered at.
 - **GIVEN** a writer whose checks passed and a reviewer that approved
 - **WHEN** a forge check on the pull request's head failed and is not cancelled
 - **THEN** the writing Round re-opens with that check in its briefing
+
+#### Scenario: Red forge CI the writer has nothing to fix for
+
+- **GIVEN** a fix round that forge CI opened
+- **WHEN** its writer reports stuck, or no change while the check still fails
+- **THEN** the Shift closes `ci_not_passed`, no further Round runs, and the
+  message names the check and what the writer said
+- **WHEN** CI passes later on the same head
+- **THEN** the Work Item returns to `awaiting_review` without a new Shift
 
 #### Scenario: Red forge CI on a commit a person pushed
 

@@ -339,6 +339,31 @@ func reportedSince(excused []excusedCheck, at time.Time) bool {
 	return true
 }
 
+type gatedPullRequest struct {
+	forge  provider.ForgeProvider
+	repo   string
+	pr     int
+	target work.Target
+}
+
+// gatedPullRequest is the Shift's pull request when its forge can report CI.
+func (e *Engine) gatedPullRequest(ctx context.Context, si store.ShiftInfo, reports []store.RunReport) (gatedPullRequest, bool, error) {
+	item, err := e.Store.WorkItem(ctx, si.WorkItemID)
+	if err != nil || item.Target == nil {
+		return gatedPullRequest{}, false, err
+	}
+	repo := item.Target.Owner + "/" + item.Target.Repo
+	_, pr := pullRequest(reports, repo)
+	if pr == 0 {
+		return gatedPullRequest{}, false, nil
+	}
+	fp, skip := e.forgeOf(*item.Target)
+	if _, reads := fp.(provider.CommitStatusReader); skip != "" || !reads {
+		return gatedPullRequest{}, false, nil
+	}
+	return gatedPullRequest{forge: fp, repo: repo, pr: pr, target: *item.Target}, true, nil
+}
+
 // gateOnForgeCI holds back a Shift that would settle at awaiting_review
 // until the forge's CI passed on its pull request's head. It reports whether
 // it took the Shift's next step itself: held it open, opened a fix round or
@@ -347,24 +372,13 @@ func reportedSince(excused []excusedCheck, at time.Time) bool {
 // checks is not held. A forge that can read statuses but is unreachable holds
 // the Shift until the wait times out.
 func (e *Engine) gateOnForgeCI(ctx context.Context, si store.ShiftInfo, tp plan.TeamPlan, reports []store.RunReport) (bool, error) {
-	item, err := e.Store.WorkItem(ctx, si.WorkItemID)
-	if err != nil {
+	gated, found, err := e.gatedPullRequest(ctx, si, reports)
+	if err != nil || !found {
 		return false, err
 	}
-	if item.Target == nil {
-		return false, nil
-	}
-	repo := item.Target.Owner + "/" + item.Target.Repo
-	_, pr := pullRequest(reports, repo)
-	if pr == 0 {
-		return false, nil
-	}
-	fp, skip := e.forgeOf(*item.Target)
-	if _, reads := fp.(provider.CommitStatusReader); skip != "" || !reads {
-		return false, nil
-	}
+	fp, repo, pr := gated.forge, gated.repo, gated.pr
 	reading, readErr := readForgeCI(ctx, fp, repo, pr)
-	step, err := ciGate{store: e.Store, log: e.Log}.decide(ctx, si.ID, fp, repo, pr, reading, readErr, e.CIWaits.timeout(*item.Target))
+	step, err := ciGate{store: e.Store, log: e.Log}.decide(ctx, si.ID, fp, repo, pr, reading, readErr, e.CIWaits.timeout(gated.target))
 	if err != nil {
 		return false, err
 	}
@@ -412,6 +426,65 @@ func (e *Engine) forgeCIFixRound(ctx context.Context, si store.ShiftInfo, tp pla
 	e.Log.Info("fix round opening: forge CI failed", "shift", si.ID, "work_item", si.WorkItemID, "round", round,
 		"head", reading.headSHA, "checks", checkList(reading.failing))
 	return nil
+}
+
+// closeForCILeftUnfixed closes a Shift whose writer was asked to fix the
+// forge's CI and changed nothing, as it does when a test environment is down:
+// it reported stuck, or that no change is needed while CI still fails. Another
+// Round would read the same commit and the same failure. What the Shift wrote
+// was reviewed and only CI is missing, so the item follows its pull request
+// like any other CI-parked one (ADR-0189).
+func (e *Engine) closeForCILeftUnfixed(ctx context.Context, si store.ShiftInfo, reports []store.RunReport) (bool, error) {
+	writer, found := unchangingWriter(reports, si.Round)
+	if !found {
+		return false, nil
+	}
+	failing, err := e.Store.CIFixBriefing(ctx, si.ID, si.Round)
+	if err != nil || len(failing) == 0 {
+		return false, err
+	}
+	why := writer.StuckReason
+	if writer.Outcome == string(work.OutcomeNoChangeNeeded) {
+		if still, err := e.ciStillFails(ctx, si, reports); err != nil || !still {
+			return false, err
+		}
+		why = writer.Summary
+	}
+	return true, e.close(ctx, si, reasonCINotPassed, ciLeftUnfixedMessage(writer.Role, why, failing), false, reports)
+}
+
+// unchangingWriter is the writing Run of round that delivered no change.
+func unchangingWriter(reports []store.RunReport, round int) (store.RunReport, bool) {
+	for _, r := range reports {
+		if r.Round != round || !r.Writes || r.Shadow {
+			continue
+		}
+		if r.Outcome == string(work.OutcomeStuck) || r.Outcome == string(work.OutcomeNoChangeNeeded) {
+			return r, true
+		}
+	}
+	return store.RunReport{}, false
+}
+
+// ciStillFails reports whether the forge says that the writer's checks fail on
+// the pull request's head. CI it cannot read is left to the gate, which waits.
+func (e *Engine) ciStillFails(ctx context.Context, si store.ShiftInfo, reports []store.RunReport) (bool, error) {
+	g, gated, err := e.gatedPullRequest(ctx, si, reports)
+	if err != nil || !gated {
+		return false, err
+	}
+	reading, err := readForgeCI(ctx, g.forge, g.repo, g.pr)
+	return err == nil && reading.verdict == ciWritersToFix, nil
+}
+
+func ciLeftUnfixedMessage(role, why string, failing []store.CIFailure) string {
+	names := make([]string, 0, len(failing))
+	for _, f := range failing {
+		names = append(names, f.Context)
+	}
+	return fmt.Sprintf("the forge's CI failed on the pull request's head (%s) and the %s, asked to fix it, changed nothing: “%s”. "+
+		"When the change does not cause the failure, run CI on this head again: once it passes, the item is ready for review",
+		strings.Join(quoted(names), ", "), role, clipped(strings.TrimRight(oneLine(why), "."), maxStuckReasonRunes))
 }
 
 func ciFixLoopMessage(reason string, failing []provider.CommitCheck) string {
