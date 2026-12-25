@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"slices"
 
+	"github.com/ploeg-hq/ploeg/pkg/apilimit"
 	"github.com/ploeg-hq/ploeg/pkg/connection"
 	"github.com/ploeg-hq/ploeg/pkg/forgeidentity"
 	"github.com/ploeg-hq/ploeg/pkg/httpapi"
@@ -46,6 +48,7 @@ func runtimeForges(log *slog.Logger, conns *connection.Service, forges map[strin
 		inst, ok := conns.Instances[a.Instance]
 		if own, isGitLab := forges[a.Instance].(*gitlab.Provider); isGitLab && targets != nil && ok && a.Port == connection.PortForge && inst.Kind == own.Name() && inst.URL != "" {
 			own.Connected = connectedProject(inst, targets.ActingToken)
+			own.HC = watchProjects(gitlabClient(own.HC), inst.ID, conns, targets)
 			log.Info("static GitLab forge also acts through the connections made on it", "forge_id", inst.ID, "url", inst.URL)
 			continue
 		}
@@ -74,6 +77,7 @@ func runtimeForges(log *slog.Logger, conns *connection.Service, forges map[strin
 	for _, id := range gitlabs {
 		instance := id
 		forges[instance] = &gitlab.Provider{BaseURL: out[instance].URL, HookSecret: conns.WebhookSecret, Log: log,
+			HC: watchProjects(gitlabClient(nil), instance, conns, targets),
 			TokenFor: func(ctx context.Context, project string) (string, error) {
 				return targets.ActingToken(ctx, instance, project)
 			}}
@@ -87,6 +91,27 @@ func runtimeForges(log *slog.Logger, conns *connection.Service, forges map[strin
 		log.Warn("more than one runtime GitLab instance and no static GitLab: /webhooks/forge/gitlab verifies and acknowledges their deliveries without acting on them", "instances", gitlabs)
 	}
 	return out
+}
+
+func gitlabClient(own *http.Client) *http.Client {
+	if own != nil {
+		return own
+	}
+	return apilimit.Client("gitlab", vendorTimeout)
+}
+
+// watchProjects is c for a GitLab that acts on each project through a
+// connection: a refused token has that project's connection probed.
+func watchProjects(c *http.Client, instance string, conns *connection.Service, targets *worktarget.Service) *http.Client {
+	return watchRefusals(c, func(req *http.Request) {
+		project, ok := gitlab.ProjectOfPath(req.URL)
+		if !ok {
+			return
+		}
+		if id := targets.ActingConnection(instance, project); id != "" {
+			conns.RefusedInUse(req.Context(), id)
+		}
+	})
 }
 
 // connectedProject answers with the connection on inst that a project's

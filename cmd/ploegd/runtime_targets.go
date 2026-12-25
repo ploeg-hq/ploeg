@@ -11,6 +11,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/forgebroker"
 	"github.com/ploeg-hq/ploeg/pkg/githubapp"
 	"github.com/ploeg-hq/ploeg/pkg/httpapi"
+	"github.com/ploeg-hq/ploeg/pkg/httpclient"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/provider/github"
 	"github.com/ploeg-hq/ploeg/pkg/provider/gitlab"
@@ -117,7 +118,8 @@ func connectionBroker(conns *connection.Service, projects func(connection string
 			return nil, err
 		}
 		inst := conns.Instances[info.Instance]
-		return &forgebroker.GitHubApp{App: &githubapp.Minter{AppID: cred.AppID, Key: key, APIURL: github.ConnectionAPIURL(inst), Installation: installation}}, nil
+		return &forgebroker.GitHubApp{App: &githubapp.Minter{AppID: cred.AppID, Key: key, APIURL: github.ConnectionAPIURL(inst), Installation: installation,
+			HC: watchConnection(httpclient.New(vendorTimeout), conns, id)}}, nil
 	}
 }
 
@@ -134,6 +136,7 @@ func gitlabConnectionBroker(ctx context.Context, conns *connection.Service, info
 	}
 	id := info.ID
 	return &forgebroker.GitLab{APIURL: gitlab.ConnectionAPIURL(conns.Instances[info.Instance]), Token: cred.Token,
+		HC: watchConnection(httpclient.New(vendorTimeout), conns, id),
 		Projects: func(context.Context) ([]string, error) {
 			if projects == nil {
 				return nil, nil

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ploeg-hq/ploeg/pkg/apilimit"
 	"github.com/ploeg-hq/ploeg/pkg/config"
 	"github.com/ploeg-hq/ploeg/pkg/connection"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
@@ -102,7 +103,8 @@ func (r runtimeTrackerConnections) TrackerConnection(ctx context.Context, id str
 		if json.Unmarshal(row.Account, &account) == nil && account.Login != "" {
 			c.Agents = []string{account.Login}
 		}
-		c.Tracker = &clickup.Provider{Token: cred.Token, BaseURL: clickup.ConnectionBaseURL(r.svc.Instances[row.Instance])}
+		c.Tracker = &clickup.Provider{Token: cred.Token, BaseURL: clickup.ConnectionBaseURL(r.svc.Instances[row.Instance]),
+			HC: watchConnection(apilimit.Client("clickup", vendorTimeout), r.svc, row.ID)}
 	}
 	return c, true
 }
@@ -132,6 +134,7 @@ func (c clickupConnections) connection(ctx context.Context, row store.Connection
 		return clickup.Connection{}, false
 	}
 	out := clickup.Connection{ID: row.ID, Token: cred.Token, BaseURL: clickup.ConnectionBaseURL(c.runtime.svc.Instances[row.Instance]),
+		HC:            watchConnection(apilimit.Client("clickup", vendorTimeout), c.runtime.svc, row.ID),
 		ScopeStatuses: c.reg.ScopeStatuses(row.ID)}
 	out.Agent = row.AccountID
 	return out, true

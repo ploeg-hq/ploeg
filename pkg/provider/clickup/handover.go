@@ -109,6 +109,9 @@ type Connection struct {
 	Agent   string
 	Token   string
 	BaseURL string
+	// HC sends the connection's own calls; nil sends them as the provider
+	// sends its own.
+	HC *http.Client
 	// ScopeStatuses returns the status names the binding of a List through
 	// this connection overrides Statuses with.
 	ScopeStatuses func(listID string) map[work.State]string
@@ -252,8 +255,12 @@ func (p *Provider) through(c Connection) *Provider {
 	if c.ScopeStatuses != nil {
 		statuses = c.ScopeStatuses
 	}
+	client := p.HC
+	if c.HC != nil {
+		client = c.HC
+	}
 	own := &Provider{DefaultTeam: p.DefaultTeam, TeamMap: p.TeamMap, Agents: p.Agents, BaseURL: c.BaseURL, Token: c.Token, DoneStatus: p.DoneStatus,
-		Statuses: p.Statuses, ScopeStatuses: statuses, HC: p.HC, Log: p.Log}
+		Statuses: p.Statuses, ScopeStatuses: statuses, HC: client, Log: p.Log}
 	if c.Agent != "" {
 		own.self.Store(&c.Agent)
 	}
