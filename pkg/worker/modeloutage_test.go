@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -192,5 +193,118 @@ func TestAModelThatCostsNothingStillDidItsWork(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func agentStoppedForSilence() harness.OutcomeReport {
+	return harness.OutcomeReport{
+		Outcome: work.OutcomeFailed, FailureReason: string(work.FailureAgentError),
+		Summary: "acp idle watchdog stopped the agent: no protocol activity for 10m0s",
+	}
+}
+
+func TestAModelThatStaysSilentIsAnInfrastructureFailure(t *testing.T) {
+	const streamed = "data: {}\n\n"
+	holds := func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
+	stalls := func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, streamed)
+		_ = http.NewResponseController(w).Flush()
+		<-r.Context().Done()
+	}
+	type step struct {
+		answer http.HandlerFunc
+		waits  time.Duration
+	}
+	cases := []struct {
+		name  string
+		steps []step
+		want  work.FailureReason
+		says  string
+	}{
+		{"the call is never answered", []step{{answers, time.Minute}, {holds, 12 * time.Minute}}, work.FailureInfraLLM, "the model gave no answer for 12 minutes"},
+		{"the harness gave up and asked again", []step{{holds, 10 * time.Minute}, {holds, 3 * time.Minute}}, work.FailureInfraLLM, "the model gave no answer for 13 minutes"},
+		{"the answer stops halfway", []step{{stalls, 11 * time.Minute}}, work.FailureInfraLLM, "the model gave no answer for 11 minutes"},
+		{"the model is still at work", []step{{answers, time.Hour}, {holds, 2 * time.Minute}}, work.FailureAgentError, ""},
+		{"the agent went quiet after the answer", []step{{holds, 4 * time.Minute}, {answers, time.Hour}}, work.FailureAgentError, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			next := 0
+			gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				answer := c.steps[next].answer
+				next++
+				answer(w, r)
+			}))
+			defer gateway.Close()
+			proxy, err := startLLMObserver(gateway.URL, harness.NewActivity())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer proxy.close()
+			started := time.Now()
+			var passed atomic.Int64
+			proxy.lastCall.now = func() time.Time { return started.Add(time.Duration(passed.Load())) }
+
+			for _, s := range c.steps {
+				ctx, giveUp := context.WithTimeout(context.Background(), 200*time.Millisecond)
+				req, err := http.NewRequestWithContext(ctx, http.MethodPost, proxy.baseURL+"/chat/completions", strings.NewReader(`{}`))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if resp, err := http.DefaultClient.Do(req); err == nil {
+					_, _ = io.Copy(io.Discard, resp.Body)
+					_ = resp.Body.Close()
+				}
+				giveUp()
+				passed.Add(int64(s.waits))
+			}
+
+			got := blameModelFailure(agentStoppedForSilence(), "acp", proxy.lastCall.failed())
+			if got.FailureReason != string(c.want) || !strings.Contains(got.Summary, c.says) {
+				t.Fatalf("report = %q %q, want %q saying %q", got.FailureReason, got.Summary, c.want, c.says)
+			}
+		})
+	}
+}
+
+type idleAfterCall struct{ givesUpAfterCalls }
+
+func (a idleAfterCall) Run(ctx context.Context, spec harness.TaskSpec, env harness.RunEnv) (harness.OutcomeReport, error) {
+	report, _ := a.givesUpAfterCalls.Run(ctx, spec, env)
+	return report, harness.ErrIdle
+}
+
+func TestAHarnessThatIsIdleBecauseTheModelIsDownIsNotBlamed(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		answer http.HandlerFunc
+		want   work.FailureReason
+		says   string
+	}{
+		{"the model is down", refuses(503, `{}`), work.FailureInfraLLM, "the model provider is unavailable"},
+		{"the model answers", answers, work.FailureIdle, harness.ErrIdle.Error()},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			gateway := httptest.NewServer(c.answer)
+			defer gateway.Close()
+			env := runEnv(t)
+			env.LLM.BaseURL = gateway.URL
+			env.IdleTimeout, env.Activity = time.Minute, harness.NewActivity()
+
+			report, mintErr, runErr := runAgent(context.Background(), discardLog(), &recordingBroker{key: "sk-real-run-key"},
+				idleAfterCall{givesUpAfterCalls{routes: []string{"/chat/completions"}}}, testTaskSpec(), env, llmbroker.MintRequest{RunToken: "abc123def456ff"}, 0, KeyIsolationProxy)
+			if mintErr != nil {
+				t.Fatal(mintErr)
+			}
+			for branch, got := range map[string]harness.OutcomeReport{
+				"no pull request":  resolveOutcome("claude-code", report, runErr, nil, "", false, "item", "agent/vik-1", nil, true, true),
+				"pull request new": resolveOutcome("claude-code", report, runErr, nil, "https://forge/pr/1", false, "item", "agent/vik-1", nil, true, true),
+			} {
+				if got.FailureReason != string(c.want) || !strings.Contains(got.Summary, c.says) {
+					t.Errorf("%s: report = %q %q, want %q saying %q", branch, got.FailureReason, got.Summary, c.want, c.says)
+				}
+			}
+		})
 	}
 }

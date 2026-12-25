@@ -993,7 +993,7 @@ func runWatchedAgent(ctx context.Context, log *slog.Logger, broker llmbroker.Bro
 	}()
 
 	harnessKey := cred.APIKey
-	lastCall := &lastModelCall{}
+	lastCall := newLastModelCall()
 	switch {
 	case isolation == KeyIsolationProxy && cred.APIKey != "":
 		proxy, err := startLLMKeyProxy(env.LLM.BaseURL, cred.APIKey, env.Activity, proxyRun{trace: cred.Alias, log: log})
@@ -1028,7 +1028,11 @@ func runWatchedAgent(ctx context.Context, log *slog.Logger, broker llmbroker.Bro
 	}
 
 	report, runErr = runBounded(ctx, adapter, spec, env, limit)
-	report = blameModelFailure(report, adapter.Name(), lastCall.failed())
+	last := lastCall.failed()
+	report = blameModelFailure(report, adapter.Name(), last)
+	if last.reason == work.FailureInfraLLM && errors.Is(runErr, harness.ErrIdle) {
+		runErr = modelOutageError{stop: runErr, cause: last.cause}
+	}
 
 	if m, ok := broker.(llmbroker.Metered); ok && cred.APIKey != "" {
 		observeCtx, observeCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -1194,10 +1198,6 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 		}
 		return resolved(opened)
 	case errors.Is(runErr, errHarnessTimeout) || errors.Is(runErr, harness.ErrIdle):
-		reason := work.FailureTimeout
-		if errors.Is(runErr, harness.ErrIdle) {
-			reason = work.FailureIdle
-		}
 		var links []string
 		if prURL != "" {
 			links = []string{prURL}
@@ -1206,7 +1206,7 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 			Outcome:       work.OutcomeFailed,
 			Summary:       adapterName + " run was stopped: " + runErr.Error(),
 			Links:         links,
-			FailureReason: string(reason),
+			FailureReason: string(stopReason(runErr)),
 		})
 	case report.Outcome.Valid() && !failedBecauseStopped(report, runErr, ctxErr):
 		if report.Outcome == work.OutcomeStuck && report.StuckReason == "" {
@@ -1377,10 +1377,8 @@ func refuseReaderWithoutReadOnlyToken(cfg Config, claimed *ClaimResponse) (harne
 // pull request. The outcome stays pr_opened; only the failure is recorded.
 func lateFailure(runErr, ctxErr error) (reason work.FailureReason, note string) {
 	switch {
-	case errors.Is(runErr, harness.ErrIdle):
-		return work.FailureIdle, ", then was stopped: " + runErr.Error()
-	case errors.Is(runErr, errHarnessTimeout):
-		return work.FailureTimeout, ", then was stopped: " + runErr.Error()
+	case errors.Is(runErr, harness.ErrIdle), errors.Is(runErr, errHarnessTimeout):
+		return stopReason(runErr), ", then was stopped: " + runErr.Error()
 	case errors.Is(ctxErr, errTerminated):
 		return work.FailureInfraNode, ", then was terminated mid-run (pod shutdown)"
 	case ctxErr != nil:
@@ -1390,6 +1388,18 @@ func lateFailure(runErr, ctxErr error) (reason work.FailureReason, note string) 
 	default:
 		return work.FailureAgentError, ", then exited with an error before finishing"
 	}
+}
+
+// stopReason names why a watchdog stopped the harness.
+func stopReason(runErr error) work.FailureReason {
+	var outage modelOutageError
+	switch {
+	case errors.As(runErr, &outage):
+		return work.FailureInfraLLM
+	case errors.Is(runErr, harness.ErrIdle):
+		return work.FailureIdle
+	}
+	return work.FailureTimeout
 }
 
 func stuckReport(summary, reason string) harness.OutcomeReport {

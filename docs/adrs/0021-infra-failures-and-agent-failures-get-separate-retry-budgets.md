@@ -189,6 +189,13 @@ Go/SQL agreement the split rests on.
   Run whose own budget is spent stays `agent_error`
   ([ADR-0111](0111-a-spent-litellm-budget-wider-than-the-runs-key-parks-the-work-item.md)).
   `pkg/worker/modeloutage_test.go` covers both.
+* 2026-12-25 — a model that hangs counts too. A model server that takes the
+  call and never answers gives no error to remember, and the idle watchdog then
+  stopped the agent for its own silence, as `agent_error` or `idle`. The proxy
+  now also remembers since when a call waits for a word from the model. After
+  five minutes of silence the Run ends as `infra_llm` and says how long the
+  model gave no answer. A Run that ends while the model has been at work for a
+  shorter time keeps its own reason.
 * 2026-12-24 — the missing backoff landed. Since a forge or gateway outage at
   the start of a Run counts as infrastructure, ten attempts were gone within 41
   seconds on a cluster that polls every five seconds, and the ticket parked for

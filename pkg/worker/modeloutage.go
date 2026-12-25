@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/litellm"
@@ -20,6 +22,11 @@ const (
 	gatewayUnreachable = "the model gateway could not be reached"
 	gatewayBrokeOff    = "the model gateway broke off its answer"
 )
+
+// modelSilence is how long the model may leave a Run waiting before it counts
+// as the reason the Run ended. A model that works on a long answer needs less;
+// a harness gives up on one call after ten minutes.
+const modelSilence = 5 * time.Minute
 
 // modelFailure is why a model call failed. A cause outside the Run, a gateway
 // or provider that is down, overloaded or out of quota, has the reason
@@ -35,11 +42,35 @@ func modelOutageOf(cause string) modelFailure {
 
 // lastModelCall remembers how the latest model call of a Run failed. A later
 // call that is answered clears it, so a failure the harness got past never
-// counts. It also remembers whether the model ever answered.
+// counts. It also remembers whether the model ever answered, and since when a
+// call waits for a word from the model.
 type lastModelCall struct {
-	mu          sync.Mutex
-	failure     modelFailure
-	answeredOne bool
+	mu           sync.Mutex
+	failure      modelFailure
+	answeredOne  bool
+	waitingSince time.Time
+	now          func() time.Time
+}
+
+func newLastModelCall() *lastModelCall { return &lastModelCall{now: time.Now} }
+
+// asked starts the wait for an answer. A harness that asks again after it gave
+// up on a call is still waiting for the same model, so the first wait counts.
+func (l *lastModelCall) asked() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.waitingSince.IsZero() {
+		l.waitingSince = l.now()
+	}
+}
+
+func (l *lastModelCall) heard(moreToCome bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.waitingSince = time.Time{}
+	if moreToCome {
+		l.waitingSince = l.now()
+	}
 }
 
 func (l *lastModelCall) set(f modelFailure) {
@@ -51,7 +82,13 @@ func (l *lastModelCall) set(f modelFailure) {
 func (l *lastModelCall) failed() modelFailure {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.failure
+	if l.failure.reason != "" || l.waitingSince.IsZero() {
+		return l.failure
+	}
+	if silent := l.now().Sub(l.waitingSince); silent >= modelSilence {
+		return modelOutageOf(fmt.Sprintf("the model gave no answer for %d minutes", int(silent.Minutes())))
+	}
+	return modelFailure{}
 }
 
 func (l *lastModelCall) succeeded() {
@@ -70,6 +107,7 @@ func (l *lastModelCall) anyAnswered() bool {
 // answered records what an answer says about the gateway and gives the body
 // back unread.
 func (l *lastModelCall) answered(resp *http.Response) {
+	l.heard(resp.StatusCode < 400)
 	if resp.StatusCode < 400 {
 		l.succeeded()
 		resp.Body = watchedBody{ReadCloser: resp.Body, call: l, ctx: resp.Request.Context()}
@@ -106,6 +144,9 @@ type watchedBody struct {
 
 func (b watchedBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
+	if n > 0 || errors.Is(err, io.EOF) {
+		b.call.heard(!errors.Is(err, io.EOF))
+	}
 	if err != nil && !errors.Is(err, io.EOF) && b.ctx.Err() == nil {
 		b.call.set(modelOutageOf(gatewayBrokeOff))
 	}
@@ -137,3 +178,13 @@ func blameModelFailure(report harness.OutcomeReport, adapterName string, last mo
 	}
 	return report
 }
+
+// modelOutageError is a harness that was stopped for being idle while it
+// waited for a model that was down.
+type modelOutageError struct {
+	stop  error
+	cause string
+}
+
+func (e modelOutageError) Error() string { return e.stop.Error() + ": " + e.cause }
+func (e modelOutageError) Unwrap() error { return e.stop }
