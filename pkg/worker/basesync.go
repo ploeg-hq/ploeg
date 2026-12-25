@@ -40,6 +40,7 @@ type baseSync struct {
 	head       string
 	pushed     string
 	keepsMerge bool
+	onlyMerges bool
 	conflicts  []string
 	fastCheck  *verification
 	reason     string
@@ -103,17 +104,20 @@ func syncWithBase(ctx context.Context, side harnessSide, c baseCandidate, env, f
 	if out, err := repo.inWorkTree(ctx, "checkout", "--quiet", "--detach", rebaseHeadRef).CombinedOutput(); err != nil {
 		return unchecked(fmt.Sprintf("git checkout: %v: %s", err, strings.TrimSpace(tail(out, 400))))
 	}
-	command, update, updated := "rebase", []string{"--quiet", rebaseBaseRef}, baseRebased
+	command := "rebase"
 	if s.keepsMerge {
-		message := fmt.Sprintf("Merge branch '%s' into %s", c.base, c.branch)
-		command, update, updated = "merge", []string{"--quiet", "-m", message, rebaseBaseRef}, baseMerged
+		command = "merge"
 	}
-	if out, err := repo.inWorkTree(ctx, append([]string{command}, update...)...).CombinedOutput(); err != nil {
-		conflicts := repo.conflictedPaths(ctx)
-		_ = repo.inWorkTree(ctx, command, "--abort").Run()
-		if len(conflicts) == 0 {
-			return unchecked(fmt.Sprintf("git %s: %v: %s", command, err, strings.TrimSpace(tail(out, 400))))
+	conflicts, err := repo.takeBaseIn(ctx, command, c)
+	if err == nil && len(conflicts) > 0 && command == "rebase" {
+		if merged, mergeErr := repo.takeBaseIn(ctx, "merge", c); mergeErr == nil {
+			command, conflicts, s.onlyMerges = "merge", merged, len(merged) == 0
 		}
+	}
+	if err != nil {
+		return unchecked(err.Error())
+	}
+	if len(conflicts) > 0 {
 		s.result, s.conflicts = baseConflicted, conflicts
 		return s
 	}
@@ -133,8 +137,30 @@ func syncWithBase(ctx context.Context, side harnessSide, c baseCandidate, env, f
 	if out, err := repo.networked(ctx, "push", "--quiet", "--no-verify", lease, c.cloneURL, head+":refs/heads/"+c.branch).CombinedOutput(); err != nil {
 		return unchecked(fmt.Sprintf("the branch was not pushed after the %s: %v: %s", command, err, strings.TrimSpace(tail(out, 400))))
 	}
-	s.result, s.pushed = updated, head
+	s.result, s.pushed = baseRebased, head
+	if command == "merge" {
+		s.result = baseMerged
+	}
 	return s
+}
+
+// takeBaseIn rebases the branch onto its base, or merges the base into it, and
+// leaves the branch as it was when that conflicts.
+func (r *workerRepository) takeBaseIn(ctx context.Context, command string, c baseCandidate) (conflicts []string, err error) {
+	args := []string{command, "--quiet", rebaseBaseRef}
+	if command == "merge" {
+		args = []string{command, "--quiet", "-m", fmt.Sprintf("Merge branch '%s' into %s", c.base, c.branch), rebaseBaseRef}
+	}
+	out, err := r.inWorkTree(ctx, args...).CombinedOutput()
+	if err == nil {
+		return nil, nil
+	}
+	conflicts = r.conflictedPaths(ctx)
+	_ = r.inWorkTree(ctx, command, "--abort").Run()
+	if len(conflicts) == 0 {
+		return nil, fmt.Errorf("git %s: %v: %s", command, err, strings.TrimSpace(tail(out, 400)))
+	}
+	return conflicts, nil
 }
 
 func (r *workerRepository) inWorkTree(ctx context.Context, args ...string) *exec.Cmd {
@@ -200,14 +226,18 @@ func (s baseSync) markdown() string {
 	case baseRebased:
 		fmt.Fprintf(&b, "The base branch moved after the agent pushed. Ploeg rebased `%s` onto %s and pushed `%s`.\n", shortCommit(s.head), base, shortCommit(s.pushed))
 	case baseMerged:
-		fmt.Fprintf(&b, "The base branch moved after the agent pushed. Ploeg merged %s into `%s` and pushed `%s`. It did not rebase, because the branch holds a merge in which conflicts were resolved.\n",
-			base, shortCommit(s.head), shortCommit(s.pushed))
+		why := "the branch holds a merge in which conflicts were resolved"
+		if s.onlyMerges {
+			why = "an earlier commit of the branch conflicts with the base, and the change as a whole does not"
+		}
+		fmt.Fprintf(&b, "The base branch moved after the agent pushed. Ploeg merged %s into `%s` and pushed `%s`. It did not rebase, because %s.\n",
+			base, shortCommit(s.head), shortCommit(s.pushed), why)
 	case baseConflicted:
 		fmt.Fprintf(&b, "The pull request's head `%s` conflicts with %s in %d path(s), and the agent did not resolve them: %s. Ploeg pushed nothing, and a person is asked to resolve them.\n",
 			shortCommit(s.head), base, len(s.conflicts), s.namedConflicts())
 	case baseFastCheckFailed:
 		update := fmt.Sprintf("rebased `%s` onto %s", shortCommit(s.head), base)
-		if s.keepsMerge {
+		if s.byMerge() {
 			update = fmt.Sprintf("merged %s into `%s`", base, shortCommit(s.head))
 		}
 		fmt.Fprintf(&b, "Ploeg %s, but the repository's fast check did not pass on the %s tree, so Ploeg pushed nothing and the pull request stays at `%s`.\n",
@@ -224,8 +254,10 @@ func (s baseSync) markdown() string {
 	return b.String()
 }
 
+func (s baseSync) byMerge() bool { return s.keepsMerge || s.onlyMerges }
+
 func (s baseSync) updated() string {
-	if s.keepsMerge {
+	if s.byMerge() {
 		return "merged"
 	}
 	return "rebased"
@@ -247,7 +279,7 @@ func withBaseSync(report harness.OutcomeReport, s baseSync) harness.OutcomeRepor
 		}
 		report.Outcome = work.OutcomeStuck
 		cleanly := "rebases cleanly onto"
-		if s.keepsMerge {
+		if s.byMerge() {
 			cleanly = "merges cleanly with"
 		}
 		report.Summary = fmt.Sprintf("the pull request %s %s, but the fast check did not pass on the %s tree: %s", cleanly, s.base, s.updated(), why)
