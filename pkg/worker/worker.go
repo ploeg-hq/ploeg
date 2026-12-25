@@ -410,6 +410,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		w.Log.Info("standing on the branch a person handed back", "branch", claimed.Handback.Branch, "yielded_at", claimed.Handback.YieldedCommit)
 	}
 	var baseline writerBaseline
+	continuesBranch := false
 	if writes {
 		if err := trackWriterBranch(ctx, cloneDir, cloneURL, forgeToken, branch); err != nil {
 			return stuckReport("could not track the writer's branch in its clone", err.Error())
@@ -419,6 +420,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 			return stuckReport("could not record the commit the writer starts from", err.Error())
 		}
 		baseline = recorded
+		continuesBranch = handedBack != nil || recorded.branch.commit != "" && !holdsNothingNew(ctx, cloneDir, cloneURL, forgeToken, recorded.branch.commit)
 	}
 	var reviewedCommit string
 	var writerInstructions *harness.Finding
@@ -729,7 +731,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	env := harness.RunEnv{
 		RepoDir:    cloneDir,
 		ScratchDir: scratchDir,
-		Prompt:     taskPrompt(harnessSpec, planner, writes, priorPR, onReviewBranch) + support,
+		Prompt:     taskPrompt(harnessSpec, planner, writes, priorPR, onReviewBranch || continuesBranch) + support,
 		BaseEnv:    append(append(withToolchains(harnessEnvironment(w.side().environ, home, scratchDir, writes, harnessForgeToken, w.Cfg.LLMBaseURL, harnessModelName(w.Cfg)), w.Cfg.Toolchains), runEnv...), w.runTelemetryEnvironment(claimed.Role, trace)...),
 		LLM:        harness.LLMEnv{BaseURL: w.Cfg.LLMBaseURL, Model: model, TraceID: trace, MCPServers: registry.MCPServers},
 		Stdout:     w.harnessOutput(os.Stdout, &logTail),
