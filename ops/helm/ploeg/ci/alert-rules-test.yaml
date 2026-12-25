@@ -25,6 +25,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: critical
+              namespace: ploeg
             exp_annotations:
               summary: Prometheus gets no metrics from ploegd
               description: No ploegd answers a scrape, so tickets are not taken in and no agent starts. Every other Ploeg alert is silent until it does.
@@ -46,6 +47,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: critical
+              namespace: ploeg
             exp_annotations:
               summary: Prometheus gets no metrics from ploegd
               description: No ploegd answers a scrape, so tickets are not taken in and no agent starts. Every other Ploeg alert is silent until it does.
@@ -73,6 +75,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: critical
+              namespace: ploeg
               kind: gitlab
             exp_annotations:
               summary: A gitlab connection no longer works
@@ -96,6 +99,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              namespace: ploeg
               team: alpha
             exp_annotations:
               summary: A Shift of team alpha has made no Run progress for over 6 hours
@@ -118,6 +122,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              namespace: ploeg
             exp_annotations:
               summary: A Run holds a Lease past its expiry
               description: The most overdue Lease expired 10m 1s ago and the sweep has not released it.
@@ -138,6 +143,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: critical
+              namespace: ploeg
               state: reserved
             exp_annotations:
               summary: An inference account is still reserved past its key TTL
@@ -157,6 +163,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              namespace: ploeg
             exp_annotations:
               summary: Settled spend in the last hour is above 20 USD
               description: Ploeg settled 25.50 USD onto Shifts in the last hour.
@@ -178,6 +185,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              namespace: ploeg
             exp_annotations:
               summary: Tracker boards have no assignment webhook to Ploeg
               description: 2 configured tracker board(s) had no assignment webhook at the last check. Assignments there do not reach Ploeg.
@@ -198,6 +206,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: critical
+              namespace: ploeg
             exp_annotations:
               summary: A Run carried one of its credentials to the forge
               description: 1 Run(s) failed with credential_leak in the last 15 minutes. Rotate the Run's model key and forge token, then read the commits the Run left on its branch; ploegd's log names the Run and the route.
@@ -225,6 +234,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              namespace: ploeg
               team: alpha
             exp_annotations:
               summary: Team alpha had 2 or more Runs killed by the idle or total timeout within 2h
@@ -250,6 +260,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: critical
+              namespace: ploeg
               team: alpha
               role: coder
             exp_annotations:
@@ -272,6 +283,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              namespace: ploeg
               team: alpha
             exp_annotations:
               summary: A Run of team alpha failed on its node within 30m
@@ -296,6 +308,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              namespace: ploeg
               team: alpha
             exp_annotations:
               summary: An open Shift of team alpha has finished 3 or more Runs without a pull request
@@ -317,6 +330,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              namespace: ploeg
               team: alpha
             exp_annotations:
               summary: A Work Item of team alpha has waited over 3600 seconds for a worker
@@ -339,6 +353,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              namespace: ploeg
             exp_annotations:
               summary: A Work Item Note has waited over 86400 seconds for the notes graph
               description: The oldest unwritten Work Item Note has waited 1d 0h 16m 0s. Later Runs of its work cannot read it until ploegd writes it.
@@ -359,6 +374,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              namespace: ploeg
               state: reserved
             exp_annotations:
               summary: Inference accounts of finished Runs stay reserved and unsettled
@@ -380,6 +396,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              namespace: ploeg
               team: alpha
               role: coder
               harness: opencode
@@ -404,6 +421,7 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
+              namespace: ploeg
             exp_annotations:
               summary: Work Items await review while their pull request's CI is not green
               description: 1 Work Item(s) in awaiting_review have a pull request whose head CI, as last read from the forge, is not success. The forge CI gate (ADR-0119) should have moved them out of review.
