@@ -57,9 +57,9 @@ func (p *Provider) ListAssigned(ctx context.Context, listID string) ([]provider.
 	return nil, fmt.Errorf("clickup: %w", provider.ErrTooManyOpenItems(listID))
 }
 
-// StillAssigned reads whether a task is open and assigned to one of Ploeg's
+// TakenBack reads whether a task is open and assigned to none of Ploeg's
 // accounts now.
-func (p *Provider) StillAssigned(ctx context.Context, externalID string) (bool, error) {
+func (p *Provider) TakenBack(ctx context.Context, externalID string) (bool, error) {
 	t, err := p.via(ctx, externalID).readTask(ctx, externalID)
 	if err != nil {
 		return false, err
@@ -77,7 +77,7 @@ func (p *Provider) StillAssigned(ctx context.Context, externalID string) (bool, 
 	if !assigned && own == "" {
 		return false, errOwnAccount
 	}
-	return assigned && !t.Archived && !t.closed(), nil
+	return !assigned && !t.Archived && !t.closed(), nil
 }
 
 func (p *Provider) openTasks(ctx context.Context, listID string, page int) ([]task, bool, error) {

@@ -23,11 +23,14 @@ type AssignmentLister interface {
 	ListAssigned(ctx context.Context, scopeID string) ([]TrackerEvent, error)
 }
 
-// AssignmentChecker is implemented by an AssignmentLister whose tracker is
-// slow to read. Handing over a long list then takes minutes, in which a person
-// may take an item back; StillAssigned reads that one item just before.
+// AssignmentChecker is implemented by an AssignmentLister that can read one
+// item for whether a person took it back. An item that left the list of its
+// Scope may also have been closed or moved, and handing over a long list takes
+// minutes in which an item on it may be taken back.
 type AssignmentChecker interface {
-	StillAssigned(ctx context.Context, externalID string) (bool, error)
+	// TakenBack reports whether an item is open and assigned to none of
+	// Ploeg's accounts now.
+	TakenBack(ctx context.Context, externalID string) (bool, error)
 }
 
 // ErrNoCredentials marks a read an adapter cannot do because it holds no API
