@@ -85,7 +85,7 @@ func (e *Engine) publishRound(ctx context.Context, si store.ShiftInfo, reports [
 		if r.Round == round && (changedNothing(r) || gaveUp(r)) {
 			unanswered[r.RunID] = e.askedForChanges(ctx, si, reports, r)
 		}
-		if r.Round == round && !r.Shadow && (len(unanswered[r.RunID]) > 0 || strings.TrimSpace(r.Findings) != "" || len(r.FindingItems) > 0 || len(r.FindingAnswers) > 0 || updateAccount(r) != "") {
+		if r.Round == round && !r.Shadow && (len(unanswered[r.RunID]) > 0 || worthAComment(r)) {
 			pending = append(pending, r)
 		}
 	}
@@ -130,6 +130,13 @@ func (e *Engine) publishRound(ctx context.Context, si store.ShiftInfo, reports [
 		e.Log.Info("findings published", "shift", si.ID, "role", r.Role,
 			"round", r.Round, "repo", repo, "pr", pr)
 	}
+}
+
+// worthAComment reports whether a Run has something to say to the people on
+// the pull request. The forge mails each comment to them.
+func worthAComment(r store.RunReport) bool {
+	cutShort := strings.TrimSpace(r.Findings) != "" && (r.StuckReason != "" || r.FailureReason != "")
+	return harness.WithoutBaseCurrent(r.Findings) != "" || cutShort || len(r.FindingItems) > 0 || len(r.FindingAnswers) > 0 || updateAccount(r) != ""
 }
 
 func hasComment(comments []provider.Comment, marker string) bool {
@@ -474,8 +481,8 @@ func findingsComment(r store.RunReport) string {
 	if account := updateAccount(r); account != "" {
 		b.WriteString("What the agent says it changed:\n\n" + untrusted.MarkdownQuote(account) + "\n\n")
 	}
-	if strings.TrimSpace(r.Findings) != "" {
-		b.WriteString(untrusted.MarkdownQuote(r.Findings))
+	if findings := harness.WithoutBaseCurrent(r.Findings); findings != "" {
+		b.WriteString(untrusted.MarkdownQuote(findings))
 	}
 	writeFindingItems(&b, r.FindingItems)
 	writeFindingAnswers(&b, r.FindingAnswers)
@@ -540,8 +547,8 @@ func unansweredComment(r store.RunReport, askedBy []string) string {
 	if said != "" {
 		b.WriteString(" It says:\n\n" + untrusted.MarkdownQuote(clipped(said, maxAnswerRunes)))
 	}
-	if strings.TrimSpace(r.Findings) != "" {
-		b.WriteString("\n\n" + untrusted.MarkdownQuote(r.Findings))
+	if findings := harness.WithoutBaseCurrent(r.Findings); findings != "" {
+		b.WriteString("\n\n" + untrusted.MarkdownQuote(findings))
 	}
 	writeFindingItems(&b, r.FindingItems)
 	writeFindingAnswers(&b, r.FindingAnswers)
