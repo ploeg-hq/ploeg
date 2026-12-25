@@ -204,6 +204,36 @@ func TestThePremiseCheckRunsOnlyFromTheSweepAndAProceedOpensTheShift(t *testing.
 	}
 }
 
+// The person who assigned the task reads this, so it names no premise check or
+// writer, and it never asks for a comment Ploeg does not read.
+func TestTheQuestionBeforeTheStartSaysWhereItsAnswerIsRead(t *testing.T) {
+	ask := store.PremiseCheck{Verdict: store.PremiseAsk, Question: "Who is a regular?", Reason: "The task does not say.", Model: "free-qwen"}
+	split := store.PremiseCheck{Verdict: store.PremiseTooBig, Question: "1. Accounts. 2. App.", Model: "free-qwen"}
+	for name, tc := range map[string]struct {
+		check        store.PremiseCheck
+		answerHere   bool
+		want, absent string
+	}{
+		"comments are read":     {ask, true, "Answer in a comment on this task", "does not read a comment"},
+		"comments are not read": {ask, false, "Put the answer in the description of this task", "Answer in a comment"},
+		"too big":               {split, true, "Make a task of each part", "Answer in a comment"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := premiseMessage(tc.check, tc.answerHere)
+			for _, want := range []string{"> " + tc.check.Question, tc.want, "take Ploeg's account off", "nothing was spent", "free-qwen"} {
+				if !strings.Contains(got, want) {
+					t.Errorf("message misses %q:\n%s", want, got)
+				}
+			}
+			for _, absent := range []string{"premise", "writer", tc.absent} {
+				if strings.Contains(got, absent) {
+					t.Errorf("message says %q:\n%s", absent, got)
+				}
+			}
+		})
+	}
+}
+
 func TestAnAskVerdictParksTheWorkItemWithTheQuestionAndARequeueProceeds(t *testing.T) {
 	ctx := context.Background()
 	resetGateTables(t)

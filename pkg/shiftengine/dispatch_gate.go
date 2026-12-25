@@ -168,7 +168,8 @@ func (e *Engine) notifyPremisePark(ctx context.Context, item work.WorkItem, chec
 	if !ok {
 		return
 	}
-	if err := tp.Comment(ctx, item.ExternalID, premiseMessage(check)); err != nil {
+	_, answerHere := tp.(provider.ReplyReader)
+	if err := tp.Comment(ctx, item.ExternalID, premiseMessage(check, answerHere)); err != nil {
 		e.Log.Error("premise park: tracker comment failed", "external_id", item.ExternalID, "err", err)
 	}
 	if err := tp.SetStatus(ctx, item.ExternalID, work.StateNeedsHuman); err != nil {
@@ -178,20 +179,23 @@ func (e *Engine) notifyPremisePark(ctx context.Context, item work.WorkItem, chec
 
 // premiseMessage is what the board is told when the premise check parks a
 // Work Item. Tracker text the question quotes stays inside a quote block.
-func premiseMessage(check store.PremiseCheck) string {
+// answerHere says whether Ploeg reads the comments of this tracker.
+func premiseMessage(check store.PremiseCheck, answerHere bool) string {
 	var b strings.Builder
-	if check.Verdict == store.PremiseTooBig {
-		b.WriteString("Ploeg did not start this item: its premise check thinks it is too big for one pull request.\n\n")
-		fmt.Fprintf(&b, "**Suggested split:**\n> %s\n\n", quoteLines(untrusted.PlainText(check.Question)))
-	} else {
-		b.WriteString("Ploeg did not start this item: its premise check needs an answer first.\n\n")
-		fmt.Fprintf(&b, "**Question:**\n> %s\n\n", quoteLines(untrusted.PlainText(check.Question)))
+	opening, label, next := "Ploeg has a question before an agent starts on this item.", "Question",
+		"Answer in a comment on this task or change its description, then take Ploeg's account off the task and assign it again."
+	switch {
+	case check.Verdict == store.PremiseTooBig:
+		opening, label = "Ploeg did not start on this item: it looks too big for one pull request.", "Suggested split"
+		next = "Make a task of each part. To have it done in one go after all, take Ploeg's account off this task and assign it again."
+	case !answerHere:
+		next = "Put the answer in the description of this task, then take Ploeg's account off the task and assign it again. Ploeg does not read a comment here."
 	}
+	fmt.Fprintf(&b, "%s\n\n**%s:**\n> %s\n\n", opening, label, quoteLines(untrusted.PlainText(check.Question)))
 	if check.Reason != "" {
 		fmt.Fprintf(&b, "**Why:** %s\n\n", untrusted.PlainText(check.Reason))
 	}
-	b.WriteString("No writer ran and nothing was spent. Answer here or update the description, then take Ploeg's account off the task and assign it again to start it; the premise check does not run a second time.\n")
-	fmt.Fprintf(&b, "\n<sub>Premise check by %s.</sub>", check.Model)
+	fmt.Fprintf(&b, "%s Ploeg asks this only once.\n\nNo agent started and nothing was spent.\n\n<sub>Asked by the model %s.</sub>", next, check.Model)
 	return b.String()
 }
 

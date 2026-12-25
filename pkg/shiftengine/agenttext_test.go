@@ -50,8 +50,8 @@ func TestTrackerCommentsCarryAnAgentsTextAsPlainText(t *testing.T) {
 	assertInert(t, "the stuck reason", trackerMessage(trackerNotice{settled: work.StateNeedsHuman, reason: "run stuck", runs: 1, rounds: 1, stuck: stuck}))
 	assertInert(t, "the account of the change", trackerMessage(trackerNotice{settled: work.StateAwaitingReview, reason: "approved", link: "https://forge.example/o/r/pulls/1", runs: 1, rounds: 1, account: actingText}))
 	assertInert(t, "the outcome", trackerMessage(trackerNotice{settled: work.StateNeedsHuman, reason: actingText, runs: 1, rounds: 1}))
-	assertInert(t, "the premise question", premiseMessage(store.PremiseCheck{Question: actingText}))
-	assertInert(t, "the premise reason", premiseMessage(store.PremiseCheck{Question: "q", Reason: actingText}))
+	assertInert(t, "the premise question", premiseMessage(store.PremiseCheck{Question: actingText}, true))
+	assertInert(t, "the premise reason", premiseMessage(store.PremiseCheck{Question: "q", Reason: actingText}, true))
 }
 
 func TestTrackerCommentShowsAnAgentsLinkOnlyOnAConfiguredForge(t *testing.T) {

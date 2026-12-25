@@ -670,7 +670,7 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 		reason += "; the agent named a pull request on a forge Ploeg is not configured for, which is not shown here"
 	}
 
-	notice := trackerNotice{settled: settled, reason: reason, link: link, runs: len(reports), rounds: si.Round, budget: budget,
+	notice := trackerNotice{settled: settled, reason: reason, closeReason: closeReason, link: link, runs: len(reports), rounds: si.Round, budget: budget,
 		reviewMissing: closeReason == reasonReviewFailed, stuck: stuckRun(reports), doneOnMerge: e.TrackerDoneOnMerge,
 		notReady: stoppedBeforeReady(closeReason), answer: answeringRun(closeReason, reports), account: everydayAccount(reports)}
 	if closeReason == reasonCINotPassed {
@@ -791,12 +791,13 @@ func followUpStoppedMessage(followUp work.WorkItem, reason string) string {
 // trackerNotice is what a closed Shift tells its tracker item. A non-nil
 // budget adds the budget-exhaustion notice with the pool's amounts.
 type trackerNotice struct {
-	settled       work.State
-	reason, link  string
-	runs, rounds  int
-	budget        *store.ShiftLedger
-	reviewMissing bool
-	stuck         *store.RunReport
+	settled work.State
+	// reason is why the Shift closed in Ploeg's own words, closeReason its code.
+	reason, closeReason, link string
+	runs, rounds              int
+	budget                    *store.ShiftLedger
+	reviewMissing             bool
+	stuck                     *store.RunReport
 	// notReady is a pull request nobody should merge as it stands, and
 	// rejection the last review when that is what asked for changes.
 	notReady    bool
@@ -853,7 +854,7 @@ func (n trackerNotice) showsAccount() bool {
 // wording is table-testable without an embedded Postgres.
 func trackerMessage(n trackerNotice) string {
 	if n.answer != nil {
-		return answerMessage(*n.answer) + runsFooter(n)
+		return answerMessage(*n.answer) + runsFooter(n, "")
 	}
 	var b strings.Builder
 	switch {
@@ -865,10 +866,12 @@ func trackerMessage(n trackerNotice) string {
 		b.WriteString("Ploeg took back everything its pull request changed. Nothing is left to merge.\n\n")
 	case n.settled == work.StateAwaitingReview && n.reviewMissing:
 		b.WriteString("Ploeg finished this item, but an agent review of its pull request is missing. Please review it yourself.\n\n")
+	case n.settled == work.StateAwaitingReview && n.closeReason == reasonApproved:
+		b.WriteString("Ploeg finished this item and an agent approved it. Its pull request is ready for review.\n\n")
 	case n.settled == work.StateAwaitingReview:
 		b.WriteString("Ploeg finished this item. Its pull request is ready for review.\n\n")
 	case n.stuck != nil:
-		fmt.Fprintf(&b, "Ploeg is stuck on this item: %s could not finish it in round %d.\n\n", n.stuck.Role, n.stuck.Round)
+		b.WriteString("Ploeg is stuck on this item and needs a person.\n\n")
 	case n.link != "" && n.rejection != nil:
 		b.WriteString("Ploeg stopped working on this item, and the last review of its pull request still asks for changes.\n\n")
 	case n.link != "" && n.notReady:
@@ -892,15 +895,13 @@ func trackerMessage(n trackerNotice) string {
 	if n.showsAccount() {
 		fmt.Fprintf(&b, "**What the agent changed, in its own words:** %s\n\n", untrusted.PlainText(clipped(n.account, maxAccountRunes)))
 	}
-	if len(n.questions) == 0 && !n.takenBack {
-		fmt.Fprintf(&b, "**Outcome:** %s\n", untrusted.PlainText(n.reason))
+	why, own := n.why()
+	if why != "" {
+		fmt.Fprintf(&b, "**Why:** %s\n", untrusted.PlainText(why))
 	}
 	if n.newerCommit != "" && !n.takenBack {
 		fmt.Fprintf(&b, "**Not reviewed by an agent:** what was pushed after commit `%s`, the one the reviewer read. The pull request is at `%s` now.\n",
 			short(n.readCommit), short(n.newerCommit))
-	}
-	if n.budget != nil {
-		fmt.Fprintf(&b, "**Budget exhausted:** %s\n", budgetSummary(*n.budget))
 	}
 	if n.stuck != nil && len(n.questions) == 0 && strings.TrimSpace(n.stuck.StuckReason) != "" {
 		fmt.Fprintf(&b, "**Could not be done:** %s\n", untrusted.PlainText(clipped(oneLine(n.stuck.StuckReason), maxStuckReasonRunes)))
@@ -940,14 +941,7 @@ func trackerMessage(n trackerNotice) string {
 	default:
 		b.WriteString("\nThis task stays open until it is in production and its first telemetry has been seen.\n")
 	}
-	return b.String() + runsFooter(n)
-}
-
-func runsFooter(n trackerNotice) string {
-	if n.runs == 0 {
-		return ""
-	}
-	return fmt.Sprintf("\n<sub>%d agent run(s) across %d round(s).</sub>", n.runs, n.rounds)
+	return b.String() + runsFooter(n, own)
 }
 
 func writeQuestionList(b *strings.Builder, questions []harness.BriefedQuestion) {
