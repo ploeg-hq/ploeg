@@ -238,7 +238,7 @@ func (s *Service) Remove(ctx context.Context, caller Caller, port, id string) ([
 		left, err := s.revokeGrant(ctx, row)
 		if err != nil {
 			record()
-			return nil, refuse(503, "vendor_unavailable", "The vendor could not be reached to revoke the grant; retry to continue.")
+			return nil, s.vendorUnavailable("Retry to continue; the vendor could not be reached to revoke the grant", row.Kind, row.Instance, err)
 		}
 		done.LeftAtVendor = append(done.LeftAtVendor, left...)
 		done.Revoked = true
@@ -428,7 +428,7 @@ func (s *Service) Repositories(ctx context.Context, id string, page, limit int, 
 		return nil, nil, refuse(422, "probe_failed", "The vendor refused the connection's credential.")
 	}
 	if err != nil {
-		return nil, nil, refuse(503, "vendor_unavailable", "The vendor could not be reached.")
+		return nil, nil, s.vendorUnavailable("The vendor could not be reached", row.Kind, row.Instance, err)
 	}
 	out := make([]Repository, 0, len(repos))
 	for _, r := range repos {

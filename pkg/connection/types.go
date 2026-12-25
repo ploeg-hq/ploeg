@@ -60,6 +60,8 @@ type ProbeReport struct {
 	Reason   string                      `json:"-"`
 	Unknown  bool                        `json:"-"`
 	Accounts provider.ConnectionAccount  `json:"-"`
+
+	unavailable error
 }
 
 // View is a connection as the operator API answers it.

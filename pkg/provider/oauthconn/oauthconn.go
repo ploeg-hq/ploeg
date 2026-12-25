@@ -66,7 +66,7 @@ func Token(ctx context.Context, tokenURL string, form url.Values, now time.Time)
 	req.Header.Set("Accept", "application/json")
 	resp, err := Client.Do(req)
 	if err != nil {
-		return provider.OAuthCredential{}, fmt.Errorf("oauth: token endpoint unreachable: %w", provider.ErrVendorUnavailable)
+		return provider.OAuthCredential{}, provider.Unreachable(err)
 	}
 	defer resp.Body.Close()
 	var body tokenResponse
@@ -108,7 +108,7 @@ func Do(ctx context.Context, method, rawURL, authorization string, body io.Reade
 	}
 	resp, err := Client.Do(req)
 	if err != nil {
-		return fmt.Errorf("vendor unreachable: %w", provider.ErrVendorUnavailable)
+		return provider.Unreachable(err)
 	}
 	defer resp.Body.Close()
 	switch {
@@ -162,7 +162,7 @@ func PostForm(ctx context.Context, rawURL string, form url.Values) error {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := Client.Do(req)
 	if err != nil {
-		return fmt.Errorf("vendor unreachable: %w", provider.ErrVendorUnavailable)
+		return provider.Unreachable(err)
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
@@ -189,7 +189,7 @@ func Lookup(ctx context.Context, rawURL, authorization string, out any) (bool, e
 	req.Header.Set("Accept", "application/json")
 	resp, err := Client.Do(req)
 	if err != nil {
-		return false, fmt.Errorf("vendor unreachable: %w", provider.ErrVendorUnavailable)
+		return false, provider.Unreachable(err)
 	}
 	defer resp.Body.Close()
 	switch {

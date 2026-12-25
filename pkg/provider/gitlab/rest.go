@@ -67,7 +67,7 @@ func rest(ctx context.Context, method, rawURL, token string, body, out any) erro
 	}
 	resp, err := oauthconn.Client.Do(req)
 	if err != nil {
-		return fmt.Errorf("gitlab unreachable: %w", provider.ErrVendorUnavailable)
+		return provider.Unreachable(err)
 	}
 	defer resp.Body.Close()
 	path := req.URL.Path

@@ -381,6 +381,43 @@ func TestConnectionFlowRefusals(t *testing.T) {
 	}
 }
 
+func TestAVendorThatCannotBeReachedIsRefusedWithTheReasonAndLogged(t *testing.T) {
+	rig := newConnRig(t)
+	flows := "/api/v1/operator/connection-flows"
+	codeState, _ := rig.startClickUp(nil)
+	inst := rig.svc.Instances["clickup-cloud"]
+	inst.OAuth = nil
+	rig.svc.Instances["clickup-cloud"] = inst
+	code, out := rig.call("POST", flows, rig.me(), map[string]any{"port": "tracker", "kind": "clickup", "instance": "clickup-cloud", "method": "token"})
+	if code != 201 {
+		t.Fatalf("start = %d %v", code, out)
+	}
+	tokenState := out["flow"].(map[string]any)["state"].(string)
+	host := strings.TrimPrefix(rig.clickup.srv.URL, "http://")
+	rig.clickup.srv.Close()
+
+	refused := func(body map[string]any, message string) {
+		t.Helper()
+		rig.logs.Reset()
+		code, out := rig.call("POST", flows+"/complete", rig.me(), body)
+		if code != 503 || errCode(out) != "vendor_unavailable" {
+			t.Fatalf("complete = %d %v", code, out)
+		}
+		if got := out["error"].(map[string]any)["message"]; got != message {
+			t.Errorf("message = %q, want %q", got, message)
+		}
+		if logged := rig.logs.String(); strings.Count(logged, "connection vendor unavailable") != 1 || !strings.Contains(logged, host+" refused the connection") {
+			t.Errorf("log = %q", logged)
+		}
+		rig.assertNoSecrets("relayed-code-SECRET", clickUpToken, clickUpSecret)
+	}
+	refused(map[string]any{"state": tokenState, "token": clickUpToken}, "The vendor could not be reached to probe the credential: "+host+" refused the connection.")
+
+	inst.OAuth = &provider.OAuthApp{ClientID: "cu-client", ClientSecret: clickUpSecret, TokenURL: rig.clickup.srv.URL + "/api/v2/oauth/token"}
+	rig.svc.Instances["clickup-cloud"] = inst
+	refused(map[string]any{"state": codeState, "code": "relayed-code-SECRET"}, "The vendor's token endpoint could not be reached: "+host+" refused the connection.")
+}
+
 func TestTwoConcurrentCompletionsExchangeOnce(t *testing.T) {
 	rig := newConnRig(t)
 	state, _ := rig.startClickUp(nil)
