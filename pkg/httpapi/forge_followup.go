@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,10 +25,11 @@ func (s *Server) actOnForgeEvent(ctx context.Context, providerName string, ev pr
 		case provider.ForgeReviewChangesRequested:
 			s.reworkOnChangesRequested(ctx, providerName, ev)
 		case provider.ForgeReviewCommented:
-			s.keepPersonsComment(ctx, providerName, ev)
-			if !s.isForgeBot(ev.Actor) {
-				s.HearRequestsForChanges(ctx, providerName, ev.Repo, ev.Branch, ev.PR, ev.PullRequest.HeadSHA)
+			if s.isForgeBot(ctx, ev.Actor) || isPloegsOwnNote(ev.Body) {
+				return
 			}
+			s.keepPersonsComment(ctx, providerName, ev)
+			s.HearRequestsForChanges(ctx, providerName, ev.Repo, ev.Branch, ev.PR, ev.PullRequest.HeadSHA)
 		}
 	case provider.ForgeReviewerUpdated:
 		s.HearRequestsForChanges(ctx, providerName, ev.Repo, ev.Branch, ev.PR, ev.PullRequest.HeadSHA)
@@ -173,7 +175,7 @@ func (s *Server) HearRequestsForChanges(ctx context.Context, forge, repo, branch
 		return
 	}
 	for _, request := range requests {
-		if s.isForgeBot(request.Reviewer) {
+		if s.isForgeBot(ctx, request.Reviewer) {
 			continue
 		}
 		recorded, owned, err := s.Store.LastChangesRequested(ctx, fp.Name(), repo, pr, request.Reviewer)
@@ -193,7 +195,7 @@ func (s *Server) HearRequestsForChanges(ctx context.Context, forge, repo, branch
 }
 
 func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName string, ev provider.ForgeEvent) {
-	if ev.Actor == "" || s.isForgeBot(ev.Actor) {
+	if ev.Actor == "" || s.isForgeBot(ctx, ev.Actor) {
 		return
 	}
 	owner, ok := s.forgeEventOwner(ctx, providerName, ev)
@@ -319,7 +321,7 @@ func (s *Server) answerUnstartedRequest(ctx context.Context, providerName string
 // request, from the same people whose request for changes sends work back
 // (ADR-0151). A comment by anyone else is left on the forge.
 func (s *Server) keepPersonsComment(ctx context.Context, providerName string, ev provider.ForgeEvent) {
-	if ev.Actor == "" || s.isForgeBot(ev.Actor) || strings.TrimSpace(ev.Body) == "" {
+	if ev.Actor == "" || strings.TrimSpace(ev.Body) == "" {
 		return
 	}
 	owner, ok := s.forgeEventOwner(ctx, providerName, ev)
@@ -393,16 +395,29 @@ func (s *Server) reworkRefusal(ctx context.Context, providerName string, policy 
 	return "", false
 }
 
-func (s *Server) isForgeBot(login string) bool {
+func (s *Server) isForgeBot(ctx context.Context, login string) bool {
 	if strings.HasPrefix(login, provider.RunActorPrefix) {
 		return true
 	}
-	for _, bot := range s.ForgeBots {
-		if strings.EqualFold(strings.TrimSpace(bot), login) {
-			return true
-		}
+	return slices.ContainsFunc(s.forgeLogins(ctx), func(bot string) bool {
+		return strings.EqualFold(strings.TrimSpace(bot), login)
+	})
+}
+
+// forgeLogins are the accounts Ploeg acts as: the configured ones, and the
+// service accounts it made when a forge was connected on screen.
+func (s *Server) forgeLogins(ctx context.Context) []string {
+	made, err := s.Store.ConnectedServiceAccounts(ctx)
+	if err != nil {
+		s.Log.Error("service accounts of the connections not read; what they write may count as a person's", "err", err)
 	}
-	return false
+	return slices.Concat(s.ForgeBots, made)
+}
+
+// isPloegsOwnNote recognises a report or finding Ploeg posted, whatever
+// account posted it: a static forge need not name its account.
+func isPloegsOwnNote(body string) bool {
+	return strings.HasPrefix(strings.TrimSpace(body), ploegMarkerPrefix)
 }
 
 func reviewBriefing(notes []store.ReviewNote) []harness.Finding {

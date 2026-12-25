@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -237,6 +238,47 @@ func TestALateWebhookForARequestThatWasReadBackIsTheSameRequest(t *testing.T) {
 	if !g.reworks(item) {
 		t.Fatal("the next request for changes was taken for the first one")
 	}
+}
+
+func TestWhatPloegWritesOnAMergeRequestIsNoReviewersComment(t *testing.T) {
+	const serviceAccount = "ploeg-garden-service-account"
+	for _, tt := range []struct {
+		name, author, note string
+		want               int
+	}{
+		{"a person's comment", "dana", "The opening hours are wrong.", 1},
+		{"a note of the service account of a connection made on screen", serviceAccount, "No agent starts on the changes you asked for.", 0},
+		{"a usage report by an account nobody configured", "dana", "<!-- ploeg:usage-report -->\n\n### Ploeg usage report", 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			g := newGitLabReview(t, "agent/vik-774")
+			g.server.FollowUps = reworkOnly(0, "dana", serviceAccount)
+			item := awaitingReviewItem(t, "774")
+			connectServiceAccount(t, serviceAccount)
+
+			g.comment(tt.author, tt.note)
+
+			if got := scalar[int](t, `SELECT count(*) FROM work_item_reviews WHERE work_item_id = $1`, item); got != tt.want {
+				t.Errorf("%d notes wait for the next agent as a reviewer's, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTheServiceAccountOfAConnectionIsNoPersonOnACard(t *testing.T) {
+	g := newGitLabReview(t, "agent/vik-775")
+	connectServiceAccount(t, "ploeg-garden-service-account")
+
+	if got := g.server.factsOptions(context.Background()).Bots; !slices.Contains(got, "ploeg-garden-service-account") {
+		t.Errorf("accounts Ploeg acts as = %q, want the connection's service account among them", got)
+	}
+}
+
+func connectServiceAccount(t *testing.T, login string) {
+	t.Helper()
+	execSQL(t, `INSERT INTO connections (id, port, kind, instance, method, account_id, account, state, created_by, updated_by)
+		VALUES ($1, 'forge', 'gitlab', 'gitlab', 'gitlab_service_account', '460', jsonb_build_object('login', $1::text), 'active', 'test', 'test')`, login)
+	t.Cleanup(func() { execSQL(t, `DELETE FROM connections WHERE id = $1`, login) })
 }
 
 func TestAReviewerIsToldWhenTheirRequestForChangesStartsNobody(t *testing.T) {
