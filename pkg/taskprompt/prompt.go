@@ -124,6 +124,10 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
   something that must change — not for preferences, and not to be thorough.
   If you are unsure, omit the verdict: the work then goes to a human as it
   stands.
+- Say only what you saw yourself. Write that tests or checks pass only when
+  you ran them in this session, and name the command. What the writer says
+  about them is its claim, not your finding. When you did not run them, say
+  so: the person who merges reads this next to the forge's own checks.
 - The Work Item can also ask for something this repository does not hold. Name
   that part in your findings, and do not request changes for it: the writer
   cannot make them here.

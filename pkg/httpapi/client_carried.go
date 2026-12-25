@@ -334,7 +334,7 @@ func runnerOutcome(run store.ClientSessionRun, state harness.RemoteSessionState)
 	}
 	switch {
 	case run.Writes && pr != "" && !prExisted:
-		return resolved(harness.OutcomeReport{Outcome: work.OutcomePROpened, Summary: claudeenv.Name + " run opened a PR for " + run.Title,
+		return resolved(harness.OutcomeReport{Outcome: work.OutcomePROpened, Summary: "Opened a pull request for " + run.Title,
 			Links: links, Checkpoint: &work.Checkpoint{Phase: "pr_opened", Branch: run.Branch, PRURL: pr}})
 	case !claudeenv.Finished(state):
 		return resolved(harness.OutcomeReport{Outcome: work.OutcomeFailed, Links: links, FailureReason: string(work.FailureAgentError),
@@ -346,12 +346,12 @@ func runnerOutcome(run store.ClientSessionRun, state harness.RemoteSessionState)
 		}
 		return box
 	case !run.Writes && pr != "":
-		return resolved(harness.OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: claudeenv.Name + " review finished for " + run.Title,
+		return resolved(harness.OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: "Read the change for " + run.Title,
 			Links: links, Checkpoint: &work.Checkpoint{Phase: "reviewed", Branch: run.Branch, PRURL: pr}})
 	case pr != "":
-		return resolved(harness.OutcomeReport{Outcome: work.OutcomePRUpdated, Summary: claudeenv.Name + " run updated the open PR for " + run.Title,
+		return resolved(harness.OutcomeReport{Outcome: work.OutcomePRUpdated, Summary: "Updated the pull request for " + run.Title,
 			Links: links, Checkpoint: &work.Checkpoint{Phase: "pr_updated", Branch: run.Branch, PRURL: pr}})
 	default:
-		return resolved(harness.OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: claudeenv.Name + " run finished without opening a PR"})
+		return resolved(harness.OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: "Finished without opening a pull request"})
 	}
 }

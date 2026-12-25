@@ -73,6 +73,9 @@ type ForgeChecks struct {
 	// Weakened names what the pull request itself changes about its checks,
 	// whether or not the forge reported any.
 	Weakened []string
+	// Unwanted is what the pull request adds that rarely belongs in a
+	// repository.
+	Unwanted unwantedFiles
 }
 
 // money formats a US dollar amount for the report:
@@ -210,6 +213,7 @@ func usageReport(in usageReportInput) string {
 	var b strings.Builder
 	b.WriteString(usageReportMarker + "\n\n")
 	b.WriteString("### Ploeg report\n\n")
+	b.WriteString(unwantedSection(in.Checks.Unwanted))
 	b.WriteString(weakenedSection(in.Checks.Weakened))
 	b.WriteString(forgeChecksSection(in.Checks))
 	b.WriteString(evidenceSection(in.Evidence))
@@ -326,6 +330,20 @@ func forgeChecksSection(c ForgeChecks) string {
 		said += ", red: " + strings.Join(names, ", ")
 	}
 	return fmt.Sprintf("Checks on the forge: %s at `%s` when this report was last updated.\n\n", said, short(c.Commit))
+}
+
+// unwantedSection warns about files a person takes out before the merge. A
+// credential stays readable in the branch's history after its file is gone.
+func unwantedSection(files unwantedFiles) string {
+	var b strings.Builder
+	if len(files.Secrets) > 0 {
+		b.WriteString("**This pull request adds what looks like a password or key.** Look at " + strings.Join(files.Secrets, ", ") +
+			". If it is a real one, replace it where it was issued: it stays in the history of this branch after the file is gone.\n\n")
+	}
+	if len(files.Installed) > 0 {
+		b.WriteString("**This pull request adds installed packages.** They rarely belong in a repository: " + strings.Join(files.Installed, ", ") + ".\n\n")
+	}
+	return b.String()
 }
 
 // weakenedSection warns that a green result says less than it seems to.

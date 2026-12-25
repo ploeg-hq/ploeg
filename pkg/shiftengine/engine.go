@@ -541,8 +541,11 @@ func (e *Engine) close(ctx context.Context, si store.ShiftInfo, closeReason, hum
 		e.publishUsageReport(ctx, si)
 		return nil
 	}
-	if settled == work.StateAwaitingReview && e.remandForReview(ctx, si.WorkItemID) {
-		return nil
+	if settled == work.StateAwaitingReview {
+		if e.remandForReview(ctx, si.WorkItemID) {
+			return nil
+		}
+		e.askForReviewAgain(ctx, si, reports)
 	}
 	if work.Terminal(settled) {
 		var budget *store.ShiftLedger
