@@ -1127,7 +1127,7 @@ func (s *Server) runBriefing(ctx context.Context, run *store.ClaimedRun) ([]harn
 		if failures, err := s.Store.CIFixBriefing(ctx, run.ShiftID, run.Round); err != nil {
 			s.Log.Error("forge CI briefing read failed; run proceeds without it", "shift", run.ShiftID, "err", err)
 		} else if len(failures) > 0 {
-			briefing = append(briefing, forgeCIBriefing(failures, run.Round))
+			briefing = append(briefing, forgeCIBriefing(failures, s.ciJobLogs(ctx, run.Item.Target, failures), run.Round))
 		}
 	}
 	return briefing, findings, questions
