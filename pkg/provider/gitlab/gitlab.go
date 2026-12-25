@@ -618,6 +618,10 @@ func latestPerCheck(statuses []commitStatus) []commitStatus {
 	return latest
 }
 
+// pipelineState reports false for a job that nobody has to wait for. Every
+// status it does not name is one of a job that is not over, such as canceling
+// while the job cleans up: leaving it out would make a commit whose other checks
+// passed look green.
 func pipelineState(s string) (provider.CommitState, bool) {
 	switch s {
 	case "success":
@@ -626,10 +630,10 @@ func pipelineState(s string) (provider.CommitState, bool) {
 		return provider.CommitFailure, true
 	case "canceled":
 		return provider.CommitError, true
-	case "pending", "running", "created", "preparing", "scheduled", "waiting_for_resource":
-		return provider.CommitPending, true
+	case "manual", "skipped":
+		return "", false
 	}
-	return "", false
+	return provider.CommitPending, true
 }
 
 // validRepo rejects paths GitLab cannot address, before a request is spent.

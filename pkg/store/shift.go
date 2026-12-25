@@ -121,24 +121,48 @@ func (s *Store) ReplaceUnclaimedRound(ctx context.Context, shiftID int64, fromRo
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
-	tag, err := tx.Exec(ctx, `UPDATE agent_runs SET state = 'finished', finished_at = now(), summary = $3
-		WHERE shift_id = $1 AND round = $2 AND state = 'pending'`, shiftID, fromRound, "cancelled: "+why)
-	if err != nil {
+	withdrawn, err := withdrawUnclaimedRound(ctx, tx, shiftID, fromRound, why)
+	if err != nil || !withdrawn {
 		return 0, false, err
-	}
-	var claimed bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_runs WHERE shift_id = $1 AND round = $2 AND started_at IS NOT NULL)`,
-		shiftID, fromRound).Scan(&claimed); err != nil {
-		return 0, false, err
-	}
-	if claimed || tag.RowsAffected() == 0 {
-		return 0, false, nil
 	}
 	round, err := openRound(ctx, tx, shiftID, fromRound, roles)
 	if err != nil {
 		return 0, false, err
 	}
 	return round, true, tx.Commit(ctx)
+}
+
+// WithdrawUnclaimedRound finishes the Runs of round with why as their summary,
+// when no worker claimed one of them yet. When a worker was first it changes
+// nothing and reports false.
+func (s *Store) WithdrawUnclaimedRound(ctx context.Context, shiftID int64, round int, why string) (bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	withdrawn, err := withdrawUnclaimedRound(ctx, tx, shiftID, round, why)
+	if err != nil || !withdrawn {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
+
+// withdrawUnclaimedRound reports false when a worker claimed a Run of round;
+// the caller then rolls tx back.
+func withdrawUnclaimedRound(ctx context.Context, tx pgx.Tx, shiftID int64, round int, why string) (bool, error) {
+	tag, err := tx.Exec(ctx, `UPDATE agent_runs SET state = 'finished', finished_at = now(), summary = $3
+		WHERE shift_id = $1 AND round = $2 AND state = 'pending'`, shiftID, round, "cancelled: "+why)
+	if err != nil {
+		return false, err
+	}
+	var claimed bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_runs WHERE shift_id = $1 AND round = $2 AND started_at IS NOT NULL)`,
+		shiftID, round).Scan(&claimed); err != nil {
+		return false, err
+	}
+	return !claimed && tag.RowsAffected() > 0, nil
 }
 
 // RoundUnclaimed reports whether every Run of round still waits for a worker.

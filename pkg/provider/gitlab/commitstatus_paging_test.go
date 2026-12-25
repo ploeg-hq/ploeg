@@ -121,6 +121,23 @@ func TestCommitStatus_AFailedPageIsAnErrorNotAPartialSuccess(t *testing.T) {
 	}
 }
 
+func TestCommitStatus_OnlyAJobNobodyWaitsForIsLeftOut(t *testing.T) {
+	for status, want := range map[string]provider.CommitState{
+		"manual": provider.CommitSuccess, "skipped": provider.CommitSuccess,
+		"created": provider.CommitPending, "waiting_for_resource": provider.CommitPending, "preparing": provider.CommitPending,
+		"waiting_for_callback": provider.CommitPending, "pending": provider.CommitPending, "running": provider.CommitPending,
+		"scheduled": provider.CommitPending, "canceling": provider.CommitPending, "a status GitLab adds later": provider.CommitPending,
+	} {
+		t.Run(status, func(t *testing.T) {
+			srv, _ := pagedStatuses(t, []string{`[{"id":1,"name":"lint","status":"success"},{"id":2,"name":"test","status":"` + status + `"}]`}, 0)
+			got, ok, err := (&Provider{BaseURL: srv.URL}).CommitStatus(context.Background(), "g/p", "abc")
+			if err != nil || !ok || got.State != want {
+				t.Fatalf("status = %+v, ok = %v, err = %v; want %s", got, ok, err, want)
+			}
+		})
+	}
+}
+
 func TestCommitStatus_AJobAllowedToFailDoesNotFailTheCommit(t *testing.T) {
 	for name, tc := range map[string]struct {
 		jobs   string

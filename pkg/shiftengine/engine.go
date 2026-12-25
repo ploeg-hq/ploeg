@@ -319,6 +319,9 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 		return err
 	}
 	if !complete {
+		if err := e.withdrawRepairOfPassedCI(ctx, si, tp); err != nil {
+			return err
+		}
 		return e.fixRedCIBeforeReview(ctx, si, tp)
 	}
 
@@ -443,19 +446,9 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 		// Past the plan: the review loop decides whether anything more runs.
 		loopRound, reason, ok := e.nextFixRound(ctx, si, tp, reports)
 		if !ok {
-			standing, err := e.standingPullRequest(ctx, si, reports)
+			reports, reason, message, err := e.planEnding(ctx, si, reports, reason)
 			if err != nil {
 				return err
-			}
-			reports = append(standing, reports...)
-			message := closeMessage(reason)
-			if missing, found := missingReview(reports); found && reason == reasonPlanExhausted {
-				reason, message = reasonReviewFailed, missing.message()
-			} else if silent := noVerdictMessage(reports); silent != "" && reason == reasonPlanExhausted {
-				message = silent
-			}
-			if checksHoldBackReview(reports) {
-				reason, message = checksCloseReason(reason, message, reports)
 			}
 			if synthesized {
 				message = planlessCloseMessage(message, reports)
@@ -489,6 +482,26 @@ func (e *Engine) storeRoles(team string, r plan.Round) []store.Role {
 			Selection: e.selection(team, role.Name)})
 	}
 	return out
+}
+
+// planEnding is why a Shift whose plan is over closes with reason, in the words
+// a person reads, and its reports with the pull request that already stood.
+func (e *Engine) planEnding(ctx context.Context, si store.ShiftInfo, reports []store.RunReport, reason string) (all []store.RunReport, closeReason, message string, err error) {
+	standing, err := e.standingPullRequest(ctx, si, reports)
+	if err != nil {
+		return nil, "", "", err
+	}
+	reports = append(standing, reports...)
+	message = closeMessage(reason)
+	if missing, found := missingReview(reports); found && reason == reasonPlanExhausted {
+		reason, message = reasonReviewFailed, missing.message()
+	} else if silent := noVerdictMessage(reports); silent != "" && reason == reasonPlanExhausted {
+		message = silent
+	}
+	if checksHoldBackReview(reports) {
+		reason, message = checksCloseReason(reason, message, reports)
+	}
+	return reports, reason, message, nil
 }
 
 // close ends a Shift and moves its Work Item — the engine owns that
