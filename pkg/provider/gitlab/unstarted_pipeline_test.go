@@ -13,9 +13,14 @@ import (
 
 func commitWithoutStatuses(t *testing.T, pipelinesCode int, pipelines string) *Provider {
 	t.Helper()
+	return commitWith(t, `[]`, pipelinesCode, pipelines)
+}
+
+func commitWith(t *testing.T, statuses string, pipelinesCode int, pipelines string) *Provider {
+	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/statuses") {
-			_, _ = w.Write([]byte(`[]`))
+			_, _ = w.Write([]byte(statuses))
 			return
 		}
 		q := r.URL.Query()
@@ -40,6 +45,47 @@ func TestCommitStatus_APipelineThatFailedWithoutJobsIsRed(t *testing.T) {
 		TargetURL: "https://gitlab.example/g/p/-/pipelines/141", NeverStarted: true, UpdatedAt: time.Date(2026, 12, 24, 22, 14, 17, 531000000, time.UTC)}
 	if status.SHA != "abc" || status.State != provider.CommitFailure || len(status.Checks) != 1 || status.Checks[0] != want {
 		t.Errorf("status = %+v, want only %+v", status, want)
+	}
+}
+
+func TestCommitStatus_AReviewBotDoesNotMakeAPipelineWithoutJobsGreen(t *testing.T) {
+	p := commitWith(t, `[{"id":1,"name":"review-bot","status":"success","pipeline_id":143}]`, http.StatusOK,
+		`[{"id":143,"status":"success","source":"external"},
+		  {"id":142,"status":"failed","source":"merge_request_event","web_url":"https://gitlab.example/g/p/-/pipelines/142"},
+		  {"id":141,"status":"failed","source":"push"}]`)
+	status, ok, err := p.CommitStatus(context.Background(), "g/p", "abc")
+	if err != nil || !ok {
+		t.Fatalf("ok = %v, err = %v", ok, err)
+	}
+	if status.State != provider.CommitFailure || len(status.Checks) != 2 {
+		t.Fatalf("status = %+v, want red with the bot's check and the pipeline that never started", status)
+	}
+	if last := status.Checks[1]; !last.NeverStarted || last.TargetURL != "https://gitlab.example/g/p/-/pipelines/142" {
+		t.Errorf("check = %+v, want the merge request's pipeline, never started", last)
+	}
+}
+
+func TestCommitStatus_GreenChecksStayGreen(t *testing.T) {
+	for name, tc := range map[string]struct{ statuses, pipelines string }{
+		"jobs passed, an older pipeline never started": {
+			`[{"id":1,"name":"review-bot","status":"success","pipeline_id":141},{"id":2,"name":"test","status":"success","pipeline_id":142}]`,
+			`[{"id":142,"status":"success","source":"merge_request_event"},{"id":141,"status":"success","source":"external"},{"id":140,"status":"failed","source":"push"}]`},
+		"jobs passed, a newer pipeline never started": {
+			`[{"id":2,"name":"test","status":"success","pipeline_id":142}]`,
+			`[{"id":143,"status":"failed","source":"push"},{"id":142,"status":"success","source":"merge_request_event"}]`},
+		"only an outside check reports": {
+			`[{"id":1,"name":"outside-ci","status":"success","pipeline_id":141}]`,
+			`[{"id":141,"status":"success","source":"external"}]`},
+		"a GitLab that names no pipeline on a status": {
+			`[{"id":1,"name":"test","status":"success"}]`,
+			`[{"id":141,"status":"failed","source":"push"}]`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			status, ok, err := commitWith(t, tc.statuses, http.StatusOK, tc.pipelines).CommitStatus(context.Background(), "g/p", "abc")
+			if err != nil || !ok || status.State != provider.CommitSuccess {
+				t.Errorf("status = %+v, ok = %v, err = %v, want green", status, ok, err)
+			}
+		})
 	}
 }
 

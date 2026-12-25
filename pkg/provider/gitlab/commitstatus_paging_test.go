@@ -15,6 +15,10 @@ func pagedStatuses(t *testing.T, pages []string, failPage int) (*httptest.Server
 	t.Helper()
 	var requested []int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/pipelines") {
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 		requested = append(requested, page)
 		if page == failPage {
