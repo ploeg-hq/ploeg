@@ -11,5 +11,6 @@ exec unshare --map-root-user --net --mount --uts bash -euc '
   mount --bind "$0/resolv.conf" /etc/resolv.conf
   mount --bind "$0/hosts" /etc/hosts
   rm -r "$0"
+  echo 0 > /proc/sys/net/ipv4/ip_unprivileged_port_start
   shift
-  exec setpriv --bounding-set=-all,+net_bind_service "$@"' "$network_files" "$own_name" "$@"
+  exec unshare --map-user=1000 --map-group=1000 "$@"' "$network_files" "$own_name" "$@"

@@ -41,7 +41,9 @@ The required CI job `hostile-repository` installs `openhands`, `opencode`, `goos
 - The model receives the repository's root `AGENTS.md` without the agent being asked to read it.
 - The agent looks up no host name. The job runs without a route to the internet and with a resolver that records every question, so a version that starts calling home fails the job.
 
-All four pass at OpenHands 1.16.0, OpenCode 1.19.6, goose 1.60.1 and Qwen Code 0.28.0. A scripted model shows that the wiring holds. It does not show how a real model behaves on a harness, so this alone does not qualify a profile.
+All four pass at OpenHands 1.16.0, OpenCode 1.19.6, goose 1.60.1 and Qwen Code 0.28.0. `claude-code` is not an ACP profile, but the same job drives it through the same two Runs, at the version `ops/claude-runner/claude-code.env` pins.
+
+A scripted model shows that the wiring holds. It does not show how a real model behaves on a harness, so this alone does not qualify a profile.
 
 ## OpenCode and the npm registry
 

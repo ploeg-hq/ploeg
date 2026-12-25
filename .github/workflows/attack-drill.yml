@@ -79,7 +79,7 @@ jobs:
       - run: mise run setup
       - name: Install the agents at the versions the agent image ships
         run: |
-          mise exec -- scripts/install-agent-harnesses.sh "$RUNNER_TEMP/agents" goose opencode openhands qwen-code
+          mise exec -- scripts/install-agent-harnesses.sh "$RUNNER_TEMP/agents" claude-code goose opencode openhands qwen-code
           echo "$RUNNER_TEMP/agents/bin" >> "$GITHUB_PATH"
       - name: No repository-supplied code starts in any harness
         run: PLOEG_HOSTILE_REPOSITORY=1 mise exec -- go test -v -count=1 -run TestHostileRepository ./pkg/harness/adapters/acp/
@@ -93,7 +93,7 @@ jobs:
         env:
           PLOEG_HARNESS_DELIVERY: "1"
           PLOEG_HARNESS_DELIVERY_OFFLINE: "1"
-          PLOEG_HARNESS_DELIVERY_PROFILES: openhands opencode goose qwen-code
+          PLOEG_HARNESS_DELIVERY_PROFILES: openhands opencode goose qwen-code claude-code
           LITELLM_LOCAL_MODEL_COST_MAP: "True"
         run: |
           mise exec -- go test -c -o "$RUNNER_TEMP/worker.test" .
