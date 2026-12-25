@@ -148,6 +148,12 @@ type HookSecrets interface {
 	WebhookSecret(ctx context.Context, id string) (secret string, held bool, err error)
 }
 
+// Rechecks is the part of the connections seam that probes a connection a
+// call was refused through, and reports whether it did.
+type Rechecks interface {
+	Recheck(ctx context.Context, id string) bool
+}
+
 // Store is the persistence the service needs.
 type Store interface {
 	LiveWorkTargets(ctx context.Context, tenant string) ([]store.WorkTarget, error)

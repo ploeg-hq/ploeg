@@ -37,6 +37,10 @@ func (c targetConnections) Credential(ctx context.Context, id string) (provider.
 	return c.svc.Credential(ctx, id)
 }
 
+func (c targetConnections) Recheck(ctx context.Context, id string) bool {
+	return c.svc.Recheck(ctx, id)
+}
+
 func (c targetConnections) ConnectionsOfInstallation(ctx context.Context, appID, installationID string) ([]string, error) {
 	return c.svc.ConnectionsOfInstallation(ctx, appID, installationID)
 }

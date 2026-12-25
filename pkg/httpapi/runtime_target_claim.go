@@ -54,17 +54,21 @@ func (s *Server) claimWithoutRegistration(ctx context.Context, t work.Target) (w
 // stopInactiveRuntimeTarget ends a claimed Run before anything is minted when
 // its Work Item is pinned to a runtime target that was removed or is not
 // active: stuck with target_not_registered or target_invalid, so the Work
-// Item moves to needs_human as an unready target does. A store that cannot
-// be read ends the Run as an infrastructure failure.
+// Item moves to needs_human as an unready target does. A broken connection
+// and a store that cannot be read end the Run as an infrastructure failure,
+// so the Work Item goes on by itself once they are mended.
 func (s *Server) stopInactiveRuntimeTarget(ctx context.Context, team, runToken string, item work.WorkItem) bool {
 	claim, err := s.runtimeTargetClaim(ctx, item.Target)
 	if err == nil && claim.Refusal == "" {
 		return false
 	}
+	infra := string(work.FailureInfraNode)
 	report := store.Report(work.OutcomeStuck, claim.Refusal, fmt.Sprintf("%s: %s", claim.Refusal, claim.Reason), nil, nil, nil)
-	if err != nil {
-		infra := string(work.FailureInfraNode)
+	switch {
+	case err != nil:
 		report = store.Report(work.OutcomeFailed, "could not read the runtime target", "", nil, nil, &infra)
+	case claim.Refusal == worktarget.RefusalConnectionUnusable:
+		report = store.Report(work.OutcomeFailed, "could not check target readiness: "+claim.Reason, "", nil, nil, &infra)
 	}
 	s.Log.Warn("claim stopped: the work item's runtime target is not active; no run started", "team", team,
 		"work_item", item.ID, "target", claim.Key, "refusal", claim.Refusal, "err", err)

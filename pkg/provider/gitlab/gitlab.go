@@ -439,8 +439,9 @@ func changesCount(raw *string) *int {
 // a check name repeats its newest status counts. Skipped and manual jobs are
 // left out. A job with allow_failure that ended red is reported red and does
 // not count against the combined state, as in GitLab's own pipeline status. A
-// commit without any status whose newest pipeline failed is red: GitLab made
-// no job for it. A page that cannot be read fails the whole read.
+// commit whose newest pipeline failed without making a job is red, also when
+// every check that reported from outside GitLab CI passed. A page that cannot
+// be read fails the whole read.
 func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider.CommitStatus, bool, error) {
 	if err := validRepo(repo); err != nil {
 		return provider.CommitStatus{}, false, err
@@ -468,8 +469,20 @@ func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider
 		states = append(states, state)
 	}
 	combined, known := provider.CombineCommitStates(states)
+	if known && combined != provider.CommitSuccess {
+		out.State = combined
+		return out, true, nil
+	}
+	unstarted, found, err := p.unstartedPipeline(ctx, repo, sha, statuses)
+	if err != nil {
+		return provider.CommitStatus{}, false, err
+	}
+	if found {
+		out.Checks = append(out.Checks, unstarted)
+		combined, known = provider.CommitFailure, true
+	}
 	if !known {
-		return p.unstartedPipeline(ctx, repo, sha)
+		return provider.CommitStatus{}, false, nil
 	}
 	out.State = combined
 	return out, true, nil
@@ -484,6 +497,7 @@ type commitStatus struct {
 	Description  string `json:"description"`
 	TargetURL    string `json:"target_url"`
 	AllowFailure bool   `json:"allow_failure"`
+	PipelineID   int64  `json:"pipeline_id"`
 }
 
 func (p *Provider) commitStatuses(ctx context.Context, repo, sha string) ([]commitStatus, error) {

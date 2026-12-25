@@ -516,7 +516,10 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 	if workTargets != nil {
 		withConnections := &forgebroker.WithConnections{Base: forgeCreds, BaseSweeper: forgeSweeper, Resolve: connectionBroker(runtimeConns, targetProjects(workTargets))}
 		forgeCreds, forgeSweeper = withConnections, withConnections
-		runtimeConns.OnChange = withConnections.Forget
+		runtimeConns.OnChange = func(id string) {
+			withConnections.Forget(id)
+			workTargets.ConnectionChanged(ctx, id)
+		}
 	}
 	credentialGateways, err := credentialGatewaysFromEnv(workerSecurity, log)
 	if err != nil {
