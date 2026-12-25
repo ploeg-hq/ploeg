@@ -1139,12 +1139,14 @@ func TestTrackerMessage_AQuestionAsksAndSaysWhereToAnswer(t *testing.T) {
 		want, absent string
 	}{
 		"a tracker whose comments Ploeg reads":   {onTheTask, "Answer in a comment on this task", "operator API"},
+		"without the names of Ploeg's parts":     {onTheTask, "**Question 2:**", "q12-"},
 		"a tracker whose comments it cannot":     {asked, "A comment on this task is not read as an answer", "Answer in a comment"},
+		"a tracker that needs the ids":           {asked, "**Question q12-2** from tests in round 1", "**Question 2:**"},
 		"a question after a pull request opened": {withLink, "**Pull request (not finished):** https://forge.example/o/r/pulls/30", "Please review and merge"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := trackerMessage(tc.notice)
-			for _, want := range []string{"needs an answer", "q12-1", "Which day do we close early?", "q12-2", tc.want} {
+			for _, want := range []string{"needs an answer", "Which day do we close early?", tc.want} {
 				if !strings.Contains(got, want) {
 					t.Errorf("message misses %q:\n%s", want, got)
 				}
@@ -1155,5 +1157,21 @@ func TestTrackerMessage_AQuestionAsksAndSaysWhereToAnswer(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// One comment holds one ask. An agent that stops with a question reports that
+// it is stuck too, and that said a second time what the person must do.
+func TestTrackerMessage_AQuestionFromAStuckRunSaysOnceWhatToDo(t *testing.T) {
+	got := trackerMessage(trackerNotice{settled: work.StateNeedsHuman, runs: 2, rounds: 2, answerHere: true,
+		stuck:     &store.RunReport{Role: "builder", Round: 2, Outcome: string(work.OutcomeStuck), StuckReason: "Nobody says which orders pay the fee."},
+		questions: []harness.BriefedQuestion{{ID: "q2-1", Role: "builder", Round: 2, To: harness.AskPerson, Text: "Also for pick-up orders?"}}})
+	want := "Ploeg needs an answer before it can go on with this item.\n\n" +
+		"**Question:** Also for pick-up orders?\n\n" +
+		"**Why it stopped:** Nobody says which orders pay the fee.\n\n" +
+		"Answer in a comment on this task, then take Ploeg's account off the task and assign it again. The next run reads every comment people wrote here since this question.\n" +
+		"\n<sub>2 agent run(s) across 2 round(s).</sub>"
+	if got != want {
+		t.Errorf("message:\n%s\nwant:\n%s", got, want)
 	}
 }
