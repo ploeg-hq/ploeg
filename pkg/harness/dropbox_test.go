@@ -256,3 +256,33 @@ shows it.\n\n"}`,
 		})
 	}
 }
+
+// The first report was written by a 9B model asked to stop with a question.
+// Without its question nobody learns why the work stopped.
+func TestABrokenReportKeepsWhyTheWorkStoppedAndWhatIsAsked(t *testing.T) {
+	question := []Question{{To: AskPerson, Text: "Also for \"pick-up\"\norders?"}}
+	for name, tc := range map[string]struct {
+		written, reason string
+		outcome         work.Outcome
+		questions       []Question
+	}{
+		"a reason that is not closed": {
+			`{"outcome": "stuck", "stuckReason": "Nobody says which orders pay the fee.\n\nquestions": [{"to": "person", "text": "Also for \"pick-up\"
+orders?"}]}`, "Nobody says which orders pay the fee.", work.OutcomeStuck, question},
+		"a finding is no question": {
+			`{"outcome": "stuck", "stuckReason": "The code is gone.", "findingItems": [{"text": "Nothing is here", "path": "a.go"}], "questions": [{"to": "me", "text": "Where?"}], "x"}`,
+			"The code is gone.", work.OutcomeStuck, nil},
+		"stuck without a reason": {`{"outcome": "stuck", "questions": [{"to": "person", "text": "Also for \"pick-up\"\norders?"}], "x"}`, "", "", question},
+		"another outcome":        {`{"outcome": "no_change_needed", "stuckReason": "None", "x"}`, "", "", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := readWritten(t, tc.written)
+			if got.Outcome != tc.outcome || got.StuckReason != tc.reason || !slices.Equal(got.Questions, tc.questions) {
+				t.Errorf("outcome %q, reason %q, questions %+v", got.Outcome, got.StuckReason, got.Questions)
+			}
+			if !strings.Contains(got.Findings, "not valid JSON") {
+				t.Errorf("nobody is told that the report is broken: %q", got.Findings)
+			}
+		})
+	}
+}
