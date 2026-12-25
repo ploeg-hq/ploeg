@@ -133,6 +133,27 @@ func (s *Server) trackerClosed(ctx context.Context, name string, ev provider.Tra
 	return err
 }
 
+// givenAfterItClosed reports whether a person gave a finished task to Ploeg
+// again: the event is then an edit of a task that was already closed. A read
+// that fails keeps the event a close.
+func (s *Server) givenAfterItClosed(ctx context.Context, name string, ev provider.TrackerEvent) bool {
+	if ev.Item == nil || ev.Item.ClosedAt.IsZero() {
+		return false
+	}
+	id, _, err := s.Store.TrackerWorkItemID(ctx, name, ev.ExternalID)
+	if errors.Is(err, store.ErrWorkItemNotFound) {
+		return false
+	}
+	var given bool
+	if err == nil {
+		given, err = s.Store.GivenToPloegAfter(ctx, id, ev.Item.ClosedAt)
+	}
+	if err != nil {
+		s.Log.Error("closed tracker task: hand-over read failed", "provider", name, "external_id", ev.ExternalID, "err", err)
+	}
+	return given
+}
+
 func (s *Server) handleOperatorCancel(w http.ResponseWriter, r *http.Request) {
 	p, actor, ok := executionActor(w, r)
 	if !ok {

@@ -471,6 +471,8 @@ type task struct {
 	TextContent         string          `json:"text_content"`
 	DateUpdated         string          `json:"date_updated"`
 	DateCreated         string          `json:"date_created"`
+	DateDone            string          `json:"date_done"`
+	DateClosed          string          `json:"date_closed"`
 	TimeEstimate        json.RawMessage `json:"time_estimate"`
 	Archived            bool            `json:"archived"`
 	Status              struct {
@@ -505,6 +507,17 @@ type task struct {
 
 func (t task) closed() bool {
 	return t.Status.Type == "closed" || t.Status.Type == "done"
+}
+
+func (t task) closedAt() time.Time {
+	if !t.closed() {
+		return time.Time{}
+	}
+	done, closed := unixMillis(t.DateDone), unixMillis(t.DateClosed)
+	if closed.After(done) {
+		return closed
+	}
+	return done
 }
 
 func (t task) tagNames() []string {
@@ -590,6 +603,7 @@ func (p *Provider) FetchExecutionItem(ctx context.Context, externalID string) (p
 		TrackerCreatedAt: unixMillis(t.DateCreated),
 		EstimateSeconds:  estimateSeconds(t.TimeEstimate),
 		Closed:           t.closed(),
+		ClosedAt:         t.closedAt(),
 	}}, nil
 }
 

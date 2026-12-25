@@ -135,7 +135,7 @@ func (p *Provider) ListOpenItems(ctx context.Context, scopeID string, page int) 
 		if t.Bucket != nil {
 			status = t.Bucket.Title
 		}
-		result.Items = append(result.Items, provider.ScopeItem{ID: id, Title: t.Title, Status: status, URL: p.TaskURL(id), UpdatedAt: createdAt(t.Updated)})
+		result.Items = append(result.Items, provider.ScopeItem{ID: id, Title: t.Title, Status: status, URL: p.TaskURL(id), UpdatedAt: trackerTime(t.Updated)})
 	}
 	if len(tasks) == openItemsPerPage {
 		result.NextPage = page + 1

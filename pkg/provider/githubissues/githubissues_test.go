@@ -227,6 +227,7 @@ type fakeAPI struct {
 	limited  int
 	limitHdr http.Header
 	state    string
+	closedAt string
 	pages    int
 }
 
@@ -256,7 +257,7 @@ func newAPI(t *testing.T) *fakeAPI {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"number": 42, "title": "Add a health endpoint", "body": "Body<!-- hidden", "state": f.state,
 				"html_url": "https://github.com/WebGrip/Ploeg-Test/issues/42", "updated_at": "2026-10-11T10:00:00Z",
-				"created_at": "2026-10-09T08:00:00Z", "labels": []map[string]string{{"name": "ploeg:bronze"}, {"name": "repo/app"}},
+				"created_at": "2026-10-09T08:00:00Z", "closed_at": f.closedAt, "labels": []map[string]string{{"name": "ploeg:bronze"}, {"name": "repo/app"}},
 			})
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/webgrip/ploeg-test/issues/7":
 			_ = json.NewEncoder(w).Encode(map[string]any{"number": 7, "state": "open", "pull_request": map[string]string{"url": "x"}})
@@ -312,9 +313,9 @@ func TestFetchExecutionItemReadsTheIssueWithItsInstallationToken(t *testing.T) {
 	if api.auths[0] != "Bearer ghs_fixture" {
 		t.Fatalf("authorization %q", api.auths[0])
 	}
-	api.state = "closed"
+	api.state, api.closedAt = "closed", "2026-10-12T09:00:00Z"
 	got, err = p.FetchExecutionItem(context.Background(), "webgrip:ploeg-test:42")
-	if err != nil || got.Open || !got.Item.Closed {
+	if err != nil || got.Open || !got.Item.Closed || !got.Item.ClosedAt.Equal(time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)) {
 		t.Fatalf("closed issue read as open=%t closed=%t err=%v", got.Open, got.Item.Closed, err)
 	}
 	if _, err := p.FetchExecutionItem(context.Background(), "webgrip:ploeg-test:7"); err == nil {

@@ -303,6 +303,9 @@ type WorkItem struct {
 	// Closed reports that the tracker marked the item done or closed when
 	// FetchItem read it. It is never stored.
 	Closed bool `json:"-"`
+	// ClosedAt is when the tracker says the item was done or closed; zero for
+	// an open item, or when the tracker did not say. It is never stored.
+	ClosedAt time.Time `json:"-"`
 }
 
 // RepairsPullRequest reports whether the Work Item is a Follow-Up on another

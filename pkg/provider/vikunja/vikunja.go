@@ -66,6 +66,7 @@ type payload struct {
 			// resolves to no Target and falls back to the worker's env repo.
 			ProjectID int64  `json:"project_id"`
 			Done      bool   `json:"done"`
+			DoneAt    string `json:"done_at"`
 			Updated   string `json:"updated"`
 		} `json:"task"`
 		Assignee struct {
@@ -141,6 +142,7 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.TrackerEvent, error
 		event.Kind = provider.TrackerUpdated
 		if pl.Data.Task.Done {
 			event.Kind = provider.TrackerClosed
+			item.Closed, item.ClosedAt = true, trackerTime(pl.Data.Task.DoneAt)
 		}
 		return []provider.TrackerEvent{event}, nil
 	case "task.relation.created", "task.relation.deleted":
@@ -289,6 +291,7 @@ func (p *Provider) FetchExecutionItem(ctx context.Context, externalID string) (p
 		Updated     string `json:"updated"`
 		Created     string `json:"created"`
 		Done        *bool  `json:"done"`
+		DoneAt      string `json:"done_at"`
 		Labels      []struct {
 			Title string `json:"title"`
 		} `json:"labels"`
@@ -318,8 +321,9 @@ func (p *Provider) FetchExecutionItem(ctx context.Context, externalID string) (p
 		URL:              p.TaskURL(fmt.Sprint(task.ID)),
 		ExternalScope:    scope,
 		Labels:           labels,
-		TrackerCreatedAt: createdAt(task.Created),
+		TrackerCreatedAt: trackerTime(task.Created),
 		Closed:           task.Done != nil && *task.Done,
+		ClosedAt:         trackerTime(task.DoneAt),
 	}}, nil
 }
 

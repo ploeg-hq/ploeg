@@ -485,6 +485,9 @@ func (s *Server) actOnTrackerWebhook(w http.ResponseWriter, r *http.Request, nam
 
 func (s *Server) applyTrackerEvents(w http.ResponseWriter, r *http.Request, name string, tp provider.TrackerProvider, events []provider.TrackerEvent) error {
 	for _, ev := range events {
+		if ev.Kind == provider.TrackerClosed && s.givenAfterItClosed(r.Context(), name, ev) {
+			ev.Kind = provider.TrackerUpdated
+		}
 		if ev.Kind == provider.TrackerUpdated || ev.Kind == provider.TrackerClosed {
 			s.observeGate(r.Context(), name, tp, ev)
 			s.observeEpics(r.Context(), name, tp, ev.ExternalID)
