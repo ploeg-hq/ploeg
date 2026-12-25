@@ -23,6 +23,10 @@ func commitWith(t *testing.T, statuses string, pipelinesCode int, pipelines stri
 			_, _ = w.Write([]byte(statuses))
 			return
 		}
+		if strings.HasSuffix(r.URL.Path, "/commits/abc/merge_requests") {
+			_, _ = w.Write([]byte(`[]`))
+			return
+		}
 		q := r.URL.Query()
 		if r.URL.EscapedPath() != "/api/v4/projects/g%2Fp/pipelines" || q.Get("sha") != "abc" || q.Get("order_by") != "id" || q.Get("sort") != "desc" {
 			t.Errorf("unexpected request %s", r.URL)
