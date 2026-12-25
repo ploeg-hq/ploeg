@@ -314,7 +314,8 @@ func ReRunCI(ctx context.Context, fp ForgeProvider, repo, sha string) error {
 // changes from such a login may send work back (F-36).
 type WriteAccessReader interface {
 	// HasWriteAccess reports whether login has write access or more to repo.
-	// A login the forge does not know has none.
+	// A login the forge does not know has none, and neither has one the
+	// forge made for a program's token.
 	HasWriteAccess(ctx context.Context, repo, login string) (bool, error)
 }
 
