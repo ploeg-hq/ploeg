@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
+	"github.com/ploeg-hq/ploeg/pkg/trackerbinding"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -174,6 +175,40 @@ func TestTrackerReadsNeedTheReadTrackersGrantForThatConnection(t *testing.T) {
 	s, token = trackerReadServer(t, []string{"*"}, tracker)
 	if w := trackerGET(t, s, token, "vikunja/scopes"); w.Code != 404 || operatorErrorCode(t, w) != "unknown_connection" {
 		t.Fatalf("unconfigured connection: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestAConnectionMadeAtRuntimeIsReadLikeAConfiguredOne(t *testing.T) {
+	const active, broken = "conn-active", "conn-broken"
+	runtime := trackerbinding.StaticConnections{
+		active: {ID: active, Kind: "clickup", Runtime: true, State: trackerbinding.ConnectionActive, Tracker: hierarchyTracker()},
+		broken: {ID: broken, Kind: "clickup", Runtime: true, State: "invalid"},
+	}
+	server := func(grant ...string) (*Server, string) {
+		s, token := trackerReadServer(t, grant, hierarchyTracker())
+		s.TrackerBindings = &TrackerBindings{Registry: &trackerbinding.Registry{Connections: runtime}}
+		return s, token
+	}
+	for _, grant := range []string{"*", active} {
+		s, token := server(grant)
+		for _, path := range []string{"/scopes", "/scopes/900/items", "/items/t1"} {
+			if w := trackerGET(t, s, token, active+path); w.Code != 200 {
+				t.Errorf("grant %s, %s: %d %s", grant, path, w.Code, w.Body)
+			}
+		}
+	}
+	s, token := server("*")
+	if w := trackerGET(t, s, token, broken+"/scopes"); w.Code != 502 || operatorErrorCode(t, w) != "tracker_unavailable" {
+		t.Errorf("a connection that lost its credential: %d %s", w.Code, w.Body)
+	}
+	if w := trackerGET(t, s, token, "conn-other/scopes"); w.Code != 404 || operatorErrorCode(t, w) != "unknown_connection" {
+		t.Errorf("a connection nobody made: %d %s", w.Code, w.Body)
+	}
+	s, token = server("clickup")
+	for _, id := range []string{active, broken} {
+		if w := trackerGET(t, s, token, id+"/scopes"); w.Code != 404 || operatorErrorCode(t, w) != "unknown_connection" {
+			t.Errorf("%s outside the grant: %d %s", id, w.Code, w.Body)
+		}
 	}
 }
 

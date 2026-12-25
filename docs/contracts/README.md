@@ -123,7 +123,10 @@ The check does not compare enum values: a consumer must treat an unknown value a
   the containers a tracker connection reaches, a page of a Scope's open
   items and one item, read through Ploeg's credential, with tracker text
   under `untrusted`. They need the consumer's new `readTrackers`. An older
-  Ploeg answers 404.
+  Ploeg answers 404. A connection a person made at runtime is read under its
+  own id, like a configured one; without a usable credential it answers 502
+  `tracker_unavailable`. Releases up to `v0.2.0-rc.195` answered 404
+  `unknown_connection` for every runtime connection.
 - Since VIK-1698 Ploeg keeps the paths a pull request changes at a head
   (`path`, `status` `added`, `modified`, `deleted`, `renamed` or `copied`,
   and `previousPath` for a rename or copy), at most 300 in the forge's
