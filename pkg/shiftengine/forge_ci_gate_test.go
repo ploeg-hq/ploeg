@@ -599,3 +599,88 @@ func TestARepairLeftUndoneBeforeTheReviewSaysThatNobodyReviewedTheChange(t *test
 		t.Errorf("the ticket does not say that the change was not reviewed:\n%s", msg)
 	}
 }
+
+func TestARepairWaitingForAWorkerIsTakenBackOnceCIPasses(t *testing.T) {
+	ctx := context.Background()
+	red := provider.CommitCheck{Context: "ci/test", State: provider.CommitFailure}
+	green := provider.CommitCheck{Context: "ci/test", State: provider.CommitSuccess}
+
+	t.Run("after the change was approved", func(t *testing.T) {
+		forge := newCIForge()
+		e, _, id := ciEngine(t, 2, forge)
+		forge.setCI(ciHead, red)
+		writeAndApprove(t, e, id, work.OutcomePROpened)
+		shift := liveShiftID(t, id)
+		if pendingRuns(t, shift, "builder") != 1 {
+			t.Fatal("red CI did not re-open the writer")
+		}
+
+		forge.setCI(ciHead, green)
+		e.EvaluateAll(ctx)
+
+		if got := itemState(t, id); got != "awaiting_review" {
+			t.Errorf("item state = %q, want awaiting_review", got)
+		}
+		if got := closeReason(t, id); got != reasonApproved {
+			t.Errorf("close reason = %q, want %q", got, reasonApproved)
+		}
+		if n := pendingRuns(t, shift, "builder") + pendingRuns(t, shift, "reviewer"); n != 0 {
+			t.Errorf("%d Runs still wait for a worker", n)
+		}
+		reports, err := testStore.RoundReports(ctx, shift)
+		if err != nil || !strings.Contains(reports[len(reports)-1].Summary, "nothing left to repair") {
+			t.Errorf("reports = %+v, %v; want the repair that did not start to say why", reports, err)
+		}
+	})
+
+	t.Run("before the change was reviewed", func(t *testing.T) {
+		forge := newCIForge()
+		e, _, id := ciEngine(t, 2, forge)
+		runWriterRound(t, e, id, "bronze", "builder", work.OutcomePROpened, passedOn(realCommit))
+		forge.setCI(ciHead, red)
+		e.EvaluateAll(ctx)
+		shift := liveShiftID(t, id)
+		if pendingRuns(t, shift, "builder") != 1 {
+			t.Fatal("red CI did not re-open the writer")
+		}
+
+		forge.setCI(ciHead, green)
+		e.EvaluateAll(ctx)
+
+		if readers, writers := pendingRuns(t, shift, "reviewer"), pendingRuns(t, shift, "builder"); readers != 1 || writers != 0 {
+			t.Fatalf("pending = %d reviewers and %d builders, want the review alone", readers, writers)
+		}
+		runRound(t, e, id, "reviewer", work.OutcomeNoChangeNeeded, harness.VerdictApprove)
+		if got := itemState(t, id); got != "awaiting_review" {
+			t.Errorf("item state = %q after the review, want awaiting_review", got)
+		}
+	})
+
+	for name, arrange := range map[string]func(t *testing.T, forge *ciForge){
+		"a worker claimed the repair": func(t *testing.T, forge *ciForge) {
+			if _, err := testStore.ClaimRole(ctx, "bronze", "builder", time.Minute, 1); err != nil {
+				t.Fatal(err)
+			}
+			forge.setCI(ciHead, green)
+		},
+		"the job runs again": func(_ *testing.T, forge *ciForge) {
+			forge.setCI(ciHead, provider.CommitCheck{Context: "ci/test", State: provider.CommitPending})
+		},
+		"CI still fails": func(*testing.T, *ciForge) {},
+	} {
+		t.Run("not when "+name, func(t *testing.T) {
+			forge := newCIForge()
+			e, _, id := ciEngine(t, 2, forge)
+			forge.setCI(ciHead, red)
+			writeAndApprove(t, e, id, work.OutcomePROpened)
+			round := liveRound(t, id)
+			arrange(t, forge)
+
+			e.EvaluateAll(ctx)
+
+			if shiftClosed(t, id) || liveRound(t, id) != round {
+				t.Error("the repair was taken back")
+			}
+		})
+	}
+}

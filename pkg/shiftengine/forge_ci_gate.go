@@ -492,6 +492,63 @@ func (e *Engine) fixRedCIBeforeReview(ctx context.Context, si store.ShiftInfo, t
 	return nil
 }
 
+// withdrawRepairOfPassedCI takes back the fix round for a failing forge CI when
+// CI passes on the pull request's head before a worker claimed it, as after a
+// person ran a flaky job again. An agent asked to repair a check that passes
+// changes code that was right. The review that the repair replaced opens after
+// all; a change that was already reviewed goes to a person.
+func (e *Engine) withdrawRepairOfPassedCI(ctx context.Context, si store.ShiftInfo, tp plan.TeamPlan) error {
+	failed, err := e.Store.CIFixBriefing(ctx, si.ID, si.Round)
+	if err != nil || len(failed) == 0 {
+		return err
+	}
+	unclaimed, err := e.Store.RoundUnclaimed(ctx, si.ID, si.Round)
+	if err != nil || !unclaimed {
+		return err
+	}
+	inherited, err := e.Store.InheritedDelivery(ctx, si.ID)
+	if err != nil {
+		return err
+	}
+	reports, err := e.Store.RoundReports(ctx, si.ID)
+	if err != nil {
+		return err
+	}
+	reports = append(inherited, reports...)
+	g, found, err := e.gatedPullRequest(ctx, si, reports)
+	if err != nil || !found {
+		return err
+	}
+	reading, err := readForgeCI(ctx, g.forge, g.repo, g.pr)
+	if err != nil || reading.verdict != ciGreen {
+		e.Log.Debug("forge CI gate: the waiting repair goes on", "shift", si.ID, "head", reading.headSHA, "err", err)
+		return nil
+	}
+	const why = "CI passes on this commit now, so there is nothing left to repair"
+	if replacedReview(reports, si.Round) {
+		round, replaced, err := e.Store.ReplaceUnclaimedRound(ctx, si.ID, si.Round, e.storeRoles(si.Team, tp.Rounds[len(tp.Rounds)-1]), why)
+		if err == nil && replaced {
+			e.Log.Info("review opening: forge CI passed before the repair started", "shift", si.ID, "work_item", si.WorkItemID, "round", round, "head", reading.headSHA)
+		}
+		return err
+	}
+	reviewed := si
+	reviewed.Round--
+	_, reason, more := e.nextFixRound(ctx, reviewed, tp, reports)
+	if more {
+		return nil
+	}
+	if withdrawn, err := e.Store.WithdrawUnclaimedRound(ctx, si.ID, si.Round, why); err != nil || !withdrawn {
+		return err
+	}
+	e.Log.Info("fix round withdrawn: forge CI passed before the repair started", "shift", si.ID, "work_item", si.WorkItemID, "head", reading.headSHA)
+	reports, reason, message, err := e.planEnding(ctx, si, reports, reason)
+	if err != nil {
+		return err
+	}
+	return e.close(ctx, si, reason, message, false, reports)
+}
+
 // reviewsTheWriting reports whether round is the one that reads what a writer
 // delivered: the plan's last Round, or the review that ends a fix round.
 func reviewsTheWriting(round int, tp plan.TeamPlan) bool {
