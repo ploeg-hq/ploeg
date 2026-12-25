@@ -992,7 +992,7 @@ func runWatchedAgent(ctx context.Context, log *slog.Logger, broker llmbroker.Bro
 	}()
 
 	harnessKey := cred.APIKey
-	outage := &modelOutage{}
+	lastCall := &lastModelCall{}
 	switch {
 	case isolation == KeyIsolationProxy && cred.APIKey != "":
 		proxy, err := startLLMKeyProxy(env.LLM.BaseURL, cred.APIKey, env.Activity, proxyRun{trace: cred.Alias, log: log})
@@ -1001,7 +1001,7 @@ func runWatchedAgent(ctx context.Context, log *slog.Logger, broker llmbroker.Bro
 		}
 		defer proxy.close()
 		harnessKey = proxy.placeholder
-		outage = proxy.outage
+		lastCall = proxy.lastCall
 		env.LLM.BaseURL = proxy.baseURL
 		env.BaseEnv = withEnv(env.BaseEnv, "LLM_BASE_URL", proxy.baseURL)
 		log.Info("per-run key isolated behind the worker's loopback proxy", "trace", cred.Alias)
@@ -1012,7 +1012,7 @@ func runWatchedAgent(ctx context.Context, log *slog.Logger, broker llmbroker.Bro
 			break
 		}
 		defer proxy.close()
-		outage = proxy.outage
+		lastCall = proxy.lastCall
 		env.LLM.BaseURL = proxy.baseURL
 		env.BaseEnv = withEnv(env.BaseEnv, "LLM_BASE_URL", proxy.baseURL)
 	}
@@ -1027,7 +1027,7 @@ func runWatchedAgent(ctx context.Context, log *slog.Logger, broker llmbroker.Bro
 	}
 
 	report, runErr = runBounded(ctx, adapter, spec, env, limit)
-	report = blameModelOutage(report, outage.latest())
+	report = blameModelFailure(report, adapter.Name(), lastCall.failed())
 
 	if m, ok := broker.(llmbroker.Metered); ok && cred.APIKey != "" {
 		observeCtx, observeCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -1035,14 +1035,28 @@ func runWatchedAgent(ctx context.Context, log *slog.Logger, broker llmbroker.Bro
 		if spend, err := observeSpend(observeCtx, m, cred, log); err != nil {
 			log.Warn("gateway spend observation unavailable", "err", err, "trace", cred.Alias)
 		} else {
-			if report.Usage == nil {
-				report.Usage = &harness.Usage{}
-			}
-			report.Usage.CostUSD = spend
+			report.Usage = withObservedSpend(report.Usage, spend, lastCall.anyAnswered())
 			log.Info("observed provisional run cost", "trace", cred.Alias, "cost_usd", spend)
 		}
 	}
 	return report, nil, runErr
+}
+
+// withObservedSpend adds what the gateway charged to what the harness reported.
+//
+// A charge of nothing does not say that the Run made no model calls. A model
+// without a price costs nothing, and a gateway can book its charges later. So
+// when the model did answer and the harness reported no usage, the usage stays
+// unknown: nil, which noLLMTraffic never reads as "none".
+func withObservedSpend(usage *harness.Usage, spend float64, modelAnswered bool) *harness.Usage {
+	if usage == nil && spend == 0 && modelAnswered {
+		return nil
+	}
+	if usage == nil {
+		usage = &harness.Usage{}
+	}
+	usage.CostUSD = spend
+	return usage
 }
 
 // gatewayMCPURL is the model gateway's MCP endpoint: its root, the
@@ -1173,6 +1187,9 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 			opened.Summary += note
 			opened.StuckReason = failureText(report, logTail)
 			opened.FailureReason = string(reason)
+		} else if report.Outcome == work.OutcomeFailed {
+			opened.Summary += ", then " + report.Summary
+			opened.FailureReason = report.FailureReason
 		}
 		return resolved(opened)
 	case errors.Is(runErr, errHarnessTimeout) || errors.Is(runErr, harness.ErrIdle):
