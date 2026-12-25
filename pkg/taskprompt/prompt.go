@@ -13,8 +13,6 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/boardview"
 	"github.com/ploeg-hq/ploeg/pkg/githubapi"
 	"github.com/ploeg-hq/ploeg/pkg/harness"
-	"github.com/ploeg-hq/ploeg/pkg/transcript"
-	"github.com/ploeg-hq/ploeg/pkg/untrusted"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -62,7 +60,7 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 	if prepare && writes {
 		writePrepareBrief(&b, ref)
 	} else {
-		writeWorkItem(&b, ref, item)
+		writeWorkItem(&b, ref, spec)
 	}
 	writeYourRun(&b, spec, writes)
 	writeContext(&b, spec)
@@ -359,7 +357,7 @@ func ComposePlanner(spec harness.TaskSpec) string {
 	if spec.Role != "" {
 		fmt.Fprintf(&b, "# Your role: %s\n\n", spec.Role)
 	}
-	writeWorkItem(&b, work.Reference(item), item)
+	writeWorkItem(&b, work.Reference(item), spec)
 	writeYourRun(&b, spec, false)
 	writeContext(&b, spec)
 	writeOpenSpec(&b, spec, openSpecForPlanner, base)
@@ -412,18 +410,6 @@ func ComposePlanner(spec harness.TaskSpec) string {
 `, base, changeRequestNoun(spec.Repo))
 	writeReaderRepositoryInstructions(&b, base, false)
 	return b.String()
-}
-
-func writeWorkItem(b *strings.Builder, ref string, item work.WorkItem) {
-	fmt.Fprintf(b, "# Work Item %s\n\n", ref)
-	b.WriteString(untrusted.Statement)
-	b.WriteString("\n")
-	text, masked := transcript.MaskKeys(workItemText(item))
-	b.WriteString(untrusted.Frame(untrusted.SourceTracker, text))
-	b.WriteString("\n")
-	if masked {
-		b.WriteString(maskedKeyNotice)
-	}
 }
 
 const maskedKeyNotice = `A person put a key or password in the text above, and Ploeg replaced it with

@@ -62,6 +62,9 @@ type TaskSpec struct {
 	// ContextDir is where the worker unpacked the context. The prompt names
 	// it, because an agent's file tools take a path and expand no variable.
 	ContextDir string `json:"-"`
+	// TaskTextFile names the file with the Work Item's whole text when that
+	// is too long for the prompt. Empty when the prompt carries all of it.
+	TaskTextFile string `json:"-"`
 	// Limits are the limits this Run works within, as known before its
 	// prompt starts (ADR-0133). The prompt states them; they are not part of
 	// the published Task Spec.

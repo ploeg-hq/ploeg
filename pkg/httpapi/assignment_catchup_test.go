@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -238,10 +239,54 @@ func TestATaskTakenBackAndAssignedAgainStartsWithoutItsWebhook(t *testing.T) {
 type slowBoard struct {
 	*vikunja.Provider
 	takenBack string
+	unread    bool
 }
 
-func (b slowBoard) StillAssigned(_ context.Context, externalID string) (bool, error) {
-	return externalID != b.takenBack, nil
+func (b slowBoard) TakenBack(_ context.Context, externalID string) (bool, error) {
+	if b.unread {
+		return false, errors.New("busy")
+	}
+	return externalID == b.takenBack, nil
+}
+
+func TestATaskTakenBackWithoutItsWebhookStops(t *testing.T) {
+	s, board, logs := catchUpServer(t)
+	ctx := context.Background()
+	s.CatchUpAssignments(ctx)
+	for id := 9031; id <= 9034; id++ {
+		board.assign(id, "builder")
+	}
+	s.CatchUpAssignments(ctx)
+	state := func(id string) string { _, state := heldItem(t, id); return state }
+	for id := 9031; id <= 9034; id++ {
+		board.assign(id, "a-person")
+	}
+	vik := s.Trackers["vikunja"].(*vikunja.Provider)
+	mark := func(id, change string) {
+		t.Helper()
+		if _, err := testPool.Exec(ctx, change, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mark("9033", `UPDATE work_items SET review_requeues = 1 WHERE provider = 'vikunja' AND external_id = $1`)
+	mark("9034", `INSERT INTO audit_log (actor, action, work_item_id, detail)
+		SELECT 'operator', 'work_item.requeued', id, '{}' FROM work_items WHERE provider = 'vikunja' AND external_id = $1`)
+
+	s.Trackers["vikunja"] = slowBoard{Provider: vik, unread: true}
+	s.CatchUpAssignments(ctx)
+	if got := state("9031"); got != "queued" {
+		t.Fatalf("a task whose assignment could not be read is %s, want queued", got)
+	}
+	s.Trackers["vikunja"] = slowBoard{Provider: vik, takenBack: "9031"}
+	s.CatchUpAssignments(ctx)
+	for id, want := range map[string]string{"9031": "withdrawn", "9032": "queued", "9033": "queued", "9034": "queued"} {
+		if got := state(id); got != want {
+			t.Errorf("task %s is %s, want %s", id, got, want)
+		}
+	}
+	if !strings.Contains(logs.String(), "never heard of it by webhook") {
+		t.Errorf("nothing says why task 9031 stopped: %s", logs)
+	}
 }
 
 func TestATaskTakenBackWhileALongListIsHandedOverStartsNothing(t *testing.T) {

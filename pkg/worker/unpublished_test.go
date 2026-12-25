@@ -346,6 +346,24 @@ func TestWriterThatOpenedAPullRequestKeepsIt(t *testing.T) {
 	}
 }
 
+func TestWriterThatOpenedAPullRequestWithoutAChangeIsStuck(t *testing.T) {
+	push := `
+      git checkout -q -b ` + writerBranch + ` >&2 && git push -q origin ` + writerBranch + ` >&2`
+	for name, tc := range map[string]struct{ steps, says string }{
+		"the base already does it": {push, "close the pull request and the task"},
+		"the commit was forgotten": {push + `
+      printf 'func main() {}\n' >> main.go`, "uncommitted path(s): main.go"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			report := runWriterAgainst(t, newWriterForge(t, false, pullsForPushedBranch), acpAgentDuringPrompt(t, shellToolCall+tc.steps))
+			wantStuck(t, report, "an empty pull request is nothing to review", "the pull request is empty", tc.says)
+			if len(report.Links) != 1 {
+				t.Errorf("links = %v, want the empty pull request, which a person closes", report.Links)
+			}
+		})
+	}
+}
+
 func TestWriterWhoseForgeReadFailedAfterTheRunIsNotDone(t *testing.T) {
 	for _, tc := range []struct {
 		name, steps string

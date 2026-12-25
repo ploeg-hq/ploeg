@@ -261,3 +261,37 @@ func TestExecute_UnverifiedContextStopsTheRun(t *testing.T) {
 		t.Fatalf("report = %+v, want stuck naming the unverified context", report)
 	}
 }
+
+func TestExecute_AHugeTaskTextReachesTheAgentAsAFile(t *testing.T) {
+	const linuxArgumentLimit = 128 << 10
+	log := strings.Repeat("2026-12-25 worker failed on a thing\n", 12_000)
+	item := work.WorkItem{ID: "1", ExternalID: "7", Title: "Fix the nightly job",
+		Description: "It fails every night, see the log.\n\n" + log + "the line that matters\n" + log + "\n\n## Checklist\n\n- [ ] The job is green"}
+
+	report, adapter := runWithContext(t, nil, nil, item)
+	if !adapter.ran {
+		t.Fatalf("the agent never started: %+v", report)
+	}
+	if len(adapter.prompt) >= linuxArgumentLimit {
+		t.Errorf("the prompt is %d bytes, which Linux refuses as an argument", len(adapter.prompt))
+	}
+	for _, want := range []string{"It fails every night", "- [ ] The job is green", adapter.spec.TaskTextFile} {
+		if want == "" || !strings.Contains(adapter.prompt, want) {
+			t.Errorf("the prompt does not carry %q", want)
+		}
+	}
+	whole, err := os.ReadFile(adapter.spec.TaskTextFile)
+	if err != nil || !strings.Contains(string(whole), "the line that matters") {
+		t.Errorf("the agent cannot read the middle of the task text: %d bytes, %v", len(whole), err)
+	}
+	if rel, err := filepath.Rel(adapter.repo, adapter.spec.TaskTextFile); err == nil && !strings.HasPrefix(rel, "..") {
+		t.Errorf("%s is inside the clone, where a writer could commit it", adapter.spec.TaskTextFile)
+	}
+}
+
+func TestExecute_AnOrdinaryTaskTextStaysInThePrompt(t *testing.T) {
+	_, adapter := runWithContext(t, nil, nil, work.WorkItem{ID: "1", ExternalID: "7", Title: "Add a login button", Description: "Put it on the home page."})
+	if adapter.spec.TaskTextFile != "" || strings.Contains(adapter.prompt, "too long for a prompt") {
+		t.Errorf("an ordinary task got a file: %q", adapter.spec.TaskTextFile)
+	}
+}

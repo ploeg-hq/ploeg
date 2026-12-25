@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
+	"github.com/ploeg-hq/ploeg/pkg/store"
 )
 
 // settledWithdrawal is how old a withdrawal is before a list that names its
@@ -20,7 +21,7 @@ const settledWithdrawal = time.Minute
 // and never reached Ploeg. A tracker gives up on a webhook ploegd does not
 // answer, Vikunja within seconds, and then nothing else would start the
 // work. An item that was taken back and assigned again since the last read is
-// handed over too. The first read of a Scope only records what is assigned:
+// handed over too, and one that was taken back is withdrawn. The first read of a Scope only records what is assigned:
 // those assignments are older than Ploeg's watch on the board, and starting
 // them all would spend money nobody asked for.
 func (s *Server) CatchUpAssignments(ctx context.Context) {
@@ -94,11 +95,16 @@ func (s *Server) catchUpScope(ctx context.Context, name, scope string, tracker p
 			s.Log.Info("items were assigned before Ploeg first read this board; assign them again to hand them over",
 				"provider", name, "scope", scope, "external_ids", unreceived)
 		}
-		return s.Store.RecordAssignmentRead(ctx, name, scope, assigned)
+		return s.Store.RecordAssignmentRead(ctx, name, scope, assigned, readAt)
 	}
 	if s.Connections != nil && len(fresh) > 0 && !returned {
 		s.Connections.RecordDelivery(name, scope, len(unreceived) == 0)
 	}
+	unsettled, err := s.withdrawTakenBack(ctx, name, scope, tracker, last, assigned)
+	if err != nil {
+		return err
+	}
+	assigned = append(assigned, unsettled...)
 	forget := func(externalID string) {
 		assigned = slices.DeleteFunc(assigned, func(id string) bool { return id == externalID })
 	}
@@ -137,7 +143,41 @@ func (s *Server) catchUpScope(ctx context.Context, name, scope string, tracker p
 			forget(ev.ExternalID)
 		}
 	}
-	return s.Store.RecordAssignmentRead(ctx, name, scope, assigned)
+	return s.Store.RecordAssignmentRead(ctx, name, scope, assigned, readAt)
+}
+
+// withdrawTakenBack stops work a person took back without Ploeg hearing of it:
+// an item that was assigned at the last read, is not on the list now, and that
+// nobody started again in the operator consumer since. It returns the items it
+// could not read or stop, for the next read to try again.
+func (s *Server) withdrawTakenBack(ctx context.Context, name, scope string, tracker provider.TrackerProvider, last store.AssignmentRead, assigned []string) ([]string, error) {
+	checker, ok := tracker.(provider.AssignmentChecker)
+	if !ok {
+		return nil, nil
+	}
+	gone := slices.DeleteFunc(slices.Clone(last.Assigned), func(id string) bool { return slices.Contains(assigned, id) })
+	live, err := s.Store.LiveByAssignment(ctx, name, gone, last.At)
+	if err != nil {
+		return nil, err
+	}
+	var again []string
+	for _, item := range live {
+		back, err := checker.TakenBack(ctx, item.ExternalID)
+		if err == nil && !back {
+			continue
+		}
+		if err == nil {
+			s.Log.Warn("an item was taken back and Ploeg never heard of it by webhook; withdrawing it now",
+				"provider", name, "scope", scope, "external_id", item.ExternalID, "work_item", item.ID)
+			_, _, err = s.withdraw(ctx, item.ID, nil, "webhook:"+name, store.CloseReasonWithdrawnUnassigned)
+		}
+		if err != nil {
+			s.Log.Warn("an item that may be taken back was not checked or stopped; the next read tries again",
+				"provider", name, "external_id", item.ExternalID, "err", err)
+			again = append(again, item.ExternalID)
+		}
+	}
+	return again, nil
 }
 
 // takenBack reports whether a person took an item back after its board was
@@ -148,6 +188,6 @@ func takenBack(ctx context.Context, tracker provider.TrackerProvider, externalID
 	if !ok {
 		return false
 	}
-	still, err := checker.StillAssigned(ctx, externalID)
-	return err == nil && !still
+	back, err := checker.TakenBack(ctx, externalID)
+	return err == nil && back
 }
