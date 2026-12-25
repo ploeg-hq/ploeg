@@ -14,7 +14,7 @@ Each release publishes `ghcr.io/ploeg-hq/agent-runner:<version>` for `linux/amd6
 | openspec (`openspec`) | 2.4.1 | npm, [tools/openspec](tools/openspec/package-lock.json); `skills` is overridden to 1.11.0, the first release on `tar` 8 |
 | Python, PyYAML | 3.12, 6.0.3 | Wolfi `python-3.12`, uv |
 | Node.js | 26 | Wolfi `nodejs-26` |
-| git, bash | Wolfi | apk |
+| git, bash, curl | Wolfi | apk; a Run opens its pull request over the forge's HTTP API |
 | uv | 0.13.9 | `ghcr.io/astral-sh/uv` |
 
 Every version above was the newest stable release on 2026-11-18.
