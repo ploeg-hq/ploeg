@@ -137,6 +137,11 @@ is part of the data.
   answer), reviewer (the next reviewer answers it) or next_run (the next Run
   answers it). Ask only what the Work Item, the code and the briefing cannot
   tell you.
+- Write what the people of the tracker read in the language the Work Item's
+  title and description are written in, unless the repository's own
+  instructions name another one: the first part of the problem and of the
+  solution, a question for a person and a stuckReason. Everything else, such
+  as code, commits and the lines for developers, follows the repository.
 
 ## Repository instructions
 
