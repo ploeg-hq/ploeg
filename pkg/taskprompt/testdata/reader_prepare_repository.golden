@@ -55,6 +55,9 @@ Add a /healthz route.
   something that must change — not for preferences, and not to be thorough.
   If you are unsure, omit the verdict: the work then goes to a human as it
   stands.
+- The Work Item can also ask for something this repository does not hold. Name
+  that part in your findings, and do not request changes for it: the writer
+  cannot make them here.
 - If the work cannot be reviewed at all, write
   {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
   to that file instead. A person then decides.

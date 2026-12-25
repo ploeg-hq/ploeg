@@ -59,10 +59,10 @@ func TestRouteRefusalsListWhatIngestRefusedWithItsCode(t *testing.T) {
 		strings.Join(unregistered.Labels, ",") != "repo/ploeg" || unregistered.Title != "routing fixture" {
 		t.Errorf("older refusal = %+v, want 5101 refused as label_unregistered with the board's labels", unregistered)
 	}
-	want := `<p>Ploeg did not queue this task: label &#34;repo/ploeg&#34; names no registered target.</p>` +
-		`<p>Nothing was sent to any repository. Give the task exactly one <code>repo/&lt;target&gt;</code> label this board allows, or ask an operator to register the target, then take Ploeg's account off the task and assign it again.</p>`
+	want := "Ploeg did not queue this task: label \"repo/ploeg\" names no registered target.\n\n" +
+		"Nothing was sent to any repository. Give the task exactly one of these labels: `repo/app`, `repo/homelab-cluster`. Then take Ploeg's account off the task and assign it again."
 	if comments := board.commentsOn("5101"); len(comments) != 1 || comments[0] != want {
-		t.Errorf("tracker comment = %q, want it unchanged", comments)
+		t.Errorf("tracker comment = %q, want the labels the board allows, without HTML", comments)
 	}
 
 	board.labels["5101"] = []string{"repo/homelab-cluster"}

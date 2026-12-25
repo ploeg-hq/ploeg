@@ -54,11 +54,23 @@ func settledBriefing(settled []store.SettledPullRequest) harness.Finding {
 	var text strings.Builder
 	for _, p := range settled {
 		at := p.At.UTC().Format("2006-01-02 15:04 UTC")
+		if p.Elsewhere != "" {
+			became := "closed without merging"
+			if p.Merged {
+				became = "merged"
+			}
+			fmt.Fprintf(&text, "Pull request %d of this Work Item was %s on %s in %s, which is not the repository you stand in.\n", p.Number, became, at, p.Elsewhere)
+			continue
+		}
 		if p.Merged {
 			fmt.Fprintf(&text, "Pull request %d of this Work Item was merged into the base branch on %s. It may have been changed or reverted there since.\n", p.Number, at)
 		} else {
 			fmt.Fprintf(&text, "Pull request %d of this Work Item was closed without merging on %s. Its branch may still hold those commits.\n", p.Number, at)
 		}
+	}
+	if settled[len(settled)-1].Elsewhere != "" {
+		text.WriteString("A person sent the Work Item to this repository after that. Do what the task still asks of this repository, comments included. What the other repository holds is not yours to change or to look for here.")
+		return harness.Finding{Role: "work in another repository", Findings: text.String()}
 	}
 	if settled[len(settled)-1].Merged {
 		text.WriteString("A person handed the Work Item over again after that. Compare the task as it reads now, comments included, with what is on the base branch and look for what is still missing or wrong.")

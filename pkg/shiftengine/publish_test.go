@@ -1050,6 +1050,34 @@ func TestTrackerMessage_AMergeThatClosesTheTaskIsAnnounced(t *testing.T) {
 	}
 }
 
+// A product owner who works in the tracker decides there whether the work is
+// done, so the task says what changed and what did not.
+func TestTrackerMessage_ReadyWorkSaysWhatChangedForItsUsers(t *testing.T) {
+	const link = "https://forge.example/o/r/pulls/30"
+	reports := []store.RunReport{
+		{Role: "builder", Round: 1, Writes: true, Solution: "The first attempt."},
+		{Role: "reviewer", Round: 2, Solution: "A reader has no account."},
+		{Role: "builder", Round: 3, Writes: true, Solution: "## Solution\n\nThe shop shows the service costs.\nThe till is not done: it is kept in another product.\n\n### For developers\n- Changed src/cart.js"},
+		{Role: "reviewer", Round: 4, Verdict: harness.VerdictApprove},
+	}
+	account := everydayAccount(reports)
+	if want := "The shop shows the service costs. The till is not done: it is kept in another product."; account != want {
+		t.Fatalf("account = %q, want %q", account, want)
+	}
+	ready := trackerNotice{settled: work.StateAwaitingReview, reason: "the reviewer approved", link: link, runs: 4, rounds: 4, account: account}
+	if got := trackerMessage(ready); !strings.Contains(got, "in its own words:** The shop shows the service costs. The till is not done") || strings.Contains(got, "cart.js") {
+		t.Errorf("the task does not say what changed for its users:\n%s", got)
+	}
+	unfinished := ready
+	unfinished.notReady = true
+	if got := trackerMessage(unfinished); strings.Contains(got, "service costs") {
+		t.Errorf("work that is not ready is told as a change:\n%s", got)
+	}
+	if got := everydayAccount(reports[1:2]); got != "" {
+		t.Errorf("a reader's text became the account: %q", got)
+	}
+}
+
 // A person who reads "please review and merge" merges. Work whose last review
 // asked for changes, or that ran out of money or tries, must not say that.
 func TestTrackerMessage_WorkThatIsNotReadyNeverAsksForAMerge(t *testing.T) {

@@ -601,7 +601,7 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 
 	notice := trackerNotice{settled: settled, reason: reason, link: link, runs: len(reports), rounds: si.Round, budget: budget,
 		reviewMissing: closeReason == reasonReviewFailed, stuck: stuckRun(reports), doneOnMerge: e.TrackerDoneOnMerge,
-		notReady: stoppedBeforeReady(closeReason), answer: answeringRun(closeReason, reports)}
+		notReady: stoppedBeforeReady(closeReason), answer: answeringRun(closeReason, reports), account: everydayAccount(reports)}
 	if closeReason == reasonCINotPassed {
 		notice.stuck = nil
 	}
@@ -742,6 +742,40 @@ type trackerNotice struct {
 	readCommit, newerCommit string
 	// draft is a pull request the forge lets nobody merge yet.
 	draft bool
+	// account is what the last author says changed for the people who use the
+	// product (ADR-0042). Someone who works in the tracker reads it there.
+	account string
+}
+
+// everydayAccount is the part of the last writing Run's solution that is
+// written for a product owner and a client. The rest is for developers, who
+// read it on the pull request.
+func everydayAccount(reports []store.RunReport) string {
+	for i := len(reports) - 1; i >= 0; i-- {
+		if !reports[i].Writes || reports[i].Shadow || strings.TrimSpace(reports[i].Solution) == "" {
+			continue
+		}
+		var lines []string
+		for line := range strings.Lines(reports[i].Solution) {
+			if strings.HasPrefix(strings.TrimSpace(line), "#") {
+				if len(lines) == 0 {
+					continue
+				}
+				break
+			}
+			if strings.TrimSpace(line) != "" {
+				lines = append(lines, line)
+			}
+		}
+		return oneLine(strings.Join(lines, " "))
+	}
+	return ""
+}
+
+// showsAccount reports whether the notice hands over a pull request a person
+// can merge as it stands.
+func (n trackerNotice) showsAccount() bool {
+	return n.account != "" && n.link != "" && !n.notReady && n.stuck == nil && len(n.questions) == 0 && !n.takenBack
 }
 
 // trackerMessage is what the board is told, per terminal state. Pure so the
@@ -783,6 +817,9 @@ func trackerMessage(n trackerNotice) string {
 		b.WriteString("Ploeg finished this item without needing to change anything.\n\n")
 	default:
 		b.WriteString("Ploeg stopped working this item without opening a pull request.\n\n")
+	}
+	if n.showsAccount() {
+		fmt.Fprintf(&b, "**What the agent changed, in its own words:** %s\n\n", untrusted.PlainText(clipped(n.account, maxAccountRunes)))
 	}
 	if len(n.questions) == 0 && !n.takenBack {
 		fmt.Fprintf(&b, "**Outcome:** %s\n", untrusted.PlainText(n.reason))
@@ -859,6 +896,10 @@ func writeQuestions(b *strings.Builder, n trackerNotice) {
 }
 
 const maxStuckReasonRunes = 500
+
+// maxAccountRunes leaves room for the three sentences the author is asked for
+// and what it says is not done.
+const maxAccountRunes = 1000
 
 func clipped(s string, limit int) string {
 	runes := []rune(s)

@@ -139,7 +139,30 @@ func brokenReport(b []byte) OutcomeReport {
 	if m := verdictInText.FindSubmatch(b); m != nil && writtenVerdict(string(m[1])) == VerdictRequestChanges {
 		report.Verdict = VerdictRequestChanges
 	}
+	report.Problem = textInBrokenReport(problemInText, b)
+	report.Solution = textInBrokenReport(solutionInText, b)
 	return report
+}
+
+// problemInText and solutionInText find a writer's account in a report that
+// is not valid JSON. A small model often writes the lines for developers as a
+// string of their own, or forgets to close the text before them, and the
+// account is what a person reads before they open the pull request (ADR-0042).
+var (
+	problemInText  = regexp.MustCompile(`"problem"\s*:\s*("(?:[^"\\]|\\.)*")`)
+	solutionInText = regexp.MustCompile(`"solution"\s*:\s*("(?:[^"\\]|\\.)*")`)
+)
+
+func textInBrokenReport(field *regexp.Regexp, b []byte) string {
+	m := field.FindSubmatch(b)
+	if m == nil {
+		return ""
+	}
+	var text string
+	if json.Unmarshal(escapeLineBreaksInStrings(m[1]), &text) != nil {
+		return ""
+	}
+	return strings.TrimSpace(text)
 }
 
 // escapeLineBreaksInStrings repairs the mistake agents make most in a report
