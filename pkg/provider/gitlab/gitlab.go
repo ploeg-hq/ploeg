@@ -21,6 +21,7 @@ package gitlab
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -305,6 +306,13 @@ func (p *Provider) PullRequestState(ctx context.Context, repo string, mr int) (p
 	return facts.State, err
 }
 
+// landedCommit is the commit a merge put on the target branch. A project that
+// fast-forwards makes no merge commit, so without a squash the merge
+// request's own head is what landed.
+func landedCommit(merge, squash, head string) string {
+	return cmp.Or(merge, squash, head)
+}
+
 // PullRequestFacts reads a merge request's lifecycle, head and merge facts.
 func (p *Provider) PullRequestFacts(ctx context.Context, repo string, mr int) (provider.PullRequestFacts, error) {
 	m, err := p.PullRequestMergeability(ctx, repo, mr)
@@ -384,10 +392,7 @@ func (p *Provider) PullRequestMergeability(ctx context.Context, repo string, mr 
 	switch body.State {
 	case "merged":
 		facts.State = provider.PullRequestMerged
-		facts.MergeCommitSHA = body.MergeCommitSHA
-		if facts.MergeCommitSHA == "" {
-			facts.MergeCommitSHA = body.SquashSHA
-		}
+		facts.MergeCommitSHA = landedCommit(body.MergeCommitSHA, body.SquashSHA, body.SHA)
 		facts.MergedAt = provider.ParseForgeTime(body.MergedAt)
 		switch {
 		case body.MergeUser != nil && body.MergeUser.Username != "":

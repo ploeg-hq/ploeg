@@ -575,6 +575,20 @@ func TestPullRequestFacts(t *testing.T) {
 	}
 }
 
+func TestAFastForwardedMergeRequestLandedAsItsOwnHead(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"state":"merged","sha":"1111aaaa","merge_commit_sha":null,"squash_commit_sha":null}`))
+	}))
+	defer srv.Close()
+	f, err := (&Provider{BaseURL: srv.URL, Token: "tok", HC: srv.Client()}).PullRequestFacts(context.Background(), "group/app", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.MergeCommitSHA != "1111aaaa" {
+		t.Errorf("merge commit = %q, want the head that landed", f.MergeCommitSHA)
+	}
+}
+
 var _ provider.MergeabilityReader = (*Provider)(nil)
 
 func TestAMergeRequestThatConflictsWithItsTargetIsReportedAsNotMergeable(t *testing.T) {
