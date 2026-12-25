@@ -2,8 +2,8 @@
 type: how-to
 audience: [operator, owner]
 owner: ploeg
-last_verified: 2026-10-01
-verified_by: "Read pkg/httpapi/deploys.go, pkg/store/{deployments,facts}.go, pkg/provider/{forgejo,gitlab}/ancestry.go, cmd/ploegd/operator.go and ops/helm/ploeg/{values.yaml,templates/deployment.yaml}; go test ./pkg/httpapi ./pkg/store ./pkg/provider/... ./pkg/config. Not checked against a live deployment or a live pipeline."
+last_verified: 2026-12-25
+verified_by: "Read pkg/httpapi/deploys.go, pkg/store/{deployments,facts}.go, pkg/provider/{forgejo,gitlab}/ancestry.go, cmd/ploegd/operator.go and ops/helm/ploeg/{values.yaml,templates/deployment.yaml}; go test ./pkg/httpapi ./pkg/store ./pkg/provider/... ./pkg/config. The GitLab CI job was run on GitLab CE 19.7 on 2026-12-25 and marked sixteen merged pull requests; the Forgejo and GitHub steps were not run."
 ---
 
 # Send deploys from a pipeline to Ploeg
@@ -35,7 +35,7 @@ Store the same value as a CI secret named `PLOEG_DEPLOY_TOKEN`, and Ploeg's base
 
 ## 3. Add one line after the deploy step
 
-Run it after the deploy succeeded, once per environment. Report the commit that was deployed, not the branch. `--retry` covers a ploegd restart. The trailing `||` keeps a Ploeg outage from failing your deploy; drop it if you want the pipeline to fail instead.
+Run it after the deploy succeeded, once per environment. Report the commit that was deployed, not the branch. `--retry` covers a ploegd restart. A Ploeg outage must not fail your deploy: the steps for Actions end in `||` and only print a line, and the GitLab job may fail, which leaves a warning on the pipeline.
 
 **Forgejo Actions.** Forgejo exposes the GitHub-compatible variables:
 
@@ -59,18 +59,19 @@ Run it after the deploy succeeded, once per environment. Report the commit that 
     || echo "Ploeg did not record the deploy"
 ```
 
-**GitLab CI.** Mark `PLOEG_DEPLOY_TOKEN` as a masked variable. `CI_PROJECT_NAMESPACE` may contain subgroups; Ploeg accepts them as the owner.
+**GitLab CI.** Mark `PLOEG_DEPLOY_TOKEN` as a masked variable. `CI_PROJECT_NAMESPACE` may contain subgroups; Ploeg accepts them as the owner. The job names an image of its own, because many images have no `curl`. `deploy-production` stands for your own deploy job, and the job needs the same `rules` as that one.
 
 ```yaml
 send-deploy:
   stage: .post
+  image: curlimages/curl:8.17.0
   needs: [deploy-production]
+  allow_failure: true
   script:
     - >-
       curl -fsS --retry 3 -X POST "$PLOEG_URL/api/v1/deploys"
       -H "Authorization: Bearer $PLOEG_DEPLOY_TOKEN" -H "Content-Type: application/json"
       -d "{\"environment\":\"production\",\"repo\":{\"forge\":\"gitlab\",\"owner\":\"$CI_PROJECT_NAMESPACE\",\"name\":\"$CI_PROJECT_NAME\"},\"sha\":\"$CI_COMMIT_SHA\",\"url\":\"$CI_PIPELINE_URL\",\"source\":\"ci\"}"
-      || echo "Ploeg did not record the deploy"
 ```
 
 | Field | Meaning |
