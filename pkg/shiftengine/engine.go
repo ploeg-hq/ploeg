@@ -734,6 +734,15 @@ func (e *Engine) EvaluateAll(ctx context.Context) {
 		e.Log.Error("shift sweep: hold for broken connections failed", "err", err)
 	}
 
+	if e.Selections != nil {
+		changed, err := e.Store.ReselectWaitingRuns(ctx, e.selection)
+		if err != nil {
+			e.Log.Error("shift sweep: moving waiting Runs to their Role's Harness and model failed", "err", err)
+		} else if changed > 0 {
+			e.Log.Info("moved waiting Runs to the Harness and model their Role uses now", "runs", changed)
+		}
+	}
+
 	// Queued items with no live Shift: the crash window between
 	// IngestAssigned committing and EnsureShift running. Asked of the
 	// database rather than iterated per configured team, so uniform dispatch
