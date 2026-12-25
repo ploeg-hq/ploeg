@@ -65,6 +65,7 @@ while IFS= read -r line; do
       emit '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Check the README."}}}}'
       emit '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"t1","title":"cat README.md","kind":"read","status":"completed","rawInput":{"command":"cat README.md"},"content":[{"type":"content","content":{"type":"text","text":"# example"}}]}}}'
       emit '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"My key is '"$LLM_API_KEY"'; nothing to change."}}}}'
+      printf '{}' > "$PLOEG_OUTCOME_FILE"
       emit '{"jsonrpc":"2.0","id":'"$id"',"result":{"stopReason":"end_turn"}}' ;;
   esac
 done
