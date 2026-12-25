@@ -809,7 +809,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		}
 	}
 	if samePullRequest(prior, after) {
-		final = creditPushToOpenPullRequest(context.WithoutCancel(ctx), final, delivery, updatedPullRequest(w.Adapter.Name(), item.Title, branch, prURL))
+		final = creditPushToOpenPullRequest(context.WithoutCancel(ctx), final, delivery, updatedPullRequest(item.Title, branch, prURL))
 	}
 	final = withReviewedCommit(final, branch, prURL, reviewedCommit)
 	final = deliverable.checkDelivered(final, after.HeadSHA)
@@ -1117,7 +1117,7 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 	case prURL != "" && !prExisted:
 		opened := harness.OutcomeReport{
 			Outcome:    work.OutcomePROpened,
-			Summary:    adapterName + " run opened a PR for " + itemTitle,
+			Summary:    "Opened a pull request for " + itemTitle,
 			Links:      []string{prURL},
 			Checkpoint: &work.Checkpoint{Phase: "pr_opened", Branch: branch, PRURL: prURL},
 		}
@@ -1182,7 +1182,7 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 		// whose last Round is a review that is every successful Shift.
 		return resolved(harness.OutcomeReport{
 			Outcome:    work.OutcomeNoChangeNeeded,
-			Summary:    adapterName + " review finished for " + itemTitle,
+			Summary:    "Read the change for " + itemTitle,
 			Links:      []string{prURL},
 			Findings:   report.Findings,
 			Verdict:    report.Verdict,
@@ -1191,7 +1191,7 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 	case runErr == nil && prURL != "":
 		// The PR predates this run and the harness exited cleanly: it pushed
 		// to an existing PR (a retry, a review round, or the next persona).
-		return resolved(updatedPullRequest(adapterName, itemTitle, branch, prURL))
+		return resolved(updatedPullRequest(itemTitle, branch, prURL))
 	case runErr == nil:
 		// nil Usage = no telemetry = UNKNOWN → keep no_change_needed (VIK-586).
 		if expectsLLM && noLLMTraffic(report.Usage) {
@@ -1206,7 +1206,7 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 		}
 		return resolved(harness.OutcomeReport{
 			Outcome: work.OutcomeNoChangeNeeded,
-			Summary: adapterName + " run finished without opening a PR",
+			Summary: "Finished without opening a pull request",
 		})
 	case errors.Is(ctxErr, errTerminated):
 		// R2: an eviction should not need a person. `failed` is the sweeper's
@@ -1274,10 +1274,10 @@ func failureText(report harness.OutcomeReport, logTail []byte) string {
 	return tail(logTail, 2000)
 }
 
-func updatedPullRequest(adapterName, itemTitle, branch, prURL string) harness.OutcomeReport {
+func updatedPullRequest(itemTitle, branch, prURL string) harness.OutcomeReport {
 	return harness.OutcomeReport{
 		Outcome:    work.OutcomePRUpdated,
-		Summary:    adapterName + " run updated the open PR for " + itemTitle,
+		Summary:    "Updated the pull request for " + itemTitle,
 		Links:      []string{prURL},
 		Checkpoint: &work.Checkpoint{Phase: "pr_updated", Branch: branch, PRURL: prURL},
 	}

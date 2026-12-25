@@ -475,8 +475,8 @@ func findingsMarker(runID int64) string {
 func findingsComment(r store.RunReport) string {
 	var b strings.Builder
 	b.WriteString(findingsMarker(r.RunID) + "\n\n")
-	fmt.Fprintf(&b, "### %s — round %d\n\n", r.Role, r.Round)
-	if r.Summary != "" {
+	fmt.Fprintf(&b, "### %s — round %d%s\n\n", r.Role, r.Round, saidOfTheChange(r))
+	if r.Summary != "" && !accountSaysItAll(r) {
 		fmt.Fprintf(&b, "_%s_\n\n", untrusted.MarkdownLine(r.Summary))
 	}
 	if account := updateAccount(r); account != "" {
@@ -493,6 +493,26 @@ func findingsComment(r store.RunReport) string {
 		b.WriteString("\n\n<sub>Posted by Ploeg on behalf of the reviewing agent" + whatItRead(r) + ". It could not push to this branch.</sub>")
 	}
 	return b.String()
+}
+
+// saidOfTheChange ends a comment's heading with a reviewer's Verdict, so a
+// person reads it before the findings.
+func saidOfTheChange(r store.RunReport) string {
+	switch {
+	case r.Writes:
+		return ""
+	case r.Verdict == harness.VerdictApprove:
+		return ": approved"
+	case r.Verdict == harness.VerdictRequestChanges:
+		return ": asks for changes"
+	}
+	return ""
+}
+
+// accountSaysItAll reports whether a writer finished and said what it changed.
+// Its summary is then the worker's own line that the pull request was updated.
+func accountSaysItAll(r store.RunReport) bool {
+	return r.Writes && r.FailureReason == "" && r.StuckReason == "" && updateAccount(r) != ""
 }
 
 func changedNothing(r store.RunReport) bool {
