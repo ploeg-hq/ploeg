@@ -24,6 +24,13 @@ func TestReverts(t *testing.T) {
 				"Revert \"Add billing\"\n\nThis reverts commit ABCDEF1234567890abcdef1234567890abcdef12.",
 				"This reverts commit abcdef1, reversing changes made to 0000000."}},
 			RevertClaim{SHAs: []string{"abcdef1", "abcdef1234567890abcdef1234567890abcdef12"}}},
+		{"GitLab's Revert button names the merge request in the commit, under the project's own description template",
+			provider.PullRequestChange{Title: `Revert "Merge branch 'agent/vik-68' into 'main'"`, Body: "## How to test it", Commits: []string{
+				"Revert \"Merge branch 'agent/vik-68' into 'main'\"\n\nThis reverts merge request !71"}},
+			RevertClaim{Numbers: []int{71}}},
+		{"a revert of another project's merge request is not this repository's",
+			provider.PullRequestChange{Title: "Undo it", Commits: []string{"This reverts merge request other/ploeg!4", "This reverts merge request webgrip/ploeg!5"}},
+			RevertClaim{Numbers: []int{5}}},
 		{"a pull request that mentions a number but is not a revert claims nothing",
 			provider.PullRequestChange{Title: "Fix #12", Body: "follow-up to #11"},
 			RevertClaim{}},
