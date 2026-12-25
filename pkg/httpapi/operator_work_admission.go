@@ -105,7 +105,7 @@ func (s *Server) handleAdmitWorkItem(w http.ResponseWriter, r *http.Request) {
 	status := http.StatusOK
 	if a.Created {
 		status = http.StatusCreated
-		s.Log.Info("operator work item admitted", "id", a.WorkItemID, "team", a.Team, "consumer", p.Name)
+		s.Log.Info("operator work item admitted", "work_item", a.WorkItemID, "team", a.Team, "consumer", p.Name)
 		a = s.openAdmittedShift(r.Context(), a)
 	}
 	operatorJSON(w, status, map[string]any{

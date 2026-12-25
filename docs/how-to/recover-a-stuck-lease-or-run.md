@@ -117,6 +117,15 @@ kubectl -n ploeg get pods -l app.kubernetes.io/name=ploeg-worker,ploeg.webgrip.d
 kubectl -n ploeg logs <pod> -c worker --tail=100
 ```
 
+To follow one Work Item from admission to pull request, search both logs for its id. The controller says when it took the Work Item in, claimed each Run and closed the Shift; the worker says what happened inside a Run. `outcome reported` carries the `failure_reason`:
+
+```sh
+kubectl -n ploeg logs deployment/ploeg --since=24h | grep -w 'work_item=<id>'
+kubectl -n ploeg logs -l app.kubernetes.io/name=ploeg-worker -c worker --prefix --tail=-1 | grep -w 'work_item=<id>'
+```
+
+KEDA keeps the last three finished and the last three failed Jobs of a Role, and workers that found nothing to claim count too, so a worker's log can be gone within minutes. Send container logs to a log store when you want to read them later.
+
 A harness that loops on requests its credential proxies refuse shows it in the worker log. Each refusal is one WARN line, `credential proxy refused a request`, with `proxy` (`forge` or `llm`), `run`, `method`, `path` (without the query string, credentials replaced with `[redacted]`) and `reason`:
 
 | `reason` | The proxy refused |
@@ -260,6 +269,7 @@ These are end states, not stuck states. `stale` means the attempt or infrastruct
 | Runs `pending`, no worker pods | No workload for the Role, KEDA scaler error, or workers paused | Align the plan in values, fix scaler credentials, or resume workers |
 | Runs `pending`, an older worker pod still there, its Run `lease_lost` | A frozen worker or a lost node still counts as the running worker | Delete the pod, with `--force` when its node is gone |
 | Runs `pending`, log `claim refused: shift budget exhausted` | Pool spent or held by unsettled accounts | [Investigate a Run's spend](investigate-a-runs-spend.md) |
+| Runs `pending`, log `claim refused: team spend cap reached`, a worker starts every 30 seconds and finds nothing | The Team spent its cap for this period, or holds take the rest of it | Wait for the next period, or raise the cap ([ADR-0162](../adrs/0162-a-team-spends-at-most-its-cap-per-period-and-a-claim-over-it-starts-nothing.md)) |
 | Next writer never starts; a Shift Lease exists for a finished Run | Orphan Shift Lease | Delete it in SQL (not implemented as a command yet) |
 | Item `active`, nothing running, no live Shift | Orphan item state | Re-queue it in SQL (not implemented as a command yet) |
 | Item `stale` or `needs_human` | Retry cap, `stuck` report, plan end or budget | Fix the cause, re-assign in the tracker |

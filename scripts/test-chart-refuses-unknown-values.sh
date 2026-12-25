@@ -12,6 +12,10 @@ for misspelt in executr image.tga worker.imge worker.image.tga claudeRunner.imge
   grep -q "additional properties '${misspelt##*.}' not allowed" <<< "$refusal" || fail "the refusal of $misspelt does not name it: $refusal"
 done
 
+if refusal=$(render --set-string config.teams.agents.spendCap.usd=0.05 --set config.teams.agents.spendCap.period=day); then fail 'a spend cap given as text was accepted, and ploegd does not start with one'; fi
+grep -q "/config/teams/agents/spendCap/usd': got string, want number" <<< "$refusal" || fail "the refusal of a spend cap given as text does not name it: $refusal"
+render --set-json 'config={"teams":{"agents":{"spendCap":{"usd":0.05,"period":"day"}},"readers":{"spendCap":null},"plain":null}}' > /dev/null || fail "a valid roster was refused"
+
 render --set global.region=eu --set enabled=true --set-json 'x-pool={"pool":"agents"}' > /dev/null || fail 'a parent chart or a YAML anchor was refused'
 render --set env.PLOEG_ANYTHING=1 --set-json 'nodeSelector={"example.com/pool":"a"}' --set-json 'executor.workerResources={"requests":{"example.com/gpu":"1"}}' > /dev/null || fail 'a map with names of its own was refused'
 echo 'chart values: ok'
