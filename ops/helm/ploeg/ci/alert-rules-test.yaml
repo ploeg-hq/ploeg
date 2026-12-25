@@ -402,7 +402,7 @@ tests:
               harness: opencode
             exp_annotations:
               summary: Pending Runs of alpha/coder store a Harness no workload claims
-              description: "1 pending Run(s) store Harness opencode, which the current allowlist of the Role no longer contains. Ploeg leaves them as they are: restore the allowlist entry, or cancel or requeue the Work Item."
+              description: "1 pending Run(s) store Harness opencode, which the current allowlist of the Role no longer contains. A person chose that Harness for the Work Item, so Ploeg leaves it: restore the allowlist entry, or cancel or requeue the Work Item."
 
   - name: PloegAwaitingReviewWithUnsuccessfulCI fires after 90m with a red pull request in review
     interval: 5m

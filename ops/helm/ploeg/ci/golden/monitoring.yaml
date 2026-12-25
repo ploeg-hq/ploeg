@@ -426,7 +426,7 @@ spec:
             namespace: default
           annotations:
             summary: "Pending Runs of {{ $labels.team }}/{{ $labels.role }} store a Harness no workload claims"
-            description: "{{ $value }} pending Run(s) store Harness {{ $labels.harness }}, which the current allowlist of the Role no longer contains. Ploeg leaves them as they are: restore the allowlist entry, or cancel or requeue the Work Item."
+            description: "{{ $value }} pending Run(s) store Harness {{ $labels.harness }}, which the current allowlist of the Role no longer contains. A person chose that Harness for the Work Item, so Ploeg leaves it: restore the allowlist entry, or cancel or requeue the Work Item."
             runbook_url: https://docs.example/ploeg/ops/alerts/#ploegharnessoutsideallowlist
         - alert: PloegAwaitingReviewWithUnsuccessfulCI
           expr: max(ploeg_awaiting_review_with_unsuccessful_ci{job="ploeg",namespace="default"}) > 0

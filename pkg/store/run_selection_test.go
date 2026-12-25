@@ -420,3 +420,74 @@ func explainWithoutSeqScan(t *testing.T, query string) string {
 	}
 	return plan.String()
 }
+
+func movedTo(harnesses, models []string) func(string, string) RoleSelection {
+	return func(string, string) RoleSelection {
+		return RoleSelection{Harnesses: harnesses, DefaultHarness: harnesses[0], Models: models, DefaultModel: models[0]}
+	}
+}
+
+func TestWaitingRunsFollowTheirTeamToAnotherHarnessAndModel(t *testing.T) {
+	ctx := context.Background()
+	resetTables(t)
+	builder := []Role{{Name: "builder", Writes: true, Cap: 1, Selection: builderSelection}}
+	itemID, waiting := selectionItem(t, "960", "", "")
+	_, chosen := selectionItem(t, "961", "acp/opencode", "kimi-k3")
+	_, modelChosen := selectionItem(t, "963", "", "kimi-k3")
+	_, unconfigured := selectionItem(t, "962", "", "")
+	for shiftID, roles := range map[int64][]Role{waiting: builder, chosen: builder, modelChosen: builder, unconfigured: {{Name: "builder", Writes: true, Cap: 1}}} {
+		if _, err := testStore.OpenRound(ctx, shiftID, 0, roles); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := testStore.ReselectWaitingRuns(ctx, func(string, string) RoleSelection { return builderSelection }); err != nil || n != 0 {
+		t.Fatalf("an unchanged configuration moved %d Runs, %v; want none", n, err)
+	}
+	if n, err := testStore.ReselectWaitingRuns(ctx, func(string, string) RoleSelection { return RoleSelection{} }); err != nil || n != 0 {
+		t.Fatalf("a Team without configuration moved %d Runs, %v; want none", n, err)
+	}
+	if n, err := testStore.ReselectWaitingRuns(ctx, movedTo([]string{"claude-code"}, []string{"opus"})); err != nil || n != 2 {
+		t.Fatalf("moved %d Runs, %v; want the two nobody chose a Harness for", n, err)
+	}
+	harness, model := storedSelection(t, waiting, "builder")
+	wantStored(t, "waiting harness", harness, "claude-code")
+	wantStored(t, "waiting model", model, "opus")
+	harness, model = storedSelection(t, chosen, "builder")
+	wantStored(t, "chosen harness", harness, "acp/opencode")
+	wantStored(t, "chosen model", model, "kimi-k3")
+	harness, model = storedSelection(t, modelChosen, "builder")
+	wantStored(t, "harness beside a chosen model", harness, "claude-code")
+	wantStored(t, "chosen model beside another harness", model, "kimi-k3")
+	harness, _ = storedSelection(t, unconfigured, "builder")
+	wantStored(t, "unconfigured harness", harness, "")
+	var audited int
+	if err := testStore.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'run.reselected' AND work_item_id = $1
+		AND detail->>'previousHarness' = 'openhands' AND detail->>'harness' = 'claude-code'`, itemID).Scan(&audited); err != nil || audited != 1 {
+		t.Fatalf("audited %d moves, %v; want one", audited, err)
+	}
+	claimed := map[int64]string{}
+	for range 3 {
+		run, err := testStore.ClaimRoleFor(ctx, "silver", "builder", "claude-code", time.Minute, 1, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		claimed[run.ShiftID] = run.Model
+	}
+	if claimed[waiting] != "opus" || claimed[modelChosen] != "kimi-k3" {
+		t.Fatalf("the new workload claimed %v, want shift %d on opus and shift %d on kimi-k3", claimed, waiting, modelChosen)
+	}
+	if n, err := testStore.ReselectWaitingRuns(ctx, movedTo([]string{"openhands"}, []string{"glm-4.7"})); err != nil || n != 0 {
+		t.Fatalf("moved %d Runs, %v; a Run that started keeps what it runs with", n, err)
+	}
+}
+
+func TestAWaitingRunKeepsAModelItsRoleStillAllows(t *testing.T) {
+	harness, model := movedTo([]string{"acp/opencode", "openhands"}, []string{"glm-4.7", "deepseek-v4"})("", "").replacing("openhands", "deepseek-v4")
+	if harness != "openhands" || model != "deepseek-v4" {
+		t.Fatalf("a Run moved to %q/%q while its Role still allows what it stores", harness, model)
+	}
+	carried := RoleSelection{Harnesses: []string{"claude-environment"}, DefaultHarness: "claude-environment", RoutineCarried: []string{"claude-environment"}}
+	if harness, _ := carried.replacing("openhands", ""); harness != "openhands" {
+		t.Fatalf("a Run moved to %q, which only a person can start", harness)
+	}
+}
