@@ -103,6 +103,63 @@ func TestTranscribeTurnsSessionUpdatesIntoEntries(t *testing.T) {
 	}
 }
 
+func TestTranscribeKeepsTheInputThatNamesWhatACallDoes(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		updates []string
+		want    string
+	}{
+		{
+			name: "OpenCode announces a command with its working directory only",
+			updates: []string{
+				`{"sessionUpdate":"tool_call","toolCallId":"t1","title":"bash","kind":"execute","status":"pending","rawInput":{"cwd":"/work/app"}}`,
+				`{"sessionUpdate":"tool_call_update","toolCallId":"t1","title":"npm test","kind":"execute","status":"in_progress","rawInput":{"command":"npm test","cwd":"/work/app"}}`,
+				`{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"completed","rawInput":{"command":"npm test","cwd":"/work/app"}}`,
+			},
+			want: "pending={\"cwd\":\"/work/app\"}|in_progress=npm test|completed=npm test",
+		},
+		{
+			name: "an empty input is no input",
+			updates: []string{
+				`{"sessionUpdate":"tool_call","toolCallId":"t1","title":"read","kind":"read","status":"pending","rawInput":{}}`,
+				`{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"in_progress","rawInput":{"filePath":"src/cart.js"}}`,
+			},
+			want: "pending=|in_progress=src/cart.js",
+		},
+		{
+			name: "an input that grows without naming a target is recorded in full",
+			updates: []string{
+				`{"sessionUpdate":"tool_call","toolCallId":"t1","title":"note","status":"pending","rawInput":{"title":"a"}}`,
+				`{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"in_progress","rawInput":{"title":"a","body":"b"}}`,
+			},
+			want: "pending={\"title\":\"a\"}|in_progress={\"title\":\"a\",\"body\":\"b\"}",
+		},
+		{
+			name: "the first command stands",
+			updates: []string{
+				`{"sessionUpdate":"tool_call","toolCallId":"t1","title":"bash","kind":"execute","status":"in_progress","rawInput":{"command":"npm test"}}`,
+				`{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"completed","rawInput":{"command":"npm test --silent"}}`,
+			},
+			want: "in_progress=npm test|completed=npm test",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &transcriptSink{}
+			rec := sink.recorder()
+			for _, u := range tc.updates {
+				transcribe(rec, update(u))
+			}
+			var got []string
+			for _, e := range sink.closed(rec) {
+				got = append(got, e.Status+"="+e.Input)
+			}
+			if strings.Join(got, "|") != tc.want {
+				t.Fatalf("inputs = %s\nwant     %s", strings.Join(got, "|"), tc.want)
+			}
+		})
+	}
+}
+
 func TestRun_RecordsTheSessionInTheTranscript(t *testing.T) {
 	bin := writeScript(t, fakeAgentScript(`"end_turn"`, `
       emit '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"tool_call","toolCallId":"t1","kind":"read","status":"completed","title":"read go.mod"}}}'

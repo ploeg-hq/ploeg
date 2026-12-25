@@ -19,6 +19,7 @@ const (
 	maxPendingEntries = 1000
 	maxTrackedTools   = 2048
 	closeRetryDelay   = 250 * time.Millisecond
+	maxOutputWait     = time.Minute
 )
 
 // ErrRefused tells a Recorder that ploegd will not take this Run's
@@ -49,14 +50,23 @@ type ToolEvent struct {
 	Kind   string
 	Status string
 	Input  string
-	Paths  []string
+	// InputPartial says that Input does not name what the call does, so a
+	// later event's Input replaces it.
+	InputPartial bool
+	Paths        []string
 }
 
 type toolState struct {
 	title, kind, status, input string
+	inputPartial               bool
 	paths                      []string
 	output                     string
+	held                       string
+	outputWait                 time.Duration
+	outputDue                  time.Time
 }
+
+func (st *toolState) working() bool { return st.status == "pending" || st.status == "in_progress" }
 
 // Recorder turns agent activity into transcript entries and ships them in
 // batches. Recording never blocks on the network and never fails: a Recorder
@@ -77,6 +87,7 @@ type Recorder struct {
 	bytes       int
 	truncated   bool
 	tools       map[string]*toolState
+	streaming   []string
 	anonymous   int
 	lastPlan    []Step
 	failures    int
@@ -161,8 +172,8 @@ func (r *Recorder) Tool(ev ToolEvent) {
 	set(&st.title, ev.Title)
 	set(&st.kind, ev.Kind)
 	set(&st.status, ev.Status)
-	if ev.Input != "" && st.input == "" {
-		st.input = ev.Input
+	if ev.Input != "" && ev.Input != st.input && (st.input == "" || st.inputPartial) {
+		st.input, st.inputPartial = ev.Input, ev.InputPartial
 		changed = true
 	}
 	for _, p := range ev.Paths {
@@ -182,23 +193,56 @@ func (r *Recorder) Tool(ev ToolEvent) {
 	})
 }
 
-// ToolOutput records what a tool call returned. Output identical to the last
-// output recorded for the same call is skipped.
+// ToolOutput records what a tool call returned. Output that would be recorded
+// the same as the call's last one is skipped. A harness that streams sends
+// everything a command printed so far with every line, so while a call works
+// its first output is recorded at once and the latest one after a wait that
+// doubles up to a minute. Otherwise one long test run fills the transcript.
 func (r *Recorder) ToolOutput(id, text string) {
 	if r == nil || text == "" {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.closeOpenLocked()
 	st, known := r.tools[id]
-	if known {
-		if st.output == text {
+	if known && st.output != "" && st.working() {
+		if st.held == "" {
+			r.streaming = append(r.streaming, id)
+		}
+		st.held = text
+		return
+	}
+	r.recordOutputLocked(id, st, text)
+}
+
+func (r *Recorder) recordOutputLocked(id string, st *toolState, text string) {
+	if st != nil {
+		st.held = ""
+		recorded, _ := clip(text, MaxTextBytes)
+		if st.output == recorded {
 			return
 		}
-		st.output = text
+		st.output = recorded
+		st.outputWait = min(max(2*st.outputWait, r.opts.FlushInterval), maxOutputWait)
+		st.outputDue = r.opts.Now().Add(st.outputWait)
 	}
+	r.closeOpenLocked()
 	r.appendLocked(Entry{Kind: KindToolOutput, ToolCallID: id, Text: text})
+}
+
+func (r *Recorder) recordStreamedLocked(all bool) {
+	waiting := r.streaming[:0]
+	for _, id := range r.streaming {
+		st := r.tools[id]
+		switch {
+		case st.held == "":
+		case all || !st.working() || !r.opts.Now().Before(st.outputDue):
+			r.recordOutputLocked(id, st, st.held)
+		default:
+			waiting = append(waiting, id)
+		}
+	}
+	r.streaming = waiting
 }
 
 // Plan records the agent's plan when it differs from the last one.
@@ -225,6 +269,7 @@ func (r *Recorder) Close(ctx context.Context) {
 	r.once.Do(func() { close(r.done) })
 	<-r.stopped
 	r.mu.Lock()
+	r.recordStreamedLocked(true)
 	r.closeOpenLocked()
 	r.mu.Unlock()
 	for ctx.Err() == nil {
@@ -381,6 +426,7 @@ func (r *Recorder) loop() {
 				r.closeOpenLocked()
 			}
 			r.openTouched = false
+			r.recordStreamedLocked(false)
 			r.mu.Unlock()
 		case <-r.kick:
 		}
