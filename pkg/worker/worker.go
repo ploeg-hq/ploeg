@@ -434,7 +434,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		w.Log.Info("standing on the branch a person handed back", "branch", claimed.Handback.Branch, "yielded_at", claimed.Handback.YieldedCommit)
 	}
 	var baseline writerBaseline
-	continuesBranch := false
+	continuesBranch, keepsMerge := false, false
 	if writes {
 		if err := trackWriterBranch(ctx, cloneDir, cloneURL, forgeToken, branch); err != nil {
 			return stuckReport("could not track the writer's branch in its clone", err.Error())
@@ -448,6 +448,11 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		}
 		baseline = recorded
 		continuesBranch = handedBack != nil || recorded.branch.commit != "" && !holdsNothingNew(ctx, cloneDir, cloneURL, forgeToken, recorded.branch.commit)
+		if recorded.branch.commit != "" {
+			if keepsMerge, err = holdsResolvedMerge(cloneReader(ctx, cloneDir), "refs/remotes/origin/"+branch, baseCommit); err != nil {
+				w.Log.Warn("whether the branch holds a merge with resolved conflicts is unknown; the agent is asked to rebase", "branch", branch, "err", err)
+			}
+		}
 	}
 	var reviewedCommit string
 	var writerInstructions *harness.Finding
@@ -514,6 +519,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		Trailers: trailers,
 		Briefing: withHandback(withHandback(claimed.Briefing, handedBack), writerInstructions),
 
+		KeepsMerge:     keepsMerge,
 		ReviewFindings: claimed.ReviewFindings,
 		ActiveWork:     claimed.ActiveWork,
 		Questions:      claimed.Questions,
@@ -877,11 +883,11 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 			identity: identity,
 		}, checkEnv, fastCheck, w.Cfg.VerifyTimeout)
 		w.Log.Info("brought the pull request up to date with its base", "result", string(synced.result), "base", synced.base,
-			"base_commit", synced.baseCommit, "head", synced.head, "rebased", synced.rebased, "conflicts", synced.conflicts,
+			"base_commit", synced.baseCommit, "head", synced.head, "pushed", synced.pushed, "conflicts", synced.conflicts,
 			"fast_check", synced.fastCheck != nil, "reason", synced.reason)
 		final = withBaseSync(final, synced)
-		if synced.result == baseRebased {
-			after = afterRebase(ref, forgeToken, branch, after, synced.rebased)
+		if synced.pushed != "" {
+			after = afterBaseSync(ref, forgeToken, branch, after, synced.pushed)
 		}
 	}
 	final.Delivery = observedDelivery(ref, branch, prior, after, errors.Join(priorErr, prErr))

@@ -55,6 +55,10 @@ type TaskSpec struct {
 	// Run was given, oldest first (proposed, context bundles proof of
 	// concept). The worker unpacked them outside the clone.
 	Context []ContextItem `json:"context,omitempty"`
+	// KeepsMerge says that the writer's branch holds a merge in which somebody
+	// resolved conflicts, so the prompt asks for another merge instead of a
+	// rebase. It is not part of the published Task Spec.
+	KeepsMerge bool `json:"-"`
 	// ContextIndex is the index of the unpacked context as the prompt
 	// carries it. The worker composes the prompt; it is not part of the
 	// published Task Spec.
