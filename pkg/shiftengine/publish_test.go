@@ -1060,6 +1060,25 @@ func TestTrackerMessage_AMergeThatClosesTheTaskIsAnnounced(t *testing.T) {
 	}
 }
 
+// A tracker that shows Markdown as text of its own showed the marks themselves:
+// "The sentence **We are closed** is ready".
+func TestTrackerMessage_AnAgentsEmphasisIsNotShownAsAsterisks(t *testing.T) {
+	const said = "The sentence **We are closed** is in `texts.js`, ask @someone"
+	for name, notice := range map[string]trackerNotice{
+		"what changed": {settled: work.StateAwaitingReview, reason: "the reviewer approved", link: "https://forge.example/o/r/pulls/30", account: said},
+		"stuck":        {settled: work.StateNeedsHuman, stuck: &store.RunReport{Role: "builder", StuckReason: said}},
+		"the review":   {settled: work.StateNeedsHuman, link: "https://forge.example/o/r/pulls/30", rejection: &store.RunReport{Role: "reviewer", Summary: said}},
+	} {
+		got := trackerMessage(notice)
+		if !strings.Contains(got, "The sentence **We are closed** is in `texts.js`") {
+			t.Errorf("%s shows the marks instead of the emphasis:\n%s", name, got)
+		}
+		if strings.Contains(got, "@someone") {
+			t.Errorf("%s can call a person:\n%s", name, got)
+		}
+	}
+}
+
 // A product owner who works in the tracker decides there whether the work is
 // done, so the task says what changed and what did not.
 func TestTrackerMessage_ReadyWorkSaysWhatChangedForItsUsers(t *testing.T) {

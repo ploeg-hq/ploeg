@@ -945,7 +945,7 @@ func trackerMessage(n trackerNotice) string {
 		b.WriteString("Ploeg stopped working this item without opening a pull request.\n\n")
 	}
 	if n.showsAccount() {
-		fmt.Fprintf(&b, "**What the agent changed, in its own words:** %s\n\n", untrusted.PlainText(clipped(n.account, maxAccountRunes)))
+		fmt.Fprintf(&b, "**What the agent changed, in its own words:** %s\n\n", untrusted.MarkdownLine(clipped(n.account, maxAccountRunes)))
 	}
 	why, own := n.why()
 	if why != "" {
@@ -956,10 +956,10 @@ func trackerMessage(n trackerNotice) string {
 			short(n.readCommit), short(n.newerCommit))
 	}
 	if n.stuck != nil && len(n.questions) == 0 && strings.TrimSpace(n.stuck.StuckReason) != "" {
-		fmt.Fprintf(&b, "**Could not be done:** %s\n", untrusted.PlainText(clipped(oneLine(n.stuck.StuckReason), maxStuckReasonRunes)))
+		fmt.Fprintf(&b, "**Could not be done:** %s\n", untrusted.MarkdownLine(clipped(oneLine(n.stuck.StuckReason), maxStuckReasonRunes)))
 	}
 	if n.stuck == nil && len(n.questions) == 0 && n.rejection != nil && strings.TrimSpace(n.rejection.Summary) != "" {
-		fmt.Fprintf(&b, "**The review says:** %s\n", untrusted.PlainText(clipped(oneLine(n.rejection.Summary), maxStuckReasonRunes)))
+		fmt.Fprintf(&b, "**The review says:** %s\n", untrusted.MarkdownLine(clipped(oneLine(n.rejection.Summary), maxStuckReasonRunes)))
 	}
 	switch {
 	case n.link != "" && len(n.questions) > 0:
