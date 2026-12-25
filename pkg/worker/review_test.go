@@ -35,6 +35,7 @@ type reviewForge struct {
 	url    string
 	mode   atomic.Int32
 	commit string
+	bare   string
 }
 
 func (f *reviewForge) set(m reviewForgeMode) { f.mode.Store(int32(m)) }
@@ -91,7 +92,8 @@ func newReviewForgeAhead(t *testing.T, withBranch bool, ahead int) *reviewForge 
 		git(src, "commit", "-am", "base moved")
 	}
 	projects := t.TempDir()
-	git(projects, "clone", "--bare", src, filepath.Join(projects, "webgrip", "example.git"))
+	forge.bare = filepath.Join(projects, "webgrip", "example.git")
+	git(projects, "clone", "--bare", src, forge.bare)
 
 	hangUp := make(chan struct{})
 	var advertisements atomic.Int32
