@@ -788,7 +788,11 @@ executor:
       permissionMode: ""
       # The Team's own Claude Code permission rules (PLOEG_CLAUDE_PERMISSIONS),
       # in Claude Code's rule syntax; the most specific block wins whole. deny
-      # applies in every mode and wins over allow.
+      # applies in every mode and wins over allow. Ploeg itself leaves out the
+      # built-in tools a Run has no use for: schedules and wake-ups (the pod
+      # ends with the Run), worktrees (Ploeg delivers from its own clone), other
+      # sessions, desktop notifications and DesignSync. Naming one in allow
+      # keeps it.
       permissions: {}
       #   allow: ["Bash(go test *)", "Bash(go vet *)"]
       #   deny: ["Bash(curl *)"]

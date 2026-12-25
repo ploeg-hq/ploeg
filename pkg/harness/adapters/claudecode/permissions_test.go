@@ -201,6 +201,53 @@ func TestPrepare_BypassPermissionsKeepsItsArgvAndAppliesOnlyTheTeamsDenyRules(t 
 	}
 }
 
+func disallowedTools(argv []string) []string {
+	i := slices.Index(argv, "--disallowedTools")
+	if i < 0 || i+1 >= len(argv) {
+		return nil
+	}
+	return strings.Split(argv[i+1], ",")
+}
+
+func TestPrepare_ARunIsNotOfferedToolsThatOutliveItOrLeaveItsClone(t *testing.T) {
+	for _, mode := range []string{"", DontAsk} {
+		inv, err := New("", mode).Prepare(harness.TaskSpec{}, dontAskEnv(t, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		denied := disallowedTools(inv.Argv)
+		for _, tool := range []string{"ScheduleWakeup", "CronCreate", "EnterWorktree"} {
+			if !slices.Contains(denied, tool) {
+				t.Errorf("mode %q offers %s: %q", mode, tool, denied)
+			}
+		}
+		for _, tool := range []string{"Bash", "Edit", "Read", "Write", "Agent", "SendMessage", "Skill"} {
+			if slices.Contains(denied, tool) {
+				t.Errorf("mode %q takes %s away: %q", mode, tool, denied)
+			}
+		}
+	}
+}
+
+func TestPrepare_AToolTheTeamsAllowRulesNameStays(t *testing.T) {
+	a := &Adapter{Rules: Rules{Allow: []string{"EnterWorktree", "CronCreate(*)", "Bash(ListAgents *)"}}}
+	inv, err := a.Prepare(harness.TaskSpec{}, dontAskEnv(t, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	denied := disallowedTools(inv.Argv)
+	for _, tool := range []string{"EnterWorktree", "CronCreate"} {
+		if slices.Contains(denied, tool) {
+			t.Errorf("%s is taken away although the Team allows it: %q", tool, denied)
+		}
+	}
+	for _, tool := range []string{"ListAgents", "ScheduleWakeup"} {
+		if !slices.Contains(denied, tool) {
+			t.Errorf("%s is offered although no rule names it: %q", tool, denied)
+		}
+	}
+}
+
 func TestValidPermissionModeAndRules(t *testing.T) {
 	for _, mode := range []string{"", DontAsk, DefaultPermissionMode, "acceptEdits"} {
 		if !ValidPermissionMode(mode) {

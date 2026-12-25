@@ -147,6 +147,9 @@ func (a *Adapter) Prepare(spec harness.TaskSpec, env harness.RunEnv) (harness.In
 	if len(env.PluginDirs) > 0 {
 		extraEnv = append(extraEnv, RepositoryInstructions)
 	}
+	if tools := toolsWithoutUse(a.Rules); len(tools) > 0 {
+		argv = append(argv, "--disallowedTools", strings.Join(tools, ","))
+	}
 	argv = append(argv, "--strict-mcp-config")
 	// --strict-mcp-config stays: the gateway's server is the only one the Run
 	// loads, never the target repository's .mcp.json (ADR-0030, ADR-0078).
