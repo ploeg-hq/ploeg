@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/ploeg-hq/ploeg/pkg/config"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/store"
@@ -53,6 +55,8 @@ type Service struct {
 	revision int64
 	live     []store.WorkTarget
 	loaded   bool
+
+	rechecks singleflight.Group
 }
 
 func (s *Service) tenant() string {
@@ -317,10 +321,13 @@ func (s *Service) connectionUsable(ctx context.Context, id string) (usable, know
 	return found && info.Runtime && info.State == ConnectionActive, true
 }
 
+// install swaps rows in. The readiness gate keeps a target whose connection
+// no longer works: its readiness is unknown, so a ticket for it is admitted
+// and waits.
 func (s *Service) install(rev int64, rows []store.WorkTarget) {
 	entries := map[string]target.RuntimeEntry{}
 	for _, t := range rows {
-		if t.State == store.WorkTargetActive {
+		if t.State == store.WorkTargetActive || t.State == store.WorkTargetInvalid && t.InvalidReason == store.WorkTargetConnectionUnusable {
 			entries[t.Key] = target.RuntimeEntry{Target: WorkTarget(t), Inspector: &connectionInspector{s: s, connection: t.Connection}}
 		}
 	}
@@ -374,12 +381,46 @@ type connectionInspector struct {
 	connection string
 }
 
+// InspectRepository reads the repository through the connection. When the
+// forge refuses it, or the connection is not active, the connection is
+// checked and the repository read once more, so the reason names a broken
+// connection rather than the repository, and a mended one works at once.
 func (c *connectionInspector) InspectRepository(ctx context.Context, owner, repo, branch string) (provider.RepositoryState, error) {
-	grants, inst, cred, e := c.s.grantsOf(ctx, c.connection)
+	state, err := c.inspect(ctx, owner+"/"+repo, branch)
+	if errors.Is(err, provider.ErrCredentialRefused) && c.s.recheck(ctx, c.connection) {
+		return c.inspect(ctx, owner+"/"+repo, branch)
+	}
+	return state, err
+}
+
+func (c *connectionInspector) inspect(ctx context.Context, fullName, branch string) (provider.RepositoryState, error) {
+	grants, inst, cred, info, e := c.s.connectionGrants(ctx, c.connection)
 	if e != nil {
+		if info.Runtime && info.State != ConnectionActive {
+			return provider.RepositoryState{}, notActive(e.Message)
+		}
 		return provider.RepositoryState{}, errors.New(e.Message)
 	}
-	return grants.InspectGrantedRepository(ctx, inst, cred, owner+"/"+repo, branch)
+	return grants.InspectGrantedRepository(ctx, inst, cred, fullName, branch)
+}
+
+// notActive is the refusal of a connection that is not active.
+type notActive string
+
+func (e notActive) Error() string { return string(e) }
+
+func (notActive) Unwrap() error { return provider.ErrCredentialRefused }
+
+// recheck checks a connection once for every read it was refused to at the
+// same time, and answers each of them with the outcome, so all of them go on
+// when it was mended.
+func (s *Service) recheck(ctx context.Context, connection string) bool {
+	rechecks, ok := s.Connections.(Rechecks)
+	if !ok {
+		return false
+	}
+	mended, _, _ := s.rechecks.Do(connection, func() (any, error) { return rechecks.Recheck(ctx, connection), nil })
+	return mended.(bool)
 }
 
 // grantsOf returns the grant prober, instance and credential of a usable

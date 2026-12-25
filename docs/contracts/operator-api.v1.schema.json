@@ -352,6 +352,10 @@
           ],
           "description": "Whether the pull request merges into its base branch, as the review poll last confirmed it (ADR-0040). conflicted needs two polls in a row at one head that report a conflict; a new head resets it to unknown. unknown until a forge that reports mergeability is polled, and on a forge that does not. It never changes the Work Item's state."
         },
+        "draft": {
+          "type": "boolean",
+          "description": "Whether the pull request is a draft, which the forge lets nobody merge, whatever mergeState says. Absent until the forge reports it."
+        },
         "baseBranch": {
           "description": "The branch the forge said the pull request targets, or the Work Item's target branch when the forge has not said. Null when neither is known.",
           "anyOf": [
@@ -9825,7 +9829,7 @@
       }
     },
     "trackerBinding": {
-      "description": "One Routing Rule as the tracker binding routes show it: a runtime binding (source runtime) or a static route from the configuration file (source static, id null, entry naming it). state is active, awaiting_webhook (routed, but no webhook is known to deliver the Scope's events), shadowed (a static route decides the Scope; shadowedBy names it; not routed) or invalid (invalidReason team_removed or target_unavailable, with invalidDetail naming the target key and, for a runtime target, its state and reason; not routed). A static route is always active. Ids and revisions are decimal strings; If-Match takes the revision quoted. paused is true while a person has paused a runtime binding (ADR-0204): it admits no new Work Item, refusing each assignment it routes as the route refusal binding_paused, and keeps routing, writing back and pinning for work already admitted. A static route is never paused.",
+      "description": "One Routing Rule as the tracker binding routes show it: a runtime binding (source runtime) or a static route from the configuration file (source static, id null, entry naming it). state is active, awaiting_webhook (routed, but no webhook is known to deliver the Scope's events), shadowed (a static route decides the Scope; shadowedBy names it; not routed) or invalid (invalidReason team_removed or target_unavailable, with invalidDetail naming the target key and, for a runtime target, its state and reason; not routed, except while that reason is connection_unusable: then its work is admitted and waits for the connection). A static route is always active. Ids and revisions are decimal strings; If-Match takes the revision quoted. paused is true while a person has paused a runtime binding (ADR-0204): it admits no new Work Item, refusing each assignment it routes as the route refusal binding_paused, and keeps routing, writing back and pinning for work already admitted. A static route is never paused.",
       "type": "object",
       "additionalProperties": false,
       "required": [

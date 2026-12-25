@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/connection"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
@@ -32,6 +33,7 @@ type fakeGroupGitLab struct {
 	next         int64
 	failTokens   bool
 	failSelfDrop bool
+	failRotation bool
 	rotations    int
 }
 
@@ -82,6 +84,10 @@ func (f *fakeGroupGitLab) serve(w http.ResponseWriter, r *http.Request) {
 		answer(204, nil)
 	case r.Method == "POST" && path == "/personal_access_tokens/self/rotate":
 		f.rotations++
+		if f.failRotation {
+			answer(400, map[string]string{"message": "400 Bad request - Expiration date must be before 2027-03-25"})
+			return
+		}
 		f.revoked[bearer] = true
 		f.next++
 		value := fmt.Sprintf("sa-pat-%d", f.next)
@@ -428,5 +434,123 @@ func TestAReconnectKeepsTheConnectionsOwnServiceAccount(t *testing.T) {
 	after, err := rig.svc.Credential(context.Background(), id)
 	if err != nil || after.Token == before.Token {
 		t.Fatalf("the reconnect kept the old token, err %v", err)
+	}
+}
+
+func TestARecheckFollowsATokenThatGitLabRevokesAndTakesAgain(t *testing.T) {
+	rig := newConnRig(t)
+	gl := rig.gitlabServiceAccounts(t)
+	code, out := rig.connectGroup(t, gl, "acme/team")
+	if code != 201 {
+		t.Fatalf("connect = %d %v", code, out)
+	}
+	id := out["connection"].(map[string]any)["id"].(string)
+	state := func() string {
+		info, _, err := rig.svc.ForgeConnection(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.State
+	}
+	probedLongAgo := func() {
+		if _, err := testPool.Exec(context.Background(), `UPDATE connections SET probe_claimed_at = now() - interval '31 seconds' WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !rig.svc.Recheck(context.Background(), id) || state() != "active" {
+		t.Fatalf("state = %q; a refusal that was not the token's leaves the connection active", state())
+	}
+	revoke := func(on bool) {
+		gl.mu.Lock()
+		defer gl.mu.Unlock()
+		for token := range gl.tokens {
+			if token != glOwnerToken {
+				gl.revoked[token] = on
+			}
+		}
+	}
+	revoke(true)
+	if rig.svc.Recheck(context.Background(), id) || state() != "active" {
+		t.Fatal("a second check within thirty seconds asked GitLab again")
+	}
+	probedLongAgo()
+	var changed []string
+	rig.svc.OnChange = func(id string) { changed = append(changed, id) }
+	if !rig.svc.Recheck(context.Background(), id) || state() != "invalid" || len(changed) != 1 {
+		t.Fatalf("state = %q, changes = %v; want invalid, told once", state(), changed)
+	}
+	revoke(false)
+	probedLongAgo()
+	if !rig.svc.Recheck(context.Background(), id) || state() != "active" {
+		t.Fatalf("state = %q after GitLab took the token again, want active", state())
+	}
+}
+
+func (rig *connRig) connectServiceAccount(t *testing.T) string {
+	t.Helper()
+	code, out := rig.call("POST", "/api/v1/operator/connection-flows/complete", rig.me(),
+		map[string]any{"state": rig.startServiceAccount(t, "Team"), "token": glOwnerToken, "group": "acme/team"})
+	if code != 201 {
+		t.Fatalf("complete = %d %v", code, out)
+	}
+	return out["connection"].(map[string]any)["id"].(string)
+}
+
+func TestAServiceAccountTokenIsRenewedOnceHoweverShortItLives(t *testing.T) {
+	for _, days := range []int{2, 14, 60, 364} {
+		t.Run(fmt.Sprintf("%d days", days), func(t *testing.T) {
+			rig := newConnRig(t)
+			gl := rig.gitlabServiceAccounts(t)
+			rig.svc.Config.Instances = map[string]connection.Instance{"gitlab-main": {Kind: "gitlab", URL: gl.srv.URL, ServiceAccountTokenDays: days}}
+			rig.now = time.Date(2027, 1, 10, 23, 50, 0, 0, time.UTC)
+			id := rig.connectServiceAccount(t)
+			for range 3 {
+				if _, err := rig.svc.Credential(context.Background(), id); err != nil || gl.rotations != 0 {
+					t.Fatalf("a new token of %d days was renewed %d times while in use, %v", days, gl.rotations, err)
+				}
+			}
+			for range 24 * (days - 1) {
+				rig.now = rig.now.Add(time.Hour)
+				if _, err := rig.svc.Credential(context.Background(), id); err != nil {
+					t.Fatalf("at %s: %v", rig.now, err)
+				}
+			}
+			row, err := testStore.Connection(context.Background(), connection.DefaultTenant, id)
+			if err != nil || !row.ExpiresAt.After(rig.now) || gl.rotations < 1 || gl.rotations > 2 {
+				t.Fatalf("after %d days: expires %v, now %v, %d renewals, %v", days-1, row.ExpiresAt, rig.now, gl.rotations, err)
+			}
+		})
+	}
+}
+
+func TestATokenGitLabWillNotRenewStaysInUseUntilItExpires(t *testing.T) {
+	rig := newConnRig(t)
+	gl := rig.gitlabServiceAccounts(t)
+	id := rig.connectServiceAccount(t)
+	first, err := rig.svc.Credential(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gl.failRotation = true
+	rig.now = rig.now.AddDate(0, 0, 340)
+	for range 3 {
+		cred, err := rig.svc.Credential(context.Background(), id)
+		if err != nil || cred.Token != first.Token {
+			t.Fatalf("a token with days left was not used: %v", err)
+		}
+	}
+	if gl.rotations != 1 {
+		t.Fatalf("a failed renewal was tried %d times in a row, want once", gl.rotations)
+	}
+	rig.now = rig.now.Add(time.Hour)
+	gl.failRotation = false
+	renewed, err := rig.svc.Credential(context.Background(), id)
+	if err != nil || renewed.Token == first.Token || gl.rotations != 2 {
+		t.Fatalf("an hour later: %d renewals, %v", gl.rotations, err)
+	}
+	gl.failRotation = true
+	rig.now = rig.now.AddDate(0, 0, 365)
+	if _, err := rig.svc.Credential(context.Background(), id); err == nil {
+		t.Fatal("an expired token was used")
 	}
 }

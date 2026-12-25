@@ -8,7 +8,7 @@ Item that means "implement change X" reaches the builder as free text: the
 agent has to find the change itself, nothing checks that it kept the change
 consistent, and a structurally broken change can land at `awaiting_review`.
 Integration shape 4 of the
-[orchestration survey](../../../docs/research/2026-09-26-agent-orchestration-landscape.md)
+[orchestration survey](../../../../docs/research/2026-09-26-agent-orchestration-landscape.md)
 (§8, §10) names this as the cheapest method-level integration that does not
 compete with Ploeg's dispatch.
 

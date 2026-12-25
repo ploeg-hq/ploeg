@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -31,6 +30,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/team"
 	"github.com/ploeg-hq/ploeg/pkg/teamruntime"
 	"github.com/ploeg-hq/ploeg/pkg/txntoken"
+	"github.com/ploeg-hq/ploeg/pkg/untrusted"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -757,14 +757,23 @@ func (s *Server) refuseRoute(ctx context.Context, tp provider.TrackerProvider, i
 	return nil
 }
 
+// routeRefusalComment is Markdown, as every comment Ploeg writes on a tracker.
 func routeRefusalComment(refusal *target.Refusal) string {
-	if refusal.Code == target.RefusalBindingPaused {
-		return "<p>Ploeg did not queue this task: " + html.EscapeString(refusal.Reason) + ".</p>" +
-			"<p>Nothing was sent to any repository. Take Ploeg's account off the task and assign it again once an operator resumes the binding.</p>"
+	next := "Give the task exactly one `" + target.HintPrefix + "` label this board allows, or ask an operator to register the repository. Then"
+	switch {
+	case refusal.Code == target.RefusalBindingPaused:
+		next = "Once an operator resumes the binding,"
+	case refusal.Code == target.RefusalTargetNotReady:
+		next = "Once the repository is ready,"
+	case refusal.Code == target.RefusalNoBoardRule:
+		next = "Remove the label, or ask an operator to add this board. Then"
+	case refusal.Code == target.RefusalLabelMissing || refusal.Code == target.RefusalLabelNotAllowed:
+		next = "Give the task exactly one of those labels. Then"
+	case len(refusal.Allowed) > 0:
+		next = "Give the task exactly one of these labels: `" + strings.Join(refusal.Allowed, "`, `") + "`. Then"
 	}
-	return "<p>Ploeg did not queue this task: " + html.EscapeString(refusal.Reason) + ".</p>" +
-		"<p>Nothing was sent to any repository. Give the task exactly one <code>" + target.HintPrefix +
-		"&lt;target&gt;</code> label this board allows, or ask an operator to register the target, then take Ploeg's account off the task and assign it again.</p>"
+	return "Ploeg did not queue this task: " + untrusted.PlainText(refusal.Reason) + ".\n\n" +
+		"Nothing was sent to any repository. " + next + " take Ploeg's account off the task and assign it again."
 }
 
 type claimRequest struct {

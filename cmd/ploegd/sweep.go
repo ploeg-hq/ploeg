@@ -192,20 +192,28 @@ func reviewLoop(ctx context.Context, reviews *shiftengine.ReviewWatch, every tim
 	}
 }
 
-const assignmentCatchUpEvery = 10 * time.Minute
+const (
+	assignmentCatchUpEvery = 10 * time.Minute
+	returnedBoardsEvery    = 5 * time.Second
+)
 
 // assignmentCatchUpLoop finds assignments whose webhook was lost, first when
-// ploegd starts, because the time it was away is when a tracker gives up.
-func assignmentCatchUpLoop(ctx context.Context, srv *httpapi.Server, every time.Duration) {
+// ploegd starts, because the time it was away is when a tracker gives up. A
+// board whose binding comes back in force does not wait for the next round.
+func assignmentCatchUpLoop(ctx context.Context, srv *httpapi.Server, every, returnedEvery time.Duration) {
 	srv.CatchUpAssignments(ctx)
 	t := time.NewTicker(every)
 	defer t.Stop()
+	returned := time.NewTicker(returnedEvery)
+	defer returned.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 			srv.CatchUpAssignments(ctx)
+		case <-returned.C:
+			srv.CatchUpReturnedBoards(ctx)
 		}
 	}
 }

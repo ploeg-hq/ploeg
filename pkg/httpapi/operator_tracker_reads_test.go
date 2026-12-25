@@ -357,3 +357,16 @@ func TestATrackerWithoutTheCapabilityAnswersCapabilityMissing(t *testing.T) {
 		t.Fatalf("one item needs only the port: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestAWrongConsumerSettingIsNamed(t *testing.T) {
+	credential := func(string) (string, bool) { return strings.Repeat("x", 32), true }
+	for setting, raw := range map[string]string{
+		"readTrackers":  `[{"name":"workbench","tokenEnv":"WORKBENCH","teams":["silver"],"readTrackers":true}]`,
+		"readTracker\"": `[{"name":"workbench","tokenEnv":"WORKBENCH","teams":["silver"],"readTracker":["*"]}]`,
+	} {
+		_, err := ParseOperatorConsumers(raw, credential)
+		if err == nil || !strings.Contains(err.Error()[strings.LastIndex(err.Error(), "manageTeams"):], setting) {
+			t.Errorf("error = %v, want it to name %s", err, setting)
+		}
+	}
+}

@@ -140,6 +140,21 @@ func TestTheReplyGivesItsVerdictBeforeAnythingItCouldAsk(t *testing.T) {
 	}
 }
 
+// The person who answers wrote the Work Item, so that is the language they read.
+func TestTheQuestionIsAskedInTheLanguageOfTheWorkItem(t *testing.T) {
+	f := &fakeGateway{reply: `{"verdict":"ask","reason":"Nobody says who is a regular.","question":"Wie is een vaste klant?"}`}
+	got, err := newChecker(t, f).Check(context.Background(), "free-qwen", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.completed, "write both in the language of the Work Item") {
+		t.Errorf("the model is not told which language to ask in: %s", f.completed)
+	}
+	if got.Question != "Wie is een vaste klant?" {
+		t.Errorf("question = %q", got.Question)
+	}
+}
+
 func TestAModelThatIsNotFreeIsNeverCalled(t *testing.T) {
 	for _, model := range []string{"paid", "half-free", "absent"} {
 		f := &fakeGateway{reply: `{"verdict":"proceed","question":"","reason":"fine"}`}

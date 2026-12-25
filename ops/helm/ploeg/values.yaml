@@ -218,7 +218,7 @@ claudeRunner:
     nodeSelector: {} # the orchestrator's own pool; never one executor.nodeSelector names
     tolerations: []
   name: "" # empty = <fullname>-claude-runner; Deployment and the pods' app.kubernetes.io/name
-  # Also the default harness image of a claude-environment team or Role that
+  # Also the default harness image of a claude-code or claude-environment team or Role that
   # sets none. Digest and tag follow the same rules as image.
   image:
     repository: ghcr.io/ploeg-hq/claude-runner
@@ -288,6 +288,14 @@ monitoring:
     # Base URL of the rendered alerts page; each alert links to its anchor.
     runbookBaseUrl: ""
     alerts:
+      unreachable:
+        enabled: true
+        for: 5m
+        severity: critical
+      connectionBroken:
+        enabled: true
+        for: 5m
+        severity: critical
       stuckShift:
         enabled: true
         idleHours: 6
@@ -667,7 +675,7 @@ executor:
   # API reach only the Run's own repository through a loopback proxy that adds
   # the token, and the harness sees a placeholder. Required: every Role runs
   # with it on, on a qualified harness without DinD (openhands, acp profile
-  # openhands or opencode, exec;
+  # openhands or opencode, claude-code, exec;
   # docs/research/2026-10-04-isolation-qualification.md), and the render fails
   # with credential_isolation_required otherwise (ADR-0034, amended
   # 2026-11-18). A team's or Role's harness.credentialIsolation overrides both
@@ -708,7 +716,9 @@ executor:
     # per team: the chart names no default agent image yet, so the render fails
     # without one. Each release publishes ghcr.io/ploeg-hq/agent-runner (ADR-0200);
     # name it with the digest from the release's signed-artifacts.txt.
-    # A claude-environment harness that sets none uses claudeRunner.image.
+    # A claude-code or claude-environment harness that sets none uses
+    # claudeRunner.image, which downloads Claude Code in the pod: see
+    # docs/how-to/run-claude-code-in-the-claude-runner.md.
     image: ""
     entrypoint: ""  # binary override (PLOEG_HARNESS_ENTRYPOINT); "" = adapter default
     args: []        # exec harness only: argv template with {taskspec}/{taskfile}
@@ -788,7 +798,11 @@ executor:
       permissionMode: ""
       # The Team's own Claude Code permission rules (PLOEG_CLAUDE_PERMISSIONS),
       # in Claude Code's rule syntax; the most specific block wins whole. deny
-      # applies in every mode and wins over allow.
+      # applies in every mode and wins over allow. Ploeg itself leaves out the
+      # built-in tools a Run has no use for: schedules and wake-ups (the pod
+      # ends with the Run), worktrees (Ploeg delivers from its own clone), other
+      # sessions, desktop notifications and DesignSync. Naming one in allow
+      # keeps it.
       permissions: {}
       #   allow: ["Bash(go test *)", "Bash(go vet *)"]
       #   deny: ["Bash(curl *)"]

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
@@ -24,7 +25,7 @@ func refreshMargin(lifetime int64) time.Duration {
 
 func (s *Service) due(row store.ConnectionRow) bool {
 	if row.Method == MethodGitLabServiceAccount && row.ExpiresAt != nil {
-		return !s.now().Before(row.ExpiresAt.Add(-rotationMargin))
+		return !s.now().Before(row.ExpiresAt.Add(-rotationMargin(s.Config.serviceAccountDays(row.Instance))))
 	}
 	if row.Method != MethodOAuth || row.ExpiresAt == nil {
 		return false
@@ -34,12 +35,18 @@ func (s *Service) due(row store.ConnectionRow) bool {
 	return !s.now().Before(row.ExpiresAt.Add(-refreshMargin(field.Lifetime)))
 }
 
-// credentialFor returns the row's credential, refreshing an expiring OAuth
-// token first.
+// credentialFor returns the row's credential, renewing an expiring token
+// first. When the vendor does not renew a token but does not refuse it
+// either, the token stays in use until it expires.
 func (s *Service) credentialFor(ctx context.Context, row store.ConnectionRow) (provider.ConnectionCredential, map[string]string, error) {
-	if s.due(row) {
-		if err := s.refresh(ctx, row.ID, false); err != nil {
+	if s.due(row) && s.mayRenew(row) {
+		err := s.refresh(ctx, row.ID, false)
+		if err != nil && (errors.Is(err, errRefreshRefused) || s.expired(row)) {
 			return provider.ConnectionCredential{}, nil, err
+		}
+		if err != nil {
+			s.renewalFailed(row)
+			s.log().Warn("a connection's token was not renewed; it stays in use until it expires", "connection", row.ID, "kind", row.Kind, "expires", row.ExpiresAt.UTC().Format(time.RFC3339), "err", err)
 		}
 		fresh, err := s.Store.Connection(ctx, s.tenant(), row.ID)
 		if err != nil {
@@ -48,6 +55,30 @@ func (s *Service) credentialFor(ctx context.Context, row store.ConnectionRow) (p
 		row = fresh
 	}
 	return s.storedCredential(ctx, row)
+}
+
+func (s *Service) expired(row store.ConnectionRow) bool {
+	return !s.now().Before(*row.ExpiresAt)
+}
+
+// mayRenew reports whether row's renewal can be tried: always for a token
+// that has expired, and otherwise once the wait after a failed renewal is
+// over.
+func (s *Service) mayRenew(row store.ConnectionRow) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.expired(row) || !s.now().Before(s.renewAfter[row.ID])
+}
+
+// renewalFailed makes row's next renewal wait a tenth of the time its token
+// has left, and an hour at most.
+func (s *Service) renewalFailed(row store.ConnectionRow) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.renewAfter == nil {
+		s.renewAfter = map[string]time.Time{}
+	}
+	s.renewAfter[row.ID] = s.now().Add(min(time.Hour, row.ExpiresAt.Sub(s.now())/10))
 }
 
 // Credential returns a live connection's credential for a Run, a write or
@@ -75,6 +106,51 @@ func (s *Service) CredentialRefused(ctx context.Context, id string) error {
 	report := ProbeReport{At: s.now().UTC(), Result: "fail", State: StateInvalid, Reason: "credential_refused",
 		Checks: []Check{{Name: "credential_accepted", Result: "fail", Detail: "the vendor refused the credential"}}}
 	return s.applyProbe(ctx, row, report, "connection:"+row.ID, nil)
+}
+
+// RefusedInUse probes a live connection whose vendor refused its credential
+// while Ploeg was using it, at most once every ProbeInterval, so its state is
+// right within seconds instead of at the next hourly pass (ADR-0195 section
+// 5). A refusal the probe does not confirm changes nothing.
+func (s *Service) RefusedInUse(ctx context.Context, id string) {
+	s.probeNow(ctx, id, StateActive)
+}
+
+// Recheck probes a connection whose repository could not be read, also one
+// that is already invalid, since its account may have been let in again. It
+// reports whether it did: a connection probed in the last ProbeInterval, or
+// one a person still has to consent to, is left as it is.
+func (s *Service) Recheck(ctx context.Context, id string) bool {
+	return s.probeNow(ctx, id, StateActive, StateInvalid)
+}
+
+func (s *Service) probeNow(ctx context.Context, id string, states ...string) bool {
+	if s.Accepting() != nil {
+		return false
+	}
+	row, err := s.Store.Connection(ctx, s.tenant(), id)
+	if err != nil || row.RemovedAt != nil || !slices.Contains(states, row.State) {
+		return false
+	}
+	if ok, err := s.Store.ClaimProbe(ctx, s.tenant(), id, ProbeInterval); err != nil || !ok {
+		return false
+	}
+	if row.Method == MethodOAuth && row.ExpiresAt != nil {
+		if err := s.CredentialRefused(ctx, id); err != nil {
+			s.log().Warn("the vendor refused a connection's token and it was not refreshed", "connection", id, "err", err)
+			return false
+		}
+		return true
+	}
+	report := s.probeRow(ctx, row)
+	if err := s.applyProbe(ctx, row, report, "connection:"+id, nil); err != nil {
+		s.log().Error("connection probe not recorded", "connection", id, "err", err)
+		return false
+	}
+	if row.State == StateActive {
+		s.log().Warn("the vendor refused a connection's credential while Ploeg was using it", "connection", id, "kind", row.Kind, "probe", report.Result, "reason", report.Reason)
+	}
+	return true
 }
 
 // refresh exchanges the stored refresh token under the row's lock, so a

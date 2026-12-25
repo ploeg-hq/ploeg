@@ -812,3 +812,44 @@ func TestTrackerBindingPauseNeedsWhatRemovalNeeds(t *testing.T) {
 		t.Errorf("audit = %v, want no pause event from a refused call", got)
 	}
 }
+
+func TestABindingKeepsRoutingWhileItsRepositoryIsOnlyCutOff(t *testing.T) {
+	f := newBindingFixture(t, nil, true, false)
+	repository := func(name, state, reason string) trackerbinding.RuntimeTarget {
+		return trackerbinding.RuntimeTarget{Target: work.Target{Owner: "acme", Repo: name}, State: state, Reason: reason}
+	}
+	runtime := fakeRuntimeTargets{"rt": repository("rt", trackerbinding.RuntimeTargetActive, ""), "docs-rt": repository("docs", trackerbinding.RuntimeTargetActive, "")}
+	f.registry.Runtime = runtime
+	if w := f.do(t, "POST", bindingsPath, `{"connection":"clickup","scope":{"id":"901"},"default":"rt","allow":["docs-rt"]}`); w.Code != 201 {
+		t.Fatalf("binding two runtime targets: %d %s", w.Code, w.Body)
+	}
+	cutOff := func(name string) trackerbinding.RuntimeTarget {
+		return repository(name, store.WorkTargetInvalid, store.WorkTargetConnectionUnusable)
+	}
+	for name, c := range map[string]struct {
+		rt, docs trackerbinding.RuntimeTarget
+		state    string
+		routes   bool
+	}{
+		"one connection is broken":              {cutOff("rt"), runtime["docs-rt"], store.BindingInvalid, true},
+		"both are cut off":                      {cutOff("rt"), cutOff("docs"), store.BindingInvalid, true},
+		"one is cut off and one lost its grant": {cutOff("rt"), repository("docs", store.WorkTargetInvalid, store.WorkTargetGrantRevoked), store.BindingInvalid, false},
+		"the connection works again":            {runtime["rt"], runtime["docs-rt"], store.BindingAwaitingWebhook, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runtime["rt"], runtime["docs-rt"] = c.rt, c.docs
+			if err := f.registry.Rebuild(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if b := f.registry.Bindings()[0]; b.State != c.state {
+				t.Errorf("state = %+v, want %s", b, c.state)
+			}
+			route, routed, _ := f.registry.Live.Route(target.Request{Scope: "901", Team: "silver", LabelsRead: true})
+			_, pinned := f.registry.ScopeTeam("901")
+			_, connected := f.registry.RoutedConnection("901")
+			if routed != c.routes || pinned != c.routes || connected != c.routes || c.routes && route.Key != "rt" {
+				t.Errorf("routed %v to %q, pinned %v, connected %v, want all %v", routed, route.Key, pinned, connected, c.routes)
+			}
+		})
+	}
+}

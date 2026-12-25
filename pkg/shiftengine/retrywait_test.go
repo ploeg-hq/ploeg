@@ -143,3 +143,28 @@ func TestRetryWait_TheCloseReasonNamesWhatTheLastRunHit(t *testing.T) {
 		}
 	}
 }
+
+func TestRetryWait_AMendedConnectionEndsTheWait(t *testing.T) {
+	resetTables(t)
+	ctx := context.Background()
+	e := newEngine(bronzePlan(10))
+	itemID, shiftID := runThroughReaders(t, e, "2703")
+	turn := connectedTarget(t, itemID)
+
+	failOnTheForge(t, e, itemID, "builder")
+	failOnTheForge(t, e, itemID, "builder")
+	turn(store.WorkTargetInvalid, store.WorkTargetConnectionUnusable)
+	e.EvaluateAll(ctx)
+	if n := pendingRuns(t, shiftID, "builder"); n != 0 {
+		t.Fatalf("pending builders = %d while the connection is broken, want the wait to hold", n)
+	}
+	turn(store.WorkTargetActive, "")
+	e.EvaluateAll(ctx)
+	if n := pendingRuns(t, shiftID, "builder"); n != 1 {
+		t.Fatalf("pending builders = %d once the connection was mended, want the next attempt at once", n)
+	}
+	failOnTheForge(t, e, itemID, "builder")
+	if n := pendingRuns(t, shiftID, "builder"); n != 0 {
+		t.Fatalf("pending builders = %d after it failed again, want the wait back", n)
+	}
+}

@@ -40,6 +40,31 @@ func ValidateRules(r Rules) error {
 // about rather than run. Only bypassPermissions runs it.
 func asks(mode string) bool { return mode != DefaultPermissionMode }
 
+// ToolsWithoutUse are the built-in Claude Code tools that reach for something
+// a Run does not have: a later moment (the pod ends with the Run), a checkout
+// other than the clone Ploeg delivers from, another session, a person's
+// screen or a claude.ai account. ScheduleWakeup keeps the process and its pod
+// waiting for up to an hour a time, CronCreate confirms a schedule that never
+// fires, and EnterWorktree moves the agent's commits to a branch Ploeg does
+// not deliver (measured, docs/research/2026-10-04-isolation-qualification.md).
+var ToolsWithoutUse = []string{
+	"CronCreate", "CronDelete", "CronList", "ScheduleWakeup",
+	"EnterWorktree", "ExitWorktree",
+	"ListAgents", "PushNotification", "DesignSync",
+}
+
+// toolsWithoutUse is ToolsWithoutUse without the tools a Team's allow rules
+// name: a denied tool is gone from the session whatever else allows it, so a
+// Team that asks for one must not lose it here.
+func toolsWithoutUse(team Rules) []string {
+	return slices.DeleteFunc(slices.Clone(ToolsWithoutUse), func(tool string) bool {
+		return slices.ContainsFunc(team.Allow, func(rule string) bool {
+			name, _, _ := strings.Cut(rule, "(")
+			return strings.TrimSpace(name) == tool
+		})
+	})
+}
+
 type cliSettings struct {
 	DisableAllHooks bool         `json:"disableAllHooks,omitempty"`
 	Permissions     *permissions `json:"permissions,omitempty"`

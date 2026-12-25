@@ -23,7 +23,7 @@ A team that cannot move yet sets `executor.harnessContainer: shared` (or `harnes
 
 ### Credential isolation is required
 
-**Every Role now runs with its credentials isolated from its harness** ([ADR 0034](../adrs/0034-the-harness-gets-placeholders-the-worker-keeps-credentials.md), amendment of 2026-11-18). Writers and readers alike need both `executor.forgeTokenIsolation` and `executor.litellm.keyIsolation` at `proxy`, a harness qualified for them (`openhands`, `acp` with profile `openhands` or `opencode`, or `exec`) and no DinD. This holds under every `supportProfile`, `unsupported` included. A Team behind the credential gateway of [ADR 0197](../adrs/0197-no-credential-enters-a-run-pod-and-a-credential-gateway-outside-it-attaches-each-one-a-run-uses.md) meets it through the gateway instead of the proxies; see [Run pods without credentials](#run-pods-without-credentials-proposed).
+**Every Role now runs with its credentials isolated from its harness** ([ADR 0034](../adrs/0034-the-harness-gets-placeholders-the-worker-keeps-credentials.md), amendment of 2026-11-18). Writers and readers alike need both `executor.forgeTokenIsolation` and `executor.litellm.keyIsolation` at `proxy`, a harness qualified for them (`openhands`, `acp` with profile `openhands` or `opencode`, `claude-code`, or `exec`) and no DinD. This holds under every `supportProfile`, `unsupported` included. A Team behind the credential gateway of [ADR 0197](../adrs/0197-no-credential-enters-a-run-pod-and-a-credential-gateway-outside-it-attaches-each-one-a-run-uses.md) meets it through the gateway instead of the proxies; see [Run pods without credentials](#run-pods-without-credentials-proposed).
 
 Two places refuse what misses it, and both name the Team, the Role and what is missing under `credential_isolation_required`:
 
@@ -37,7 +37,6 @@ What stops, and how to fix it:
 | `executor.forgeTokenIsolation: ""` or `executor.litellm.keyIsolation: ""` | Every Role is refused | Set both back to `proxy`, the default |
 | `harness.credentialIsolation: ""` on a Role, team or `executor.harness` | That workload is refused | Remove the override, or set it to `proxy` |
 | `harness.dind: true` (with `acknowledgePrivilegedDind`) | That workload is refused; DinD turns both proxies off and reaches a daemon that is root on the node | Set `harness.dind: false` and give the Role its toolchains as image volumes ([toolchains and checks](../how-to/give-runs-a-toolchain-and-checks.md)) |
-| `harness.name: claude-code` | Refused; it is not qualified with both proxies | Run the Role on `openhands`, `acp` profile `openhands` or `opencode`, or `exec` |
 | `harness.name: acp` with a profile other than `openhands` or `opencode` (the default, qualified on 2026-12-24) | Refused, also as an entry of a team's `harnesses` | Use `acp.profile: openhands` or `opencode`, or another qualified harness |
 | `harness.name: claude-environment` dispatched by a worker | Refused; the claude-runner holds the Run's forge credential itself | Move the Role to a qualified harness until the credential gateway carries Claude environments |
 | OpenHands writers on a deployment with the forge proxy off | Refused; only the forge proxy refuses a push that changes `.openhands/hooks.json` ([ADR 0148](../adrs/0148-every-acp-profile-asks-before-a-mutation-outside-allow-always-and-openhands-refuses-a-repository-that-ships-hooks.md)) | Set `executor.forgeTokenIsolation: proxy` before upgrading |
@@ -154,7 +153,7 @@ Legacy compatibility is configured deliberately with `PLOEG_WORKER_AUTH_MODE=leg
 
 ## See rejected worker requests
 
-ploegd answers 401 to a worker request whose token, Run or worker id does not fit, and records the address it came from. An address gets 30 such records a minute, and all addresses together 600. After that ploegd answers its rejected requests with 429 and counts them, and when the minute ends it records the sum once. Requests that carry a valid token are never limited. ploegd does not trust forwarded headers, so callers behind one proxy share that proxy's address.
+ploegd answers 401 to a worker request whose token, Run or worker id does not fit, and records the address it came from. Its log line gives the reason, such as a token that is missing from the registry ploegd read at its start, or a Run that has ended. The worker itself is told only that it is unauthorized. An address gets 30 such records a minute, and all addresses together 600. After that ploegd answers its rejected requests with 429 and counts them, and when the minute ends it records the sum once. Requests that carry a valid token are never limited. ploegd does not trust forwarded headers, so callers behind one proxy share that proxy's address.
 
 ```sql
 SELECT detail->>'source' AS source, sum(COALESCE((detail->>'suppressed')::int, 1)) AS rejected, max(at) AS last

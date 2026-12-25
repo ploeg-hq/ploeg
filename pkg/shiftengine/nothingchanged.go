@@ -36,7 +36,7 @@ func (e *Engine) nothingToReview(ctx context.Context, si store.ShiftInfo, tp pla
 		if r.Shadow || !r.Writes {
 			continue
 		}
-		if r.Outcome != string(work.OutcomeNoChangeNeeded) {
+		if !changedNothing(r) {
 			return store.RunReport{}, false, nil
 		}
 		if r.Round == si.Round {
@@ -55,6 +55,36 @@ func (e *Engine) nothingToReview(ctx context.Context, si store.ShiftInfo, tp pla
 	}
 	settled, err := e.Store.PullRequestsSettled(ctx, si.WorkItemID)
 	return writer, settled, err
+}
+
+// standingPullRequest returns the earlier Shift's delivery when this Shift's
+// writers changed nothing and that delivery's pull request is still open, at
+// Round 0. The pull request is then as reviewable as before this Shift: a
+// person asked for changes, the writer saw nothing to change, and the next
+// request for changes must be able to start an agent again.
+func (e *Engine) standingPullRequest(ctx context.Context, si store.ShiftInfo, reports []store.RunReport) ([]store.RunReport, error) {
+	wrote := false
+	for _, r := range reports {
+		if !r.Writes || r.Shadow {
+			continue
+		}
+		if !changedNothing(r) {
+			return nil, nil
+		}
+		wrote = true
+	}
+	if !wrote {
+		return nil, nil
+	}
+	delivered, err := e.Store.LastDelivery(ctx, si.WorkItemID, si.ID)
+	if err != nil || len(delivered) == 0 {
+		return nil, err
+	}
+	settled, err := e.Store.PullRequestsSettled(ctx, si.WorkItemID)
+	if err != nil || settled {
+		return nil, err
+	}
+	return delivered, nil
 }
 
 func (e *Engine) closeUnchanged(ctx context.Context, si store.ShiftInfo, writer store.RunReport, reports []store.RunReport) error {

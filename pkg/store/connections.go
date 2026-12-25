@@ -151,6 +151,18 @@ func (s *Store) LiveConnections(ctx context.Context, tenant, port string) ([]Con
 		WHERE tenant = $1 AND ($2 = '' OR port = $2) AND removed_at IS NULL ORDER BY id`, tenant, port))
 }
 
+// ConnectedServiceAccounts are the logins of the service accounts Ploeg made
+// to connect a forge. Those of removed connections are among them, because
+// what they wrote stays on the forge.
+func (s *Store) ConnectedServiceAccounts(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT DISTINCT account->>'login' FROM connections
+		WHERE port = 'forge' AND method = 'gitlab_service_account' AND account->>'login' <> '' ORDER BY 1`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 func uniqueViolation(err error) bool {
 	var pg *pgconn.PgError
 	return errors.As(err, &pg) && pg.Code == "23505"

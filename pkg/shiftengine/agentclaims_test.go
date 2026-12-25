@@ -71,6 +71,116 @@ func TestTheWriterAnswersAReviewOnThePullRequestInItsOwnWords(t *testing.T) {
 	}
 }
 
+func TestAWriterIsOnlyHeardOnThePullRequestWhenItHasNews(t *testing.T) {
+	current := harness.BaseSyncHeading + "\n\n" + harness.BaseCurrentNote("111111111111", "`main` at `222222222222`")
+	for name, tc := range map[string]struct {
+		findings, stuckReason string
+		comments              int
+	}{
+		"nothing had to be rebased": {current, "", 0},
+		"checks ran":                {current + "\n\n### Ploeg verification\n\nall passed", "", 1},
+		"the Run was cut short":     {current, "context deadline exceeded", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			e := newEngine(reviewPlan())
+			id, forge := usageReportEnv(t, e, "990")
+			run, err := testStore.ClaimRole(ctx, "bronze", "builder", time.Minute, 3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			report := store.Report(work.OutcomePROpened, "acp run opened a PR for t", tc.stuckReason,
+				[]string{"https://forgejo.webgrip.dev/webgrip/ploeg/pulls/47"}, nil, nil)
+			report.Findings = tc.findings
+			if _, err := testStore.ReportOutcome(ctx, run.RunToken, report); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := e.EvaluateItem(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := forge.commentsMatching("<!-- ploeg:findings run="); len(got) != tc.comments {
+				t.Errorf("comments = %q, want %d", got, tc.comments)
+			}
+			if got := forge.commentsMatching(usageReportMarker); len(got) != 1 {
+				t.Errorf("reports = %q, want the one report whatever the writer said", got)
+			}
+		})
+	}
+}
+
+func TestAPersonHearsThatTheAgentLeftWhatTheyAskedForAndCanAskAgain(t *testing.T) {
+	ctx := context.Background()
+	e := newEngine(reviewPlan())
+	id, forge := usageReportEnv(t, e, "989")
+	links := []string{"https://forgejo.webgrip.dev/webgrip/ploeg/pulls/47"}
+	report := func(role string, outcome work.Outcome, summary, verdict string) {
+		t.Helper()
+		run, err := testStore.ClaimRole(ctx, "bronze", role, time.Minute, 3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		said := store.Report(outcome, summary, "", links, nil, nil)
+		said.Verdict = verdict
+		if _, err := testStore.ReportOutcome(ctx, run.RunToken, said); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.EvaluateItem(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report("builder", work.OutcomePROpened, "opened it", "")
+	report("reviewer", work.OutcomeNoChangeNeeded, "looks right", harness.VerdictApprove)
+	if got := requestChanges(t, id, "Add a phone number."); got != store.ReviewRequeued {
+		t.Fatalf("setup: action = %q, want %q", got, store.ReviewRequeued)
+	}
+	item, err := testStore.WorkItem(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.EnsureShift(ctx, id, item); err != nil {
+		t.Fatal(err)
+	}
+
+	report("builder", work.OutcomeNoChangeNeeded, "The brief says mail only.", "")
+	report("reviewer", work.OutcomeNoChangeNeeded, "looks right", harness.VerdictApprove)
+
+	answers := forge.commentsContaining("The agent changed nothing")
+	if len(answers) != 1 || !strings.Contains(answers[0], "changed nothing for what `ryan` asked for. It says:\n\n> The brief says mail only.") {
+		t.Fatalf("answers on the pull request = %q, want one that tells ryan why nothing changed", answers)
+	}
+	if got := itemState(t, id); got != string(work.StateAwaitingReview) {
+		t.Errorf("item state = %q, want the pull request waiting for a review again", got)
+	}
+	if got := requestChanges(t, id, "Add it all the same."); got != store.ReviewRequeued {
+		t.Errorf("a second request for changes: action = %q, want %q", got, store.ReviewRequeued)
+	}
+}
+
+func TestTheCommentOnAnUnansweredRequestSaysWhoAskedWhyAndWhatToDo(t *testing.T) {
+	for name, tc := range map[string]struct {
+		run  store.RunReport
+		want []string
+	}{
+		"nothing changed": {
+			store.RunReport{RunID: 7, Role: "builder", Round: 2, Writes: true, Outcome: string(work.OutcomeNoChangeNeeded), Summary: "The brief says mail only."},
+			[]string{"<!-- ploeg:findings run=7 -->", "changed nothing for what `dana` and `sam` asked for", "> The brief says mail only.", "Request changes again"},
+		},
+		"stuck": {
+			store.RunReport{RunID: 8, Role: "builder", Round: 2, Writes: true, Outcome: string(work.OutcomeStuck), StuckReason: "The price list is not in the repository."},
+			[]string{"could not finish what `dana` and `sam` asked for", "> The price list is not in the repository.", "No agent goes on by itself"},
+		},
+	} {
+		got := unansweredComment(tc.run, []string{"dana", "sam"})
+		for _, want := range tc.want {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: comment = %q, want it to hold %q", name, got, want)
+			}
+		}
+	}
+}
+
 func TestOnlyAWriterThatUpdatedAPullRequestGivesAnAccountOfIt(t *testing.T) {
 	for name, r := range map[string]store.RunReport{
 		"it opened the pull request, whose description tells it": {Role: "builder", Writes: true, Outcome: string(work.OutcomePROpened), Solution: "x"},

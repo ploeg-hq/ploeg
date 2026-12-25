@@ -2,12 +2,13 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 <directory> <goose|opencode|openhands|qwen-code>..." >&2
+  echo "usage: $0 <directory> <claude-code|goose|opencode|openhands|qwen-code>..." >&2
   exit 2
 }
 [[ $# -ge 2 ]] || usage
 
-image="$(cd "$(dirname "$0")/.." && pwd)/ops/docker/agent-runner"
+ops="$(cd "$(dirname "$0")/.." && pwd)/ops"
+image="$ops/docker/agent-runner"
 mkdir -p "$1/bin"
 target=$(cd "$1" && pwd)
 shift
@@ -23,6 +24,13 @@ install_npm_tool() {
   mkdir -p "$target/$1"
   cp "$image/tools/$1/package.json" "$image/tools/$1/package-lock.json" "$target/$1/"
   npm ci --prefix "$target/$1" --omit=dev --ignore-scripts --no-audit --no-fund
+}
+
+install_claude_code() {
+  local binary
+  binary=$(PLOEG_CLAUDE_CODE_PIN="$ops/claude-runner/claude-code.env" PLOEG_CLAUDE_CODE_DIR="$target/claude-code" "$ops/claude-runner/install-claude-code")
+  ln -sf "$binary" "$target/bin/claude"
+  "$target/bin/claude" --version
 }
 
 install_goose() {
@@ -61,6 +69,7 @@ install_openhands() {
 
 for agent in "$@"; do
   case "$agent" in
+    claude-code) install_claude_code ;;
     goose) install_goose ;;
     opencode) install_opencode ;;
     openhands) install_openhands ;;

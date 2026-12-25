@@ -245,7 +245,7 @@ func stuckItem(t *testing.T, externalID string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := testStore.CloseShiftAndSettle(ctx, shift, "plan_exhausted", work.StateNeedsHuman, "needs a person"); err != nil {
+	if _, _, err := testStore.CloseShiftAndSettle(ctx, shift, 0, "plan_exhausted", work.StateNeedsHuman, "needs a person"); err != nil {
 		t.Fatal(err)
 	}
 	return fmt.Sprint(id)

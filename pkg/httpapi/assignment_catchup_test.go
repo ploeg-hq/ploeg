@@ -13,8 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ploeg-hq/ploeg/pkg/config"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/provider/vikunja"
+	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/target"
 	"github.com/ploeg-hq/ploeg/pkg/trackerbinding"
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -140,6 +142,80 @@ func TestAnAssignmentWhoseWebhookWasLostIsHandedOverOnTheNextRead(t *testing.T) 
 	}
 	if !strings.Contains(logs.String(), "never reached Ploeg by webhook") {
 		t.Fatalf("nothing tells the administrator the webhook is missing: %s", logs)
+	}
+}
+
+type boundBoard struct {
+	trackerbinding.Store
+	revision int64
+	state    string
+}
+
+func (b *boundBoard) set(t *testing.T, reg *trackerbinding.Registry, state string) {
+	t.Helper()
+	b.revision++
+	b.state = state
+	if err := reg.Rebuild(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (b *boundBoard) TrackerBindingRevision(context.Context) (int64, error) { return b.revision, nil }
+
+func (b *boundBoard) LiveTrackerBindings(context.Context) ([]store.TrackerBinding, error) {
+	return []store.TrackerBinding{{ID: 1, Team: "silver", Connection: "tasks", ScopeID: "7", State: b.state,
+		TrackerBindingFields: store.TrackerBindingFields{Default: "app"}}}, nil
+}
+
+func (b *boundBoard) SetTrackerBindingState(context.Context, int64, string, store.BindingStateChange, string) (bool, error) {
+	return true, nil
+}
+
+type switchedTarget struct{ registered bool }
+
+func (s *switchedTarget) RuntimeTarget(string) (trackerbinding.RuntimeTarget, bool) {
+	return trackerbinding.RuntimeTarget{}, false
+}
+
+func (s *switchedTarget) ActiveRuntimeTargets() map[string]work.Target {
+	if !s.registered {
+		return nil
+	}
+	return map[string]work.Target{"app": {Owner: "acme", Repo: "app"}}
+}
+
+func TestATaskAssignedWhileItsBoardRoutedNothingStartsWhenTheBoardIsBack(t *testing.T) {
+	s, board, logs := catchUpServer(t)
+	ctx := context.Background()
+	reg := s.TrackerBindings.Registry
+	repository := &switchedTarget{registered: true}
+	bound := &boundBoard{state: store.BindingAwaitingWebhook}
+	reg.Store, reg.Runtime, reg.Static = bound, repository, target.Table{}
+	reg.Config = &config.File{Teams: map[string]config.Team{"silver": {}}}
+	reg.Connections = trackerbinding.StaticConnections{"tasks": {ID: "tasks", Kind: "vikunja", State: trackerbinding.ConnectionActive}}
+	s.Connections = &Connections{Boards: []ConnectionBoard{{Tracker: "vikunja", Name: "App", Default: "app"}}}
+	s.Connections.RecordBoards("vikunja", map[string]BoardWiring{"App": {ProjectID: "7", Webhook: BoardWebhookPresent}}, time.Now())
+	bound.set(t, reg, store.BindingAwaitingWebhook)
+	s.CatchUpAssignments(ctx)
+
+	repository.registered = false
+	bound.set(t, reg, store.BindingAwaitingWebhook)
+	board.assign(9011, "builder")
+	s.CatchUpReturnedBoards(ctx)
+	if team, _ := heldItem(t, "9011"); team != "" {
+		t.Fatal("a task started while nobody had registered its repository")
+	}
+
+	repository.registered = true
+	bound.set(t, reg, store.BindingInvalid)
+	s.CatchUpReturnedBoards(ctx)
+
+	if team, state := heldItem(t, "9011"); team != "silver" || state != "queued" {
+		t.Fatalf("task = %q/%q after the board came back, want queued for silver: %s", team, state, logs)
+	}
+	view, _ := connectionBoard(s.Connections, s.Connections.Boards[0], nil)
+	if view.Webhook != BoardWebhookPresent {
+		t.Errorf("webhook = %q, want present: the assignment did arrive, Ploeg could not act on it", view.Webhook)
 	}
 }
 

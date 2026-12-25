@@ -21,13 +21,7 @@ var ErrNoActingConnection = errors.New("worktarget: no runtime forge connection 
 // through, read afresh so a rotated token is used at once. A connection
 // that acts as a person (OAuth) is refused, as its mint is.
 func (s *Service) ActingToken(ctx context.Context, forge, repository string) (string, error) {
-	acting := ""
-	for _, t := range s.Live() {
-		if t.State == store.WorkTargetActive && t.Forge == forge && strings.EqualFold(t.Repository, repository) {
-			acting = t.Connection
-			break
-		}
-	}
+	acting := s.ActingConnection(forge, repository)
 	if acting == "" || s.Connections == nil {
 		return "", fmt.Errorf("%w: %s on %s", ErrNoActingConnection, repository, forge)
 	}
@@ -39,4 +33,15 @@ func (s *Service) ActingToken(ctx context.Context, forge, repository string) (st
 		return "", fmt.Errorf("%w: %s on %s through %s", ErrNoActingConnection, repository, forge, acting)
 	}
 	return cred.Token, nil
+}
+
+// ActingConnection names the connection the active runtime target of
+// repository on forge was granted through, and "" when there is none.
+func (s *Service) ActingConnection(forge, repository string) string {
+	for _, t := range s.Live() {
+		if t.State == store.WorkTargetActive && t.Forge == forge && strings.EqualFold(t.Repository, repository) {
+			return t.Connection
+		}
+	}
+	return ""
 }

@@ -287,6 +287,9 @@ func (q *pairQualification) ticketToMerge() {
 }
 
 func (q *pairQualification) clickUpTokenRefused() {
+	eventually(q.T, q.in.accounts.patience, "Ploeg did not read what is assigned in the List it was bound to", func() error {
+		return q.in.assignmentsRead(q.in.accounts.list)
+	})
 	ticket := q.newTicket("Qualification: handed over during an outage")
 	q.in.secrets.goStale(credentialPath(q.clickUpID), refusedClickUpToken)
 	q.assign(ticket, "add")
@@ -311,8 +314,7 @@ func (q *pairQualification) clickUpTokenRefused() {
 	if done.Status >= 300 || done.text("connection.id") != q.clickUpID || done.text("connection.state") != "active" {
 		q.Fatalf("reconnecting ClickUp = %d %v", done.Status, done.Body)
 	}
-	q.assign(ticket, "rem")
-	q.handOver(ticket)
+	q.reaches(ticket, work.StateQueued, work.StateActive)
 	q.closeUnmerged(q.deliver(ticket))
 	q.retire(ticket)
 }
@@ -333,13 +335,13 @@ func (q *pairQualification) retire(ticket string) {
 }
 
 func (q *pairQualification) gitLabTokenRefused() {
+	ticket := q.newTicket("Qualification: queued when GitLab starts to refuse the token")
+	q.handOver(ticket)
 	token := q.in.storedToken(q.gitLabID)
 	if status := q.account(token).call(http.MethodDelete, "/personal_access_tokens/self", nil, nil); status != 204 {
 		q.Fatalf("revoking the service account's token answered %d", status)
 	}
 	q.tokenDies(token, "the revoked service account token")
-	ticket := q.newTicket("Qualification: handed over while GitLab refuses the token")
-	q.handOver(ticket)
 	before := len(q.in.mintedTokens())
 	started := false
 	err := q.in.work(q.in.countStart(&started))
@@ -352,6 +354,12 @@ func (q *pairQualification) gitLabTokenRefused() {
 	if state := q.in.probedState("forge", q.gitLabID); state != "invalid" {
 		q.Fatalf("a connection whose token GitLab refuses is %q", state)
 	}
+	late := q.newTicket("Qualification: handed over after GitLab refused the token")
+	q.handOver(late)
+	if team, err := q.in.itemTeam(late); err != nil || team != qualificationTeam {
+		q.Fatalf("a ticket handed over while GitLab is cut off is work of Team %q: %v", team, err)
+	}
+	q.retire(late)
 	owner := q.nextOwnerToken()
 	done := q.in.connectGitLab(owner, q.in.accounts.targetGroup(), q.gitLabID)
 	if done.Status >= 300 || done.text("connection.id") != q.gitLabID || done.text("connection.state") != "active" {

@@ -2,13 +2,13 @@
 type: how-to
 audience: [operator]
 owner: ploeg
-last_verified: 2026-10-24
-verified_by: "Built ops/claude-runner/Dockerfile and ran it as the runner (uid 1000, read-only /opt/claude-code, no network), as a worker (filtered environment, scratch HOME) and as the sign-in pod (uid 65532); ran scripts/test-claude-code-install.sh; rendered ops/helm/ploeg with ci/claude-runner-values.yaml"
+last_verified: 2026-12-25
+verified_by: "2026-12-25: a k3s cluster under P1 ran a claude-code Team from an own image that holds the pinned binary; the download itself runs in CI (hostile-repository). 2026-10-24: Built ops/claude-runner/Dockerfile and ran it as the runner (uid 1000, read-only /opt/claude-code, no network), as a worker (filtered environment, scratch HOME) and as the sign-in pod (uid 65532); ran scripts/test-claude-code-install.sh; rendered ops/helm/ploeg with ci/claude-runner-values.yaml"
 ---
 
 # Run Claude Code in the claude-runner
 
-`ghcr.io/ploeg-hq/claude-runner` carries no Claude Code. It carries an installer and a pinned version. The cluster downloads Anthropic's signed release when a pod needs it ([ADR-0141](../adrs/0141-the-claude-runner-image-carries-no-claude-code-and-installs-anthropics-signed-release-at-start.md)). Use this page when you upgrade from a release that shipped the binary, when the runner or a `claude-environment` worker fails with a `ploeg-install-claude-code:` message, when you want a different Claude Code version, or when your cluster can't reach Anthropic's download host.
+`ghcr.io/ploeg-hq/claude-runner` carries no Claude Code. It carries an installer and a pinned version. The cluster downloads Anthropic's signed release when a pod needs it ([ADR-0141](../adrs/0141-the-claude-runner-image-carries-no-claude-code-and-installs-anthropics-signed-release-at-start.md)). Use this page when you upgrade from a release that shipped the binary, when you give a Team the `claude-code` harness, when a pod fails with a `ploeg-install-claude-code:` message, when you want a different Claude Code version, or when your cluster can't reach Anthropic's download host.
 
 ## What happens at start
 
@@ -16,7 +16,7 @@ verified_by: "Built ops/claude-runner/Dockerfile and ran it as the runner (uid 1
 | --- | --- | --- |
 | claude-runner Deployment (chart) | Init container `claude-code` installs into an emptyDir as uid 65532; the runner mounts it read-only at `/opt/claude-code` | Once per pod |
 | claude-runner orchestrator and its runner Jobs (`claudeRunner.mode: orchestrator`) | The same init container, in the orchestrator and in every runner Job's pod | Once per orchestrator pod and once per session, so `--expected-spawn-seconds` (300 in the chart) must cover it |
-| `claude-environment` worker | The image's `claude` wrapper installs into the Run's cache directory on first use | Once per Run, about 257 MB |
+| `claude-code` or `claude-environment` worker | The image's `claude` wrapper installs into the Run's cache directory on first use | Once per Run, about 257 MB |
 | Sign-in pod (`claude auth login` on a login volume) | The same wrapper, into `/tmp` | Once per pod |
 
 Every install verifies three things before the binary runs:
@@ -51,6 +51,36 @@ The wrapper also sets `DISABLE_AUTOUPDATER=1` unless you set it yourself, so the
 
    The first command prints `installed /opt/claude-code/<version>/claude`, and the second prints the version.
 
+## Give a Team the `claude-code` harness
+
+Two harnesses run Claude Code. `claude-code` runs it in the worker pod and calls your own model gateway, through the same credential proxies as every other harness. `claude-environment` starts a session on a Claude plan. This section is about the first.
+
+A worker pod reaches its model gateway, its forge and ploegd, and nothing else, so it can't download Claude Code. Bake it into an image of your own ([below](#use-your-own-image)) and name that image:
+
+```yaml
+executor:
+  teams:
+    - name: <team>
+      model: litellm_proxy/<a model your gateway serves>
+      harness:
+        name: claude-code
+        image: registry.example.com/team/claude-runner:<tag>@<digest>
+```
+
+The gateway must serve the model on Anthropic's Messages API (`/v1/messages`), as LiteLLM does. In front of a self-hosted model server, LiteLLM can translate that API to the server's Responses API, which not every server supports in full. If a Run fails on its second model call, set `use_chat_completions_url_for_anthropic_messages: true` under `litellm_settings`.
+
+Without `harness.image`, the chart uses `claudeRunner.image`, which downloads Claude Code in every Run. To try a Team that way, allow the download for the workers. `networkPolicy.worker` holds for every Team in the release, so take the rule out again afterwards:
+
+```yaml
+networkPolicy:
+  worker:
+    extraEgress:
+      - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10]}}]
+        ports: [{protocol: TCP, port: 443}]
+```
+
+Ploeg leaves out the tools that only make sense for a person at a terminal, such as timers and extra worktrees; a Team that names one in its `allow` rules keeps it ([configuration](../reference/configuration.md)).
+
 ## Run another Claude Code version
 
 For the runner, set the version and, ideally, its linux-x64 checksum from that release's `manifest.json`:
@@ -62,7 +92,7 @@ claudeRunner:
     sha256: <platforms.linux-x64.checksum from https://downloads.claude.ai/claude-code-releases/2.1.300/manifest.json>
 ```
 
-Without `sha256`, the signed manifest alone decides. A `claude-environment` worker can't take these values, because the worker passes no environment through to the harness, so it uses the image's pin. To change both, build your own image (below) or wait for the Ploeg release that bumps the pin.
+Without `sha256`, the signed manifest alone decides. A `claude-code` or `claude-environment` worker can't take these values, because the worker passes no environment through to the harness, so it uses the image's pin. To change both, build your own image (below) or wait for the Ploeg release that bumps the pin.
 
 ## Use your own image
 
@@ -75,7 +105,7 @@ RUN PLOEG_CLAUDE_CODE_DIR=/opt/claude-code ploeg-install-claude-code
 USER runner
 ```
 
-Then point the chart at it, and skip the init container that would hide the baked binary:
+Then point the chart at it, and skip the init container that would hide the baked binary. A `claude-code` Team takes the same `image`:
 
 ```yaml
 claudeRunner:
@@ -105,5 +135,5 @@ To download from a mirror instead, set `PLOEG_CLAUDE_CODE_RELEASES_URL` and `PLO
 | Init container `claude-code` fails with `download of https://downloads.claude.ai/... failed` | Egress to `downloads.claude.ai:443` is blocked | Allow it (step 1 above), or use your own image |
 | `does not carry a good signature from the release signing key` | The manifest or signature didn't come from Anthropic, or a proxy rewrote it | Check the mirror or proxy; never override the fingerprint to make it pass |
 | `the pinned sha256 ... disagrees with the signed manifest` | `claudeRunner.claudeCode.sha256` belongs to another version or platform | Copy `platforms.linux-x64.checksum` from that version's manifest |
-| A `claude-environment` Run fails at dispatch with `ploeg-install-claude-code:` in its error | The worker can't reach `downloads.claude.ai` | Allow egress for that team's workers, or use your own image as their `harness.image` |
+| A `claude-code` or `claude-environment` Run fails with `ploeg-install-claude-code:` in its error | The worker can't reach `downloads.claude.ai` | Use your own image as the Team's `harness.image`, or allow egress for the workers |
 | `none of ... is writable` | The pod has no writable directory for the download | Mount one and set `PLOEG_CLAUDE_CODE_DIR`, or use your own image |

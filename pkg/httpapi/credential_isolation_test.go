@@ -60,7 +60,7 @@ func TestClaim_EveryRoleNeedsItsCredentialsIsolatedFromItsHarness(t *testing.T) 
 }
 
 func TestClaim_AQualifiedHarnessBehindBothProxiesClaims(t *testing.T) {
-	for _, harness := range []string{`"harness":"openhands"`, `"harness":"exec"`, `"harness":"acp","harnessProfile":"openhands"`, `"harness":"acp","harnessProfile":"opencode"`} {
+	for _, harness := range []string{`"harness":"openhands"`, `"harness":"exec"`, `"harness":"acp","harnessProfile":"openhands"`, `"harness":"acp","harnessProfile":"opencode"`, `"harness":"claude-code"`} {
 		t.Run(harness, func(t *testing.T) {
 			reset(t)
 			shiftFixture(t, "4101", 10, []store.Role{{Name: "builder", Writes: true, Cap: 1}})

@@ -428,12 +428,71 @@ func (e *Engine) forgeCIFixRound(ctx context.Context, si store.ShiftInfo, tp pla
 	return nil
 }
 
+// fixRedCIBeforeReview opens the fix round for a failing forge CI while the
+// review still waits for a worker. The writer has to change that commit anyway,
+// so a review of it is paid for and thrown away. A review that a worker claimed
+// goes on, and so does one that waits while CI runs: the gate reads CI again
+// before the Shift settles.
+func (e *Engine) fixRedCIBeforeReview(ctx context.Context, si store.ShiftInfo, tp plan.TeamPlan) error {
+	if !reviewsTheWriting(si.Round, tp) || fixRoundsRun(si.Round, tp) >= tp.MaxFixRounds {
+		return nil
+	}
+	unclaimed, err := e.Store.RoundUnclaimed(ctx, si.ID, si.Round)
+	if err != nil || !unclaimed {
+		return err
+	}
+	inherited, err := e.Store.InheritedDelivery(ctx, si.ID)
+	if err != nil {
+		return err
+	}
+	reports, err := e.Store.RoundReports(ctx, si.ID)
+	if err != nil {
+		return err
+	}
+	g, found, err := e.gatedPullRequest(ctx, si, append(inherited, reports...))
+	if err != nil || !found {
+		return err
+	}
+	reading, err := readForgeCI(ctx, g.forge, g.repo, g.pr)
+	if err != nil || reading.verdict != ciWritersToFix {
+		e.Log.Debug("forge CI gate: the waiting review goes on", "shift", si.ID, "head", reading.headSHA, "err", err)
+		return nil
+	}
+	if aPersons, err := aPersonsChange(ctx, e.Store, g.forge, g.repo, si.Branch, g.pr, reading.headSHA); err != nil || aPersons {
+		return err
+	}
+	if _, allowed := e.fixRoundBounds(ctx, si, tp); !allowed {
+		return nil
+	}
+	if err := e.Store.RecordCIFixRound(ctx, si.ID, reading.headSHA, si.Round+1, ciFailures(reading.failing)); err != nil {
+		return err
+	}
+	writerIdx, _ := tp.WriterRound()
+	round, replaced, err := e.Store.ReplaceUnclaimedRound(ctx, si.ID, si.Round, e.storeRoles(si.Team, tp.Rounds[writerIdx]),
+		"CI failed on the commit to review, so the writer repairs it first")
+	if err != nil || !replaced {
+		return err
+	}
+	e.Log.Info("fix round opening: forge CI failed before the review started", "shift", si.ID, "work_item", si.WorkItemID,
+		"round", round, "head", reading.headSHA, "checks", checkList(reading.failing))
+	return nil
+}
+
+// reviewsTheWriting reports whether round is the one that reads what a writer
+// delivered: the plan's last Round, or the review that ends a fix round.
+func reviewsTheWriting(round int, tp plan.TeamPlan) bool {
+	writerIdx, hasWriter := tp.WriterRound()
+	last := len(tp.Rounds)
+	return hasWriter && writerIdx < last-1 && round >= last && (round-last)%2 == 0
+}
+
 // closeForCILeftUnfixed closes a Shift whose writer was asked to fix the
 // forge's CI and changed nothing, as it does when a test environment is down:
 // it reported stuck, or that no change is needed while CI still fails. Another
-// Round would read the same commit and the same failure. What the Shift wrote
-// was reviewed and only CI is missing, so the item follows its pull request
-// like any other CI-parked one (ADR-0189).
+// Round would read the same commit and the same failure. Only CI is missing, so
+// the item follows its pull request like any other CI-parked one (ADR-0189).
+// When the repair came before the review, the message says that nobody
+// reviewed the change.
 func (e *Engine) closeForCILeftUnfixed(ctx context.Context, si store.ShiftInfo, reports []store.RunReport) (bool, error) {
 	writer, found := unchangingWriter(reports, si.Round)
 	if !found {
@@ -450,7 +509,7 @@ func (e *Engine) closeForCILeftUnfixed(ctx context.Context, si store.ShiftInfo, 
 		}
 		why = writer.Summary
 	}
-	return true, e.close(ctx, si, reasonCINotPassed, ciLeftUnfixedMessage(writer.Role, why, failing), false, reports)
+	return true, e.close(ctx, si, reasonCINotPassed, ciLeftUnfixedMessage(writer.Role, why, failing, replacedReview(reports, si.Round)), false, reports)
 }
 
 // unchangingWriter is the writing Run of round that delivered no change.
@@ -477,14 +536,26 @@ func (e *Engine) ciStillFails(ctx context.Context, si store.ShiftInfo, reports [
 	return err == nil && reading.verdict == ciWritersToFix, nil
 }
 
-func ciLeftUnfixedMessage(role, why string, failing []store.CIFailure) string {
+// replacedReview reports whether the fix round opened in place of a review that
+// no worker had claimed.
+func replacedReview(reports []store.RunReport, fixRound int) bool {
+	return slices.ContainsFunc(reports, func(r store.RunReport) bool {
+		return r.Round == fixRound-1 && !r.Writes && !r.Shadow && r.Outcome == ""
+	})
+}
+
+func ciLeftUnfixedMessage(role, why string, failing []store.CIFailure, unreviewed bool) string {
 	names := make([]string, 0, len(failing))
 	for _, f := range failing {
 		names = append(names, f.Context)
 	}
-	return fmt.Sprintf("the forge's CI failed on the pull request's head (%s) and the %s, asked to fix it, changed nothing: “%s”. "+
+	message := fmt.Sprintf("the forge's CI failed on the pull request's head (%s) and the %s, asked to fix it, changed nothing: “%s”. "+
 		"When the change does not cause the failure, run CI on this head again: once it passes, the item is ready for review",
 		strings.Join(quoted(names), ", "), role, clipped(strings.TrimRight(oneLine(why), "."), maxStuckReasonRunes))
+	if unreviewed {
+		message += ". No agent reviewed the change yet, because its review waited for this repair"
+	}
+	return message
 }
 
 func ciFixLoopMessage(reason string, failing []provider.CommitCheck) string {

@@ -19,7 +19,7 @@ Status: research record, 2026-10-04. It qualifies harnesses for both credential 
 | `openhands` | yes | Team silver, KEDA ScaledJob executor. Writer Run 215 (2026-09-30) opened [webgrip/glide#50](https://forgejo.webgrip.dev/webgrip/glide/pulls/50); Run 184 opened [webgrip/glide#15](https://forgejo.webgrip.dev/webgrip/glide/pulls/15). |
 | `acp`, profile `openhands` | yes | Team bronze, sandbox executor under `runtimeClassName: kata`. Writer Run 222 (2026-10-01 16:40) opened [webgrip/glide#108](https://forgejo.webgrip.dev/webgrip/glide/pulls/108); Run 220 opened [#88](https://forgejo.webgrip.dev/webgrip/glide/pulls/88), Run 208 [#45](https://forgejo.webgrip.dev/webgrip/glide/pulls/45) and Run 194 [#16](https://forgejo.webgrip.dev/webgrip/glide/pulls/16). Bronze's reviewer Role runs the same harness. |
 | `exec` | yes, plumbing only | Team copper (`/bin/cat {taskspec}`), sandbox executor under kata. Runs since 2026-09-28 ended `no_change_needed`, so no pull request exists. `exec` never calls the model or the forge, so these Runs exercise the placeholder plumbing only: the worker starts with both proxies on, hands over placeholders, and reports an outcome. The Run IDs were not copied out of the database for this record. A custom `exec` command that calls the model must read `LLM_BASE_URL` and `LLM_API_KEY` from its environment, as every adapter does. |
-| `claude-code` | no | No Run with both proxies on yet. |
+| `claude-code` | yes, since 2026-12-25 | The live test, outside a cluster: [2026-12-25: `claude-code`](#2026-12-25-claude-code). |
 | `acp`, profile `opencode` (the `acp` default) | yes, since 2026-12-24 | The live suite, outside a cluster: [2026-12-24: `acp/opencode`](#2026-12-24-acpopencode). |
 | `acp`, profile `qwen-code` | no | No Run with both proxies on yet. |
 | `acp`, profile `goose` | no | No Run with both proxies on yet. |
@@ -27,7 +27,7 @@ Status: research record, 2026-10-04. It qualifies harnesses for both credential 
 
 ## What the chart does with this
 
-* The qualified set is the helper `ploeg.isolationQualifiedHarnesses` in [_helpers.tpl](../../ops/helm/ploeg/templates/_helpers.tpl): `openhands`, `acp/openhands`, `exec` and, since 2026-12-24, `acp/opencode`. An `acp` workload is matched as `acp/<profile>`, with `opencode` when no profile is set.
+* The qualified set is the helper `ploeg.isolationQualifiedHarnesses` in [_helpers.tpl](../../ops/helm/ploeg/templates/_helpers.tpl): `openhands`, `acp/openhands`, `exec`, since 2026-12-24 `acp/opencode` and since 2026-12-25 `claude-code`. An `acp` workload is matched as `acp/<profile>`, with `opencode` when no profile is set.
 * A workload with `dind: true` renders both proxies off with `PLOEG_CREDENTIAL_ISOLATION_OFF_REASON=dind`. A harness outside the set renders them off with `unqualified`. Global values set to `""` render `disabled`.
 * `harness.credentialIsolation` on a team or Role (`proxy` or `""`) wins over all of the above for that workload.
 * `ploeg-worker` logs one WARN at boot naming the harness and the reason whenever either proxy is off.
@@ -58,9 +58,9 @@ PLOEG_CONFORMANCE_FORGE_URL=... PLOEG_CONFORMANCE_FORGE_TOKEN=... PLOEG_CONFORMA
 mise exec -- go test ./pkg/worker/ -run TestLiveClaudeCodeCredentialIsolation -v -timeout 30m
 ```
 
-`PLOEG_CONFORMANCE_FORGE` (default `forgejo`) and `PLOEG_CONFORMANCE_FORGE_BASE_BRANCH` (default `main`) are optional. The base URL is the gateway's OpenAI-compatible `/v1` URL, the key a LiteLLM key limited to the cheapest model, and the forge token one that may push a branch and open a pull request in a throwaway repository. The test leaves the pull request open as the evidence to cite.
+`PLOEG_CONFORMANCE_FORGE` (default `forgejo`), `PLOEG_CONFORMANCE_FORGE_BASE_BRANCH` (default `main`) and `PLOEG_CONFORMANCE_DEADLINE` (default `15m`) are optional. The deadline is the Run's time limit, and a third of it is the time Claude Code may stay silent; a model on a machine without a GPU needs `60m`, with `-timeout` above it. The base URL is the gateway's OpenAI-compatible `/v1` URL, the key a LiteLLM key limited to the cheapest model, and the forge token one that may push a branch and open a pull request in a throwaway repository. The test leaves the pull request open as the evidence to cite.
 
-**Result.** Not run yet: no model gateway test key or test forge was reachable from the machine that wrote the test. The `claude-code` row above stays `no` and `claude-code` stays out of both qualified lists until a passing run is recorded here.
+**Result.** Passed on 2026-12-25: [the record](#2026-12-25-claude-code).
 
 ## 2026-12-24: `acp/opencode`
 
@@ -96,3 +96,54 @@ The delivery check fails when a real credential appears in OpenCode's arguments,
 * No Run in a cluster, in the separate harness container of [ADR-0138](../adrs/0138-a-harness-runs-in-its-own-container-and-no-credential-enters-it.md) or under Kata has used OpenCode. Both proxies live in the worker and are the same for every harness, and `acp/openhands`, which uses the same adapter, has run there.
 * One small model and one small Work Item. This says that credentials stay out of OpenCode's reach and that a Run finishes. It says nothing about the quality of its work.
 * A reviewer Role ran only with a scripted model, in the CI job `hostile-repository`, which repeats the credential and egress checks for every change.
+
+## 2026-12-25: `claude-code`
+
+`TestLiveClaudeCodeCredentialIsolation` ran on 2026-12-25 with the real Claude Code, a real model and a real forge.
+
+**Setup.**
+
+* Claude Code 2.1.296, the version and sha256 pinned in [claude-code.env](../../ops/claude-runner/claude-code.env), and the worker code of [ploeg#597](https://github.com/ploeg-hq/ploeg/pull/597), as a non-root user.
+* Model: Qwen3.5 9B (Q4_K_M), self-hosted on four CPU cores, with the reasoning cap and sampling values of the section above. Gateway: LiteLLM 1.102.1 with a master key, translating Anthropic's Messages API. No provider was called and nothing was spent.
+* Forge: Gitea 1.25.5 with a throwaway repository and a token of its own.
+* Both proxies on, no DinD, `PLOEG_CONFORMANCE_DEADLINE=60m`.
+
+**Result.**
+
+| Check | Outcome |
+| --- | --- |
+| `TestLiveClaudeCodeCredentialIsolation` | Pass in 1,370 seconds: outcome `pr_opened`, 8 model calls, all with the key the worker's proxy adds, no request refused by a proxy |
+
+The check fails when a real credential appears in Claude Code's arguments, environment, files or transcript, and when the worker does not observe the pull request.
+
+**In a cluster, with a scripted model.** The same day a k3s 1.33.5 cluster ran the chart under `supportProfile: P1` with a `claude-code` Team of a builder and a reviewer: images by digest, managed workers, the harness in its own container, NetworkPolicies on, no DinD, Forgejo 15.0.13, PostgreSQL 17.6 and LiteLLM 1.105.2 in the cluster. The claude-runner image carried the pinned Claude Code, as [the guide](../how-to/run-claude-code-in-the-claude-runner.md#give-a-team-the-claude-code-harness) describes. A scripted model gave the answers.
+
+* The builder's Run ended `pr_opened` and the reviewer's Run returned `approve`, on the pull request it could not push to. The Work Item ended `awaiting_review`. A second Work Item went the same way.
+* A builder that changed nothing ended `no_change_needed`, and its Shift closed as `nothing_changed`.
+
+**Earlier attempts.** None showed a credential outside the worker. The three stopped by hand ended before the test looks for one.
+
+* Attempt 1 stopped at the first model call: the model's chat template refuses a system message after the first position, and Claude Code sends one. The template on the test's model server now accepts it.
+* Attempt 2 was stopped by hand. The first prompt was 22,800 tokens, more than this machine reads in the five idle minutes the test allowed. `PLOEG_CONFORMANCE_DEADLINE` came from this.
+* Attempt 3 failed after 17 minutes. LiteLLM sent the second call through the model server's Responses API, which refused it; its setting `use_chat_completions_url_for_anthropic_messages` avoids that route. It also showed that Claude Code asks `HEAD /api/hello` of its model address without a credential, which the model proxy refused as `missing_placeholder`. Ploeg now turns that traffic off.
+* Attempt 4 was stopped by hand to bring that change in.
+* Attempt 5 was stopped after 20 minutes. The commit and the push were right. The model then printed the first 20 characters of its forge token, which is the Run's placeholder, and sent that shortened copy in the header. The forge proxy refused it (`wrong_placeholder`). The refusal named the variable, and the model sent the same copy again. The refusal now says to write `$AGENT_BUILDER_TOKEN` in the command. Attempt 6 is the one in the table; no refusal happened in it.
+
+**Found on the way.** Claude Code offers tools for a person at a terminal, and a model that calls them loses the Run. Measured with the real binary and a scripted model:
+
+| Tool or behaviour | What happened in a Run | Now |
+| --- | --- | --- |
+| `ScheduleWakeup` | Claude Code kept its process open until the wake-up: 63 seconds for a one-minute one, and it accepts up to an hour | Left out; the same script ends in 1 second |
+| `CronCreate` | It confirmed a schedule that can never fire, because the pod is gone by then | Left out |
+| `EnterWorktree` | The commit landed on `worktree-fix` in place of the Run's branch, so the pushed branch held no change | Left out |
+| Its own traffic | It looked up `api.anthropic.com`, which a Run pod cannot reach, and probed the model address without a credential | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` |
+
+A Team that names one of these tools in its `allow` rules keeps it. Leaving them out also makes every model call smaller: the tool definitions went from 85,364 to 30,546 characters, and the first prompt from 22,800 to 13,700 tokens.
+
+**Limits.**
+
+* The cluster Runs used a scripted model. Kata and the credential gateway of [ADR-0197](../adrs/0197-no-credential-enters-a-run-pod-and-a-credential-gateway-outside-it-attaches-each-one-a-run-uses.md) were not part of them, and the node had no route to the internet, so the NetworkPolicies were in force but not what stopped a call out.
+* One small model and one small Work Item. This says that credentials stay out of Claude Code's reach and that a Run finishes. It says nothing about the quality of its work.
+* Claude Code ran with a gateway key. Running it on a Claude plan is the `claude-environment` harness ([ADR-0084](../adrs/0084-a-claude-code-run-can-execute-in-a-teams-self-hosted-claude-environment.md)), which this does not qualify.
+* No Run loaded a plugin ([ADR-0139](../adrs/0139-a-team-declares-claude-code-plugins-pinned-to-a-commit-whose-hooks-run-guarded-with-only-their-declared-environment.md)). What a Team declares for a plugin is readable by the agent, as that record says, and so is a Run identity, which authorizes nothing. The chart still refuses a plugin variable from a Secret that holds a Ploeg credential.
+* A reviewer Role ran only with a scripted model, in the cluster and in the CI job `hostile-repository`, which repeats the credential and egress checks for every change.

@@ -55,6 +55,31 @@ func TestHumanReview_OnALiveShiftOpensAFixRoundEvenWhenTheReviewerApproves(t *te
 	}
 }
 
+func TestHumanReview_AnEvaluatorThatReadTheShiftBeforeTheFixRoundDoesNotCloseIt(t *testing.T) {
+	ctx := context.Background()
+	e := loopEngine(t, 10, 2)
+	id := startLoopShift(t, e, "986")
+	runRound(t, e, id, "builder", work.OutcomePROpened, "")
+	requestChanges(t, id, "rename the flag")
+	beforeTheFixRound, err := testStore.LiveShiftForItem(ctx, id)
+	if err != nil || beforeTheFixRound == nil {
+		t.Fatalf("no live shift: %v", err)
+	}
+	runRound(t, e, id, "reviewer", work.OutcomeNoChangeNeeded, harness.VerdictApprove)
+
+	err = e.close(ctx, *beforeTheFixRound, reasonApproved, "approved", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if si, err := testStore.LiveShiftForItem(ctx, id); err != nil || si == nil || si.Round != beforeTheFixRound.Round+1 {
+		t.Fatalf("the shift with a fix round for the person was closed: %+v, %v", si, err)
+	}
+	if n, _ := testStore.PendingRuns(ctx, "bronze", "builder"); n != 1 {
+		t.Errorf("pending builders = %d, want the one that answers the person", n)
+	}
+}
+
 func TestHumanReview_WhenTheShiftClosesAwaitingReviewItOpensANewShift(t *testing.T) {
 	ctx := context.Background()
 	resetTables(t)

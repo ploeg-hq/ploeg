@@ -36,10 +36,12 @@ func TestBudgetExhaustedRecognisesBothCloseReasons(t *testing.T) {
 
 func TestTrackerMessage_BudgetExhaustionNamesTheAmounts(t *testing.T) {
 	l := store.ShiftLedger{Budget: 1, Spent: 0.984, Reserved: 0.01}
-	got := trackerMessage(trackerNotice{settled: work.StateNeedsHuman, reason: closeMessage(reasonLoopBudget), runs: 2, rounds: 2, budget: &l})
-	want := "**Budget exhausted:** the budget pool could not fund another Round. Spent $0.98, reserved $0.01, pool $1.00."
-	if !strings.Contains(got, want) {
-		t.Fatalf("message missing %q:\n%s", want, got)
+	got := trackerMessage(trackerNotice{settled: work.StateNeedsHuman, reason: closeMessage(reasonLoopBudget), closeReason: reasonLoopBudget, runs: 2, rounds: 2, budget: &l})
+	for _, want := range []string{"**Why:** The budget of this task is $1.00 and $0.98 of it is spent. What is left cannot pay for the next step.\n",
+		"<sub>For whoever runs Ploeg: the budget pool could not fund another Round. Spent $0.98, reserved $0.01, pool $1.00."} {
+		if !strings.Contains(got, want) {
+			t.Errorf("message missing %q:\n%s", want, got)
+		}
 	}
 }
 
@@ -98,7 +100,7 @@ func TestBudgetExhaustedFixRoundTellsTrackerAndPullRequest(t *testing.T) {
 	if len(tracker.comments) != 1 {
 		t.Fatalf("tracker comments = %d, want 1", len(tracker.comments))
 	}
-	if c := tracker.comments[0]; !strings.Contains(c, "**Budget exhausted:**") || !strings.Contains(c, amounts) {
+	if c := tracker.comments[0]; !strings.Contains(c, "The budget of this task is $1.00 and $0.98 of it is spent.") || !strings.Contains(c, amounts) {
 		t.Errorf("tracker comment does not state the exhaustion plainly:\n%s", c)
 	}
 	if c := tracker.comments[0]; strings.Contains(c, "Please review and merge") || !strings.Contains(c, "**The review says:** reviewer") {
@@ -143,7 +145,7 @@ func TestBelowFloorPoolTellsTrackerWithoutAPullRequest(t *testing.T) {
 		t.Fatalf("tracker comments = %d, want 1", len(tracker.comments))
 	}
 	c := tracker.comments[0]
-	for _, want := range []string{"**Budget exhausted:**", "Spent $0.00, reserved $0.00, pool $0.04.", "No pull request was opened."} {
+	for _, want := range []string{"The budget of this task is $0.04 and $0.00 of it is spent.", "Spent $0.00, reserved $0.00, pool $0.04.", "No pull request was opened."} {
 		if !strings.Contains(c, want) {
 			t.Errorf("tracker comment missing %q:\n%s", want, c)
 		}

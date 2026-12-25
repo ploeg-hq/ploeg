@@ -97,6 +97,59 @@ func (s *Store) OpenShift(ctx context.Context, workItemID int64, team, branch st
 // Round is complete; without the guard the second would double-advance and
 // materialise a duplicate roster.
 func (s *Store) OpenRound(ctx context.Context, shiftID int64, fromRound int, roles []Role) (int, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	round, err := openRound(ctx, tx, shiftID, fromRound, roles)
+	if err != nil {
+		return 0, err
+	}
+	return round, tx.Commit(ctx)
+}
+
+// ReplaceUnclaimedRound opens the Round after fromRound with roles instead of
+// the Runs of fromRound, when no worker claimed one of those yet. They finish
+// with why as their summary. When a worker was first it changes nothing and
+// reports false.
+func (s *Store) ReplaceUnclaimedRound(ctx context.Context, shiftID int64, fromRound int, roles []Role, why string) (int, bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, false, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	tag, err := tx.Exec(ctx, `UPDATE agent_runs SET state = 'finished', finished_at = now(), summary = $3
+		WHERE shift_id = $1 AND round = $2 AND state = 'pending'`, shiftID, fromRound, "cancelled: "+why)
+	if err != nil {
+		return 0, false, err
+	}
+	var claimed bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_runs WHERE shift_id = $1 AND round = $2 AND started_at IS NOT NULL)`,
+		shiftID, fromRound).Scan(&claimed); err != nil {
+		return 0, false, err
+	}
+	if claimed || tag.RowsAffected() == 0 {
+		return 0, false, nil
+	}
+	round, err := openRound(ctx, tx, shiftID, fromRound, roles)
+	if err != nil {
+		return 0, false, err
+	}
+	return round, true, tx.Commit(ctx)
+}
+
+// RoundUnclaimed reports whether every Run of round still waits for a worker.
+func (s *Store) RoundUnclaimed(ctx context.Context, shiftID int64, round int) (bool, error) {
+	var unclaimed bool
+	err := s.pool.QueryRow(ctx, `SELECT count(*) > 0 AND bool_and(state = 'pending' AND carrier IS NULL)
+		FROM agent_runs WHERE shift_id = $1 AND round = $2`, shiftID, round).Scan(&unclaimed)
+	return unclaimed, err
+}
+
+func openRound(ctx context.Context, tx pgx.Tx, shiftID int64, fromRound int, roles []Role) (int, error) {
 	if len(roles) == 0 {
 		return 0, errors.New("a round needs at least one role")
 	}
@@ -104,12 +157,6 @@ func (s *Store) OpenRound(ctx context.Context, shiftID int64, fromRound int, rol
 	if err != nil {
 		return 0, err
 	}
-
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback(ctx) //nolint:errcheck
 
 	var round int
 	var workItemID int64
@@ -143,7 +190,7 @@ func (s *Store) OpenRound(ctx context.Context, shiftID int64, fromRound int, rol
 		map[string]any{"shift": shiftID, "round": round, "roles": roleNames(roles)}); err != nil {
 		return 0, err
 	}
-	return round, tx.Commit(ctx)
+	return round, nil
 }
 
 // checkRoundRoles enforces the Round shape both OpenRound and ReopenRound
@@ -194,8 +241,9 @@ type FailedRun struct {
 	Attempts      int
 	InfraAttempts int
 	// RetryIn is how long the Role still waits for its next attempt. Zero
-	// once the wait is over, and always when its newest Run did not fail on
-	// infrastructure: see infraRetryWait.
+	// once the wait is over, and when its newest Run did not fail on
+	// infrastructure: see infraRetryWait. Never zero while the connection of
+	// the repository no longer works.
 	RetryIn time.Duration
 }
 
@@ -245,7 +293,18 @@ func (s *Store) FailedRunsInRound(ctx context.Context, shiftID int64, round int)
 		SELECT role, bool_or(writes), bool_or(shadow), count(*),
 		       count(*) FILTER (WHERE failure_reason = ANY($3)),
 		       COALESCE((array_agg(failure_reason ORDER BY id DESC))[1] = ANY($3), false),
-		       COALESCE(EXTRACT(EPOCH FROM now() - max(finished_at)), 0)::float8
+		       COALESCE(EXTRACT(EPOCH FROM now() - max(finished_at)), 0)::float8,
+		       COALESCE(max(finished_at) < (
+		           SELECT max(t.updated_at) FROM shifts s
+		           JOIN work_items i ON i.id = s.work_item_id
+		           JOIN work_targets t ON t.removed_at IS NULL AND t.state = 'active' AND t.forge = i.target_forge
+		               AND lower(t.repository) = lower(i.target_owner || '/' || i.target_repo)
+		           WHERE s.id = $1), false),
+		       EXISTS (
+		           SELECT 1 FROM shifts s
+		           JOIN work_items w ON w.id = s.work_item_id
+		           JOIN work_targets t ON `+targetOfItem+`
+		           WHERE s.id = $1 AND `+targetCutOff+`)
 		FROM agent_runs
 		WHERE shift_id = $1 AND round = $2
 		GROUP BY role
@@ -259,13 +318,16 @@ func (s *Store) FailedRunsInRound(ctx context.Context, shiftID int64, round int)
 	var out []FailedRun
 	for rows.Next() {
 		var f FailedRun
-		var lastWasInfra bool
+		var lastWasInfra, targetMended, cutOff bool
 		var secondsSince float64
-		if err := rows.Scan(&f.Role, &f.Writes, &f.Shadow, &f.Attempts, &f.InfraAttempts, &lastWasInfra, &secondsSince); err != nil {
+		if err := rows.Scan(&f.Role, &f.Writes, &f.Shadow, &f.Attempts, &f.InfraAttempts, &lastWasInfra, &secondsSince, &targetMended, &cutOff); err != nil {
 			return nil, err
 		}
-		if lastWasInfra {
+		if lastWasInfra && !targetMended {
 			f.RetryIn = max(0, infraRetryWait(f.InfraAttempts)-time.Duration(secondsSince*float64(time.Second)))
+		}
+		if cutOff {
+			f.RetryIn = max(f.RetryIn, time.Minute)
 		}
 		out = append(out, f)
 	}
@@ -891,6 +953,35 @@ func (s *Store) LiveShifts(ctx context.Context) ([]ShiftInfo, error) {
 	return out, rows.Err()
 }
 
+// targetOfItem matches the runtime Work Target t a Work Item w works in.
+const targetOfItem = `t.removed_at IS NULL AND t.forge = w.target_forge
+	AND lower(t.repository) = lower(w.target_owner || '/' || w.target_repo)`
+
+// targetCutOff is the condition on t that its connection no longer works, so
+// a Run on it fails before it starts.
+const targetCutOff = `t.state = '` + WorkTargetInvalid + `' AND t.invalid_reason = '` + WorkTargetConnectionUnusable + `'`
+
+// HoldForConnections keeps the queued Work Items whose repository's
+// connection no longer works away from every claim, and lets the ones go
+// whose connection works again. A held item spends no attempt, so an outage of
+// any length leaves it queued.
+func (s *Store) HoldForConnections(ctx context.Context) error {
+	if _, err := s.pool.Exec(ctx, `
+		UPDATE work_items w SET next_eligible_at = NULL
+		WHERE w.state = 'queued' AND NOT w.operator_owned AND w.next_eligible_at > now()
+		  AND EXISTS (SELECT 1 FROM work_targets t WHERE `+targetOfItem+`
+		      AND t.state = $1 AND t.updated_at > w.updated_at)`, WorkTargetActive); err != nil {
+		return err
+	}
+	_, err := s.pool.Exec(ctx, `
+		UPDATE work_items w SET next_eligible_at = now() + INTERVAL '5 minutes'
+		WHERE w.state = 'queued' AND NOT w.operator_owned
+		  AND (w.next_eligible_at IS NULL OR w.next_eligible_at < now() + INTERVAL '2 minutes')
+		  AND NOT EXISTS (SELECT 1 FROM shifts sh WHERE sh.work_item_id = w.id AND sh.closed_at IS NULL)
+		  AND EXISTS (SELECT 1 FROM work_targets t WHERE `+targetOfItem+` AND `+targetCutOff+`)`)
+	return err
+}
+
 // QueuedWithoutShift lists queued Work Items that have no live Shift — the
 // sweeper's repair worklist for the window between IngestAssigned committing
 // and EnsureShift running. An item in backoff after an infrastructure failure
@@ -978,7 +1069,7 @@ func (s *Store) CloseShift(ctx context.Context, shiftID int64, reason string) (b
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
-	closed, _, err := closeShiftTx(ctx, tx, shiftID, reason)
+	closed, _, err := closeShiftTx(ctx, tx, shiftID, nil, reason)
 	if err != nil || !closed {
 		return false, err
 	}
@@ -993,11 +1084,12 @@ func (s *Store) CloseShift(ctx context.Context, shiftID int64, reason string) (b
 // a live Shift the sweep evaluates again, or a closed Shift whose item is
 // settled.
 //
-// Only the call that wins the close settles. Replaying against a Shift that
-// is already closed — by the other evaluator, a withdrawal or an operator —
-// changes nothing and reports closed false with the item's current state.
-func (s *Store) CloseShiftAndSettle(ctx context.Context, shiftID int64, closeReason string, next work.State, settleReason string) (bool, work.State, error) {
-	return s.closeShiftThen(ctx, shiftID, closeReason, func(tx pgx.Tx, workItemID int64) (work.State, error) {
+// round is the Round the caller judged the Shift at. Only the call that wins
+// the close settles. Replaying against a Shift that is already closed — by the
+// other evaluator, a withdrawal or an operator — or that opened another Round
+// since changes nothing and reports closed false with the item's current state.
+func (s *Store) CloseShiftAndSettle(ctx context.Context, shiftID int64, round int, closeReason string, next work.State, settleReason string) (bool, work.State, error) {
+	return s.closeShiftThen(ctx, shiftID, round, closeReason, func(tx pgx.Tx, workItemID int64) (work.State, error) {
 		return settleItemTx(ctx, tx, workItemID, next, settleReason)
 	})
 }
@@ -1006,20 +1098,20 @@ func (s *Store) CloseShiftAndSettle(ctx context.Context, shiftID int64, closeRea
 // Run failed without saying anything about the work. The Work Item is queued
 // again under the infrastructure budget (ADR-0021): the attempt is refunded and
 // a backoff holds back its next Shift, until MaxInfraFailures makes it stale.
-func (s *Store) CloseShiftAfterInfraFailure(ctx context.Context, shiftID int64, closeReason, settleReason string) (bool, work.State, error) {
-	return s.closeShiftThen(ctx, shiftID, closeReason, func(tx pgx.Tx, workItemID int64) (work.State, error) {
+func (s *Store) CloseShiftAfterInfraFailure(ctx context.Context, shiftID int64, round int, closeReason, settleReason string) (bool, work.State, error) {
+	return s.closeShiftThen(ctx, shiftID, round, closeReason, func(tx pgx.Tx, workItemID int64) (work.State, error) {
 		return settleItemAfterInfraFailureTx(ctx, tx, workItemID, settleReason)
 	})
 }
 
-func (s *Store) closeShiftThen(ctx context.Context, shiftID int64, closeReason string, settle func(tx pgx.Tx, workItemID int64) (work.State, error)) (bool, work.State, error) {
+func (s *Store) closeShiftThen(ctx context.Context, shiftID int64, round int, closeReason string, settle func(tx pgx.Tx, workItemID int64) (work.State, error)) (bool, work.State, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return false, "", err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
-	closed, workItemID, err := closeShiftTx(ctx, tx, shiftID, closeReason)
+	closed, workItemID, err := closeShiftTx(ctx, tx, shiftID, &round, closeReason)
 	if err != nil {
 		return false, "", err
 	}
@@ -1041,14 +1133,14 @@ func (s *Store) closeShiftThen(ctx context.Context, shiftID int64, closeReason s
 	return true, settled, nil
 }
 
-func closeShiftTx(ctx context.Context, tx pgx.Tx, shiftID int64, reason string) (bool, int64, error) {
+func closeShiftTx(ctx context.Context, tx pgx.Tx, shiftID int64, onlyAtRound *int, reason string) (bool, int64, error) {
 	var workItemID int64
 	var team string
 	err := tx.QueryRow(ctx, `
 		UPDATE shifts SET closed_at = now(), close_reason = $2
-		WHERE id = $1 AND closed_at IS NULL
+		WHERE id = $1 AND closed_at IS NULL AND ($3::int IS NULL OR round = $3)
 		  AND NOT EXISTS(SELECT 1 FROM operator_executions e WHERE e.shift_id=shifts.id)
-		RETURNING work_item_id, team`, shiftID, reason).Scan(&workItemID, &team)
+		RETURNING work_item_id, team`, shiftID, reason, onlyAtRound).Scan(&workItemID, &team)
 	if errors.Is(err, pgx.ErrNoRows) {
 		if err := tx.QueryRow(ctx,
 			`SELECT work_item_id FROM shifts WHERE id = $1`, shiftID).Scan(&workItemID); err != nil {
@@ -1200,7 +1292,7 @@ func (s *Store) ShiftsBelowFloor(ctx context.Context, patience time.Duration) ([
 		return nil, errors.New("negative settlement patience")
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT sh.id, sh.work_item_id, sh.team, sh.budget, sh.spent,
+		SELECT sh.id, sh.work_item_id, sh.team, sh.round, sh.budget, sh.spent,
 		       COALESCE(h.reserved, 0), COALESCE(h.unsettled, 0), COALESCE(h.recent, 0)
 		FROM shifts sh
 		LEFT JOIN LATERAL (
@@ -1225,7 +1317,7 @@ func (s *Store) ShiftsBelowFloor(ctx context.Context, patience time.Duration) ([
 	for rows.Next() {
 		var e ShiftLedgerEntry
 		var recent float64
-		if err := rows.Scan(&e.ShiftID, &e.WorkItemID, &e.Team,
+		if err := rows.Scan(&e.ShiftID, &e.WorkItemID, &e.Team, &e.Round,
 			&e.Ledger.Budget, &e.Ledger.Spent, &e.Ledger.Reserved, &e.Unsettled, &recent); err != nil {
 			return nil, err
 		}
@@ -1256,6 +1348,7 @@ type ShiftLedgerEntry struct {
 	ShiftID    int64
 	WorkItemID int64
 	Team       string
+	Round      int
 	Ledger     ShiftLedger
 	// Unsettled is the part of Ledger.Reserved held by finished Runs whose
 	// model-key account is not reconciled yet.

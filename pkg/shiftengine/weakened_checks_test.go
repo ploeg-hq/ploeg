@@ -51,9 +51,19 @@ func TestChangesToChecksCutsALongList(t *testing.T) {
 }
 
 func TestTheUsageReportWarnsWhenAPullRequestChangesItsOwnChecks(t *testing.T) {
-	body := forgeChecksSection(ForgeChecks{State: provider.CommitSuccess, Commit: "111111111111", Weakened: []string{"`.gitlab-ci.yml` (modified)"}})
-	if !strings.Contains(body, "passed at `111111111111`") || !strings.Contains(body, "Read this before you trust them: `.gitlab-ci.yml` (modified).") {
-		t.Errorf("section = %q, want the checks and what the pull request changes about them", body)
+	for name, checks := range map[string]ForgeChecks{
+		"green on the forge":       {State: provider.CommitSuccess, Commit: "111111111111"},
+		"the forge has no checks":  {},
+		"the forge could not tell": {State: provider.CommitPending, Commit: "111111111111"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			checks.Weakened = []string{"`.gitlab-ci.yml` (modified)"}
+			body := usageReport(usageReportInput{Checks: checks, Evidence: Evidence{Result: "passed"}})
+			warning := strings.Index(body, "Read these files before you trust a green result: `.gitlab-ci.yml` (modified).")
+			if warning < 0 || warning > strings.Index(body, "Verification: passed") {
+				t.Errorf("report = %q, want the warning above every result", body)
+			}
+		})
 	}
 }
 
@@ -74,7 +84,7 @@ func TestChangesToChecksNamesATestThatIsSwitchedOff(t *testing.T) {
 		"xUnit":                      {"src/OrderTests.cs", "[Fact]", "[Fact(Skip = \"later\")]", true},
 		"moved, still switched off":  {"test/shipping.test.js", "test.skip('small orders', () => {", "  test.skip('small orders', () => {", false},
 		"switched on again":          {"test/shipping.test.js", "test.skip('small orders', () => {", "test('small orders', () => {", false},
-		"an ordinary change":         {"test/shipping.test.js", "  assert.equal(cost, 1);", "  assert.equal(skipped.length, 1);", false},
+		"an ordinary change":         {"test/shipping.test.js", "  const cost = 1;", "  const cost = skipped.length;", false},
 		"skipping outside the tests": {"src/list.js", "", "query({ skip: true });", false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -88,5 +98,47 @@ func TestChangesToChecksNamesATestThatIsSwitchedOff(t *testing.T) {
 				t.Errorf("named = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestChangesToChecksNamesATestThatExpectsSomethingElse(t *testing.T) {
+	for name, tc := range map[string]struct {
+		path, removed, added string
+		named                bool
+	}{
+		"Node":                              {"test/shipping.test.js", "  assert.equal(shippingCost(40), 6.95);", "  assert.equal(shippingCost(40), 0);", true},
+		"Vitest on its own line":            {"src/order.spec.ts", "    .toBe(6.95)", "    .toBeGreaterThan(0)", true},
+		"an expectation that is gone":       {"src/order.spec.ts", "  expect(total(order)).toEqual(12);", "", true},
+		"PHPUnit":                           {"tests/Feature/OrderTest.php", "        $this->assertSame(695, $order->shipping());", "        $this->assertIsInt($order->shipping());", true},
+		"Pest":                              {"tests/Feature/OrderTest.php", "    expect($order->shipping())->toBe(695);", "    expect($order->shipping())->toBeInt();", true},
+		"Go":                                {"pkg/store/store_test.go", "\t\tt.Fatalf(\"cost = %d, want 695\", cost)", "", true},
+		"testify":                           {"pkg/store/store_test.go", "\trequire.Equal(t, 695, cost)", "\trequire.NotNil(t, cost)", true},
+		"pytest":                            {"tests/test_order.py", "    assert cost == 695", "    assert cost", true},
+		"Rust":                              {"tests/order.rs", "    assert_eq!(cost, 695);", "    assert!(cost > 0);", true},
+		"a new test in the same file":       {"test/shipping.test.js", "", "  assert.equal(shippingCost(60), 0);", false},
+		"an expectation moved into a block": {"test/shipping.test.js", "  assert.equal(shippingCost(40), 6.95);", "      assert.equal(shippingCost(40),  6.95);", false},
+		"another title for a test":          {"test/shipping.test.js", "test('small orders', () => {", "test('orders below 50 euro', () => {", false},
+		"an expectation in the product":     {"src/validate.js", "  assert(order.total > 0);", "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			diff := "diff --git a/" + tc.path + " b/" + tc.path + "\n--- a/" + tc.path + "\n+++ b/" + tc.path + "\n@@ -1 +1 @@\n-" + tc.removed + "\n+" + tc.added + "\n"
+			got := changesToChecks([]provider.ChangedPath{{Path: tc.path, Status: provider.PathModified}}, []byte(diff))
+			var want []string
+			if tc.named {
+				want = []string{"`" + tc.path + "` (changes what existing tests expect)"}
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("named = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestChangesToChecksSaysEverythingATestFileChanges(t *testing.T) {
+	diff := "diff --git a/test/a.test.js b/test/a.test.js\n--- a/test/a.test.js\n+++ b/test/a.test.js\n@@ -1,2 +1,2 @@\n" +
+		"-test('small', () => {\n-  assert.equal(cost, 1);\n+test.skip('small', () => {\n+  assert.ok(cost);\n"
+	got := changesToChecks([]provider.ChangedPath{{Path: "test/a.test.js", Status: provider.PathModified}}, []byte(diff))
+	if want := []string{"`test/a.test.js` (switches tests off, changes what existing tests expect)"}; !slices.Equal(got, want) {
+		t.Errorf("named = %q, want %q", got, want)
 	}
 }

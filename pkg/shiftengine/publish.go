@@ -1,6 +1,7 @@
 package shiftengine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -79,8 +80,12 @@ func (e *Engine) publishRound(ctx context.Context, si store.ShiftInfo, reports [
 		return
 	}
 	var pending []store.RunReport
+	unanswered := map[int64][]string{}
 	for _, r := range reports {
-		if r.Round == round && !r.Shadow && (strings.TrimSpace(r.Findings) != "" || len(r.FindingItems) > 0 || len(r.FindingAnswers) > 0 || updateAccount(r) != "") {
+		if r.Round == round && (changedNothing(r) || gaveUp(r)) {
+			unanswered[r.RunID] = e.askedForChanges(ctx, si, reports, r)
+		}
+		if r.Round == round && !r.Shadow && (len(unanswered[r.RunID]) > 0 || worthAComment(r)) {
 			pending = append(pending, r)
 		}
 	}
@@ -113,7 +118,11 @@ func (e *Engine) publishRound(ctx context.Context, si store.ShiftInfo, reports [
 				"round", r.Round, "repo", repo, "pr", pr)
 			continue
 		}
-		if err := fp.Comment(ctx, repo, pr, findingsComment(r)); err != nil {
+		comment := findingsComment(r)
+		if askedBy := unanswered[r.RunID]; len(askedBy) > 0 {
+			comment = unansweredComment(r, askedBy)
+		}
+		if err := fp.Comment(ctx, repo, pr, comment); err != nil {
 			e.Log.Error("findings comment failed", "shift", si.ID, "role", r.Role,
 				"repo", repo, "pr", pr, "err", err)
 			continue
@@ -121,6 +130,13 @@ func (e *Engine) publishRound(ctx context.Context, si store.ShiftInfo, reports [
 		e.Log.Info("findings published", "shift", si.ID, "role", r.Role,
 			"round", r.Round, "repo", repo, "pr", pr)
 	}
+}
+
+// worthAComment reports whether a Run has something to say to the people on
+// the pull request. The forge mails each comment to them.
+func worthAComment(r store.RunReport) bool {
+	cutShort := strings.TrimSpace(r.Findings) != "" && (r.StuckReason != "" || r.FailureReason != "")
+	return harness.WithoutBaseCurrent(r.Findings) != "" || cutShort || len(r.FindingItems) > 0 || len(r.FindingAnswers) > 0 || updateAccount(r) != ""
 }
 
 func hasComment(comments []provider.Comment, marker string) bool {
@@ -381,20 +397,21 @@ func (e *Engine) writeUsageReport(ctx context.Context, si store.ShiftInfo, t prT
 }
 
 func (e *Engine) forgeChecks(ctx context.Context, si store.ShiftInfo, t prThread) ForgeChecks {
+	checks := ForgeChecks{Weakened: e.weakenedChecks(ctx, si, t)}
 	facts, err := t.forge.PullRequestFacts(ctx, t.repo, t.pr)
 	if err != nil {
 		e.Log.Warn("usage report without the forge's checks: pull request facts", "shift", si.ID, "repo", t.repo, "pr", t.pr, "err", err)
-		return ForgeChecks{}
+		return checks
 	}
 	ci, err := forgefacts.CI(ctx, t.forge, t.repo, facts.HeadSHA)
 	if err != nil {
 		e.Log.Warn("usage report without the forge's checks: commit status", "shift", si.ID, "repo", t.repo, "pr", t.pr, "err", err)
-		return ForgeChecks{}
+		return checks
 	}
 	if ci == nil {
-		return ForgeChecks{}
+		return checks
 	}
-	checks := ForgeChecks{State: ci.State, Commit: facts.HeadSHA, Weakened: e.weakenedChecks(ctx, si, t)}
+	checks.State, checks.Commit = ci.State, facts.HeadSHA
 	for _, c := range ci.Checks {
 		if c.Failed() {
 			checks.Failing = append(checks.Failing, c.Context)
@@ -465,8 +482,8 @@ func findingsComment(r store.RunReport) string {
 	if account := updateAccount(r); account != "" {
 		b.WriteString("What the agent says it changed:\n\n" + untrusted.MarkdownQuote(account) + "\n\n")
 	}
-	if strings.TrimSpace(r.Findings) != "" {
-		b.WriteString(untrusted.MarkdownQuote(r.Findings))
+	if findings := harness.WithoutBaseCurrent(r.Findings); findings != "" {
+		b.WriteString(untrusted.MarkdownQuote(findings))
 	}
 	writeFindingItems(&b, r.FindingItems)
 	writeFindingAnswers(&b, r.FindingAnswers)
@@ -475,6 +492,68 @@ func findingsComment(r store.RunReport) string {
 	} else {
 		b.WriteString("\n\n<sub>Posted by Ploeg on behalf of the reviewing agent" + whatItRead(r) + ". It could not push to this branch.</sub>")
 	}
+	return b.String()
+}
+
+func changedNothing(r store.RunReport) bool {
+	return r.Writes && !r.Shadow && r.Outcome == string(work.OutcomeNoChangeNeeded)
+}
+
+func gaveUp(r store.RunReport) bool {
+	return r.Writes && !r.Shadow && r.Outcome == string(work.OutcomeStuck)
+}
+
+// askedForChanges names the people whose request for changes the writing Run r
+// was the first of its Shift to work on.
+func (e *Engine) askedForChanges(ctx context.Context, si store.ShiftInfo, reports []store.RunReport, r store.RunReport) []string {
+	notes, err := e.Store.ShiftReviews(ctx, si.ID, r.Round)
+	if err != nil {
+		e.Log.Error("people who asked for changes are not told that none were made: reviews read failed", "shift", si.ID, "round", r.Round, "err", err)
+		return nil
+	}
+	wroteBefore := 0
+	for _, earlier := range reports {
+		if earlier.Writes && !earlier.Shadow && earlier.Round < r.Round {
+			wroteBefore = max(wroteBefore, earlier.Round)
+		}
+	}
+	var people []string
+	for _, n := range notes {
+		if !n.Comment && n.Round > wroteBefore && !slices.Contains(people, n.Reviewer) {
+			people = append(people, n.Reviewer)
+		}
+	}
+	return people
+}
+
+// unansweredComment tells the people whose request for changes a writing Run
+// did not follow that it stays undone, and why. The forge shows them no push,
+// and Ploeg counts their request as handled, so nothing else does.
+func unansweredComment(r store.RunReport, askedBy []string) string {
+	names := make([]string, len(askedBy))
+	for i, person := range askedBy {
+		names[i] = "`" + untrusted.PlainText(person) + "`"
+	}
+	asked := strings.Join(names, " and ")
+	happened := "The agent changed nothing for what " + asked + " asked for."
+	said := cmp.Or(strings.TrimSpace(r.Solution), strings.TrimSpace(r.Summary))
+	next := "Request changes again if this does not settle it."
+	if gaveUp(r) {
+		happened = "The agent could not finish what " + asked + " asked for and needs a person."
+		said = cmp.Or(strings.TrimSpace(r.StuckReason), strings.TrimSpace(r.Summary))
+		next = "No agent goes on by itself. Solve this first, then assign the task to Ploeg again or restart it in the application you follow this work in."
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n\n### %s — round %d\n\n%s", findingsMarker(r.RunID), r.Role, r.Round, happened)
+	if said != "" {
+		b.WriteString(" It says:\n\n" + untrusted.MarkdownQuote(clipped(said, maxAnswerRunes)))
+	}
+	if findings := harness.WithoutBaseCurrent(r.Findings); findings != "" {
+		b.WriteString("\n\n" + untrusted.MarkdownQuote(findings))
+	}
+	writeFindingItems(&b, r.FindingItems)
+	writeFindingAnswers(&b, r.FindingAnswers)
+	b.WriteString("\n\n" + next + "\n\n<sub>Posted by Ploeg for the writing Run.</sub>")
 	return b.String()
 }
 
@@ -599,9 +678,9 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 		reason += "; the agent named a pull request on a forge Ploeg is not configured for, which is not shown here"
 	}
 
-	notice := trackerNotice{settled: settled, reason: reason, link: link, runs: len(reports), rounds: si.Round, budget: budget,
+	notice := trackerNotice{settled: settled, reason: reason, closeReason: closeReason, link: link, runs: len(reports), rounds: si.Round, budget: budget,
 		reviewMissing: closeReason == reasonReviewFailed, stuck: stuckRun(reports), doneOnMerge: e.TrackerDoneOnMerge,
-		notReady: stoppedBeforeReady(closeReason), answer: answeringRun(closeReason, reports)}
+		notReady: stoppedBeforeReady(closeReason), answer: answeringRun(closeReason, reports), account: everydayAccount(reports)}
 	if closeReason == reasonCINotPassed {
 		notice.stuck = nil
 	}
@@ -720,12 +799,13 @@ func followUpStoppedMessage(followUp work.WorkItem, reason string) string {
 // trackerNotice is what a closed Shift tells its tracker item. A non-nil
 // budget adds the budget-exhaustion notice with the pool's amounts.
 type trackerNotice struct {
-	settled       work.State
-	reason, link  string
-	runs, rounds  int
-	budget        *store.ShiftLedger
-	reviewMissing bool
-	stuck         *store.RunReport
+	settled work.State
+	// reason is why the Shift closed in Ploeg's own words, closeReason its code.
+	reason, closeReason, link string
+	runs, rounds              int
+	budget                    *store.ShiftLedger
+	reviewMissing             bool
+	stuck                     *store.RunReport
 	// notReady is a pull request nobody should merge as it stands, and
 	// rejection the last review when that is what asked for changes.
 	notReady    bool
@@ -742,13 +822,47 @@ type trackerNotice struct {
 	readCommit, newerCommit string
 	// draft is a pull request the forge lets nobody merge yet.
 	draft bool
+	// account is what the last author says changed for the people who use the
+	// product (ADR-0042). Someone who works in the tracker reads it there.
+	account string
+}
+
+// everydayAccount is the part of the last writing Run's solution that is
+// written for a product owner and a client. The rest is for developers, who
+// read it on the pull request.
+func everydayAccount(reports []store.RunReport) string {
+	for i := len(reports) - 1; i >= 0; i-- {
+		if !reports[i].Writes || reports[i].Shadow || strings.TrimSpace(reports[i].Solution) == "" {
+			continue
+		}
+		var lines []string
+		for line := range strings.Lines(reports[i].Solution) {
+			if strings.HasPrefix(strings.TrimSpace(line), "#") {
+				if len(lines) == 0 {
+					continue
+				}
+				break
+			}
+			if strings.TrimSpace(line) != "" {
+				lines = append(lines, line)
+			}
+		}
+		return oneLine(strings.Join(lines, " "))
+	}
+	return ""
+}
+
+// showsAccount reports whether the notice hands over a pull request a person
+// can merge as it stands.
+func (n trackerNotice) showsAccount() bool {
+	return n.account != "" && n.link != "" && !n.notReady && n.stuck == nil && len(n.questions) == 0 && !n.takenBack
 }
 
 // trackerMessage is what the board is told, per terminal state. Pure so the
 // wording is table-testable without an embedded Postgres.
 func trackerMessage(n trackerNotice) string {
 	if n.answer != nil {
-		return answerMessage(*n.answer) + runsFooter(n)
+		return answerMessage(*n.answer) + runsFooter(n, "")
 	}
 	var b strings.Builder
 	switch {
@@ -760,10 +874,12 @@ func trackerMessage(n trackerNotice) string {
 		b.WriteString("Ploeg took back everything its pull request changed. Nothing is left to merge.\n\n")
 	case n.settled == work.StateAwaitingReview && n.reviewMissing:
 		b.WriteString("Ploeg finished this item, but an agent review of its pull request is missing. Please review it yourself.\n\n")
+	case n.settled == work.StateAwaitingReview && n.closeReason == reasonApproved:
+		b.WriteString("Ploeg finished this item and an agent approved it. Its pull request is ready for review.\n\n")
 	case n.settled == work.StateAwaitingReview:
 		b.WriteString("Ploeg finished this item. Its pull request is ready for review.\n\n")
 	case n.stuck != nil:
-		fmt.Fprintf(&b, "Ploeg is stuck on this item: %s could not finish it in round %d.\n\n", n.stuck.Role, n.stuck.Round)
+		b.WriteString("Ploeg is stuck on this item and needs a person.\n\n")
 	case n.link != "" && n.rejection != nil:
 		b.WriteString("Ploeg stopped working on this item, and the last review of its pull request still asks for changes.\n\n")
 	case n.link != "" && n.notReady:
@@ -784,17 +900,18 @@ func trackerMessage(n trackerNotice) string {
 	default:
 		b.WriteString("Ploeg stopped working this item without opening a pull request.\n\n")
 	}
-	if len(n.questions) == 0 && !n.takenBack {
-		fmt.Fprintf(&b, "**Outcome:** %s\n", untrusted.PlainText(n.reason))
+	if n.showsAccount() {
+		fmt.Fprintf(&b, "**What the agent changed, in its own words:** %s\n\n", untrusted.PlainText(clipped(n.account, maxAccountRunes)))
+	}
+	why, own := n.why()
+	if why != "" {
+		fmt.Fprintf(&b, "**Why:** %s\n", untrusted.PlainText(why))
 	}
 	if n.newerCommit != "" && !n.takenBack {
 		fmt.Fprintf(&b, "**Not reviewed by an agent:** what was pushed after commit `%s`, the one the reviewer read. The pull request is at `%s` now.\n",
 			short(n.readCommit), short(n.newerCommit))
 	}
-	if n.budget != nil {
-		fmt.Fprintf(&b, "**Budget exhausted:** %s\n", budgetSummary(*n.budget))
-	}
-	if n.stuck != nil && strings.TrimSpace(n.stuck.StuckReason) != "" {
+	if n.stuck != nil && len(n.questions) == 0 && strings.TrimSpace(n.stuck.StuckReason) != "" {
 		fmt.Fprintf(&b, "**Could not be done:** %s\n", untrusted.PlainText(clipped(oneLine(n.stuck.StuckReason), maxStuckReasonRunes)))
 	}
 	if n.stuck == nil && len(n.questions) == 0 && n.rejection != nil && strings.TrimSpace(n.rejection.Summary) != "" {
@@ -818,7 +935,7 @@ func trackerMessage(n trackerNotice) string {
 			b.WriteString("\nIt is a draft, so nobody can merge it yet. Mark it as ready when it is.\n")
 		}
 		b.WriteString("\nPlease review and merge — the agents never merge their own work.\n")
-	case n.stuck != nil:
+	case n.stuck != nil && len(n.questions) == 0:
 		b.WriteString("\nThere is no pull request for this task. Solve this first or change the task, then take Ploeg's account off it and assign it again.\n")
 	case len(n.questions) == 0:
 		b.WriteString("\nNo pull request was opened.\n")
@@ -832,14 +949,7 @@ func trackerMessage(n trackerNotice) string {
 	default:
 		b.WriteString("\nThis task stays open until it is in production and its first telemetry has been seen.\n")
 	}
-	return b.String() + runsFooter(n)
-}
-
-func runsFooter(n trackerNotice) string {
-	if n.runs == 0 {
-		return ""
-	}
-	return fmt.Sprintf("\n<sub>%d agent run(s) across %d round(s).</sub>", n.runs, n.rounds)
+	return b.String() + runsFooter(n, own)
 }
 
 func writeQuestionList(b *strings.Builder, questions []harness.BriefedQuestion) {
@@ -848,17 +958,42 @@ func writeQuestionList(b *strings.Builder, questions []harness.BriefedQuestion) 
 	}
 }
 
+// writeQuestionsToAPerson leaves out the ids, Roles and rounds: a comment
+// answers every question at once, and who reads it knows none of them.
+func writeQuestionsToAPerson(b *strings.Builder, questions []harness.BriefedQuestion) {
+	for i, q := range questions {
+		number := ""
+		if len(questions) > 1 {
+			number = fmt.Sprintf(" %d", i+1)
+		}
+		fmt.Fprintf(b, "**Question%s:** %s\n\n", number, untrusted.PlainText(clipped(oneLine(q.Text), maxQuestionMessageRunes)))
+	}
+}
+
+func writeWhyItStopped(b *strings.Builder, stuck *store.RunReport) {
+	if stuck != nil && strings.TrimSpace(stuck.StuckReason) != "" {
+		fmt.Fprintf(b, "**Why it stopped:** %s\n\n", untrusted.PlainText(clipped(oneLine(stuck.StuckReason), maxStuckReasonRunes)))
+	}
+}
+
 func writeQuestions(b *strings.Builder, n trackerNotice) {
 	b.WriteString("Ploeg needs an answer before it can go on with this item.\n\n")
-	writeQuestionList(b, n.questions)
 	if n.answerHere {
+		writeQuestionsToAPerson(b, n.questions)
+		writeWhyItStopped(b, n.stuck)
 		b.WriteString("Answer in a comment on this task, then take Ploeg's account off the task and assign it again. The next run reads every comment people wrote here since this question.\n")
 		return
 	}
+	writeQuestionList(b, n.questions)
+	writeWhyItStopped(b, n.stuck)
 	b.WriteString("Answer each question by its id through Ploeg's operator API or the application you follow this work in, then resume the Work Item. A comment on this task is not read as an answer.\n")
 }
 
 const maxStuckReasonRunes = 500
+
+// maxAccountRunes leaves room for the three sentences the author is asked for
+// and what it says is not done.
+const maxAccountRunes = 1000
 
 func clipped(s string, limit int) string {
 	runes := []rune(s)

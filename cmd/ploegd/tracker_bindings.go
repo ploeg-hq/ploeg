@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ploeg-hq/ploeg/pkg/apilimit"
 	"github.com/ploeg-hq/ploeg/pkg/config"
 	"github.com/ploeg-hq/ploeg/pkg/connection"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
@@ -102,7 +103,8 @@ func (r runtimeTrackerConnections) TrackerConnection(ctx context.Context, id str
 		if json.Unmarshal(row.Account, &account) == nil && account.Login != "" {
 			c.Agents = []string{account.Login}
 		}
-		c.Tracker = &clickup.Provider{Token: cred.Token, BaseURL: clickup.ConnectionBaseURL(r.svc.Instances[row.Instance])}
+		c.Tracker = &clickup.Provider{Token: cred.Token, BaseURL: clickup.ConnectionBaseURL(r.svc.Instances[row.Instance]),
+			HC: watchConnection(apilimit.Client("clickup", vendorTimeout), r.svc, row.ID)}
 	}
 	return c, true
 }
@@ -132,6 +134,7 @@ func (c clickupConnections) connection(ctx context.Context, row store.Connection
 		return clickup.Connection{}, false
 	}
 	out := clickup.Connection{ID: row.ID, Token: cred.Token, BaseURL: clickup.ConnectionBaseURL(c.runtime.svc.Instances[row.Instance]),
+		HC:            watchConnection(apilimit.Client("clickup", vendorTimeout), c.runtime.svc, row.ID),
 		ScopeStatuses: c.reg.ScopeStatuses(row.ID)}
 	out.Agent = row.AccountID
 	return out, true
@@ -193,9 +196,9 @@ func bindingUsers(st *store.Store) func(ctx context.Context, id string) ([]conne
 }
 
 // trackerBindings builds the registry that merges runtime bindings under the
-// static rules and loads it once. A store failure leaves the static rules in
-// force and is retried by the poll.
-func trackerBindings(ctx context.Context, log *slog.Logger, st *store.Store, cfg *config.File, static target.Table,
+// static rules. The static rules alone are in force until
+// loadTrackerBindings.
+func trackerBindings(log *slog.Logger, st *store.Store, cfg *config.File, static target.Table,
 	resolver *target.MapResolver, readiness *target.Gate, trackers map[string]provider.TrackerProvider, forgeID string,
 	secrets secretstore.Store, svc *connection.Service) *trackerbinding.Registry {
 	runtime := runtimeTrackerConnections{svc: svc, st: st, secrets: secrets}
@@ -220,8 +223,15 @@ func trackerBindings(ctx context.Context, log *slog.Logger, st *store.Store, cfg
 	if svc != nil {
 		svc.Users = bindingUsers(st)
 	}
+	return reg
+}
+
+// loadTrackerBindings puts the stored bindings in force. It runs once the
+// runtime Work Targets and Teams are known, because a binding to one of
+// those is recorded as invalid, and routes nothing, while they are not. A
+// store failure leaves the static rules in force and is retried by the poll.
+func loadTrackerBindings(ctx context.Context, log *slog.Logger, reg *trackerbinding.Registry) {
 	if err := reg.Rebuild(ctx); err != nil {
 		log.Warn("runtime tracker bindings not loaded; the static routing rules alone are in force until the next poll", "err", err)
 	}
-	return reg
 }

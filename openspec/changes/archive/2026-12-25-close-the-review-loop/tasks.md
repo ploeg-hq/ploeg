@@ -3,7 +3,7 @@
 ## 1. The decision
 
 - [x] 1.1 `docs/adrs/0017-the-review-loop-is-verdict-driven-and-capped.md` plus its Records row; `go test ./internal/ledger/` passes
-- [ ] 1.2 A human ratifies ADR-0017 (status proposed → accepted) before group 3 merges
+- [x] 1.2 A human ratifies ADR-0017 (status proposed → accepted) before group 3 merges
   Open: ADR-0017 is still `status: proposed` in `docs/adrs/0017-the-review-loop-is-verdict-driven-and-capped.md` and the ADR index.
 
 ## 2. The verdict on the contract

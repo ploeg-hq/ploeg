@@ -49,6 +49,7 @@ type grantForge struct {
 	perms   map[string]map[string]string
 	moved   map[string]string
 	mints   []string
+	arrive  func(*http.Request)
 }
 
 func newGrantForge() *grantForge {
@@ -92,6 +93,9 @@ func (f *grantForge) lookup(path string) (*grantRepo, bool) {
 }
 
 func (f *grantForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if f.arrive != nil {
+		f.arrive(r)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	answer := func(v any) {
@@ -204,18 +208,42 @@ func (f *grantForge) forgejo(w http.ResponseWriter, parts []string, auth string,
 }
 
 type fakeTargetConnections struct {
+	mu       sync.Mutex
 	infos    map[string]worktarget.ConnectionInfo
 	creds    map[string]provider.ConnectionCredential
 	installs map[string][]string
+	recheck  func(id string) bool
+}
+
+func (c *fakeTargetConnections) Recheck(_ context.Context, id string) bool {
+	return c.recheck != nil && c.recheck(id)
+}
+
+func (c *fakeTargetConnections) turn(id, state string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	info := c.infos[id]
+	info.State = state
+	c.infos[id] = info
 }
 
 func (c *fakeTargetConnections) ForgeConnection(_ context.Context, id string) (worktarget.ConnectionInfo, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	info, ok := c.infos[id]
 	return info, ok, nil
 }
 
 func (c *fakeTargetConnections) Credential(_ context.Context, id string) (provider.ConnectionCredential, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.creds[id], nil
+}
+
+func (c *fakeTargetConnections) giveToken(id, token string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.creds[id] = provider.ConnectionCredential{Port: "forge", Token: token}
 }
 
 func (c *fakeTargetConnections) ConnectionsOfInstallation(_ context.Context, appID, installationID string) ([]string, error) {
@@ -674,8 +702,10 @@ func TestARuntimeTargetReadsReadyAsSoonAsItsInstructionFileIsMergedAndKeepsItsVe
 	if code, out := rig.call("POST", targetsPath, rig.me(), `{"connection":"gh-acme","repository":"acme/bare","key":"bare"}`); code != 201 {
 		t.Fatalf("register = %d %v", code, out)
 	}
+	later := laterViews(rig.svc.Gate)
 	readiness := func() map[string]any {
 		t.Helper()
+		later()
 		code, out := rig.call("GET", targetsPath, rig.consumer, "")
 		if code != 200 {
 			t.Fatalf("list = %d %v", code, out)
@@ -838,11 +868,9 @@ func TestAnInvalidReasonSurvivesAShadowAndComesBackWhenTheStaticEntryGoes(t *tes
 func TestTheClaimRefusesARuntimeTargetWhoseConnectionIsNotUsable(t *testing.T) {
 	rig := newTargetRig(t, nil, AttributionProven)
 	rig.register(t, `{"connection":"gh-acme","repository":"acme/app","key":"acme-app"}`)
-	info := rig.conns.infos["gh-acme"]
-	info.State = "invalid"
-	rig.conns.infos["gh-acme"] = info
+	rig.conns.turn("gh-acme", "invalid")
 	claim, err := rig.svc.ClaimTarget(context.Background(), work.Target{Forge: "github", Owner: "acme", Repo: "app"})
-	if err != nil || claim.Refusal != "target_invalid" {
+	if err != nil || claim.Refusal != worktarget.RefusalConnectionUnusable {
 		t.Fatalf("claim = %+v, %v; a disconnected connection must refuse before the rebuild notices", claim, err)
 	}
 }
@@ -921,5 +949,71 @@ func TestARuntimeTargetIsRefusedAndNeverMintedStaticallyOnceRegistrationIsSwitch
 	other := &work.Target{Forge: "github", Owner: "acme", Repo: "never-runtime"}
 	if claim, err := off.runtimeTargetClaim(ctx, other); err != nil || claim.Refusal != "" {
 		t.Fatalf("a repository no runtime target named = %+v, %v", claim, err)
+	}
+}
+
+func TestARepositoryReadARevokedTokenRefusesNamesTheConnection(t *testing.T) {
+	rig := newTargetRig(t, nil, AttributionProven)
+	rig.svc.Minting["forgejo"] = true
+	rig.register(t, `{"connection":"fj-team","repository":"team/service","key":"service"}`)
+	rig.conns.creds["fj-team"] = provider.ConnectionCredential{Port: "forge", Token: "revoked"}
+	rechecks := 0
+	rig.conns.recheck = func(id string) bool {
+		rechecks++
+		rig.conns.turn(id, "invalid")
+		return rechecks == 1
+	}
+	v := rig.server.Readiness.Check(context.Background(), "service")
+	if v.Ready || !v.Unknown || !strings.Contains(v.Reason, "reconnect it first") || strings.Contains(v.Reason, "401") || rechecks != 1 {
+		t.Fatalf("readiness = %+v after %d checks; want the broken connection named", v, rechecks)
+	}
+}
+
+func TestWorkOnABrokenConnectionWaitsForItInsteadOfForAPerson(t *testing.T) {
+	rig := newTargetRig(t, nil, AttributionProven)
+	ctx := context.Background()
+	rig.register(t, `{"connection":"gh-acme","repository":"acme/app","key":"acme-app"}`)
+	pinned := work.Target{Forge: "github", Owner: "acme", Repo: "app", BaseBranch: "main"}
+	rig.conns.turn("gh-acme", "invalid")
+	rig.svc.ConnectionChanged(ctx, "gh-acme")
+	if live := rig.live(t, "acme-app"); live.State != store.WorkTargetInvalid || live.InvalidReason != store.WorkTargetConnectionUnusable {
+		t.Fatalf("target = %s/%s once its connection broke", live.State, live.InvalidReason)
+	}
+	shiftOn(t, "9471", "github", store.Role{Name: "builder", Writes: true, Cap: 1})
+	run, err := testStore.ClaimRole(ctx, "bronze", "builder", time.Minute, 0)
+	if err != nil || run == nil {
+		t.Fatalf("claim = %v, %v", run, err)
+	}
+	run.Item.Target = &pinned
+	if !rig.server.stopInactiveRuntimeTarget(ctx, "bronze", run.RunToken, run.Item) {
+		t.Fatal("a Run started on a connection nobody can use")
+	}
+	if n := rig.rows(t, `SELECT count(*) FROM agent_runs WHERE outcome = 'failed' AND failure_reason = 'infra_node' AND summary LIKE '%reconnect it and this work goes on by itself'`); n != 1 {
+		t.Fatalf("infrastructure failures naming the connection = %d, want 1", n)
+	}
+	if n := rig.rows(t, `SELECT count(*) FROM work_items WHERE state = 'needs_human'`); n != 0 {
+		t.Fatal("the Work Item asks for a person, although only the connection is broken")
+	}
+
+	rig.conns.turn("gh-acme", "active")
+	rig.svc.ConnectionChanged(ctx, "gh-acme")
+	if live := rig.live(t, "acme-app"); live.State != store.WorkTargetActive {
+		t.Fatalf("target = %s/%s after its connection was mended, want active at once", live.State, live.InvalidReason)
+	}
+	if claim, err := rig.svc.ClaimTarget(ctx, pinned); err != nil || claim.Refusal != "" {
+		t.Fatalf("claim = %+v, %v after the connection was mended", claim, err)
+	}
+}
+
+func TestAClaimChecksABrokenConnectionAgainBeforeItRefuses(t *testing.T) {
+	rig := newTargetRig(t, nil, AttributionProven)
+	ctx := context.Background()
+	rig.register(t, `{"connection":"gh-acme","repository":"acme/app","key":"acme-app"}`)
+	rig.conns.turn("gh-acme", "invalid")
+	rig.svc.ConnectionChanged(ctx, "gh-acme")
+	rig.conns.recheck = func(id string) bool { rig.conns.turn(id, "active"); return true }
+	claim, err := rig.svc.ClaimTarget(ctx, work.Target{Forge: "github", Owner: "acme", Repo: "app"})
+	if err != nil || claim.Refusal != "" {
+		t.Fatalf("claim = %+v, %v; want a Run on the connection that works again", claim, err)
 	}
 }

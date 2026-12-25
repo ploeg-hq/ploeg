@@ -268,11 +268,32 @@ spec:
   groups:
     - name: ploeg
       rules:
+        - alert: PloegUnreachable
+          expr: (max(up{job="ploeg",namespace="default"}) or vector(0)) == 0
+          for: 5m
+          labels:
+            severity: critical
+            namespace: default
+          annotations:
+            summary: "Prometheus gets no metrics from ploegd"
+            description: "No ploegd answers a scrape, so tickets are not taken in and no agent starts. Every other Ploeg alert is silent until it does."
+            runbook_url: https://docs.example/ploeg/ops/alerts/#ploegunreachable
+        - alert: PloegConnectionBroken
+          expr: sum by (kind) (ploeg_connections{job="ploeg",namespace="default",state=~"invalid|token_missing"}) > 0
+          for: 5m
+          labels:
+            severity: critical
+            namespace: default
+          annotations:
+            summary: "A {{ $labels.kind }} connection no longer works"
+            description: "{{ $value }} {{ $labels.kind }} connection(s) lost their access, so work that needs them stops. Reconnect them where they were made."
+            runbook_url: https://docs.example/ploeg/ops/alerts/#ploegconnectionbroken
         - alert: PloegShiftStuck
           expr: max by (team) (ploeg_shift_idle_seconds_max{job="ploeg",namespace="default"}) > 14400
           for: 15m
           labels:
             severity: warning
+            namespace: default
           annotations:
             summary: "A Shift of team {{ $labels.team }} has made no Run progress for over 4 hours"
             description: "No Run has started, finished or checkpointed on an open Shift for {{ $value | humanizeDuration }}. Lease and deadline renewals do not count as progress."
@@ -282,6 +303,7 @@ spec:
           for: 5m
           labels:
             severity: warning
+            namespace: default
           annotations:
             summary: "A Run holds a Lease past its expiry"
             description: "The most overdue Lease expired {{ $value | humanizeDuration }} ago and the sweep has not released it."
@@ -291,6 +313,7 @@ spec:
           for: 5m
           labels:
             severity: critical
+            namespace: default
           annotations:
             summary: "An inference account is still {{ $labels.state }} past its key TTL"
             description: "An account in state {{ $labels.state }} outlived its key TTL by {{ $value | humanizeDuration }}. Its gateway key may still be live."
@@ -300,6 +323,7 @@ spec:
           for: 0m
           labels:
             severity: warning
+            namespace: default
           annotations:
             summary: "Settled spend in the last hour is above 12.5 USD"
             description: "Ploeg settled {{ $value | printf \"%.2f\" }} USD onto Shifts in the last hour."
@@ -309,6 +333,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            namespace: default
           annotations:
             summary: "Tracker boards have no assignment webhook to Ploeg"
             description: "{{ $value }} configured tracker board(s) had no assignment webhook at the last check. Assignments there do not reach Ploeg."
@@ -318,6 +343,7 @@ spec:
           for: 0m
           labels:
             severity: critical
+            namespace: default
           annotations:
             summary: "A Run carried one of its credentials to the forge"
             description: "{{ $value | printf \"%.0f\" }} Run(s) failed with credential_leak in the last 15 minutes. Rotate the Run's model key and forge token, then read the commits the Run left on its branch; ploegd's log names the Run and the route."
@@ -327,6 +353,7 @@ spec:
           for: 0m
           labels:
             severity: warning
+            namespace: default
           annotations:
             summary: "Team {{ $labels.team }} had 2 or more Runs killed by the idle or total timeout within 2h"
             description: "{{ $value | printf \"%.0f\" }} Run(s) of team {{ $labels.team }} failed with reason idle or timeout. Each kill throws away the Run's work and spend, and the Round retries the Role."
@@ -336,6 +363,7 @@ spec:
           for: 0m
           labels:
             severity: critical
+            namespace: default
           annotations:
             summary: "Role {{ $labels.role }} of team {{ $labels.team }} failed 3 or more Runs within 1h"
             description: "{{ $value | printf \"%.0f\" }} Run(s) of Role {{ $labels.role }} on team {{ $labels.team }} ended failed, whatever the reason. ploeg_runs_finished_total{outcome=\"failed\"} by reason says which."
@@ -345,15 +373,17 @@ spec:
           for: 0m
           labels:
             severity: warning
+            namespace: default
           annotations:
-            summary: "A Run of team {{ $labels.team }} failed on its node within 30m"
-            description: "A Run of team {{ $labels.team }} failed with infra_node: its sandbox or pod did not start, or its node failed under it. The failure lands on whichever Run of the team was pending, not necessarily the one that waited."
+            summary: "A Run of team {{ $labels.team }} failed on its node or its forge within 30m"
+            description: "A Run of team {{ $labels.team }} failed with infra_node: its sandbox or pod did not start, its node failed under it, or the forge did not answer or refused Ploeg. The summary of the Run says which. A sandbox that did not start fails whichever Run of the team was pending, not necessarily the one that waited."
             runbook_url: https://docs.example/ploeg/ops/alerts/#ploegsandboxstartfailing
         - alert: PloegShiftNoDelivery
           expr: max by (team) (ploeg_shift_runs_without_pr_max{job="ploeg",namespace="default"}) >= 3
           for: 15m
           labels:
             severity: warning
+            namespace: default
           annotations:
             summary: "An open Shift of team {{ $labels.team }} has finished 3 or more Runs without a pull request"
             description: "An open Shift of team {{ $labels.team }} has {{ $value }} finished Runs and no recorded pull request."
@@ -363,6 +393,7 @@ spec:
           for: 10m
           labels:
             severity: warning
+            namespace: default
           annotations:
             summary: "A Work Item of team {{ $labels.team }} has waited over 3600 seconds for a worker"
             description: "The longest-waiting claimable Work Item of team {{ $labels.team }} has been queued for {{ $value | humanizeDuration }}."
@@ -372,6 +403,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            namespace: default
           annotations:
             summary: "A Work Item Note has waited over 86400 seconds for the notes graph"
             description: "The oldest unwritten Work Item Note has waited {{ $value | humanizeDuration }}. Later Runs of its work cannot read it until ploegd writes it."
@@ -381,6 +413,7 @@ spec:
           for: 1h
           labels:
             severity: warning
+            namespace: default
           annotations:
             summary: "Inference accounts of finished Runs stay {{ $labels.state }} and unsettled"
             description: "{{ $value }} inference account(s) in state {{ $labels.state }} belong to finished Runs and still hold Shift budget. The settlement sweep has not settled them."
@@ -390,6 +423,7 @@ spec:
           for: 15m
           labels:
             severity: warning
+            namespace: default
           annotations:
             summary: "Pending Runs of {{ $labels.team }}/{{ $labels.role }} store a Harness no workload claims"
             description: "{{ $value }} pending Run(s) store Harness {{ $labels.harness }}, which the current allowlist of the Role no longer contains. Ploeg leaves them as they are: restore the allowlist entry, or cancel or requeue the Work Item."
@@ -399,6 +433,7 @@ spec:
           for: 90m
           labels:
             severity: warning
+            namespace: default
           annotations:
             summary: "Work Items await review while their pull request's CI is not green"
             description: "{{ $value }} Work Item(s) in awaiting_review have a pull request whose head CI, as last read from the forge, is not success. The forge CI gate (ADR-0119) should have moved them out of review."

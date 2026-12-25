@@ -170,12 +170,15 @@ type OperatorLease struct {
 // Number is the pull request's number, nil when the link names none.
 // MergeState is clean, conflicted or unknown as the review poll last
 // confirmed it (ADR-0040); it is unknown until a forge that reports
-// mergeability is polled. BaseBranch is the branch the forge said the pull
-// request targets, falling back to the Work Item's target, and CheckedAt is
-// when the merge state was last read; each is nil when unknown.
+// mergeability is polled. Draft is whether the pull request is marked as not
+// ready, so that the forge lets nobody merge it whatever MergeState says.
+// BaseBranch is the branch the forge said the pull request targets, falling
+// back to the Work Item's target, and CheckedAt is when the merge state was
+// last read; each is nil when unknown.
 type OperatorPullRequest struct {
 	Number                *int                        `json:"number"`
 	MergeState            string                      `json:"mergeState"`
+	Draft                 *bool                       `json:"draft,omitempty"`
 	BaseBranch            *string                     `json:"baseBranch"`
 	CheckedAt             *time.Time                  `json:"checkedAt"`
 	URL                   string                      `json:"url"`
@@ -538,7 +541,7 @@ const operatorChangesRequestedByJSON = `(SELECT COALESCE(jsonb_agg(c.reviewer OR
 		GROUP BY 1) c)`
 
 const operatorPullRequestFactsJSON = `(SELECT jsonb_strip_nulls(jsonb_build_object(
-	'mergedAt', p.merged_at, 'mergedBy', left(p.merged_by, 256),
+	'draft', p.draft, 'mergedAt', p.merged_at, 'mergedBy', left(p.merged_by, 256),
 	'headSha', left(p.head_sha, 128), 'mergeCommitSha', left(p.merge_commit_sha, 128),
 	'reviews', (SELECT COALESCE(jsonb_agg(jsonb_build_object(
 			'reviewer', left(v.reviewer, 256), 'state', v.state, 'headSha', left(v.head_sha, 128), 'receivedAt', v.received_at)

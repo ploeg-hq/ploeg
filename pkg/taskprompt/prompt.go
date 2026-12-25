@@ -124,6 +124,9 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
   something that must change — not for preferences, and not to be thorough.
   If you are unsure, omit the verdict: the work then goes to a human as it
   stands.
+- The Work Item can also ask for something this repository does not hold. Name
+  that part in your findings, and do not request changes for it: the writer
+  cannot make them here.
 - If the work cannot be reviewed at all, write
   {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
   to that file instead. A person then decides.
@@ -215,6 +218,12 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
 
   Put nothing else in the file apart from the fields below: Ploeg reads the
   forge to learn what you delivered.
+- The Work Item can also ask for something this repository does not hold. Then
+  do the part that belongs here, and end the solution's first part with a
+  sentence that starts with "Not done:" and names what is missing and where it
+  is kept. A merge finishes the Work Item, so a person who does not read it
+  there never learns that a part is missing. Never call that part done or
+  arranged. When no part belongs here, the Work Item cannot be completed.
 - If the Work Item cannot be completed, write
   {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
   to that file instead. The Work Item then stops and a person reads the reason.
@@ -392,6 +401,12 @@ func changeRequestNoun(repo harness.RepoRef) string {
 	return "pull request"
 }
 
+// openedReady keeps finished work from waiting on a click nobody knows of: the
+// agents never take a draft mark off, and the forge merges no draft.
+const openedReady = `  Open it ready for review, not as a draft, unless the repository's own
+  instructions ask for a draft: nobody can merge a draft.
+`
+
 func openChangeRequestInstruction(repo harness.RepoRef, base, ref string) string {
 	if repo.Dialect() == harness.ForgeGitLab {
 		return fmt.Sprintf(`- When the work is complete: push the branch and open a merge request with
@@ -399,7 +414,7 @@ func openChangeRequestInstruction(repo harness.RepoRef, base, ref string) string
   %[1]s/api/v4/projects/%[2]s/merge_requests with source_branch, target_branch
   and title — sending the token in AGENT_BUILDER_TOKEN as the PRIVATE-TOKEN
   header. Put "%[4]s" in the description.
-`, repo.ForgeURL, url.QueryEscape(repo.ProjectPath()), base, ref)
+`+openedReady, repo.ForgeURL, url.QueryEscape(repo.ProjectPath()), base, ref)
 	}
 	if repo.Dialect() == harness.ForgeGitHub {
 		return fmt.Sprintf(`- When the work is complete: push the branch and open a pull request with base
@@ -407,13 +422,13 @@ func openChangeRequestInstruction(repo harness.RepoRef, base, ref string) string
   base, title and body — sending the token in AGENT_BUILDER_TOKEN as the
   "Authorization: Bearer" header. Put "%[4]s" in the PR body. Leave
   .github/workflows unchanged: the Run's credential cannot push it.
-`, githubapi.APIURL(repo.ForgeURL), repo.ProjectPath(), base, ref)
+`+openedReady, githubapi.APIURL(repo.ForgeURL), repo.ProjectPath(), base, ref)
 	}
 	return fmt.Sprintf(`- When the work is complete: push the branch and open a pull request with base
   branch %[4]s via the Forgejo API (%[1]s/api/v1/repos/%[2]s/%[3]s/pulls)
   authenticated as agent-builder: send the header
   "Authorization: token $AGENT_BUILDER_TOKEN". Put "%[5]s" in the PR body.
-`, repo.ForgeURL, repo.Owner, repo.Name, base, ref)
+`+openedReady, repo.ForgeURL, repo.Owner, repo.Name, base, ref)
 }
 
 // updateChangeRequestInstruction keeps the text a person merges on in step with

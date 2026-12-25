@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -181,7 +182,7 @@ func (c *standInClickUp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		answerJSON(w, 200, map[string]any{"lists": lists})
-	case "GET list", "GET list/member", "POST list/task":
+	case "GET list", "GET list/member", "GET list/task", "POST list/task":
 		if !c.seesList(user, parts[1]) {
 			clickUpRefusal(w, 401, "Team(s) not authorized", "OAUTH_027")
 			return
@@ -208,6 +209,14 @@ func (c *standInClickUp) serveList(w http.ResponseWriter, route, list string, us
 		answerJSON(w, 200, c.listJSON(list))
 	case "GET list/member":
 		answerJSON(w, 200, map[string]any{"members": []clickUpUser{{ID: 41, Username: "Ploeg"}, {ID: 42, Username: "Robin"}}})
+	case "GET list/task":
+		open := []map[string]any{}
+		for _, id := range slices.Sorted(maps.Keys(c.tasks)) {
+			if task := c.tasks[id]; task.list == list && clickUpStatusType(task.status) != "closed" {
+				open = append(open, task.json())
+			}
+		}
+		answerJSON(w, 200, map[string]any{"tasks": open, "last_page": true})
 	case "POST list/task":
 		c.next++
 		now := time.Now()
