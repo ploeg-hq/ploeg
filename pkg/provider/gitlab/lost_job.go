@@ -2,11 +2,7 @@ package gitlab
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
-	"strings"
 )
 
 // lostJobReads bounds the jobs read for one commit. A commit with more failed
@@ -40,33 +36,52 @@ var endedByRunner = map[string]bool{
 	"user_blocked":                        true,
 }
 
-// lostJobs returns the ids of the failed jobs in statuses that GitLab says it or
-// its runner ended. The commit status of a job carries no reason, so each failed
-// one is read from GET /projects/:id/jobs/:job_id. A status that a tool outside
-// GitLab CI reported is no job, and neither is one the token may not read:
-// both stay out, which leaves the check failed on its own account.
-func (p *Provider) lostJobs(ctx context.Context, repo string, statuses []commitStatus) (map[int64]bool, error) {
-	lost := map[int64]bool{}
+// explainFailures looks behind the failed statuses. The commit status of a job
+// of GitLab CI carries neither its page nor why it failed, so each failed one
+// is read from GET /projects/:id/jobs/:job_id. A status that a tool outside
+// GitLab CI reported is no job, and neither is one the token may not read: both
+// stay as they are, which leaves the check failed on its own account. A job that
+// started another pipeline is no job there either, and gives way to what failed
+// in that pipeline.
+func (p *Provider) explainFailures(ctx context.Context, repo string, statuses []commitStatus) ([]commitStatus, error) {
+	explained := make([]commitStatus, 0, len(statuses))
 	reads := 0
 	for _, st := range statuses {
 		if st.Status != "failed" || st.AllowFailure || reads == lostJobReads {
+			explained = append(explained, st)
 			continue
 		}
 		reads++
-		var job struct {
-			FailureReason string `json:"failure_reason"`
+		var job pipelineJob
+		isJob, err := p.readable(ctx, p.repositoryURL(repo, fmt.Sprintf("/jobs/%d", st.ID)), &job)
+		if err != nil {
+			return nil, err
 		}
-		err := p.getJSON(ctx, fmt.Sprintf("%s/api/v4/projects/%s/jobs/%d", strings.TrimRight(p.BaseURL, "/"), url.PathEscape(repo), st.ID), &job)
-		var answered answeredStatus
-		if errors.As(err, &answered) && (answered == http.StatusForbidden || answered == http.StatusNotFound) {
+		if isJob {
+			explained = append(explained, st.failedAs(job))
 			continue
 		}
+		behind, err := p.behindTrigger(ctx, repo, st)
 		if err != nil {
-			return nil, fmt.Errorf("gitlab: why job %d of %s failed: %w", st.ID, repo, err)
+			return nil, err
 		}
-		if endedByRunner[job.FailureReason] {
-			lost[st.ID] = true
-		}
+		explained = append(explained, behind...)
 	}
-	return lost, nil
+	return explained, nil
+}
+
+type pipelineJob struct {
+	ID            int64  `json:"id"`
+	Name          string `json:"name"`
+	AllowFailure  bool   `json:"allow_failure"`
+	FailureReason string `json:"failure_reason"`
+	WebURL        string `json:"web_url"`
+}
+
+func (st commitStatus) failedAs(job pipelineJob) commitStatus {
+	st.lostByRunner = endedByRunner[job.FailureReason]
+	if st.TargetURL == "" {
+		st.TargetURL = job.WebURL
+	}
+	return st
 }

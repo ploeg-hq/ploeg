@@ -446,9 +446,10 @@ func changesCount(raw *string) *int {
 // not count against the combined state, as in GitLab's own pipeline status. A
 // commit whose newest pipeline failed without making a job is red, also when
 // every check that reported from outside GitLab CI passed. The head of a merge
-// request that no pipeline ran on takes the checks of its merged result. A failed job that
-// GitLab's own side ended is marked so. A page or a job that cannot be read
-// fails the whole read.
+// request that no pipeline ran on takes the checks of its merged result. A failed
+// job names its page, is marked when GitLab's own side ended it, and gives way to
+// the failed jobs of the child pipeline it started. A page or a job that cannot be
+// read fails the whole read.
 func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider.CommitStatus, bool, error) {
 	if err := validRepo(repo); err != nil {
 		return provider.CommitStatus{}, false, err
@@ -495,8 +496,7 @@ func (p *Provider) readCommit(ctx context.Context, repo, sha string) (commitRead
 	if err != nil {
 		return commitReading{}, err
 	}
-	latest := latestPerCheck(statuses)
-	lost, err := p.lostJobs(ctx, repo, latest)
+	latest, err := p.explainFailures(ctx, repo, latestPerCheck(statuses))
 	if err != nil {
 		return commitReading{}, err
 	}
@@ -508,7 +508,7 @@ func (p *Provider) readCommit(ctx context.Context, repo, sha string) (commitRead
 			continue
 		}
 		check := provider.CommitCheck{Context: st.Name, State: state, Description: st.Description,
-			TargetURL: st.TargetURL, Cancelled: st.Status == "canceled", AllowedToFail: st.AllowFailure, LostByRunner: lost[st.ID]}
+			TargetURL: st.TargetURL, Cancelled: st.Status == "canceled", AllowedToFail: st.AllowFailure, LostByRunner: st.lostByRunner}
 		out.Checks = append(out.Checks, check)
 		if st.AllowFailure && state != provider.CommitPending {
 			state = provider.CommitSuccess
@@ -546,6 +546,7 @@ type commitStatus struct {
 	TargetURL    string `json:"target_url"`
 	AllowFailure bool   `json:"allow_failure"`
 	PipelineID   int64  `json:"pipeline_id"`
+	lostByRunner bool
 }
 
 func (p *Provider) commitStatuses(ctx context.Context, repo, sha string) ([]commitStatus, error) {
