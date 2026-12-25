@@ -375,7 +375,7 @@ rows:
       - doc:
           path: docs/security/threat-model.md#profile-p1-unattended-workers-without-docker-credential-proxies-on
           label: threat model, P1 Harness row
-          contains: ["One in `ploeg.isolationQualifiedHarnesses` (`openhands`, `acp/openhands`, `acp/opencode`, `exec`)"]
+          contains: ["One in `ploeg.isolationQualifiedHarnesses` (`openhands`, `acp/openhands`, `acp/opencode`, `claude-code`, `exec`)"]
       - doc:
           path: docs/research/2026-10-04-isolation-qualification.md
           label: isolation qualification 2026-10-04
@@ -398,18 +398,30 @@ rows:
 
   - id: harness-claude-code
     axis: harness
-    item: "`claude-code`, `claude-environment` and the claude-runner"
+    item: "`claude-code`"
+    cells: {0.2.0-rc: tested-in-ci, 0.2.0: tested-in-ci}
+    evidence:
+      - ci:
+          workflow: ci.yml
+          job: hostile-repository
+          contains: ["install-agent-harnesses.sh", '"PLOEG_HARNESS_DELIVERY": "1"', "openhands opencode goose qwen-code claude-code"]
+          test: {package: pkg/worker, name: TestHarnessDelivery_AWriterOpensItsPullRequestThroughBothProxies}
+      - doc:
+          path: docs/research/2026-10-04-isolation-qualification.md#2026-12-25-claude-code
+          label: isolation qualification 2026-12-25
+          contains: ["`TestLiveClaudeCodeCredentialIsolation` | Pass"]
+    limits: Qualified by a live opt-in test outside a cluster, with a self-hosted 9B model and one small Work Item. A builder and a reviewer Role ran in a k3s cluster under P1 with a scripted model; no Run under Kata has used it. The published image holds no Claude Code, so a Team needs an image of its own or egress to Anthropic's download host.
+
+  - id: harness-claude-environment
+    axis: harness
+    item: "`claude-environment` and the claude-runner"
     cells: {0.2.0-rc: unsupported, 0.2.0: unsupported}
     evidence:
       - doc:
           path: docs/security/threat-model.md#what-the-profile-excludes
           label: threat model, excluded
           contains: ["`claude-environment` and the `claudeRunner`"]
-      - doc:
-          path: docs/research/2026-10-04-isolation-qualification.md
-          label: isolation qualification 2026-10-04
-          contains: ["| `claude-code` | no | No Run with both proxies on yet. |"]
-    limits: Not qualified with both proxies on; `claude-environment` runs outside the pod on a person's login. Since 2026-11-18 the chart refuses to render `claude-code` and a worker-dispatched `claude-environment`, and ploegd refuses their claim (`credential_isolation_required`, ADR-0034); a client-carried Run (ADR-0112) stays allowed.
+    limits: It runs outside the pod on a person's login. Since 2026-11-18 the chart refuses to render a worker-dispatched `claude-environment`, and ploegd refuses its claim (`credential_isolation_required`, ADR-0034); a client-carried Run (ADR-0112) stays allowed.
 
   - id: harness-acp-opencode
     axis: harness
@@ -435,7 +447,7 @@ rows:
       - doc:
           path: docs/security/threat-model.md#what-the-profile-excludes
           label: threat model, excluded
-          contains: ["`claude-code`, `acp/qwen-code`, `acp/goose`, `acp/custom`"]
+          contains: ["`acp/qwen-code`, `acp/goose`, `acp/custom`"]
       - ci:
           workflow: ci.yml
           job: hostile-repository

@@ -504,6 +504,12 @@ func (in *pairInstallation) assignmentsRead(list string) error {
 	return in.db.QueryRow(context.Background(), `SELECT read_at FROM tracker_assignment_reads WHERE provider = 'clickup' AND scope_id = $1`, list).Scan(&at)
 }
 
+func (in *pairInstallation) itemTeam(ticket string) (string, error) {
+	var team string
+	err := in.db.QueryRow(context.Background(), `SELECT team FROM work_items WHERE provider = 'clickup' AND external_id = $1 AND target_repo <> ''`, ticket).Scan(&team)
+	return team, err
+}
+
 func (in *pairInstallation) mintedTokens() []string {
 	in.mu.Lock()
 	defer in.mu.Unlock()

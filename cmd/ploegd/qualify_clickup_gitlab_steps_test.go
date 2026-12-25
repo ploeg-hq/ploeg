@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -336,34 +335,31 @@ func (q *pairQualification) retire(ticket string) {
 }
 
 func (q *pairQualification) gitLabTokenRefused() {
-	before := q.newTicket("Qualification: handed over before GitLab refuses the token")
-	q.handOver(before)
+	ticket := q.newTicket("Qualification: queued when GitLab starts to refuse the token")
+	q.handOver(ticket)
 	token := q.in.storedToken(q.gitLabID)
 	if status := q.account(token).call(http.MethodDelete, "/personal_access_tokens/self", nil, nil); status != 204 {
 		q.Fatalf("revoking the service account's token answered %d", status)
 	}
 	q.tokenDies(token, "the revoked service account token")
-	minted := len(q.in.mintedTokens())
+	before := len(q.in.mintedTokens())
 	started := false
 	err := q.in.work(q.in.countStart(&started))
-	if started || len(q.in.mintedTokens()) != minted {
+	if started || len(q.in.mintedTokens()) != before {
 		q.Fatalf("a Run started without a token of its own (%v)", err)
 	}
-	if merges := q.mergesOf(before); len(merges) != 0 {
+	if merges := q.mergesOf(ticket); len(merges) != 0 {
 		q.Fatalf("%d merge requests without a token", len(merges))
 	}
 	if state := q.in.probedState("forge", q.gitLabID); state != "invalid" {
 		q.Fatalf("a connection whose token GitLab refuses is %q", state)
 	}
-	during := q.newTicket("Qualification: handed over while GitLab refuses the token")
-	answered := len(q.in.handOverAnswers(during))
-	q.assign(during, "add")
-	eventually(q.T, q.in.accounts.patience, "ClickUp did not deliver the assignment", func() error {
-		if len(q.in.handOverAnswers(during)) == answered {
-			return errors.New("no delivery")
-		}
-		return nil
-	})
+	late := q.newTicket("Qualification: handed over after GitLab refused the token")
+	q.handOver(late)
+	if team, err := q.in.itemTeam(late); err != nil || team != qualificationTeam {
+		q.Fatalf("a ticket handed over while GitLab is cut off is work of Team %q: %v", team, err)
+	}
+	q.retire(late)
 	owner := q.nextOwnerToken()
 	done := q.in.connectGitLab(owner, q.in.accounts.targetGroup(), q.gitLabID)
 	if done.Status >= 300 || done.text("connection.id") != q.gitLabID || done.text("connection.state") != "active" {
@@ -373,11 +369,8 @@ func (q *pairQualification) gitLabTokenRefused() {
 		q.Fatalf("the reconnect acts as %q, not as %q", name, q.gitLabUsername)
 	}
 	q.tokenDies(owner, "the Owner's third token")
-	for _, ticket := range []string{before, during} {
-		q.reaches(ticket, work.StateQueued, work.StateActive)
-		q.closeUnmerged(q.deliver(ticket))
-		q.retire(ticket)
-	}
+	q.closeUnmerged(q.deliver(ticket))
+	q.retire(ticket)
 }
 
 func (q *pairQualification) refuseBelowOwner() {

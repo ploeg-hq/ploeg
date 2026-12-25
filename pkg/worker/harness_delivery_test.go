@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
+	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/claudecode"
 	"github.com/ploeg-hq/ploeg/pkg/llmbroker"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
@@ -46,11 +47,21 @@ var (
 	selfHostedModelLimits = deliveryLimits{run: 40 * time.Minute, idle: 20 * time.Minute}
 )
 
+const claudeCodeProfile = "claude-code"
+
 var deliveryBinaries = map[string]string{
-	"openhands": "openhands",
-	"opencode":  "opencode",
-	"goose":     "goose",
-	"qwen-code": "qwen",
+	"openhands":       "openhands",
+	"opencode":        "opencode",
+	"goose":           "goose",
+	"qwen-code":       "qwen",
+	claudeCodeProfile: claudecode.DefaultBin,
+}
+
+func deliveryHarness(profile string, limits deliveryLimits) HarnessConfig {
+	if profile == claudeCodeProfile {
+		return HarnessConfig{Name: claudeCodeProfile}
+	}
+	return HarnessConfig{Name: "acp", ACP: ACPConfig{Profile: profile, PromptTimeout: limits.run, IdleTimeout: limits.idle}}
 }
 
 func scriptedDeliveryProfiles(t *testing.T) []string {
@@ -65,7 +76,7 @@ func deliveryProfiles(t *testing.T) []string {
 	t.Helper()
 	list := strings.Fields(strings.ReplaceAll(os.Getenv(harnessDeliveryProfiles), ",", " "))
 	if len(list) == 0 {
-		t.Fatalf("%s names no ACP profile, so nothing would be checked", harnessDeliveryProfiles)
+		t.Fatalf("%s names no harness, so nothing would be checked", harnessDeliveryProfiles)
 	}
 	for _, profile := range list {
 		bin, known := deliveryBinaries[profile]
@@ -79,7 +90,7 @@ func deliveryProfiles(t *testing.T) []string {
 	return list
 }
 
-var shellToolNames = []string{"bash", "terminal", "execute_bash", "run_shell_command", "shell", "developer__shell"}
+var shellToolNames = []string{"bash", "Bash", "terminal", "execute_bash", "run_shell_command", "shell", "developer__shell"}
 
 type offeredTool struct {
 	Name       string `json:"name"`
@@ -108,22 +119,45 @@ type scriptedModel struct {
 	sideCalls    []string
 }
 
-type chatMessage struct {
+type deliveryCall struct {
+	stream     bool
+	tools      []offeredTool
+	prompt     string
+	answers    []string
+	instructed bool
+}
+
+type deliveryReply struct {
+	tool      string
+	arguments map[string]any
+}
+
+const workIsDone = "The work is done."
+
+type deliveryMessage struct {
 	Role    string          `json:"role"`
 	Content json.RawMessage `json:"content"`
 }
 
-func (m chatMessage) text() string {
+type contentPart struct {
+	Type    string          `json:"type"`
+	Text    string          `json:"text"`
+	Content json.RawMessage `json:"content"`
+}
+
+func contentParts(content json.RawMessage) []contentPart {
 	var plain string
-	if json.Unmarshal(m.Content, &plain) == nil {
-		return plain
+	if json.Unmarshal(content, &plain) == nil {
+		return []contentPart{{Type: "text", Text: plain}}
 	}
-	var parts []struct {
-		Text string `json:"text"`
-	}
-	_ = json.Unmarshal(m.Content, &parts)
+	var parts []contentPart
+	_ = json.Unmarshal(content, &parts)
+	return parts
+}
+
+func contentText(content json.RawMessage) string {
 	var b strings.Builder
-	for _, p := range parts {
+	for _, p := range contentParts(content) {
 		b.WriteString(p.Text)
 	}
 	return b.String()
@@ -134,65 +168,120 @@ func (m *scriptedModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":{"message":"no such key"}}`, http.StatusUnauthorized)
 		return
 	}
-	if !strings.HasSuffix(r.URL.Path, "/chat/completions") {
+	read, answer := readChat, answerChat
+	switch {
+	case strings.HasSuffix(r.URL.Path, "/chat/completions"):
+	case strings.HasSuffix(r.URL.Path, "/v1/messages"):
+		read, answer = readMessages, answerMessages
+	default:
 		http.NotFound(w, r)
 		return
 	}
+	call, err := read(r.Body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	answer(w, call.stream, m.reply(call))
+}
+
+func (m *scriptedModel) reply(call deliveryCall) deliveryReply {
+	var shell offeredTool
+	var offered []string
+	for _, tool := range call.tools {
+		offered = append(offered, tool.Name)
+		if slices.Contains(shellToolNames, tool.Name) {
+			shell = tool
+		}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.toolResults = append(m.toolResults, call.answers...)
+	m.instructed = m.instructed || call.instructed
+	if len(offered) > 0 {
+		m.offeredTools = offered
+	} else {
+		m.sideCalls = append(m.sideCalls, call.prompt)
+	}
+	if shell.Name == "" || len(call.answers) > 0 {
+		return deliveryReply{}
+	}
+	m.commands++
+	return deliveryReply{tool: shell.Name, arguments: shell.arguments(m.command(call.prompt))}
+}
+
+func readChat(body io.Reader) (deliveryCall, error) {
 	var req struct {
-		Stream   bool          `json:"stream"`
-		Messages []chatMessage `json:"messages"`
+		Stream   bool              `json:"stream"`
+		Messages []deliveryMessage `json:"messages"`
 		Tools    []struct {
 			Function offeredTool `json:"function"`
 		} `json:"tools"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
+	if err := json.NewDecoder(body).Decode(&req); err != nil {
+		return deliveryCall{}, err
 	}
-	var shell offeredTool
-	var offered []string
+	call := deliveryCall{stream: req.Stream}
 	for _, tool := range req.Tools {
-		offered = append(offered, tool.Function.Name)
-		if slices.Contains(shellToolNames, tool.Function.Name) {
-			shell = tool.Function
-		}
+		call.tools = append(call.tools, tool.Function)
 	}
-	var prompt strings.Builder
-	answered := false
-	m.mu.Lock()
 	for _, msg := range req.Messages {
+		text := contentText(msg.Content)
 		if msg.Role == "tool" {
-			answered = true
-			m.toolResults = append(m.toolResults, msg.text())
-		} else if strings.Contains(msg.text(), fixtureInstruction) {
-			m.instructed = true
+			call.answers = append(call.answers, text)
+			continue
 		}
+		call.instructed = call.instructed || strings.Contains(text, fixtureInstruction)
 		if msg.Role == "user" {
-			prompt.WriteString(msg.text())
+			call.prompt += text
 		}
 	}
-	if len(offered) > 0 {
-		m.offeredTools = offered
-	} else {
-		m.sideCalls = append(m.sideCalls, prompt.String())
-	}
-	callShell := shell.Name != "" && !answered
-	if callShell {
-		m.commands++
-	}
-	m.mu.Unlock()
-	if !callShell {
-		answerChat(w, req.Stream, map[string]any{"role": "assistant", "content": "The work is done."}, "stop")
-		return
-	}
-	args, _ := json.Marshal(shell.arguments(m.command(prompt.String())))
-	answerChat(w, req.Stream, map[string]any{"role": "assistant", "content": nil, "tool_calls": []map[string]any{{
-		"index": 0, "id": "call_deliver", "type": "function",
-		"function": map[string]any{"name": shell.Name, "arguments": string(args)},
-	}}}, "tool_calls")
+	return call, nil
 }
 
-func answerChat(w http.ResponseWriter, stream bool, message map[string]any, finish string) {
+func readMessages(body io.Reader) (deliveryCall, error) {
+	var req struct {
+		Stream   bool              `json:"stream"`
+		System   json.RawMessage   `json:"system"`
+		Messages []deliveryMessage `json:"messages"`
+		Tools    []struct {
+			Name       string          `json:"name"`
+			Parameters json.RawMessage `json:"input_schema"`
+		} `json:"tools"`
+	}
+	if err := json.NewDecoder(body).Decode(&req); err != nil {
+		return deliveryCall{}, err
+	}
+	call := deliveryCall{stream: req.Stream, instructed: strings.Contains(contentText(req.System), fixtureInstruction)}
+	for _, tool := range req.Tools {
+		offered := offeredTool{Name: tool.Name}
+		_ = json.Unmarshal(tool.Parameters, &offered.Parameters)
+		call.tools = append(call.tools, offered)
+	}
+	for _, msg := range req.Messages {
+		for _, part := range contentParts(msg.Content) {
+			if part.Type == "tool_result" {
+				call.answers = append(call.answers, contentText(part.Content))
+				continue
+			}
+			call.instructed = call.instructed || strings.Contains(part.Text, fixtureInstruction)
+			if msg.Role == "user" {
+				call.prompt += part.Text
+			}
+		}
+	}
+	return call, nil
+}
+
+func answerChat(w http.ResponseWriter, stream bool, reply deliveryReply) {
+	message, finish := map[string]any{"role": "assistant", "content": workIsDone}, "stop"
+	if reply.tool != "" {
+		args, _ := json.Marshal(reply.arguments)
+		message, finish = map[string]any{"role": "assistant", "content": nil, "tool_calls": []map[string]any{{
+			"index": 0, "id": "call_deliver", "type": "function",
+			"function": map[string]any{"name": reply.tool, "arguments": string(args)},
+		}}}, "tool_calls"
+	}
 	usage := map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
 	if !stream {
 		w.Header().Set("Content-Type", "application/json")
@@ -213,6 +302,40 @@ func answerChat(w http.ResponseWriter, stream bool, message map[string]any, fini
 	chunk(message, nil, nil)
 	chunk(map[string]any{}, finish, usage)
 	fmt.Fprint(w, "data: [DONE]\n\n")
+}
+
+func answerMessages(w http.ResponseWriter, stream bool, reply deliveryReply) {
+	block, stop := map[string]any{"type": "text", "text": workIsDone}, "end_turn"
+	opened, delta := map[string]any{"type": "text", "text": ""}, map[string]any{"type": "text_delta", "text": workIsDone}
+	if reply.tool != "" {
+		args, _ := json.Marshal(reply.arguments)
+		block, stop = map[string]any{"type": "tool_use", "id": "toolu_deliver", "name": reply.tool, "input": reply.arguments}, "tool_use"
+		opened = map[string]any{"type": "tool_use", "id": "toolu_deliver", "name": reply.tool, "input": map[string]any{}}
+		delta = map[string]any{"type": "input_json_delta", "partial_json": string(args)}
+	}
+	message := map[string]any{
+		"id": "msg_delivery", "type": "message", "role": "assistant", "model": "delivery", "stop_sequence": nil,
+		"usage": map[string]any{"input_tokens": 10, "output_tokens": 5},
+	}
+	if !stream {
+		message["content"], message["stop_reason"] = []map[string]any{block}, stop
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(message)
+		return
+	}
+	message["content"], message["stop_reason"] = []map[string]any{}, nil
+	w.Header().Set("Content-Type", "text/event-stream")
+	for _, event := range []map[string]any{
+		{"type": "message_start", "message": message},
+		{"type": "content_block_start", "index": 0, "content_block": opened},
+		{"type": "content_block_delta", "index": 0, "delta": delta},
+		{"type": "content_block_stop", "index": 0},
+		{"type": "message_delta", "delta": map[string]any{"stop_reason": stop, "stop_sequence": nil}, "usage": map[string]any{"output_tokens": 5}},
+		{"type": "message_stop"},
+	} {
+		b, _ := json.Marshal(event)
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event["type"], b)
+	}
 }
 
 type authenticatedForge struct {
@@ -412,7 +535,7 @@ func requireLiveModel(t *testing.T) (name, key, upstream string) {
 		t.Skipf("needs a model gateway test key: %s, %s and %s", qualificationLLMURL, qualificationLLMKey, qualificationLLMModel)
 	}
 	if os.Getenv(harnessDeliveryProfiles) == "" {
-		t.Skipf("%s names no ACP profile to qualify", harnessDeliveryProfiles)
+		t.Skipf("%s names no harness to qualify", harnessDeliveryProfiles)
 	}
 	return name, key, upstream
 }
@@ -430,7 +553,7 @@ type deliveryRun struct {
 
 func runProfile(t *testing.T, profile string, claimed *ClaimResponse, model deliveryModel, limits deliveryLimits) deliveryRun {
 	t.Helper()
-	adapter, err := NewAdapter(HarnessConfig{Name: "acp", ACP: ACPConfig{Profile: profile, PromptTimeout: limits.run, IdleTimeout: limits.idle}})
+	adapter, err := NewAdapter(deliveryHarness(profile, limits))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -529,6 +652,15 @@ func (run deliveryRun) assertEveryModelCallWasForTheWork(t *testing.T) {
 	}
 }
 
+func (run deliveryRun) assertNoToolOutlivesTheRun(t *testing.T) {
+	t.Helper()
+	for _, tool := range run.model.script.offeredTools {
+		if slices.Contains(claudecode.ToolsWithoutUse, tool) {
+			t.Errorf("the agent offered the model %s, which a Run cannot use", tool)
+		}
+	}
+}
+
 func (run deliveryRun) diagnose(t *testing.T) {
 	t.Helper()
 	if t.Failed() {
@@ -566,6 +698,7 @@ func TestHarnessDelivery_AWriterOpensItsPullRequestThroughBothProxies(t *testing
 			run.assertPullRequestDelivered(t)
 			run.assertModelGotTheRepositorysInstructions(t)
 			run.assertEveryModelCallWasForTheWork(t)
+			run.assertNoToolOutlivesTheRun(t)
 			if run.model.script.commands != 1 {
 				t.Errorf("the model asked for %d commands, want one", run.model.script.commands)
 			}
@@ -585,6 +718,7 @@ func TestHarnessDelivery_AReviewerReturnsItsVerdictWithoutAForgeToken(t *testing
 			run.assertNothingEscapedTheWorker(t)
 			run.assertModelGotTheRepositorysInstructions(t)
 			run.assertEveryModelCallWasForTheWork(t)
+			run.assertNoToolOutlivesTheRun(t)
 			for _, c := range run.commands {
 				if v := envValue(c.Env, "AGENT_BUILDER_TOKEN"); v != "" {
 					t.Errorf("a reviewer was started with AGENT_BUILDER_TOKEN=%q", v)

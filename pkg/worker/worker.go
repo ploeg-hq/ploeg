@@ -794,6 +794,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		w.Log.Warn("PR lookup failed", "err", prErr)
 	}
 	prURL := after.URL
+	report.StuckReason = string(redactedOutput([]byte(report.StuckReason), leaks.watch))
 	headByOther := prErr == nil && writes && pushes.headByOther(after.HeadSHA, prior.HeadSHA, baseline.branch.commit)
 	final := resolveOutcome(w.Adapter.Name(), report, runErr, context.Cause(ctx), prURL, samePullRequest(prior, after),
 		item.Title, branch, redactedOutput(logTail.Bytes(), leaks.watch), w.Adapter.ExpectsLLM(), writes)
@@ -1123,7 +1124,7 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 		if runErr != nil {
 			reason, note := lateFailure(runErr, ctxErr)
 			opened.Summary += note
-			opened.StuckReason = tail(logTail, 2000)
+			opened.StuckReason = failureText(report, logTail)
 			opened.FailureReason = string(reason)
 		}
 		return resolved(opened)
@@ -1142,7 +1143,7 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 			Links:         links,
 			FailureReason: string(reason),
 		})
-	case report.Outcome.Valid():
+	case report.Outcome.Valid() && !failedBecauseStopped(report, runErr, ctxErr):
 		if report.Outcome == work.OutcomeStuck && report.StuckReason == "" {
 			report.StuckReason = tail(logTail, 2000) // R4: stuck always carries a reason
 		}
@@ -1245,7 +1246,7 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 		failed := harness.OutcomeReport{
 			Outcome:     work.OutcomeStuck,
 			Summary:     adapterName + " run failed",
-			StuckReason: tail(logTail, 2000),
+			StuckReason: failureText(report, logTail),
 			Links:       links,
 		}
 		if reason := harness.KilledReason(runErr); reason != "" {
@@ -1256,6 +1257,21 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 		r.FailureReason = string(work.FailureAgentError)
 		return r
 	}
+}
+
+// failedBecauseStopped reports whether a harness that says it failed was ended
+// from outside, so that the stop explains the failure and not the harness.
+func failedBecauseStopped(report harness.OutcomeReport, runErr, ctxErr error) bool {
+	return report.Outcome == work.OutcomeFailed && runErr != nil && ctxErr != nil
+}
+
+// failureText is why a Run failed: the adapter's own account of it, else the
+// end of what the harness printed.
+func failureText(report harness.OutcomeReport, logTail []byte) string {
+	if said := strings.TrimSpace(report.StuckReason); said != "" {
+		return tail([]byte(said), 2000)
+	}
+	return tail(logTail, 2000)
 }
 
 func updatedPullRequest(adapterName, itemTitle, branch, prURL string) harness.OutcomeReport {

@@ -171,14 +171,14 @@ func (b *boundBoard) SetTrackerBindingState(context.Context, int64, string, stor
 	return true, nil
 }
 
-type switchedTarget struct{ usable bool }
+type switchedTarget struct{ registered bool }
 
 func (s *switchedTarget) RuntimeTarget(string) (trackerbinding.RuntimeTarget, bool) {
-	return trackerbinding.RuntimeTarget{State: "invalid", Reason: "connection_unusable"}, !s.usable
+	return trackerbinding.RuntimeTarget{}, false
 }
 
 func (s *switchedTarget) ActiveRuntimeTargets() map[string]work.Target {
-	if !s.usable {
+	if !s.registered {
 		return nil
 	}
 	return map[string]work.Target{"app": {Owner: "acme", Repo: "app"}}
@@ -188,9 +188,9 @@ func TestATaskAssignedWhileItsBoardRoutedNothingStartsWhenTheBoardIsBack(t *test
 	s, board, logs := catchUpServer(t)
 	ctx := context.Background()
 	reg := s.TrackerBindings.Registry
-	forge := &switchedTarget{usable: true}
+	repository := &switchedTarget{registered: true}
 	bound := &boundBoard{state: store.BindingAwaitingWebhook}
-	reg.Store, reg.Runtime, reg.Static = bound, forge, target.Table{}
+	reg.Store, reg.Runtime, reg.Static = bound, repository, target.Table{}
 	reg.Config = &config.File{Teams: map[string]config.Team{"silver": {}}}
 	reg.Connections = trackerbinding.StaticConnections{"tasks": {ID: "tasks", Kind: "vikunja", State: trackerbinding.ConnectionActive}}
 	s.Connections = &Connections{Boards: []ConnectionBoard{{Tracker: "vikunja", Name: "App", Default: "app"}}}
@@ -198,15 +198,15 @@ func TestATaskAssignedWhileItsBoardRoutedNothingStartsWhenTheBoardIsBack(t *test
 	bound.set(t, reg, store.BindingAwaitingWebhook)
 	s.CatchUpAssignments(ctx)
 
-	forge.usable = false
+	repository.registered = false
 	bound.set(t, reg, store.BindingAwaitingWebhook)
 	board.assign(9011, "builder")
 	s.CatchUpReturnedBoards(ctx)
 	if team, _ := heldItem(t, "9011"); team != "" {
-		t.Fatal("a task started while its repository could not be reached")
+		t.Fatal("a task started while nobody had registered its repository")
 	}
 
-	forge.usable = true
+	repository.registered = true
 	bound.set(t, reg, store.BindingInvalid)
 	s.CatchUpReturnedBoards(ctx)
 

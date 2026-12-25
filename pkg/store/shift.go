@@ -241,8 +241,9 @@ type FailedRun struct {
 	Attempts      int
 	InfraAttempts int
 	// RetryIn is how long the Role still waits for its next attempt. Zero
-	// once the wait is over, and always when its newest Run did not fail on
-	// infrastructure: see infraRetryWait.
+	// once the wait is over, and when its newest Run did not fail on
+	// infrastructure: see infraRetryWait. Never zero while the connection of
+	// the repository no longer works.
 	RetryIn time.Duration
 }
 
@@ -298,7 +299,12 @@ func (s *Store) FailedRunsInRound(ctx context.Context, shiftID int64, round int)
 		           JOIN work_items i ON i.id = s.work_item_id
 		           JOIN work_targets t ON t.removed_at IS NULL AND t.state = 'active' AND t.forge = i.target_forge
 		               AND lower(t.repository) = lower(i.target_owner || '/' || i.target_repo)
-		           WHERE s.id = $1), false)
+		           WHERE s.id = $1), false),
+		       EXISTS (
+		           SELECT 1 FROM shifts s
+		           JOIN work_items w ON w.id = s.work_item_id
+		           JOIN work_targets t ON `+targetOfItem+`
+		           WHERE s.id = $1 AND `+targetCutOff+`)
 		FROM agent_runs
 		WHERE shift_id = $1 AND round = $2
 		GROUP BY role
@@ -312,13 +318,16 @@ func (s *Store) FailedRunsInRound(ctx context.Context, shiftID int64, round int)
 	var out []FailedRun
 	for rows.Next() {
 		var f FailedRun
-		var lastWasInfra, targetMended bool
+		var lastWasInfra, targetMended, cutOff bool
 		var secondsSince float64
-		if err := rows.Scan(&f.Role, &f.Writes, &f.Shadow, &f.Attempts, &f.InfraAttempts, &lastWasInfra, &secondsSince, &targetMended); err != nil {
+		if err := rows.Scan(&f.Role, &f.Writes, &f.Shadow, &f.Attempts, &f.InfraAttempts, &lastWasInfra, &secondsSince, &targetMended, &cutOff); err != nil {
 			return nil, err
 		}
 		if lastWasInfra && !targetMended {
 			f.RetryIn = max(0, infraRetryWait(f.InfraAttempts)-time.Duration(secondsSince*float64(time.Second)))
+		}
+		if cutOff {
+			f.RetryIn = max(f.RetryIn, time.Minute)
 		}
 		out = append(out, f)
 	}
@@ -942,6 +951,35 @@ func (s *Store) LiveShifts(ctx context.Context) ([]ShiftInfo, error) {
 		out = append(out, si)
 	}
 	return out, rows.Err()
+}
+
+// targetOfItem matches the runtime Work Target t a Work Item w works in.
+const targetOfItem = `t.removed_at IS NULL AND t.forge = w.target_forge
+	AND lower(t.repository) = lower(w.target_owner || '/' || w.target_repo)`
+
+// targetCutOff is the condition on t that its connection no longer works, so
+// a Run on it fails before it starts.
+const targetCutOff = `t.state = '` + WorkTargetInvalid + `' AND t.invalid_reason = '` + WorkTargetConnectionUnusable + `'`
+
+// HoldForConnections keeps the queued Work Items whose repository's
+// connection no longer works away from every claim, and lets the ones go
+// whose connection works again. A held item spends no attempt, so an outage of
+// any length leaves it queued.
+func (s *Store) HoldForConnections(ctx context.Context) error {
+	if _, err := s.pool.Exec(ctx, `
+		UPDATE work_items w SET next_eligible_at = NULL
+		WHERE w.state = 'queued' AND NOT w.operator_owned AND w.next_eligible_at > now()
+		  AND EXISTS (SELECT 1 FROM work_targets t WHERE `+targetOfItem+`
+		      AND t.state = $1 AND t.updated_at > w.updated_at)`, WorkTargetActive); err != nil {
+		return err
+	}
+	_, err := s.pool.Exec(ctx, `
+		UPDATE work_items w SET next_eligible_at = now() + INTERVAL '5 minutes'
+		WHERE w.state = 'queued' AND NOT w.operator_owned
+		  AND (w.next_eligible_at IS NULL OR w.next_eligible_at < now() + INTERVAL '2 minutes')
+		  AND NOT EXISTS (SELECT 1 FROM shifts sh WHERE sh.work_item_id = w.id AND sh.closed_at IS NULL)
+		  AND EXISTS (SELECT 1 FROM work_targets t WHERE `+targetOfItem+` AND `+targetCutOff+`)`)
+	return err
 }
 
 // QueuedWithoutShift lists queued Work Items that have no live Shift — the

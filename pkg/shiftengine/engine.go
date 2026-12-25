@@ -727,6 +727,10 @@ func planlessCloseMessage(message string, reports []store.RunReport) string {
 func (e *Engine) EvaluateAll(ctx context.Context) {
 	e.settleClosedInTracker(ctx)
 
+	if err := e.Store.HoldForConnections(ctx); err != nil {
+		e.Log.Error("shift sweep: hold for broken connections failed", "err", err)
+	}
+
 	// Queued items with no live Shift: the crash window between
 	// IngestAssigned committing and EnsureShift running. Asked of the
 	// database rather than iterated per configured team, so uniform dispatch
