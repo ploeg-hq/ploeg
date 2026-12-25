@@ -437,6 +437,42 @@ func TestTheFirstAgentOfAReworkGetsWhatTheReviewerWroteAndWhere(t *testing.T) {
 	}
 }
 
+func TestACommentItsReviewerTookBackReachesNoAgent(t *testing.T) {
+	g := newGitLabReview(t, "agent/vik-777")
+	item := awaitingReviewItem(t, "777")
+	note := func(id int, text string, resolved bool) map[string]any {
+		return map[string]any{"id": id, "body": text, "resolvable": true, "resolved": resolved, "author": map[string]any{"username": "dana"}}
+	}
+	for id, text := range map[int]string{5001: "Round up.", 5002: "Rename it.", 5003: "Add a test."} {
+		g.post(map[string]any{
+			"object_kind": "note", "project": map[string]any{"path_with_namespace": "webgrip/ploeg"}, "user": map[string]any{"username": "dana"},
+			"object_attributes": map[string]any{"id": id, "action": "create", "note": text, "noteable_type": "MergeRequest"},
+			"merge_request":     map[string]any{"iid": 7, "source_branch": g.branch, "last_commit": map[string]any{"id": "1111aaaa"}},
+		})
+	}
+	g.written = []map[string]any{note(5001, "Round up.", true), note(5003, "Add a test.", false)}
+	g.requests = append(g.requests, time.Now())
+	g.deliver("unreviewed")
+	if !g.reworks(item) {
+		t.Fatal("no rework is running")
+	}
+
+	code, claim := postClaim(t, g.ploeg, `{"team":"bronze","harness":"openhands","forgeTokenIsolation":"proxy","llmKeyIsolation":"proxy"}`)
+
+	if code != http.StatusOK {
+		t.Fatalf("claim = %d", code)
+	}
+	briefed := fmt.Sprint(claim.Briefing)
+	if !strings.Contains(briefed, "Add a test.") {
+		t.Errorf("the comment that stands is missing from\n%s", briefed)
+	}
+	for _, gone := range []string{"Round up.", "Rename it."} {
+		if strings.Contains(briefed, gone) {
+			t.Errorf("the agent still reads %q, which was resolved or deleted, in\n%s", gone, briefed)
+		}
+	}
+}
+
 func TestARedPipelineAfterAPersonsRebaseIsStillTheAgentsToRepair(t *testing.T) {
 	const delivered, pushed = "aaaa1111", "bbbb2222"
 	version := func(head, patch string) map[string]any {

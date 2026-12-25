@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -392,6 +393,54 @@ func (s *Server) takeInRequestedChanges(ctx context.Context, providerName string
 	for _, c := range comments {
 		if strings.TrimSpace(c.Body) != "" {
 			s.recordComment(ctx, providerName, workItemID, ev, c, true)
+		}
+	}
+}
+
+const takenBackTimeout = 10 * time.Second
+
+// forgetCommentsTakenBack keeps the comments that people deleted or resolved
+// since they wrote them out of the briefing of a Run that is being claimed. A
+// forge that does not answer leaves them in. It goes before the claim's time is
+// recorded, so a replay of the briefing leaves out the same comments.
+func (s *Server) forgetCommentsTakenBack(ctx context.Context, run *store.ClaimedRun) {
+	ctx, cancel := context.WithTimeout(ctx, takenBackTimeout)
+	defer cancel()
+	notes, err := s.Store.ShiftReviews(ctx, run.ShiftID, run.Round)
+	if err != nil {
+		s.Log.Error("comments people took back not looked for: reviews read failed", "shift", run.ShiftID, "err", err)
+		return
+	}
+	type pullRequest struct {
+		forge, repo string
+		number      int
+	}
+	comments := map[pullRequest]map[string]int64{}
+	for _, n := range notes {
+		if !n.Comment || n.CommentID == "" {
+			continue
+		}
+		pr := pullRequest{n.Provider, n.Repo, n.PR}
+		if comments[pr] == nil {
+			comments[pr] = map[string]int64{}
+		}
+		comments[pr][n.CommentID] = n.ID
+	}
+	for pr, stored := range comments {
+		reader, can := s.Forges[pr.forge].(provider.TakenBackCommentReader)
+		if !can {
+			continue
+		}
+		gone, err := reader.CommentsTakenBack(ctx, pr.repo, pr.number, slices.Sorted(maps.Keys(stored)))
+		if err != nil {
+			s.Log.Warn("comments people took back not read; the Run is briefed with every comment",
+				"provider", pr.forge, "repo", pr.repo, "pr", pr.number, "err", err)
+			continue
+		}
+		for _, id := range gone {
+			if err := s.Store.TakeBackComment(ctx, stored[id]); err != nil {
+				s.Log.Error("a comment people took back stays in the briefing", "repo", pr.repo, "pr", pr.number, "err", err)
+			}
 		}
 	}
 }
