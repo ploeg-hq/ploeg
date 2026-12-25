@@ -243,7 +243,7 @@ func TestAReviewerIsToldWhenTheirRequestForChangesStartsNobody(t *testing.T) {
 			if g.reworks(item) {
 				t.Fatal("the request started a rework")
 			}
-			if len(g.told) != 1 || !strings.Contains(g.told[0], tc.said) || !strings.Contains(g.told[0], "Assign the task again") {
+			if len(g.told) != 1 || !strings.Contains(g.told[0], tc.said) || !strings.Contains(g.told[0], "Take Ploeg's account off the task and assign it again") {
 				t.Errorf("the pull request was told %q, want once why nobody starts and what does start an agent", g.told)
 			}
 		})

@@ -247,7 +247,7 @@ func TestNoAgentStartsOnABranchWhosePullRequestTargetsAnotherBase(t *testing.T) 
 	if report.Outcome != work.OutcomeStuck {
 		t.Fatalf("report = %+v, want stuck", report)
 	}
-	for _, said := range []string{"/webgrip/example/pulls/3", "into release/1.4", "for development", "assign the task again"} {
+	for _, said := range []string{"/webgrip/example/pulls/3", "into release/1.4", "for development", "take Ploeg's account off the task and assign it again"} {
 		if !strings.Contains(report.StuckReason, said) {
 			t.Errorf("stuck reason = %q, want it to name %q", report.StuckReason, said)
 		}

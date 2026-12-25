@@ -102,7 +102,8 @@ func TestReviewWatch_ClosedEventMovesItemToNeedsHuman(t *testing.T) {
 	if got := itemState(t, id); got != "needs_human" {
 		t.Fatalf("item state = %q, want needs_human", got)
 	}
-	if len(tracker.comments) != 1 || !strings.Contains(tracker.comments[0], "closed without merging") {
+	if len(tracker.comments) != 1 || !strings.Contains(tracker.comments[0], "closed without merging") ||
+		!strings.Contains(tracker.comments[0], "take Ploeg's account off it and assign it again") {
 		t.Errorf("tracker comments = %q", tracker.comments)
 	}
 	for _, s := range tracker.statuses {

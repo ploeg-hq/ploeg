@@ -143,7 +143,7 @@ func (s *Server) sayConflictIsLeft(ctx context.Context, req store.RepairRequest)
 		}
 	}
 	body := fmt.Sprintf(conflictLeftMarker+"\nThis pull request conflicts with `%s` again and no agent starts on it: its Team allows %d repair(s) per pull request and they are used.\n\n"+
-		"Resolve the conflict on the branch, or assign the task again to start a new attempt.\n", untrusted.PlainText(req.Base), req.Cap)
+		"Resolve the conflict on the branch, or take Ploeg's account off the task and assign it again to start a new attempt.\n", untrusted.PlainText(req.Base), req.Cap)
 	if err := fp.Comment(ctx, req.Repo, req.PR, body); err != nil {
 		s.Log.Error("the pull request was not told that its conflict is left to a person", "repo", req.Repo, "pr", req.PR, "err", err)
 	}
@@ -265,7 +265,7 @@ func (s *Server) answerUnstartedRequest(ctx context.Context, providerName string
 		return
 	}
 	body := fmt.Sprintf("No agent starts on the changes `%s` asked for: %s.\n\n"+
-		"Ploeg kept the request. Assign the task again to start a new attempt; its agents get the request with it.\n", untrusted.PlainText(ev.Actor), why)
+		"Ploeg kept the request. Take Ploeg's account off the task and assign it again to start a new attempt; its agents get the request with it.\n", untrusted.PlainText(ev.Actor), why)
 	if err := fp.Comment(ctx, ev.Repo, ev.PR, body); err != nil {
 		s.Log.Error("the reviewer was not told that no agent starts", "repo", ev.Repo, "pr", ev.PR, "err", err)
 	}

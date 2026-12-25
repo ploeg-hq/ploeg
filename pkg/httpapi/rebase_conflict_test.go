@@ -109,7 +109,7 @@ func TestAConflictNobodyRebasesAnyMoreIsSaidOnThePullRequest(t *testing.T) {
 	if len(forge.told) != 1 {
 		t.Fatalf("told %q, want one comment however often the conflict is confirmed", forge.told)
 	}
-	for _, want := range []string{"conflicts with `development` again", "allows 1 repair(s) per pull request", "assign the task again"} {
+	for _, want := range []string{"conflicts with `development` again", "allows 1 repair(s) per pull request", "take Ploeg's account off the task and assign it again"} {
 		if !strings.Contains(forge.told[0], want) {
 			t.Errorf("the comment lacks %q:\n%s", want, forge.told[0])
 		}

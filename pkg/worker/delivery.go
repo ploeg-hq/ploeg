@@ -54,5 +54,5 @@ func forgeUnreadableBeforeRun(ref harness.RepoRef, branch string, err error) har
 func otherBaseBeforeRun(ref harness.RepoRef, cr changeRequest) harness.OutcomeReport {
 	return stuckReport(otherBaseSummary, describeOtherBase(cr, ref)+". No agent started: it would work from "+ref.BaseBranch+
 		" and bring the commits of "+ref.BaseBranch+" into that pull request. Point the pull request back at "+ref.BaseBranch+
-		" and assign the task again, or finish it yourself")
+		", take Ploeg's account off the task and assign it again, or finish it yourself")
 }
