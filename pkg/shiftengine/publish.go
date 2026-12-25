@@ -397,20 +397,21 @@ func (e *Engine) writeUsageReport(ctx context.Context, si store.ShiftInfo, t prT
 }
 
 func (e *Engine) forgeChecks(ctx context.Context, si store.ShiftInfo, t prThread) ForgeChecks {
+	checks := ForgeChecks{Weakened: e.weakenedChecks(ctx, si, t)}
 	facts, err := t.forge.PullRequestFacts(ctx, t.repo, t.pr)
 	if err != nil {
 		e.Log.Warn("usage report without the forge's checks: pull request facts", "shift", si.ID, "repo", t.repo, "pr", t.pr, "err", err)
-		return ForgeChecks{}
+		return checks
 	}
 	ci, err := forgefacts.CI(ctx, t.forge, t.repo, facts.HeadSHA)
 	if err != nil {
 		e.Log.Warn("usage report without the forge's checks: commit status", "shift", si.ID, "repo", t.repo, "pr", t.pr, "err", err)
-		return ForgeChecks{}
+		return checks
 	}
 	if ci == nil {
-		return ForgeChecks{}
+		return checks
 	}
-	checks := ForgeChecks{State: ci.State, Commit: facts.HeadSHA, Weakened: e.weakenedChecks(ctx, si, t)}
+	checks.State, checks.Commit = ci.State, facts.HeadSHA
 	for _, c := range ci.Checks {
 		if c.Failed() {
 			checks.Failing = append(checks.Failing, c.Context)

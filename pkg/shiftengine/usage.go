@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -69,7 +70,8 @@ type ForgeChecks struct {
 	State   provider.CommitState
 	Commit  string
 	Failing []string
-	// Weakened names what the pull request itself changes about these checks.
+	// Weakened names what the pull request itself changes about its checks,
+	// whether or not the forge reported any.
 	Weakened []string
 }
 
@@ -200,26 +202,42 @@ func accountState(r store.RunUsage) string {
 	return r.AccountState
 }
 
-// usageReport renders the one body. Pure: no clock, no network, no store.
+// usageReport renders the one body. The person who reviews the pull request
+// reads it first, so it opens with what they need to judge the change, and
+// folds away the Runs, the money and the dashboards. Pure: no clock, no
+// network, no store.
 func usageReport(in usageReportInput) string {
+	var b strings.Builder
+	b.WriteString(usageReportMarker + "\n\n")
+	b.WriteString("### Ploeg report\n\n")
+	b.WriteString(weakenedSection(in.Checks.Weakened))
+	b.WriteString(forgeChecksSection(in.Checks))
+	b.WriteString(evidenceSection(in.Evidence))
+	b.WriteString("\nAn agent's words about tests are its own claim. The lines above are what Ploeg read itself.\n")
+	if in.SentBackByReview {
+		b.WriteString("\nTo have something changed, choose \"Request changes\" on this pull request: an agent starts and gets your comments. A comment alone starts nobody and gets no answer.\n")
+	}
+	b.WriteString("\n" + spendSection(in))
+	b.WriteString("\n<sub>Posted by Ploeg and updated in place.</sub>\n")
+	return b.String()
+}
+
+// spendSection folds the Runs, their cost and the links behind one line that
+// says how many ran and what they spent.
+func spendSection(in usageReportInput) string {
 	u := in.Shift
 	ledger := in.Ledger
 	if ledger == (store.ShiftLedger{}) {
 		ledger = u.Ledger
 	}
-	runs := u.Runs
+	settled := !slices.ContainsFunc(u.Runs, func(r store.RunUsage) bool { return !r.Settled() })
 
 	var b strings.Builder
-	b.WriteString(usageReportMarker + "\n\n")
-	b.WriteString("### Ploeg usage report\n\n")
-
-	settled := true
-	for _, r := range runs {
-		if !r.Settled() {
-			settled = false
-			break
-		}
+	fmt.Fprintf(&b, "<details>\n<summary>What ran and what it cost: %s, %s of %s", countOf(len(u.Runs), "Run"), money(ledger.Spent), money(ledger.Budget))
+	if !settled {
+		b.WriteString(" (provisional)")
 	}
+	b.WriteString("</summary>\n\n")
 	if settled {
 		b.WriteString("_Settled._\n\n")
 	} else {
@@ -228,10 +246,10 @@ func usageReport(in usageReportInput) string {
 
 	b.WriteString("| Run | Round | Wrote | Outcome | Verdict | Models billed | Prompt / completion tokens | Cost | Duration | Account |\n")
 	b.WriteString("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
-	if len(runs) == 0 {
+	if len(u.Runs) == 0 {
 		b.WriteString("| _no finished Runs_ |  |  |  |  |  |  |  |  |  |\n")
 	}
-	for _, r := range runs {
+	for _, r := range u.Runs {
 		b.WriteString(runRow(r))
 	}
 
@@ -247,22 +265,18 @@ func usageReport(in usageReportInput) string {
 	if in.TraceID != "" {
 		fmt.Fprintf(&b, "- Trace alias: `%s`\n", in.TraceID)
 	}
-
-	b.WriteString("\n**Evidence**\n\n")
-	b.WriteString(evidenceSection(in.Evidence))
-	b.WriteString(forgeChecksSection(in.Checks))
-	b.WriteString("\nAn agent's words about tests are its own claim. The lines above are what Ploeg read itself.\n")
-	if in.SentBackByReview {
-		b.WriteString("\nTo have something changed, choose \"Request changes\" on this pull request: an agent starts and gets your comments. A comment alone starts nobody and gets no answer.\n")
-	}
-
 	if links := linksSection(in.Links, u, in.TraceID); links != "" {
-		b.WriteString("\n")
-		b.WriteString(links)
+		b.WriteString("\n" + links)
 	}
-
-	b.WriteString("\n<sub>Posted by Ploeg and updated in place.</sub>\n")
+	b.WriteString("\n</details>\n")
 	return b.String()
+}
+
+func countOf(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return strconv.Itoa(n) + " " + noun + "s"
 }
 
 // evidenceSection states what Ploeg observed of the writing Run's
@@ -270,7 +284,7 @@ func usageReport(in usageReportInput) string {
 func evidenceSection(ev Evidence) string {
 	var b strings.Builder
 	if strings.TrimSpace(ev.Result) == "" {
-		b.WriteString("Verification: not recorded — the worker ran no check of its own for the writing Run.\n")
+		b.WriteString("Verification: not recorded — Ploeg ran no check of its own on this change.\n")
 		return b.String()
 	}
 	if ev.Historical {
@@ -311,11 +325,15 @@ func forgeChecksSection(c ForgeChecks) string {
 		}
 		said += ", red: " + strings.Join(names, ", ")
 	}
-	section := fmt.Sprintf("\nChecks on the forge: %s at `%s` when this report was last updated.\n", said, short(c.Commit))
-	if len(c.Weakened) > 0 {
-		section += "\nThis pull request also changes what those checks cover. Read this before you trust them: " + strings.Join(c.Weakened, ", ") + ".\n"
+	return fmt.Sprintf("Checks on the forge: %s at `%s` when this report was last updated.\n\n", said, short(c.Commit))
+}
+
+// weakenedSection warns that a green result says less than it seems to.
+func weakenedSection(weakened []string) string {
+	if len(weakened) == 0 {
+		return ""
 	}
-	return section
+	return "**This pull request changes its own checks.** Read these files before you trust a green result: " + strings.Join(weakened, ", ") + ".\n\n"
 }
 
 // linksSection renders the configured report links. It returns "" (omitting

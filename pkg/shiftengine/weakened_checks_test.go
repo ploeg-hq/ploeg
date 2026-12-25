@@ -51,9 +51,19 @@ func TestChangesToChecksCutsALongList(t *testing.T) {
 }
 
 func TestTheUsageReportWarnsWhenAPullRequestChangesItsOwnChecks(t *testing.T) {
-	body := forgeChecksSection(ForgeChecks{State: provider.CommitSuccess, Commit: "111111111111", Weakened: []string{"`.gitlab-ci.yml` (modified)"}})
-	if !strings.Contains(body, "passed at `111111111111`") || !strings.Contains(body, "Read this before you trust them: `.gitlab-ci.yml` (modified).") {
-		t.Errorf("section = %q, want the checks and what the pull request changes about them", body)
+	for name, checks := range map[string]ForgeChecks{
+		"green on the forge":       {State: provider.CommitSuccess, Commit: "111111111111"},
+		"the forge has no checks":  {},
+		"the forge could not tell": {State: provider.CommitPending, Commit: "111111111111"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			checks.Weakened = []string{"`.gitlab-ci.yml` (modified)"}
+			body := usageReport(usageReportInput{Checks: checks, Evidence: Evidence{Result: "passed"}})
+			warning := strings.Index(body, "Read these files before you trust a green result: `.gitlab-ci.yml` (modified).")
+			if warning < 0 || warning > strings.Index(body, "Verification: passed") {
+				t.Errorf("report = %q, want the warning above every result", body)
+			}
+		})
 	}
 }
 
