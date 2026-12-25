@@ -352,6 +352,12 @@ func (q *pairQualification) gitLabTokenRefused() {
 	if state := q.in.probedState("forge", q.gitLabID); state != "invalid" {
 		q.Fatalf("a connection whose token GitLab refuses is %q", state)
 	}
+	late := q.newTicket("Qualification: handed over after GitLab refused the token")
+	q.handOver(late)
+	if team, err := q.in.itemTeam(late); err != nil || team != qualificationTeam {
+		q.Fatalf("a ticket handed over while GitLab is cut off is work of Team %q: %v", team, err)
+	}
+	q.retire(late)
 	owner := q.nextOwnerToken()
 	done := q.in.connectGitLab(owner, q.in.accounts.targetGroup(), q.gitLabID)
 	if done.Status >= 300 || done.text("connection.id") != q.gitLabID || done.text("connection.state") != "active" {
