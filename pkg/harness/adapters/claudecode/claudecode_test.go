@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -511,6 +512,52 @@ func TestRun_ValidEnvelopeSuppliesUsageBesideTheWritersAccount(t *testing.T) {
 	}
 	if report.Outcome != "" {
 		t.Errorf("outcome = %q, want none: Claude does not know whether its PR landed", report.Outcome)
+	}
+}
+
+func TestRun_AnErrorResultSaysInItsOwnWordsWhyTheRunFailed(t *testing.T) {
+	modelCallRefused, err := os.ReadFile(filepath.Join("testdata", "result_api_error.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := func(fields string) string {
+		return `{"type":"result","is_error":true,"num_turns":1,"usage":{"input_tokens":0,"output_tokens":0},` + fields + `}`
+	}
+	for name, c := range map[string]struct {
+		stdout, dropBox string
+		want            harness.OutcomeReport
+	}{
+		"a model call the gateway refused": {
+			stdout: string(modelCallRefused),
+			want: harness.OutcomeReport{Outcome: work.OutcomeFailed, FailureReason: string(work.FailureAgentError), Summary: "claude-code stopped because a model call failed",
+				StuckReason: "API Error: 400 litellm.BadRequestError: The model local-x does not exist"},
+		},
+		"a spent Team budget": {
+			stdout: result(`"terminal_reason":"api_error","api_error_status":400,"result":"API Error: 400 Budget has been exceeded! Team=t2 Current cost: 10.1, Max budget: 10.0"`),
+			want: harness.OutcomeReport{Outcome: work.OutcomeFailed, FailureReason: string(work.FailureSharedBudgetSpent), Summary: "claude-code stopped: the LiteLLM team budget for t2 is spent",
+				StuckReason: "API Error: 400 Budget has been exceeded! Team=t2 Current cost: 10.1, Max budget: 10.0"},
+		},
+		"any other error leaves the outcome to the worker": {
+			stdout: result(`"subtype":"error_during_execution","result":"The tool runner stopped"`),
+			want:   harness.OutcomeReport{StuckReason: "The tool runner stopped"},
+		},
+		"an error without words says nothing": {stdout: result(`"subtype":"error_during_execution"`)},
+		"what the agent reported itself wins": {
+			stdout:  result(`"terminal_reason":"api_error","api_error_status":500,"result":"API Error: 500"`),
+			dropBox: `{"outcome":"stuck","stuckReason":"which currency?"}`,
+			want:    harness.OutcomeReport{Outcome: work.OutcomeStuck, StuckReason: "which currency?"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			report, err := runFakeClaude(context.Background(), t, fakeClaude{dropBox: c.dropBox, stdout: c.stdout, exit: "1"})
+			if err == nil {
+				t.Fatal("the process's exit status was lost")
+			}
+			got := harness.OutcomeReport{Outcome: report.Outcome, FailureReason: report.FailureReason, Summary: report.Summary, StuckReason: report.StuckReason}
+			if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("report = %+v, want %+v", got, c.want)
+			}
+		})
 	}
 }
 
