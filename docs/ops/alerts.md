@@ -4,7 +4,7 @@ ploegd serves Prometheus metrics at `GET /metrics` on its HTTP port, next to `/h
 
 ## How the metrics are produced
 
-The gauges are computed from the database when Prometheus scrapes them. They are not counters kept in memory, so a ploegd restart does not reset them, and every replica reports the same values. Each result is reused for `PLOEG_METRICS_CACHE_TTL` (default `15s`) so frequent scrapes do not add database load. A negative value turns the cache off. If the database cannot be read, `/metrics` answers `503`, the scrape fails, and Prometheus sets `up` to `0` for the target. Every alert below goes quiet while that is happening, so alert on `up == 0` for this job as well.
+The gauges are computed from the database when Prometheus scrapes them. They are not counters kept in memory, so a ploegd restart does not reset them, and every replica reports the same values. Each result is reused for `PLOEG_METRICS_CACHE_TTL` (default `15s`) so frequent scrapes do not add database load. A negative value turns the cache off. If the database cannot be read, `/metrics` answers `503`, the scrape fails, and Prometheus sets `up` to `0` for the target. Every other alert below goes quiet while that is happening, and [PloegUnreachable](#ploegunreachable) fires.
 
 The exposition is written by hand in the Prometheus text format (`version=0.0.4`). The Prometheus Go client is not a dependency of Ploeg, and a handful of gauges read from SQL does not need a registry, collectors or the process metrics the client would add.
 
@@ -78,6 +78,27 @@ Every alert matches ploegd's series with `job="<release>",namespace="<release na
 Every alert has a demonstrated trigger. [`ci/alert-rules-test.yaml`](../../ops/helm/ploeg/ci/alert-rules-test.yaml) feeds `promtool test rules` synthetic series against the rule the chart renders with its default values, and checks, for each alert, the input that makes it fire with its labels and annotations, and at least one input where it must stay quiet: below the threshold, before `for` has passed, another label, or another job. `mise run test-alert-rules` runs it, and so does `mise run verify` in CI. The script fails when an alert the chart renders has no test group of its own, so a new alert needs its test in the same change. A changed threshold or `for` in `values.yaml` fails the test until the test changes with it.
 
 The SQL below is for `psql` against the Ploeg database. It only reads.
+
+## PloegUnreachable
+
+`(max(up) or vector(0)) == 0`. Default: `for: 5m`, critical.
+
+No ploegd answers a scrape. Either ploegd does not run, or it cannot read its database, in which case `/metrics` answers `503`. While it lasts no ticket is taken in, no agent starts and no work is settled. All other alerts on this page read ploegd's own series, so they are silent and this is the only one you get. It also fires when Prometheus does not know ploegd at all, because then nothing on this page can fire: the ServiceMonitor is off, or its labels are not the ones your Prometheus selects on.
+
+**Check first:** `kubectl get pods` in the release's namespace. A ploegd that restarts names its reason in `kubectl logs --previous`. A pod that runs but is not ready usually cannot reach PostgreSQL, and `/readyz` says so. With a healthy ploegd, open the target in Prometheus under Status, Target health: a missing target is a label or a namespace Prometheus does not select, and a refused one is a NetworkPolicy without a rule for Prometheus.
+
+## PloegConnectionBroken
+
+`sum by (kind) (ploeg_connections{state=~"invalid|token_missing"}) > 0`. Default: `for: 5m`, critical.
+
+A tracker or forge connection that a person made at runtime lost its access: `invalid` when the vendor refuses it, such as a revoked or expired token or an account that was blocked, and `token_missing` when Ploeg no longer finds its secret in the secret store. The `kind` label names the vendor. Runs on repositories behind a broken forge connection fail, and tickets on Lists behind a broken tracker connection are not taken in. A connection that waits for someone's consent does not count. A forge or tracker that the configuration connects has no series here; its failures show as [PloegRunsFailingRepeatedly](#ploegrunsfailingrepeatedly).
+
+**Check first:** which connection it is and why. The person who made it, or any operator with the rights to, reconnects it where it was made ([connect trackers and forges](../how-to/let-operators-connect-trackers-and-forges.md)).
+
+```sql
+SELECT id, kind, instance, state, invalid_reason, created_by, last_probe_at
+FROM connections WHERE removed_at IS NULL AND state IN ('invalid', 'token_missing');
+```
 
 ## PloegShiftStuck
 

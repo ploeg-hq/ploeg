@@ -16,6 +16,36 @@ spec:
   groups:
     - name: ploeg
       rules:
+        {{- with $a.unreachable }}
+        {{- if .enabled }}
+        - alert: PloegUnreachable
+          expr: (max(up{ {{- $sel -}} }) or vector(0)) == 0
+          for: {{ .for }}
+          labels:
+            severity: {{ .severity }}
+          annotations:
+            summary: "Prometheus gets no metrics from ploegd"
+            description: "No ploegd answers a scrape, so tickets are not taken in and no agent starts. Every other Ploeg alert is silent until it does."
+            {{- if $runbook }}
+            runbook_url: {{ printf "%s#ploegunreachable" $runbook }}
+            {{- end }}
+        {{- end }}
+        {{- end }}
+        {{- with $a.connectionBroken }}
+        {{- if .enabled }}
+        - alert: PloegConnectionBroken
+          expr: sum by (kind) (ploeg_connections{ {{- $sel -}} ,state=~"invalid|token_missing"}) > 0
+          for: {{ .for }}
+          labels:
+            severity: {{ .severity }}
+          annotations:
+            summary: "A {{ "{{" }} $labels.kind {{ "}}" }} connection no longer works"
+            description: "{{ "{{" }} $value {{ "}}" }} {{ "{{" }} $labels.kind {{ "}}" }} connection(s) lost their access, so work that needs them stops. Reconnect them where they were made."
+            {{- if $runbook }}
+            runbook_url: {{ printf "%s#ploegconnectionbroken" $runbook }}
+            {{- end }}
+        {{- end }}
+        {{- end }}
         {{- with $a.stuckShift }}
         {{- if .enabled }}
         - alert: PloegShiftStuck

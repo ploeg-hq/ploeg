@@ -4,6 +4,80 @@ rule_files:
 evaluation_interval: 1m
 
 tests:
+  - name: PloegUnreachable fires while no ploegd answers and stays quiet while one of two does
+    interval: 1m
+    input_series:
+      - series: 'up{job="ploeg",namespace="ploeg",pod="a"}'
+        values: '1x10 0x20 1x10'
+      - series: 'up{job="ploeg",namespace="ploeg",pod="b"}'
+        values: '0x20 0x10 0x10'
+      - series: 'up{job="other",namespace="ploeg",pod="c"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PloegUnreachable
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: PloegUnreachable
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: PloegUnreachable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: Prometheus gets no metrics from ploegd
+              description: No ploegd answers a scrape, so tickets are not taken in and no agent starts. Every other Ploeg alert is silent until it does.
+      - eval_time: 33m
+        alertname: PloegUnreachable
+        exp_alerts: []
+
+  - name: PloegUnreachable fires when Prometheus does not know ploegd at all
+    interval: 1m
+    input_series:
+      - series: 'up{job="other",namespace="ploeg",pod="c"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: PloegUnreachable
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: PloegUnreachable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: Prometheus gets no metrics from ploegd
+              description: No ploegd answers a scrape, so tickets are not taken in and no agent starts. Every other Ploeg alert is silent until it does.
+
+  - name: PloegConnectionBroken fires per kind for a connection that lost its access, not for one that waits for consent
+    interval: 1m
+    input_series:
+      - series: 'ploeg_connections{job="ploeg",namespace="ploeg",kind="gitlab",state="active"}'
+        values: '1x40'
+      - series: 'ploeg_connections{job="ploeg",namespace="ploeg",kind="gitlab",state="invalid"}'
+        values: '_x10 1x20'
+      - series: 'ploeg_connections{job="ploeg",namespace="ploeg",kind="gitlab",state="token_missing"}'
+        values: '_x10 1x20'
+      - series: 'ploeg_connections{job="ploeg",namespace="ploeg",kind="clickup",state="awaiting_consent"}'
+        values: '1x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PloegConnectionBroken
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: PloegConnectionBroken
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: PloegConnectionBroken
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              kind: gitlab
+            exp_annotations:
+              summary: A gitlab connection no longer works
+              description: 2 gitlab connection(s) lost their access, so work that needs them stops. Reconnect them where they were made.
+
   - name: PloegShiftStuck fires after 15m above 6 hours idle, per team, on ploegd's own series only
     interval: 1m
     input_series:
