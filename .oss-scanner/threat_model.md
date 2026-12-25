@@ -30,7 +30,7 @@ Trusted: the installer's Helm values and Secrets, the Kubernetes API, PostgreSQL
 
 ## Out of scope
 
-- Anything only reachable outside **Profile P1** (see the full model). That includes `executor.workerAuth.mode: legacy`, `harness.dind: true`, the `claude-code`, `acp/qwen-code`, `acp/goose` and `acp/custom` harnesses, `claude-environment` and the Claude runner, GitLab as a forge, a sandbox runtime class that is not a VM, and ploeg-mcp `execute` groups without login confirmation. Report a way to reach those code paths from a P1 deployment; do not report their behaviour once there.
+- Anything only reachable outside **Profile P1** (see the full model). That includes `executor.workerAuth.mode: legacy`, `harness.dind: true`, the `acp/qwen-code`, `acp/goose` and `acp/custom` harnesses, `claude-environment` and the Claude runner, GitLab as a forge, a sandbox runtime class that is not a VM, and ploeg-mcp `execute` groups without login confirmation. Report a way to reach those code paths from a P1 deployment; do not report their behaviour once there.
 - That the agent can do what its Role allows in its own workspace: run code, read the repository, push to its own branch, open its own pull request. That is the product.
 - Prompt injection that only changes what the agent writes in its own pull request. A person reviews it before merge. Injection that gets a credential, more budget, another repository, another Run's data, or an unreviewed merge is in scope.
 - `docs/`, `openspec/`, `knowledge/`, `scripts/` and every `testdata/` directory, unless CI or a release runs the script on untrusted input.

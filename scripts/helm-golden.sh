@@ -200,8 +200,8 @@ for secret in github-builder-token github-reader-token agent-builder-token agent
 		status=1
 	fi
 done
-if out=$(helm template ploeg ops/helm/ploeg -f "$REQUIRED" -f "$FORGE_SECRET_VALUES" --set "$plugin_secret=session-link-token" 2>&1) || printf '%s' "$out" | grep -qF "which holds a Ploeg credential" || ! printf '%s' "$out" | grep -qF "harness claude-code is not qualified"; then
-	echo "chart judged a Claude Code plugin reading an unrelated Secret beside two forges by its Secret, or rendered the unqualified claude-code harness:"
+if ! out=$(helm template ploeg ops/helm/ploeg -f "$REQUIRED" -f "$FORGE_SECRET_VALUES" --set "$plugin_secret=session-link-token" 2>&1); then
+	echo "chart refused a Claude Code plugin reading an unrelated Secret beside two forges:"
 	echo "$out"
 	status=1
 fi
@@ -300,9 +300,9 @@ refused_in_every_profile() {
 refused_in_every_profile 'model key isolation is off' --set executor.litellm.keyIsolation=
 refused_in_every_profile 'forge token isolation is off' --set executor.forgeTokenIsolation=
 refused_in_every_profile 'forge token isolation is off' --set 'executor.teams[0].harness.credentialIsolation='
-refused_in_every_profile 'harness claude-code is not qualified' --set 'executor.teams[0].harness.name=claude-code'
+refused_in_every_profile 'harness acp/goose is not qualified' --set 'executor.teams[0].harness.name=acp' --set 'executor.teams[0].harness.acp.profile=goose'
 refused_in_every_profile 'harness acp/qwen-code is not qualified' --set 'executor.teams[0].harness.name=acp' --set 'executor.teams[0].harness.acp.profile=qwen-code'
-refused_in_every_profile 'harness claude-code is not qualified' --set 'executor.teams[0].harness.name=claude-code' --set 'executor.teams[0].harness.credentialIsolation=proxy'
+refused_in_every_profile 'harness acp/qwen-code is not qualified' --set 'executor.teams[0].harness.name=acp' --set 'executor.teams[0].harness.acp.profile=qwen-code' --set 'executor.teams[0].harness.credentialIsolation=proxy'
 refused_in_every_profile 'harness.dind is true' --set 'executor.teams[0].harness.dind=true' --set 'executor.teams[0].harness.acknowledgePrivilegedDind=true'
 if out=$(helm template ploeg ops/helm/ploeg -f "$REQUIRED" --set supportProfile=P2 2>&1) || ! printf '%s' "$out" | grep -qF "value must be one of 'P1', 'unsupported'"; then
 	echo "chart did not refuse supportProfile P2 by its schema:"
@@ -321,6 +321,7 @@ renders_p1 --set executor.type=sandbox --set executor.sandbox.runtimeClassName=k
 renders_p1 --set executor.type=sandbox --set executor.runtimeClassName=kata --set 'security.workerAdmission.runtimeClassNames={kata}'
 renders_p1 --set 'executor.teams[0].executorType=sandbox' --set 'executor.teams[0].sandbox.runtimeClassName=kata' --set 'security.workerAdmission.runtimeClassNames={kata}'
 renders_p1 --set security.workerAdmission.enabled=true
+renders_p1 --set 'executor.teams[0].harness.name=claude-code'
 renders_p1 -f ops/helm/ploeg/ci/mcp-values.yaml --set-string mcp.env.PLOEG_MCP_ALLOW_LOOPBACK_HTTP=false
 renders_p1 --set executor.runtimeClassName=kata --set 'security.workerAdmission.runtimeClassNames={kata}'
 renders_p1 --set 'executor.teams[0].plan[0].roles[0].name=builder' --set 'executor.teams[0].plan[0].roles[0].writes=true' --set 'executor.teams[0].plan[0].roles[0].harness.image=registry.example/builder:2.0.0@sha256:db06af1d9c0969ed594a21ee2b3369a79d6e91abb36b94d29223918581963027'
@@ -660,8 +661,8 @@ if printf '%s' "$(render "$GATEWAY_VALUES")" | grep -qF 'credential-gateway-shar
 	echo "a Run pod carries the shared-node label without executor.credentialGateway.acknowledgeSingleNode"
 	status=1
 fi
-if out=$(helm template ploeg ops/helm/ploeg -f "$REQUIRED" -f ops/helm/ploeg/ci/reject-credential-gateway-plugin-secret-values.yaml --set executor.credentialGateway.enabled=false 2>&1) || printf '%s' "$out" | grep -qF "no Secret enters a Run pod" || ! printf '%s' "$out" | grep -qF "harness claude-code is not qualified"; then
-	echo "without the credential gateway, chart judged a Claude Code plugin reading an unrelated Secret by its Secret instead of refusing only the unqualified claude-code harness:"
+if ! out=$(helm template ploeg ops/helm/ploeg -f "$REQUIRED" -f ops/helm/ploeg/ci/reject-credential-gateway-plugin-secret-values.yaml --set executor.credentialGateway.enabled=false 2>&1); then
+	echo "without the credential gateway, chart refused a Claude Code plugin reading an unrelated Secret:"
 	echo "$out"
 	status=1
 fi

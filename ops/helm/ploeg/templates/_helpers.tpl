@@ -310,7 +310,7 @@ Context: (dict "root" $ "team" <team> "role" <role>).
 {{- end -}}
 
 {{- define "ploeg.isolationQualifiedHarnesses" -}}
-{{- list "openhands" "acp/openhands" "acp/opencode" "exec" | toJson -}}
+{{- list "openhands" "acp/openhands" "acp/opencode" "claude-code" "exec" | toJson -}}
 {{- end -}}
 
 {{/*
@@ -354,7 +354,7 @@ supportProfile (ADR-0034, amended 2026-11-18). Context: (dict "root" $
 {{- end -}}
 
 {{- define "ploeg.qualifiedHarnesses" -}}
-{{- list "openhands" "acp/openhands" "acp/opencode" "exec" | toJson -}}
+{{- list "openhands" "acp/openhands" "acp/opencode" "claude-code" "exec" | toJson -}}
 {{- end -}}
 
 {{/*
@@ -574,8 +574,8 @@ PLOEG_HARNESS and PLOEG_ACP_PROFILE (ADR-0097). Context: (dict "root" $
 {{- $resolved = dict "image" $rh.image "path" (include "ploeg.roleValuePath" (merge (dict "tier" "role") $tier)) }}
 {{- else if $th.image }}
 {{- $resolved = dict "image" $th.image "path" (include "ploeg.roleValuePath" (merge (dict "tier" "team") $tier)) }}
-{{- else if eq $name "claude-environment" }}
-{{- if and (eq ($gh.name | default "") "claude-environment") $gh.image }}
+{{- else if has $name (list "claude-code" "claude-environment") }}
+{{- if and (eq ($gh.name | default "") $name) $gh.image }}
 {{- $resolved = dict "image" $gh.image "path" "executor.harness.image" }}
 {{- else }}
 {{- $resolved = dict "image" (include "ploeg.claudeRunnerImage" $root) "path" "claudeRunner.image" }}
