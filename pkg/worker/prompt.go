@@ -12,6 +12,7 @@ const (
 	knowledgeDirEnv      = taskprompt.KnowledgeDirEnv
 	maxContextIndexBytes = taskprompt.MaxContextIndexBytes
 	maxBriefingBytes     = taskprompt.MaxBriefingBytes
+	taskTextFileName     = "task-text.md"
 )
 
 // ComposePrompt renders the task prompt (taskprompt.Compose).

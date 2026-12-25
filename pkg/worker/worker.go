@@ -27,6 +27,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/knowledge"
 	"github.com/ploeg-hq/ploeg/pkg/litellm"
 	"github.com/ploeg-hq/ploeg/pkg/llmbroker"
+	"github.com/ploeg-hq/ploeg/pkg/taskprompt"
 	"github.com/ploeg-hq/ploeg/pkg/transcript"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
@@ -544,6 +545,14 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		contextEnv = append(contextEnv, contextDirEnv+"="+contextDir)
 		contextConcepts = w.contextKnowledge(contextDir)
 		w.Log.Info("unpacked the context people attached", "items", len(items), "dir", contextDir)
+	}
+	if text, long := taskprompt.TaskTextFile(item); long {
+		file := filepath.Join(scratchDir, taskTextFileName)
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			return stuckReport("could not write the Work Item's text to a file", err.Error())
+		}
+		spec.TaskTextFile = file
+		w.Log.Info("the Work Item's text is too long for the prompt; the agent gets the whole of it as a file", "bytes", len(text), "file", file)
 	}
 	model := w.Cfg.LLMModel
 	if len(w.Cfg.LLMModels) > 0 {
