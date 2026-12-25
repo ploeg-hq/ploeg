@@ -114,7 +114,7 @@ func (s *Service) completeServiceAccount(ctx context.Context, caller Caller, flo
 			Username: username, FormerUsername: former, Name: name, ExpiresAt: expires})
 		switch {
 		case errors.Is(err, provider.ErrVendorUnavailable):
-			return Completed{}, refuse(503, "vendor_unavailable", "GitLab could not be reached to make the service account; whatever was made was undone.")
+			return Completed{}, s.vendorUnavailable("Whatever was made was undone, because GitLab could not be reached to make the service account", start.Kind, start.Instance, err)
 		case errors.Is(err, provider.ErrCredentialRefused):
 			return Completed{}, &Error{Status: 422, Code: "probe_failed", Message: "GitLab refused the Owner's token.",
 				Checks: []Check{{Name: "owner_token_accepted", Result: "fail"}}}
