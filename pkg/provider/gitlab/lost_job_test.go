@@ -19,6 +19,8 @@ func commitWithJobs(t *testing.T, statuses string, jobs map[string]string) (*Pro
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/statuses"):
 			_, _ = w.Write([]byte(statuses))
+		case strings.HasSuffix(r.URL.Path, "/bridges"):
+			_, _ = w.Write([]byte(`[]`))
 		case isJob && jobs[id] == "":
 			read = append(read, id)
 			w.WriteHeader(http.StatusNotFound)
@@ -26,7 +28,7 @@ func commitWithJobs(t *testing.T, statuses string, jobs map[string]string) (*Pro
 			w.WriteHeader(http.StatusBadGateway)
 		case isJob:
 			read = append(read, id)
-			_, _ = fmt.Fprintf(w, `{"id":%s,"status":"failed","failure_reason":%q}`, id, jobs[id])
+			_, _ = fmt.Fprintf(w, `{"id":%s,"status":"failed","failure_reason":%q,"web_url":"https://gitlab.example/g/p/-/jobs/%[1]s"}`, id, jobs[id])
 		default:
 			t.Errorf("unexpected request %s", r.URL)
 		}
@@ -53,6 +55,9 @@ func TestCommitStatus_NamesTheJobsTheRunnerEnded(t *testing.T) {
 	for _, c := range status.Checks {
 		if want := c.Context == "unit" || c.Context == "image"; c.LostByRunner != want {
 			t.Errorf("check %q lost by its runner = %v, want %v", c.Context, c.LostByRunner, want)
+		}
+		if c.Context == "lint" && c.TargetURL != "https://gitlab.example/g/p/-/jobs/2" {
+			t.Errorf("the failed job names the page %q, want its own", c.TargetURL)
 		}
 	}
 	if got := strings.Join(*read, ","); got != "1,2,3,10,4" {
