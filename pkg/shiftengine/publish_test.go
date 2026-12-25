@@ -3,6 +3,7 @@ package shiftengine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -43,6 +44,15 @@ type fakeForge struct {
 	listCalls int
 	edits     []int64
 	afterList func()
+	// askedAgain records whose review was requested, in order.
+	askedAgain []string
+}
+
+func (f *fakeForge) RequestReview(_ context.Context, repo string, pr int, reviewers []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.askedAgain = append(f.askedAgain, fmt.Sprintf("%s on %s#%d", strings.Join(reviewers, " and "), repo, pr))
+	return f.err
 }
 
 func (f *fakeForge) PullRequestState(_ context.Context, _ string, pr int) (provider.PullRequestState, error) {

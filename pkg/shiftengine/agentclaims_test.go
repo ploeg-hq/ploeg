@@ -2,6 +2,7 @@ package shiftengine
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -147,7 +148,13 @@ func TestAPersonHearsThatTheAgentLeftWhatTheyAskedForAndCanAskAgain(t *testing.T
 	}
 
 	report("builder", work.OutcomeNoChangeNeeded, "The brief says mail only.", "")
+	if len(forge.askedAgain) != 0 {
+		t.Errorf("asked for a review before the work was finished: %q", forge.askedAgain)
+	}
 	report("reviewer", work.OutcomeNoChangeNeeded, "looks right", harness.VerdictApprove)
+	if want := []string{"ryan on webgrip/ploeg#47"}; !slices.Equal(forge.askedAgain, want) {
+		t.Errorf("asked for another review = %q, want %q", forge.askedAgain, want)
+	}
 
 	answers := forge.commentsContaining("The agent changed nothing")
 	if len(answers) != 1 || !strings.Contains(answers[0], "changed nothing for what `ryan` asked for. It says:\n\n> The brief says mail only.") {

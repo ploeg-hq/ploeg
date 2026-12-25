@@ -265,6 +265,16 @@ release the item's live-Shift slot so a later re-mandate can open a fresh one.
 - **AND** the Work Item returns to `awaiting_review` while the pull request is
   open, so that the next request for changes opens a Shift
 
+#### Scenario: The person who asked for changes is asked to review again
+
+- **GIVEN** a Shift that worked on a person's request for changes, on a forge
+  that can ask for another review
+- **WHEN** the Work Item returns to `awaiting_review`, at the end of the Shift
+  or once the forge's CI passes after it
+- **THEN** Ploeg asks that person for a new review on the pull request, once
+- **AND** it asks nobody while an agent still works on the request, or when the
+  Work Item goes to `needs_human`
+
 #### Scenario: A stuck Outcome freezes the plan
 
 - **GIVEN** any Run reports `stuck` with a reason (R4)
