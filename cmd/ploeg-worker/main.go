@@ -61,9 +61,22 @@ func main() {
 		return
 	}
 
-	if err := run(log); err != nil {
+	os.Exit(exitCode(log, run(log)))
+}
+
+// exitCode decides whether the worker's Job failed. A Run that a person
+// cancelled is no failure of the Job, and a cluster's own alerts report a
+// failed Job for as long as it stays.
+func exitCode(log *slog.Logger, err error) int {
+	switch {
+	case err == nil:
+		return 0
+	case errors.Is(err, worker.ErrRunEnded):
+		log.Info("ploegd ended this Run before its worker did; there is nothing to report", "err", err)
+		return 0
+	default:
 		log.Error("ploeg-worker exiting", "err", err)
-		os.Exit(1)
+		return 1
 	}
 }
 
