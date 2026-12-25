@@ -175,8 +175,10 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 	} else {
 		b.WriteString(openChangeRequestInstruction(spec.Repo, base, ref))
 		fmt.Fprintf(&b, `- Start the %[1]s description with a "Problem" and a "Solution" section
-  holding the same text you write to PLOEG_OUTCOME_FILE below.
-`, noun)
+  holding the same text you write to PLOEG_OUTCOME_FILE below. When the
+  repository has a template for a %[1]s, such as %[2]s,
+  fill in its other headings after those two.
+`, noun, changeRequestTemplate(spec.Repo))
 		if branchExists {
 			fmt.Fprintf(&b, `- When the branch already has an open %[1]s, push to update it. Do NOT
   open a second %[1]s.
@@ -423,6 +425,18 @@ func writerBranchInstruction(branch, base string, exists bool) string {
 	return fmt.Sprintf(`- Work on the branch %[1]s, which holds the earlier work for this Work Item.
   Bring it into your clone with "git checkout %[1]s" and continue on it. Do not
   create it again from %[2]s. NEVER commit to %[2]s.`, branch, base)
+}
+
+// changeRequestTemplate is where a repository keeps the description it wants.
+// A forge fills it in on its own screen only, never for the API an agent uses.
+func changeRequestTemplate(repo harness.RepoRef) string {
+	switch repo.Dialect() {
+	case harness.ForgeGitLab:
+		return ".gitlab/merge_request_templates/Default.md"
+	case harness.ForgeGitHub:
+		return ".github/pull_request_template.md"
+	}
+	return ".forgejo/pull_request_template.md"
 }
 
 // openedReady keeps finished work from waiting on a click nobody knows of: the
