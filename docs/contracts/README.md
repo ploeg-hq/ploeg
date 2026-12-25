@@ -190,7 +190,9 @@ The check does not compare enum values: a consumer must treat an unknown value a
   /api/v1/operator/runs/{id}/transcript?after=<seq>&limit=<1..500>`
   (`transcriptResponse`): entries in `seq` order, `nextAfter` to pass as the
   next `after`, `hasMore`, `truncated` once the Run reached 5,000 entries or
-  2 MiB, and `complete` once the Run ended. An older Ploeg answers 404.
+  2 MiB, and `complete` once the Run ended. Of a command's output longer than
+  4 KiB an entry holds the start and the end, with a line between them that
+  says so. An older Ploeg answers 404.
 - Since [ADR-0093](../adrs/0093-the-working-state-is-active-and-budget-kept-back-is-a-hold.md)
   the working Work Item state is `active`, budget kept back for started work
   is a Hold, and every cost status draws from one Cost Status value set. This

@@ -16,6 +16,11 @@ const minimumSecretLength = 8
 
 const redactionOverlap = 512
 
+const (
+	endsFirstBytes = 1 << 10
+	endsScanBytes  = 64 << 10
+)
+
 const regexpSpace = "\t\n\f\r "
 
 type secretPattern struct {
@@ -210,6 +215,46 @@ func (r Redactor) Seal(e Entry) Entry {
 	e = Clamp(e)
 	e.Clipped = e.Clipped || textCut || inputCut
 	return e
+}
+
+// LeftOut stands where Ends took text away.
+const LeftOut = "[the middle of this output was left out]"
+
+// Ends returns s redacted and at most MaxTextBytes long, and whether it was
+// cut. Of a longer s it keeps the first lines and, with the rest of the room,
+// the last ones, because a command says at the end how it went. Only the
+// scanned part at either end is redacted, which starts and stops at
+// whitespace so far from what is kept that no secret reaches into it.
+func (r Redactor) Ends(s string) (string, bool) {
+	if len(s) <= MaxTextBytes {
+		return r.String(s), false
+	}
+	first, last, whole := s, s, true
+	if len(s) > 2*endsScanBytes && !r.spacedSecret {
+		front := s[:endsScanBytes]
+		back := s[len(s)-endsScanBytes:]
+		if stop, start := strings.LastIndexAny(front, regexpSpace), strings.IndexAny(back, regexpSpace); stop >= endsScanBytes/2 && start >= 0 && start < endsScanBytes/2 {
+			first, last, whole = front[:stop], back[start:], false
+		}
+	}
+	first = strings.ToValidUTF8(r.String(first), "\uFFFD")
+	last = strings.ToValidUTF8(r.String(last), "\uFFFD")
+	if whole && len(last) <= MaxTextBytes {
+		return last, false
+	}
+	start, _ := clip(first, endsFirstBytes)
+	if line := strings.LastIndexByte(start, '\n'); line >= 0 {
+		start = start[:line]
+	}
+	room := MaxTextBytes - len(start) - len(LeftOut) - 2
+	from := max(0, len(last)-room)
+	for from < len(last) && !utf8.RuneStart(last[from]) {
+		from++
+	}
+	if line := strings.IndexByte(last[from:], '\n'); line >= 0 && line < room/2 {
+		from += line + 1
+	}
+	return start + "\n" + LeftOut + "\n" + last[from:], true
 }
 
 func (r Redactor) head(s string, limit int) (string, bool) {

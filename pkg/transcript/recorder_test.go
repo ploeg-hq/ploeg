@@ -179,6 +179,32 @@ func TestALongTestRunThatStreamsLeavesRoomForWhatComesAfterIt(t *testing.T) {
 	}
 }
 
+func TestALongTestRunKeepsHowItEnded(t *testing.T) {
+	s := &sink{}
+	r := recorder(s, Options{Secrets: func() []string { return []string{"exactRunSecretValue0123"} }})
+	printed := "> npm test exactRunSecretValue0123\n" + strings.Repeat("ok - a test with a name of some length\n", 500) + "# pass 499\n# fail 1 exactRunSecretValue0123\n"
+	r.Tool(ToolEvent{ID: "t1", Title: "npm test", Kind: "execute", Status: "in_progress", Input: "npm test"})
+	r.ToolOutput("t1", printed)
+	r.Tool(ToolEvent{ID: "t2", Title: "read", Kind: "read", Status: "in_progress", Input: "long.txt"})
+	r.ToolOutput("t2", printed)
+	closeNow(r)
+
+	got := s.got()
+	if kinds(got) != "tool_call,tool_output,tool_call,tool_output" {
+		t.Fatalf("kinds = %s", kinds(got))
+	}
+	ran, read := got[1], got[3]
+	if !strings.HasPrefix(ran.Text, "> npm test [redacted]\n") || !strings.HasSuffix(ran.Text, "# pass 499\n# fail 1 [redacted]\n") || !strings.Contains(ran.Text, "\n"+LeftOut+"\n") {
+		t.Fatalf("a command keeps both ends: %q", ran.Text)
+	}
+	if !ran.Clipped || len(ran.Text) > MaxTextBytes || len(ran.Text) < MaxTextBytes-100 {
+		t.Fatalf("%d bytes, clipped=%v", len(ran.Text), ran.Clipped)
+	}
+	if strings.Contains(read.Text, LeftOut) || !read.Clipped {
+		t.Fatal("what a tool read is kept from its start, without a gap in it")
+	}
+}
+
 func TestStreamedOutputIsRecordedLessOftenTheLongerACallWorks(t *testing.T) {
 	s := &sink{}
 	now := time.Date(2026, 12, 25, 4, 30, 0, 0, time.UTC)
