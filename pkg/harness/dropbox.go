@@ -119,8 +119,9 @@ func withoutCodeFence(b []byte) []byte {
 	return bytes.TrimSpace(bytes.TrimSuffix(body, []byte("```")))
 }
 
-// verdictInText finds the verdict in a report that is not valid JSON.
-var verdictInText = regexp.MustCompile(`"verdict"\s*:\s*"([^"]*)"`)
+// verdictInText finds the verdict in a report that is not valid JSON, also
+// where the agent wrote it as the outcome.
+var verdictInText = regexp.MustCompile(`"(?:verdict|outcome)"\s*:\s*"([^"]*)"`)
 
 // maxBrokenReport bounds what a person and the next Run are shown of a report
 // Ploeg could not read.
@@ -136,8 +137,10 @@ func brokenReport(b []byte) OutcomeReport {
 		text = append(text[:maxBrokenReport-1], '…')
 	}
 	report := OutcomeReport{Findings: "The agent's report is not valid JSON, so Ploeg shows it as the agent wrote it:\n\n" + string(text)}
-	if m := verdictInText.FindSubmatch(b); m != nil && writtenVerdict(string(m[1])) == VerdictRequestChanges {
-		report.Verdict = VerdictRequestChanges
+	for _, m := range verdictInText.FindAllSubmatch(b, -1) {
+		if writtenVerdict(string(m[1])) == VerdictRequestChanges {
+			report.Verdict = VerdictRequestChanges
+		}
 	}
 	report.Problem = textInBrokenReport(problemInText, b)
 	report.Solution = textInBrokenReport(solutionInText, b)
@@ -270,10 +273,26 @@ func withKnownVerdict(report OutcomeReport) OutcomeReport {
 	return report
 }
 
+// withVerdictFromOutcome keeps the verdict of a reviewer that wrote it as the
+// outcome. Ploeg drops an outcome it does not know, so the decision that sends
+// the work back would be lost while its findings stand. The outcome becomes the
+// one every finished review has.
+func withVerdictFromOutcome(report OutcomeReport) OutcomeReport {
+	verdict := writtenVerdict(string(report.Outcome))
+	if verdict == "" {
+		return report
+	}
+	report.Outcome = work.OutcomeNoChangeNeeded
+	if strings.TrimSpace(report.Verdict) == "" {
+		report.Verdict = verdict
+	}
+	return report
+}
+
 // DecodeReport reads what an agent wrote. A value of the wrong type, such as
 // a line written as "14-20", costs that value and nothing else: a reviewer's
 // verdict beside it must not be lost with it (ADR-0121). A verdict in other
-// words counts as the one it means.
+// words, or in the place of the outcome, counts as the one it means.
 func DecodeReport(b []byte) (OutcomeReport, error) {
 	var report OutcomeReport
 	var mistyped *json.UnmarshalTypeError
@@ -281,7 +300,7 @@ func DecodeReport(b []byte) (OutcomeReport, error) {
 		return OutcomeReport{}, err
 	}
 	report.Questions = writtenQuestions(b)
-	return withKnownVerdict(report), nil
+	return withKnownVerdict(withVerdictFromOutcome(report)), nil
 }
 
 // writtenQuestions reads the questions of a report whose JSON is sound. An

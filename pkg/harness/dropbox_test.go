@@ -191,6 +191,27 @@ func TestReadDropBox_AVerdictInOtherWordsCountsAsTheOneItMeans(t *testing.T) {
 	}
 }
 
+// The first report was written by a 9B model that found a real mistake in a
+// change. Its outcome was dropped as unknown, so nothing sent the work back.
+func TestReadDropBox_AVerdictWrittenAsTheOutcomeIsTheVerdict(t *testing.T) {
+	for name, tc := range map[string]struct{ written, verdict string }{
+		"rejection":              {`{"outcome":"request_changes","summary":"No comma.","findings":"The comma is missing."}`, VerdictRequestChanges},
+		"approval":               {`{"outcome":"approved","summary":"No comma.","findings":"The comma is missing."}`, VerdictApprove},
+		"the verdict field wins": {`{"outcome":"approve","verdict":"request_changes","summary":"No comma.","findings":"The comma is missing."}`, VerdictRequestChanges},
+		"a known outcome":        {`{"outcome":"no_change_needed","verdict":"approve","summary":"No comma.","findings":"The comma is missing."}`, VerdictApprove},
+	} {
+		for adapter, concluded := range map[string]OutcomeReport{
+			"nothing":           {},
+			"no change, a word": {Outcome: work.OutcomeNoChangeNeeded, Summary: "Finished."},
+		} {
+			got := MergeDropBox(concluded, readWritten(t, tc.written))
+			if got.Verdict != tc.verdict || got.Outcome != work.OutcomeNoChangeNeeded || got.Summary != "No comma." || got.Findings != "The comma is missing." {
+				t.Errorf("%s, where the adapter concluded %s: report = %+v", name, adapter, got)
+			}
+		}
+	}
+}
+
 func TestReadDropBox_AnUnknownVerdictGoesToAPersonWithTheReview(t *testing.T) {
 	got := readWritten(t, `{"verdict":"needs work","findings":"The total is wrong."}`)
 	if got.Verdict != "" || got.Findings != "The agent gave the verdict \"needs work\", which Ploeg does not know, so a person decides.\n\nThe total is wrong." {
@@ -210,10 +231,12 @@ func TestReadDropBox_AnUnknownVerdictGoesToAPersonWithTheReview(t *testing.T) {
 // not.
 func TestReadDropBox_ABrokenReportKeepsItsWords(t *testing.T) {
 	for name, tc := range map[string]struct{ written, verdict string }{
-		"rejection":  {`{"verdict": "request_changes", "findings": "The text says "open" too early"}`, VerdictRequestChanges},
-		"other word": {`{"verdict": "changes_requested", "findings": "The text says "open" too early"}`, VerdictRequestChanges},
-		"approval":   {`{"verdict": "approve", "findings": "The text says "open" on time"}`, ""},
-		"cut off":    {`{"findings": "The text says`, ""},
+		"rejection":         {`{"verdict": "request_changes", "findings": "The text says "open" too early"}`, VerdictRequestChanges},
+		"other word":        {`{"verdict": "changes_requested", "findings": "The text says "open" too early"}`, VerdictRequestChanges},
+		"as the outcome":    {`{"outcome": "request_changes", "findings": "The text says "open" too early"}`, VerdictRequestChanges},
+		"after the outcome": {`{"outcome": "no_change_needed", "verdict": "request_changes", "findings": "The text says "open" too early"}`, VerdictRequestChanges},
+		"approval":          {`{"verdict": "approve", "findings": "The text says "open" on time"}`, ""},
+		"cut off":           {`{"findings": "The text says`, ""},
 	} {
 		got := readWritten(t, tc.written)
 		if got.Verdict != tc.verdict || !strings.HasSuffix(got.Findings, tc.written) || got.Outcome != "" {
