@@ -9,9 +9,9 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
-// A 9B model committed its work, never pushed it and ended its turn. The
-// commit went away with the checkout, and a person was asked what to do about
-// a hash they could not reach. The agent is asked once, in the same session.
+// A commit that was never pushed goes away with the checkout, and a person was
+// then asked what to do about a hash they could not reach. The agent still has
+// its session, so it is asked once.
 func TestAWriterIsAskedOnceToDeliverWhatItLeftBehind(t *testing.T) {
 	const commits = `
       printf 'func main() {}\n' >> main.go

@@ -703,7 +703,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		if err := w.API.Checkpoint(claimed.RunToken, cp); err != nil {
 			w.Log.Warn("briefing versions not recorded; the Run cannot be replayed", "err", err)
 		}
-		forge := remoteForgeHead(cloneDir, cloneURL, forgeCred.current, branch, since.ForgeCommit, writes)
+		forge := remoteForgeHead(cloneDir, cloneURL, forgeCred.current, branch, briefedBranchHead(ctx, cloneDir, branch, since.ForgeCommit, writes), writes)
 		path := filepath.Join(scratchDir, "board.md")
 		if board, err = startBoardWatch(path, w.API, claimed.RunToken, forge, w.Log); err != nil {
 			w.Log.Warn("could not create the board file; the Run is not caught up", "err", err)

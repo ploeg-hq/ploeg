@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -182,6 +183,22 @@ func (b *boardWatch) finish(ctx context.Context) {
 	if resp, ok := b.ask(ctx, work.CatchUpBeforeFinish, work.DeliveryNextRound); ok && len(resp.Changes) > 0 {
 		b.log.Info("the board changed while the Run worked; the next Round is told", "changes", len(resp.Changes))
 	}
+}
+
+// briefedBranchHead is the branch head a Run was briefed at. A reader before
+// the first writer can stand on the base branch while the Run's own branch
+// exists: the forge kept it after its pull request merged, or that pull request
+// is empty. Its clone then holds the branch as it was at the briefing, and that
+// head is not news.
+func briefedBranchHead(ctx context.Context, cloneDir, branch, standsOn string, writes bool) string {
+	if writes || branch == "" {
+		return standsOn
+	}
+	out, err := runGit(ctx, cloneDir, "", "", "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
+	if err != nil {
+		return standsOn
+	}
+	return cmp.Or(strings.TrimSpace(string(out)), standsOn)
 }
 
 // remoteForgeHead reads the branch head on the forge. A writer's own pushes
