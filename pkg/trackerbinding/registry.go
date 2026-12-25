@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -158,6 +159,7 @@ type Registry struct {
 	pins       map[string]string
 	statuses   map[string]map[string]map[work.State]string
 	loaded     bool
+	returned   map[string]bool
 }
 
 // Rebuild reads the live bindings, records the state each one is in now,
@@ -379,10 +381,48 @@ func (r *Registry) install(rev int64, live []store.TrackerBinding) {
 	if r.loaded && rev < r.revision {
 		return
 	}
+	if r.loaded {
+		for scope := range routedTeams {
+			if !slices.ContainsFunc(r.bindings, func(b store.TrackerBinding) bool { return b.ScopeID == scope && Routed(b.State) }) {
+				r.markReturned(scope)
+			}
+		}
+	}
 	r.revision, r.bindings, r.pins, r.statuses, r.loaded = rev, live, pins, statuses, true
 	if r.Live != nil {
 		r.Live.Store(resolver)
 	}
+}
+
+func (r *Registry) markReturned(scope string) {
+	if r.returned == nil {
+		r.returned = map[string]bool{}
+	}
+	r.returned[scope] = true
+}
+
+// ConnectionChanged marks the Scopes routed through a connection as returned:
+// while its tracker refused it, assignments there were heard and not acted on.
+func (r *Registry) ConnectionChanged(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, b := range r.bindings {
+		if b.Connection == id && Routed(b.State) {
+			r.markReturned(b.ScopeID)
+		}
+	}
+}
+
+// TakeReturned returns the Scopes whose binding came into force, for the
+// first time or again, since the last call. A tracker does not repeat a
+// delivery that arrived while the binding routed nothing, so whoever takes
+// them reads what is assigned there now.
+func (r *Registry) TakeReturned() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	scopes := slices.Sorted(maps.Keys(r.returned))
+	r.returned = nil
+	return scopes
 }
 
 func (r *Registry) effectiveTargets() map[string]work.Target {

@@ -519,7 +519,10 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 		runtimeConns.OnChange = func(id string) {
 			withConnections.Forget(id)
 			workTargets.ConnectionChanged(ctx, id)
+			bindings.ConnectionChanged(id)
 		}
+	} else if runtimeConns != nil {
+		runtimeConns.OnChange = bindings.ConnectionChanged
 	}
 	credentialGateways, err := credentialGatewaysFromEnv(workerSecurity, log)
 	if err != nil {
@@ -669,7 +672,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 		loops.Go(func() { clickupCheck.loop(ctx) })
 	}
 
-	loops.Go(func() { assignmentCatchUpLoop(ctx, srv, assignmentCatchUpEvery) })
+	loops.Go(func() { assignmentCatchUpLoop(ctx, srv, assignmentCatchUpEvery, returnedBoardsEvery) })
 	loops.Go(func() { readLaterLoop(ctx, srv, readLaterEvery) })
 	startSweepLoops(ctx, &loops, log, st, sweeper, forgeSweeper, engine, srv, sweepEvery, settleAfter)
 	if reviews != nil {

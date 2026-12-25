@@ -499,6 +499,11 @@ func (in *pairInstallation) itemState(ticket string) (string, error) {
 	return state, err
 }
 
+func (in *pairInstallation) assignmentsRead(list string) error {
+	var at time.Time
+	return in.db.QueryRow(context.Background(), `SELECT read_at FROM tracker_assignment_reads WHERE provider = 'clickup' AND scope_id = $1`, list).Scan(&at)
+}
+
 func (in *pairInstallation) mintedTokens() []string {
 	in.mu.Lock()
 	defer in.mu.Unlock()

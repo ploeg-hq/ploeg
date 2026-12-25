@@ -19,6 +19,26 @@ func (s *Server) CatchUpAssignments(ctx context.Context) {
 	if s.TrackerBindings == nil || s.TrackerBindings.Registry == nil {
 		return
 	}
+	s.CatchUpReturnedBoards(ctx)
+	s.catchUp(ctx, func(string) bool { return true }, false)
+}
+
+// CatchUpReturnedBoards does the same at once for the boards whose binding
+// came back in force since the last call, for example because someone
+// connected the forge again. ploegd heard of an assignment made in the
+// meantime and could not act on it, so the person who made it still waits.
+func (s *Server) CatchUpReturnedBoards(ctx context.Context) {
+	if s.TrackerBindings == nil || s.TrackerBindings.Registry == nil {
+		return
+	}
+	returned := s.TrackerBindings.Registry.TakeReturned()
+	if len(returned) == 0 {
+		return
+	}
+	s.catchUp(ctx, func(scope string) bool { return slices.Contains(returned, scope) }, true)
+}
+
+func (s *Server) catchUp(ctx context.Context, wanted func(scope string) bool, returned bool) {
 	for name, scopes := range s.TrackerBindings.Registry.RoutedScopes(ctx) {
 		tracker := s.Trackers[name]
 		lister, ok := tracker.(provider.AssignmentLister)
@@ -26,7 +46,10 @@ func (s *Server) CatchUpAssignments(ctx context.Context) {
 			continue
 		}
 		for _, scope := range scopes {
-			if err := s.catchUpScope(ctx, name, scope, tracker, lister); err != nil {
+			if !wanted(scope) {
+				continue
+			}
+			if err := s.catchUpScope(ctx, name, scope, tracker, lister, returned); err != nil {
 				s.Log.Warn("assigned items not compared with the tracker; an assignment whose webhook was lost stays unseen until the next read",
 					"provider", name, "scope", scope, "err", err)
 			}
@@ -34,7 +57,7 @@ func (s *Server) CatchUpAssignments(ctx context.Context) {
 	}
 }
 
-func (s *Server) catchUpScope(ctx context.Context, name, scope string, tracker provider.TrackerProvider, lister provider.AssignmentLister) error {
+func (s *Server) catchUpScope(ctx context.Context, name, scope string, tracker provider.TrackerProvider, lister provider.AssignmentLister, returned bool) error {
 	events, err := lister.ListAssigned(ctx, scope)
 	if errors.Is(err, provider.ErrNoCredentials) {
 		return nil
@@ -64,15 +87,20 @@ func (s *Server) catchUpScope(ctx context.Context, name, scope string, tracker p
 		}
 		return s.Store.RecordAssignmentRead(ctx, name, scope, assigned)
 	}
-	if s.Connections != nil && len(fresh) > 0 {
+	if s.Connections != nil && len(fresh) > 0 && !returned {
 		s.Connections.RecordDelivery(name, scope, len(unreceived) == 0)
 	}
 	for _, ev := range events {
 		if !slices.Contains(unreceived, ev.ExternalID) {
 			continue
 		}
-		s.Log.Warn("assignment never reached Ploeg by webhook; handing it over now",
-			"provider", name, "scope", scope, "external_id", ev.ExternalID, "team", ev.Team)
+		if returned {
+			s.Log.Info("assigned while its board routed nothing; handing it over now",
+				"provider", name, "scope", scope, "external_id", ev.ExternalID, "team", ev.Team)
+		} else {
+			s.Log.Warn("assignment never reached Ploeg by webhook; handing it over now",
+				"provider", name, "scope", scope, "external_id", ev.ExternalID, "team", ev.Team)
+		}
 		if err := s.applyAssignment(ctx, name, tracker, ev); err != nil {
 			s.Log.Error("ingest failed; the next read tries again", "provider", name, "external_id", ev.ExternalID, "err", err)
 			assigned = slices.DeleteFunc(assigned, func(id string) bool { return id == ev.ExternalID })
