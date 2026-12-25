@@ -624,6 +624,14 @@ func (g *standInGitLab) serveRepository(w http.ResponseWriter, r *http.Request, 
 		answerJSON(w, 200, map[string]string{"file_path": rest[1]})
 	case len(rest) == 3 && rest[0] == "commits" && rest[2] == "statuses":
 		answerJSON(w, 200, []any{})
+	case len(rest) == 3 && rest[0] == "commits" && rest[2] == "merge_requests":
+		of := []map[string]any{}
+		for _, m := range p.merges {
+			if answer := g.mergeJSON(p, m); answer["sha"] == rest[1] {
+				of = append(of, answer)
+			}
+		}
+		answerJSON(w, 200, of)
 	case len(rest) == 1 && rest[0] == "compare":
 		answerJSON(w, 200, map[string]any{"commits": []any{}, "diffs": []any{}})
 	case len(rest) == 2 && rest[0] == "branches" && r.Method == http.MethodGet:

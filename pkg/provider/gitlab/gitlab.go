@@ -445,7 +445,8 @@ func changesCount(raw *string) *int {
 // left out. A job with allow_failure that ended red is reported red and does
 // not count against the combined state, as in GitLab's own pipeline status. A
 // commit whose newest pipeline failed without making a job is red, also when
-// every check that reported from outside GitLab CI passed. A failed job that
+// every check that reported from outside GitLab CI passed. The head of a merge
+// request that no pipeline ran on takes the checks of its merged result. A failed job that
 // GitLab's own side ended is marked so. A page or a job that cannot be read
 // fails the whole read.
 func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider.CommitStatus, bool, error) {
@@ -455,14 +456,49 @@ func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider
 	if sha == "" {
 		return provider.CommitStatus{}, false, errors.New("gitlab: commit status needs a sha")
 	}
-	statuses, err := p.commitStatuses(ctx, repo, sha)
+	head, err := p.readCommit(ctx, repo, sha)
+	if err != nil || !head.withoutPipeline {
+		return head.status, head.known, err
+	}
+	result, err := p.mergedResult(ctx, repo, sha)
 	if err != nil {
 		return provider.CommitStatus{}, false, err
+	}
+	if result == "" {
+		return head.status, head.known, nil
+	}
+	tested, err := p.readCommit(ctx, repo, result)
+	if err != nil {
+		return provider.CommitStatus{}, false, err
+	}
+	if !tested.known {
+		return head.status, head.known, nil
+	}
+	state := tested.status.State
+	if head.known && state == provider.CommitSuccess {
+		state = head.status.State
+	}
+	return provider.CommitStatus{SHA: sha, State: state, Checks: append(head.status.Checks, tested.status.Checks...)}, true, nil
+}
+
+// commitReading is what one commit itself says about its checks.
+type commitReading struct {
+	status provider.CommitStatus
+	known  bool
+	// withoutPipeline is true when GitLab CI ran no pipeline on the commit
+	// and nothing else decided against it.
+	withoutPipeline bool
+}
+
+func (p *Provider) readCommit(ctx context.Context, repo, sha string) (commitReading, error) {
+	statuses, err := p.commitStatuses(ctx, repo, sha)
+	if err != nil {
+		return commitReading{}, err
 	}
 	latest := latestPerCheck(statuses)
 	lost, err := p.lostJobs(ctx, repo, latest)
 	if err != nil {
-		return provider.CommitStatus{}, false, err
+		return commitReading{}, err
 	}
 	out := provider.CommitStatus{SHA: sha, Checks: []provider.CommitCheck{}}
 	var states []provider.CommitState
@@ -482,21 +518,22 @@ func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider
 	combined, known := provider.CombineCommitStates(states)
 	if known && combined != provider.CommitSuccess {
 		out.State = combined
-		return out, true, nil
+		return commitReading{status: out, known: true}, nil
 	}
-	unstarted, found, err := p.unstartedPipeline(ctx, repo, sha, statuses)
+	pipelines, given, err := p.commitPipelines(ctx, repo, sha)
 	if err != nil {
-		return provider.CommitStatus{}, false, err
+		return commitReading{}, err
 	}
-	if found {
+	withoutPipeline := given && !slices.ContainsFunc(pipelines, fromGitLabCI) && !ranAJob(pipelines, statuses)
+	if unstarted, found := unstartedPipeline(pipelines, statuses); found {
 		out.Checks = append(out.Checks, unstarted)
 		combined, known = provider.CommitFailure, true
 	}
 	if !known {
-		return provider.CommitStatus{}, false, nil
+		return commitReading{withoutPipeline: withoutPipeline}, nil
 	}
 	out.State = combined
-	return out, true, nil
+	return commitReading{status: out, known: true, withoutPipeline: withoutPipeline}, nil
 }
 
 const commitStatusMaxPages = 50
@@ -818,7 +855,7 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.ForgeEvent, error) 
 		return []provider.ForgeEvent{{
 			Kind: provider.ForgeCheckFailed, Repo: repo, PR: h.MergeRequest.IID,
 			Branch: branch, Body: h.ObjectAttributes.Status, Actor: h.actor(),
-			PullRequest: provider.PullRequestFacts{HeadSHA: h.ObjectAttributes.SHA},
+			PullRequest: provider.PullRequestFacts{HeadSHA: p.testedHead(r.Context(), repo, h.MergeRequest.IID, h.ObjectAttributes.SHA)},
 		}}, nil
 	}
 	return nil, nil
