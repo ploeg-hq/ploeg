@@ -58,7 +58,7 @@ PLOEG_CONFORMANCE_FORGE_URL=... PLOEG_CONFORMANCE_FORGE_TOKEN=... PLOEG_CONFORMA
 mise exec -- go test ./pkg/worker/ -run TestLiveClaudeCodeCredentialIsolation -v -timeout 30m
 ```
 
-`PLOEG_CONFORMANCE_FORGE` (default `forgejo`) and `PLOEG_CONFORMANCE_FORGE_BASE_BRANCH` (default `main`) are optional. The base URL is the gateway's OpenAI-compatible `/v1` URL, the key a LiteLLM key limited to the cheapest model, and the forge token one that may push a branch and open a pull request in a throwaway repository. The test leaves the pull request open as the evidence to cite.
+`PLOEG_CONFORMANCE_FORGE` (default `forgejo`), `PLOEG_CONFORMANCE_FORGE_BASE_BRANCH` (default `main`) and `PLOEG_CONFORMANCE_DEADLINE` (default `15m`) are optional. The deadline is the Run's time limit, and a third of it is the time Claude Code may stay silent; a model on a machine without a GPU needs `60m`, with `-timeout` above it. The base URL is the gateway's OpenAI-compatible `/v1` URL, the key a LiteLLM key limited to the cheapest model, and the forge token one that may push a branch and open a pull request in a throwaway repository. The test leaves the pull request open as the evidence to cite.
 
 **Result.** Not run yet: no model gateway test key or test forge was reachable from the machine that wrote the test. The `claude-code` row above stays `no` and `claude-code` stays out of both qualified lists until a passing run is recorded here.
 
