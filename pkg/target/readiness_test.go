@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -166,4 +170,120 @@ func TestGateRecheckReportsTheVerdictBeforeAndAfter(t *testing.T) {
 	if _, _, _, registered := g.Recheck(context.Background(), work.Target{Owner: "o", Repo: "r"}); registered {
 		t.Error("an unregistered target was rechecked")
 	}
+}
+
+func TestInspectEachAsksAboutEveryRepositoryOnceAndEightAtATime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		asked := make([]atomic.Int32, 20)
+		began := time.Now()
+		InspectEach(len(asked), func(i int) {
+			time.Sleep(time.Second)
+			asked[i].Add(1)
+		})
+		if took := time.Since(began); took != 3*time.Second {
+			t.Errorf("20 repositories of one second each took %s, want 3s at eight at a time", took)
+		}
+		for i := range asked {
+			if n := asked[i].Load(); n != 1 {
+				t.Errorf("repository %d was asked about %d times, want once", i, n)
+			}
+		}
+	})
+}
+
+type slowInspector struct {
+	takes time.Duration
+	state provider.RepositoryState
+	calls atomic.Int32
+}
+
+func (s *slowInspector) InspectRepository(ctx context.Context, _, _, branch string) (provider.RepositoryState, error) {
+	s.calls.Add(1)
+	select {
+	case <-time.After(s.takes):
+		state := s.state
+		state.Branch = branch
+		return state, nil
+	case <-ctx.Done():
+		return provider.RepositoryState{}, ctx.Err()
+	}
+}
+
+func bareGate(inspector provider.RepositoryInspector) *Gate {
+	return NewGate(map[string]work.Target{"bare": {Forge: "forgejo", Owner: "webgrip", Repo: "bare", BaseBranch: "main"}},
+		map[string]provider.RepositoryInspector{"forgejo": inspector})
+}
+
+func TestEveryViewOfOnePageSharesOneInspection(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		inspector := &slowInspector{takes: time.Second}
+		g := bareGate(inspector)
+		var page sync.WaitGroup
+		for range 3 {
+			page.Go(func() {
+				if v := g.View(t.Context(), "bare"); !v.PrepareAvailable() {
+					t.Errorf("view = %+v, want a missing AGENTS.md", v)
+				}
+			})
+		}
+		page.Wait()
+		time.Sleep(viewedAgainAfter - time.Millisecond)
+		g.View(t.Context(), "bare")
+		if n := inspector.calls.Load(); n != 1 {
+			t.Errorf("the forge was asked %d times within %s, want once", n, viewedAgainAfter)
+		}
+		inspector.state.AgentsFile = true
+		time.Sleep(time.Millisecond)
+		if v := g.View(t.Context(), "bare"); !v.Ready {
+			t.Errorf("view = %+v %s after the first one, want what the forge says now", v, viewedAgainAfter)
+		}
+	})
+}
+
+func TestAViewShowsWhatAnyLaterCheckFound(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		inspector := &slowInspector{}
+		g := bareGate(inspector)
+		g.View(t.Context(), "bare")
+		inspector.state.AgentsFile = true
+		g.Check(t.Context(), "bare")
+		if v := g.View(t.Context(), "bare"); !v.Ready {
+			t.Errorf("view = %+v right after the merge was noticed, want ready", v)
+		}
+	})
+}
+
+func TestAViewOfASlowForgeShowsTheRecordedVerdictAndTheNextOneItsAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		inspector := &slowInspector{}
+		g := bareGate(inspector)
+		g.Load(t.Context())
+		inspector.takes, inspector.state.AgentsFile = 6*time.Second, true
+		view := func() Readiness {
+			patience, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+			defer cancel()
+			return g.View(patience, "bare")
+		}
+		if v := view(); !v.PrepareAvailable() {
+			t.Errorf("first view = %+v, want the recorded missing AGENTS.md", v)
+		}
+		if v := view(); !v.Ready {
+			t.Errorf("second view = %+v, want the answer the first one did not wait for", v)
+		}
+		if n := inspector.calls.Load(); n != 2 {
+			t.Errorf("the forge was asked %d times, want once at load and once for both views", n)
+		}
+	})
+}
+
+func TestAViewOfARepositoryNobodyReadBeforeSaysTheForgeDidNotAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := bareGate(&slowInspector{takes: time.Minute})
+		patience, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+		defer cancel()
+		if v := g.View(patience, "bare"); !v.Unknown || !strings.Contains(v.Reason, "did not answer in time") {
+			t.Errorf("view = %+v, want unknown because the forge did not answer", v)
+		}
+		time.Sleep(viewInspectionTimeout)
+	})
 }
