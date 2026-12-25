@@ -184,6 +184,41 @@ func (s *switchedTarget) ActiveRuntimeTargets() map[string]work.Target {
 	return map[string]work.Target{"app": {Owner: "acme", Repo: "app"}}
 }
 
+// slowBoard is a tracker whose items changed after its board was read.
+type slowBoard struct {
+	*vikunja.Provider
+	takenBack string
+}
+
+func (b slowBoard) StillAssigned(_ context.Context, externalID string) (bool, error) {
+	return externalID != b.takenBack, nil
+}
+
+func TestATaskTakenBackWhileALongListIsHandedOverStartsNothing(t *testing.T) {
+	s, board, logs := catchUpServer(t)
+	ctx := context.Background()
+	s.CatchUpAssignments(ctx)
+	board.assign(9011, "builder")
+	board.assign(9012, "builder")
+	vik := s.Trackers["vikunja"].(*vikunja.Provider)
+	s.Trackers["vikunja"] = slowBoard{Provider: vik, takenBack: "9011"}
+	s.CatchUpAssignments(ctx)
+	if team, _ := heldItem(t, "9011"); team != "" {
+		t.Fatal("a task somebody took back became work")
+	}
+	if team, _ := heldItem(t, "9012"); team != "silver" {
+		t.Fatalf("the task beside it went to %q, want silver", team)
+	}
+	if !strings.Contains(logs.String(), "taken back since") {
+		t.Errorf("nothing says why task 9011 did not start: %s", logs)
+	}
+	s.Trackers["vikunja"] = vik
+	s.CatchUpAssignments(ctx)
+	if team, _ := heldItem(t, "9011"); team != "silver" {
+		t.Fatalf("assigned again, the task went to %q, want silver", team)
+	}
+}
+
 func TestATaskAssignedWhileItsBoardRoutedNothingStartsWhenTheBoardIsBack(t *testing.T) {
 	s, board, logs := catchUpServer(t)
 	ctx := context.Background()

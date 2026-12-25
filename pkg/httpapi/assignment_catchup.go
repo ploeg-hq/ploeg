@@ -90,8 +90,18 @@ func (s *Server) catchUpScope(ctx context.Context, name, scope string, tracker p
 	if s.Connections != nil && len(fresh) > 0 && !returned {
 		s.Connections.RecordDelivery(name, scope, len(unreceived) == 0)
 	}
+	forget := func(externalID string) {
+		assigned = slices.DeleteFunc(assigned, func(id string) bool { return id == externalID })
+	}
 	for _, ev := range events {
 		if !slices.Contains(unreceived, ev.ExternalID) {
+			continue
+		}
+		one := provider.OneRead(ctx)
+		if takenBack(one, tracker, ev.ExternalID) {
+			s.Log.Info("assigned when Ploeg read its board and taken back since; not handing it over",
+				"provider", name, "scope", scope, "external_id", ev.ExternalID)
+			forget(ev.ExternalID)
 			continue
 		}
 		if returned {
@@ -101,10 +111,22 @@ func (s *Server) catchUpScope(ctx context.Context, name, scope string, tracker p
 			s.Log.Warn("assignment never reached Ploeg by webhook; handing it over now",
 				"provider", name, "scope", scope, "external_id", ev.ExternalID, "team", ev.Team)
 		}
-		if err := s.applyAssignment(provider.OneRead(ctx), name, tracker, ev); err != nil {
+		if err := s.applyAssignment(one, name, tracker, ev); err != nil {
 			s.Log.Error("ingest failed; the next read tries again", "provider", name, "external_id", ev.ExternalID, "err", err)
-			assigned = slices.DeleteFunc(assigned, func(id string) bool { return id == ev.ExternalID })
+			forget(ev.ExternalID)
 		}
 	}
 	return s.Store.RecordAssignmentRead(ctx, name, scope, assigned)
+}
+
+// takenBack reports whether a person took an item back after its board was
+// read. An item that cannot be read is not: handing it over reads it again and
+// waits for the next read of the board when that fails too.
+func takenBack(ctx context.Context, tracker provider.TrackerProvider, externalID string) bool {
+	checker, ok := tracker.(provider.AssignmentChecker)
+	if !ok {
+		return false
+	}
+	still, err := checker.StillAssigned(ctx, externalID)
+	return err == nil && !still
 }
