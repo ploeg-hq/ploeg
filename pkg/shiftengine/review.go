@@ -404,41 +404,57 @@ func (w *ReviewWatch) notify(ctx context.Context, t reviewTarget, next work.Stat
 	if !ok {
 		return
 	}
-	tellTrackerSettled(ctx, w.log().With("work_item", t.item.WorkItemID), tp, t.item.ExternalID, next, t.link, w.MarkTrackerDone)
+	tellTrackerSettled(ctx, w.log().With("work_item", t.item.WorkItemID), tp, t.item.ExternalID, settledNotice{next: next, link: t.link, markDone: w.MarkTrackerDone})
+}
+
+// settledNotice is what the tracker hears once a person merged or closed a
+// pull request. rejection is the review that asked for changes nobody made
+// before that.
+type settledNotice struct {
+	next      work.State
+	link      string
+	markDone  bool
+	rejection *store.RunReport
 }
 
 // tellTrackerSettled moves the task of a pull request that a person merged or
 // closed and comments on it. The move comes first, so the comment does not
 // call a task done that the tracker refused to mark done.
-func tellTrackerSettled(ctx context.Context, log *slog.Logger, tp provider.TrackerProvider, externalID string, next work.State, link string, markDone bool) {
+func tellTrackerSettled(ctx context.Context, log *slog.Logger, tp provider.TrackerProvider, externalID string, n settledNotice) {
 	moved := true
-	if next != work.StateDone || markDone {
-		if err := tp.SetStatus(ctx, externalID, next); err != nil {
+	if n.next != work.StateDone || n.markDone {
+		if err := tp.SetStatus(ctx, externalID, n.next); err != nil {
 			moved = false
 			log.Error("tracker status write failed", "external_id", externalID, "err", err)
 		}
 	}
-	if err := tp.Comment(ctx, externalID, reviewMessage(next, link, markDone, moved)); err != nil {
+	if err := tp.Comment(ctx, externalID, n.message(moved)); err != nil {
 		log.Error("tracker comment failed", "external_id", externalID, "err", err)
 	}
 }
 
-func reviewMessage(next work.State, link string, markDone, moved bool) string {
+func (n settledNotice) message(moved bool) string {
 	var b strings.Builder
-	if next == work.StateDone {
-		b.WriteString("The pull request for this item was merged.\n\n")
-	} else {
+	switch {
+	case n.next != work.StateDone:
 		b.WriteString("The pull request for this item was closed without merging.\n\n")
+	case n.rejection != nil:
+		b.WriteString("The pull request for this item was merged, and the last agent review of it still asks for changes.\n\n")
+		if says := clipped(oneLine(n.rejection.Summary), maxStuckReasonRunes); says != "" {
+			fmt.Fprintf(&b, "**The review says:** %s\n", untrusted.MarkdownLine(says))
+		}
+	default:
+		b.WriteString("The pull request for this item was merged.\n\n")
 	}
-	if link != "" {
-		fmt.Fprintf(&b, "**Pull request:** %s\n\n", link)
+	if n.link != "" {
+		fmt.Fprintf(&b, "**Pull request:** %s\n\n", n.link)
 	}
 	switch {
-	case next != work.StateDone:
+	case n.next != work.StateDone:
 		b.WriteString("This task now waits for a person. To start a new attempt, take Ploeg's account off it and assign it again.\n")
-	case markDone && !moved:
+	case n.markDone && !moved:
 		b.WriteString("Ploeg could not mark this task done in the tracker. Please do that yourself: tasks that wait for this one do not start before.\n")
-	case markDone:
+	case n.markDone:
 		b.WriteString("Ploeg marked the item done. If something is still missing, say so in a comment, take Ploeg's account off the task and assign it again.\n")
 	default:
 		b.WriteString("Ploeg marked its Work Item done. This task stays open until it is in production and its first telemetry has been seen.\n")
