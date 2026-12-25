@@ -86,7 +86,7 @@ func TestRequeueWorkItemOpensAShiftBeforeTheStartingRoundOnTheEarlierBranch(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := testStore.CloseShiftAndSettle(ctx, previous, "review_failed", work.StateAwaitingReview, "review failed"); err != nil {
+	if _, _, err := testStore.CloseShiftAndSettle(ctx, previous, 0, "review_failed", work.StateAwaitingReview, "review failed"); err != nil {
 		t.Fatal(err)
 	}
 

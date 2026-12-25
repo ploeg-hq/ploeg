@@ -134,7 +134,7 @@ func TestToolsAnswerWhatWaitsAndWhy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := testStore.CloseShiftAndSettle(ctx, shift, "plan_exhausted", work.StateNeedsHuman, "The writer finished without opening a pull request."); err != nil {
+	if _, _, err := testStore.CloseShiftAndSettle(ctx, shift, 0, "plan_exhausted", work.StateNeedsHuman, "The writer finished without opening a pull request."); err != nil {
 		t.Fatal(err)
 	}
 	handler, token := ploegd(t)

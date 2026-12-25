@@ -61,7 +61,7 @@ func TestEnsurePullRequestReading_ExplainsAgainOnlyWhenTheTitleChangedWithinTheC
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := testStore.CloseShiftAndSettle(ctx, shiftID, "plan_exhausted", work.StateAwaitingReview, "explained"); err != nil {
+		if _, _, err := testStore.CloseShiftAndSettle(ctx, shiftID, 0, "plan_exhausted", work.StateAwaitingReview, "explained"); err != nil {
 			t.Fatal(err)
 		}
 	}
