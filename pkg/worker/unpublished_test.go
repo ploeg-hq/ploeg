@@ -38,6 +38,7 @@ while IFS= read -r line; do
       %s
       emit '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"usage_update","used":1200,"size":200000,"cost":0.03}}}'
       emit '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Nothing to change."}}}}'
+      [ -e "$PLOEG_OUTCOME_FILE" ] || printf '{}' > "$PLOEG_OUTCOME_FILE"
       emit '{"jsonrpc":"2.0","id":'"$id"',"result":{"stopReason":"end_turn"}}' ;;
   esac
 done

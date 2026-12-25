@@ -109,6 +109,47 @@ func ReadDropBox(path string) (OutcomeReport, error) {
 	return brokenReport(b), nil
 }
 
+// AskForReport is the prompt an adapter that can take a further turn sends
+// when an agent finished without leaving a report Ploeg can read. A model
+// that writes `echo '{…}' "$PLOEG_OUTCOME_FILE"`, without the `>`, sees its
+// report on the screen and believes it was delivered. It returns nothing when
+// the report is there, or when the agent was never asked for one.
+func AskForReport(prompt, path string) string {
+	if path == "" || !strings.Contains(prompt, DropBoxEnv) {
+		return ""
+	}
+	wrong := ""
+	info, err := os.Lstat(path)
+	switch {
+	case os.IsNotExist(err):
+		wrong = "does not exist"
+	case err != nil:
+		return ""
+	case info.Mode().IsRegular() && info.Size() == 0:
+		wrong = "is empty"
+	default:
+		if _, err := ReadDropBox(path); err == nil {
+			return ""
+		}
+		wrong = "does not hold a JSON object"
+	}
+	return fmt.Sprintf(`# Your report did not arrive
+
+The file named by the %[1]s environment variable %[2]s, so
+nobody can read what you did or found. Printing the report is not enough.
+
+Write it now, with the fields your instructions name, and do nothing else:
+change no other file, commit nothing and push nothing. Run one command of
+exactly this form:
+
+cat > "$%[1]s" <<'REPORT'
+{"outcome": "...", "summary": "..."}
+REPORT
+
+Then run cat "$%[1]s" and check that it shows your report.
+`, DropBoxEnv, wrong)
+}
+
 // withoutCodeFence drops the Markdown fence some agents write around JSON.
 func withoutCodeFence(b []byte) []byte {
 	b = bytes.TrimSpace(b)
