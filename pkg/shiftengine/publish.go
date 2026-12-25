@@ -902,7 +902,7 @@ func trackerMessage(n trackerNotice) string {
 	if n.budget != nil {
 		fmt.Fprintf(&b, "**Budget exhausted:** %s\n", budgetSummary(*n.budget))
 	}
-	if n.stuck != nil && strings.TrimSpace(n.stuck.StuckReason) != "" {
+	if n.stuck != nil && len(n.questions) == 0 && strings.TrimSpace(n.stuck.StuckReason) != "" {
 		fmt.Fprintf(&b, "**Could not be done:** %s\n", untrusted.PlainText(clipped(oneLine(n.stuck.StuckReason), maxStuckReasonRunes)))
 	}
 	if n.stuck == nil && len(n.questions) == 0 && n.rejection != nil && strings.TrimSpace(n.rejection.Summary) != "" {
@@ -926,7 +926,7 @@ func trackerMessage(n trackerNotice) string {
 			b.WriteString("\nIt is a draft, so nobody can merge it yet. Mark it as ready when it is.\n")
 		}
 		b.WriteString("\nPlease review and merge — the agents never merge their own work.\n")
-	case n.stuck != nil:
+	case n.stuck != nil && len(n.questions) == 0:
 		b.WriteString("\nThere is no pull request for this task. Solve this first or change the task, then take Ploeg's account off it and assign it again.\n")
 	case len(n.questions) == 0:
 		b.WriteString("\nNo pull request was opened.\n")
@@ -956,13 +956,34 @@ func writeQuestionList(b *strings.Builder, questions []harness.BriefedQuestion) 
 	}
 }
 
+// writeQuestionsToAPerson leaves out the ids, Roles and rounds: a comment
+// answers every question at once, and who reads it knows none of them.
+func writeQuestionsToAPerson(b *strings.Builder, questions []harness.BriefedQuestion) {
+	for i, q := range questions {
+		number := ""
+		if len(questions) > 1 {
+			number = fmt.Sprintf(" %d", i+1)
+		}
+		fmt.Fprintf(b, "**Question%s:** %s\n\n", number, untrusted.PlainText(clipped(oneLine(q.Text), maxQuestionMessageRunes)))
+	}
+}
+
+func writeWhyItStopped(b *strings.Builder, stuck *store.RunReport) {
+	if stuck != nil && strings.TrimSpace(stuck.StuckReason) != "" {
+		fmt.Fprintf(b, "**Why it stopped:** %s\n\n", untrusted.PlainText(clipped(oneLine(stuck.StuckReason), maxStuckReasonRunes)))
+	}
+}
+
 func writeQuestions(b *strings.Builder, n trackerNotice) {
 	b.WriteString("Ploeg needs an answer before it can go on with this item.\n\n")
-	writeQuestionList(b, n.questions)
 	if n.answerHere {
+		writeQuestionsToAPerson(b, n.questions)
+		writeWhyItStopped(b, n.stuck)
 		b.WriteString("Answer in a comment on this task, then take Ploeg's account off the task and assign it again. The next run reads every comment people wrote here since this question.\n")
 		return
 	}
+	writeQuestionList(b, n.questions)
+	writeWhyItStopped(b, n.stuck)
 	b.WriteString("Answer each question by its id through Ploeg's operator API or the application you follow this work in, then resume the Work Item. A comment on this task is not read as an answer.\n")
 }
 
