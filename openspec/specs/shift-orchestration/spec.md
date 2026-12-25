@@ -343,7 +343,10 @@ the route's `ci.waitTimeout` (default 60 minutes) has passed. A failing check
 the provider does not mark cancelled, and that does not also fail on the pull
 request's base commit, SHALL re-open the writing Round as a fix round within
 the fix-round cap and budget, whatever a reviewer's verdict, with each failing
-check in the writer's briefing. When the writer of that fix round changes
+check in the writer's briefing. When such a check has failed while no worker
+has claimed a Run of the review Round yet, the fix round SHALL open first, in
+place of that Round, whose Runs finish as cancelled; a claimed review, and one
+that waits while CI is `pending`, SHALL go on. When the writer of that fix round changes
 nothing and the check still fails, the Shift SHALL close `ci_not_passed`. When
 a person pushed the head, and did more than rebase what a Run delivered, the
 Shift SHALL instead close `ci_not_passed`. A cancelled check, or one failing on the base commit too,
@@ -366,6 +369,13 @@ new Shift, when the forge's CI is `success` on the head it was delivered at.
 - **GIVEN** a writer whose checks passed and a reviewer that approved
 - **WHEN** a forge check on the pull request's head failed and is not cancelled
 - **THEN** the writing Round re-opens with that check in its briefing
+
+#### Scenario: Red forge CI before the review started
+
+- **GIVEN** a review Round that waits for a free worker
+- **WHEN** a forge check on the pull request's head fails because of the change
+- **THEN** the writing Round re-opens with that check in its briefing
+- **AND** the review runs once, on the repaired commit
 
 #### Scenario: Red forge CI the writer has nothing to fix for
 

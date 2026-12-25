@@ -319,7 +319,7 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 		return err
 	}
 	if !complete {
-		return nil
+		return e.fixRedCIBeforeReview(ctx, si, tp)
 	}
 
 	// A stuck Run anywhere freezes the plan (R4, shift-orchestration spec):

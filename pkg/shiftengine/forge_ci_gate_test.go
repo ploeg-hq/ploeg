@@ -9,6 +9,7 @@ import (
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
+	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -494,5 +495,107 @@ func TestCancelledForgeCINobodyReRanParksAfterTheTimeout(t *testing.T) {
 	}
 	if msg := lastTrackerComment(t, tracker); !strings.Contains(msg, "cannot re-run CI and nobody re-ran") || !strings.Contains(msg, `"ci/e2e"`) {
 		t.Errorf("the message does not say nobody re-ran the cancelled check:\n%s", msg)
+	}
+}
+
+func TestForgeCIThatFailedBeforeTheReviewStartedIsRepairedFirst(t *testing.T) {
+	ctx := context.Background()
+	forge := newCIForge()
+	e, _, id := ciEngine(t, 2, forge)
+	forge.setCI(ciHead, provider.CommitCheck{Context: "ci/test", State: provider.CommitPending})
+	runWriterRound(t, e, id, "bronze", "builder", work.OutcomePROpened, passedOn(realCommit))
+
+	e.EvaluateAll(ctx)
+	if pendingRuns(t, liveShiftID(t, id), "reviewer") != 1 {
+		t.Fatal("the review did not wait for a worker while CI was still running")
+	}
+	forge.setCI(ciHead, provider.CommitCheck{Context: "ci/test", State: provider.CommitFailure, TargetURL: "https://forgejo/o/r/actions/runs/9"})
+	e.EvaluateAll(ctx)
+
+	if readers, writers := pendingRuns(t, liveShiftID(t, id), "reviewer"), pendingRuns(t, liveShiftID(t, id), "builder"); readers != 0 || writers != 1 {
+		t.Fatalf("pending = %d reviewers and %d builders after CI failed, want the builder alone", readers, writers)
+	}
+	shift := liveShiftID(t, id)
+	briefing, err := testStore.CIFixBriefing(ctx, shift, liveRound(t, id))
+	if err != nil || len(briefing) != 1 || briefing[0].Context != "ci/test" {
+		t.Fatalf("fix round briefing = %+v, %v; want ci/test", briefing, err)
+	}
+	reports, err := testStore.RoundReports(ctx, shift)
+	if err != nil || len(reports) != 2 || !strings.Contains(reports[1].Summary, "CI failed on the commit to review") {
+		t.Fatalf("reports = %+v, %v; want the review that did not start to say why", reports, err)
+	}
+
+	forge.setCI(ciHead, provider.CommitCheck{Context: "ci/test", State: provider.CommitSuccess})
+	writeAndApprove(t, e, id, work.OutcomePRUpdated)
+
+	if got := itemState(t, id); got != "awaiting_review" {
+		t.Errorf("item state = %q after the repair was reviewed, want awaiting_review", got)
+	}
+}
+
+func TestAReviewGoesOnWhenItsRedCIIsNotForTheWriterNow(t *testing.T) {
+	ctx := context.Background()
+	red := provider.CommitCheck{Context: "ci/test", State: provider.CommitFailure}
+	for name, tc := range map[string]struct {
+		fixRounds int
+		arrange   func(t *testing.T, forge *ciForge, id int64)
+	}{
+		"the fix loop ran out": {arrange: func(*testing.T, *ciForge, int64) {}},
+		"the base fails too":   {fixRounds: 2, arrange: func(_ *testing.T, forge *ciForge, _ int64) { forge.setCI(ciBase, red) }},
+		"a person pushed the head": {fixRounds: 2, arrange: func(t *testing.T, _ *ciForge, id int64) {
+			if _, err := testPool.Exec(ctx, `UPDATE agent_runs SET delivery = jsonb_build_object('head', '0123456789abcdef0123456789abcdef01234567', 'observed', 'opened')
+				WHERE work_item_id = $1 AND writes`, id); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"a worker claimed the review": {fixRounds: 2, arrange: func(t *testing.T, _ *ciForge, _ int64) {
+			if _, err := testStore.ClaimRole(ctx, "bronze", "reviewer", time.Minute, 1); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			forge := newCIForge()
+			e, _, id := ciEngine(t, tc.fixRounds, forge)
+			runWriterRound(t, e, id, "bronze", "builder", work.OutcomePROpened, passedOn(realCommit))
+			forge.setCI(ciHead, red)
+			tc.arrange(t, forge, id)
+
+			e.EvaluateAll(ctx)
+
+			if n := pendingRuns(t, liveShiftID(t, id), "builder"); n != 0 {
+				t.Errorf("the writer was re-opened (pending=%d)", n)
+			}
+			if got := liveRound(t, id); got != 2 {
+				t.Errorf("round = %d, want the review Round 2 still", got)
+			}
+		})
+	}
+}
+
+func TestARepairLeftUndoneBeforeTheReviewSaysThatNobodyReviewedTheChange(t *testing.T) {
+	ctx := context.Background()
+	forge := newCIForge()
+	e, tracker, id := ciEngine(t, 2, forge)
+	runWriterRound(t, e, id, "bronze", "builder", work.OutcomePROpened, passedOn(realCommit))
+	forge.setCI(ciHead, provider.CommitCheck{Context: "ci/test", State: provider.CommitFailure})
+	e.EvaluateAll(ctx)
+
+	run, err := testStore.ClaimRole(ctx, "bronze", "builder", time.Minute, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testStore.ReportOutcome(ctx, run.RunToken, store.Report(work.OutcomeStuck, "stuck", "the test environment is down", nil, nil, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.EvaluateItem(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := closeReason(t, id); got != reasonCINotPassed {
+		t.Fatalf("close reason = %q, want %q", got, reasonCINotPassed)
+	}
+	if msg := lastTrackerComment(t, tracker); !strings.Contains(msg, "No agent reviewed the change yet") {
+		t.Errorf("the ticket does not say that the change was not reviewed:\n%s", msg)
 	}
 }

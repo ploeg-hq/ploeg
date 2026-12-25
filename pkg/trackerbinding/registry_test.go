@@ -3,6 +3,7 @@ package trackerbinding
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -104,4 +105,28 @@ func TestRebuildsRunOneAtATime(t *testing.T) {
 	st.release <- struct{}{}
 	<-done
 	<-done
+}
+
+func TestAScopeWhoseBindingComesBackInForceIsTakenOnce(t *testing.T) {
+	r := testRegistry()
+	r.install(1, []store.TrackerBinding{binding(1, "10", store.BindingActive), binding(2, "20", store.BindingActive)})
+	if got := r.TakeReturned(); len(got) != 0 {
+		t.Fatalf("returned = %v after the first load, want none: ploegd reads every board when it starts", got)
+	}
+	r.install(2, []store.TrackerBinding{binding(1, "10", store.BindingInvalid), binding(2, "20", store.BindingActive)})
+	if got := r.TakeReturned(); len(got) != 0 {
+		t.Fatalf("returned = %v while the binding routes nothing", got)
+	}
+	r.install(3, []store.TrackerBinding{binding(1, "10", store.BindingAwaitingWebhook), binding(2, "20", store.BindingActive), binding(3, "30", store.BindingActive)})
+	if got := r.TakeReturned(); !slices.Equal(got, []string{"10", "30"}) {
+		t.Fatalf("returned = %v, want the restored and the new binding", got)
+	}
+	if got := r.TakeReturned(); len(got) != 0 {
+		t.Fatalf("returned = %v, want each Scope once", got)
+	}
+	r.ConnectionChanged("another")
+	r.ConnectionChanged("clickup")
+	if got := r.TakeReturned(); !slices.Equal(got, []string{"10", "20", "30"}) {
+		t.Fatalf("returned = %v, want every Scope of the reconnected connection", got)
+	}
 }

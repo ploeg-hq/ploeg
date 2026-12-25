@@ -287,6 +287,9 @@ func (q *pairQualification) ticketToMerge() {
 }
 
 func (q *pairQualification) clickUpTokenRefused() {
+	eventually(q.T, q.in.accounts.patience, "Ploeg did not read what is assigned in the List it was bound to", func() error {
+		return q.in.assignmentsRead(q.in.accounts.list)
+	})
 	ticket := q.newTicket("Qualification: handed over during an outage")
 	q.in.secrets.goStale(credentialPath(q.clickUpID), refusedClickUpToken)
 	q.assign(ticket, "add")
@@ -311,8 +314,7 @@ func (q *pairQualification) clickUpTokenRefused() {
 	if done.Status >= 300 || done.text("connection.id") != q.clickUpID || done.text("connection.state") != "active" {
 		q.Fatalf("reconnecting ClickUp = %d %v", done.Status, done.Body)
 	}
-	q.assign(ticket, "rem")
-	q.handOver(ticket)
+	q.reaches(ticket, work.StateQueued, work.StateActive)
 	q.closeUnmerged(q.deliver(ticket))
 	q.retire(ticket)
 }
