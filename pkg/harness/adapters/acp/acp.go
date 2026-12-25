@@ -318,20 +318,32 @@ func (a *Adapter) Run(ctx context.Context, spec harness.TaskSpec, env harness.Ru
 			stop, why = turn(text)
 		}
 	}
+	// The agent still has the session it worked in, so what it forgot is asked
+	// for once. The work itself is done by then, so a turn that goes wrong here
+	// does not turn a finished Run into a failed one.
+	askOnce := func(stage, text string) {
+		log.Info(stage)
+		env.Transcript.Stage(stage)
+		asked, how := turn(text)
+		if endedOnItsOwn(asked, how) || how == stopYield || how == stopCancelled {
+			stop, why = asked, how
+		} else {
+			log.Warn("the agent did not finish what it was asked for", "asked", stage, "err", asked.err)
+		}
+	}
+	// Work that stays in the checkout is thrown away with it, and a person is
+	// then asked about commits they cannot reach.
+	if endedOnItsOwn(stop, why) && env.Undelivered != nil && !closed(env.Yield) {
+		report, _ := harness.ReadDropBox(outcomePath)
+		if text := env.Undelivered(ctx, report); text != "" {
+			askOnce("Asking the agent to deliver the work it left in its checkout", text)
+		}
+	}
 	// A Run without its report is a Run nobody can read: a review that never
-	// arrived counts as no review. The agent still has the session it worked
-	// in, so it is asked once. The work itself is done by then, so a turn that
-	// goes wrong here does not turn a finished Run into a failed one.
+	// arrived counts as no review.
 	if endedOnItsOwn(stop, why) && !closed(env.Yield) {
 		if text := harness.AskForReport(env.Prompt, outcomePath); text != "" {
-			log.Info("the agent finished without a readable report; asking for it once", "path", outcomePath)
-			env.Transcript.Stage("Asking for the report the agent did not leave")
-			asked, how := turn(text)
-			if endedOnItsOwn(asked, how) || how == stopYield || how == stopCancelled {
-				stop, why = asked, how
-			} else {
-				log.Warn("the agent did not finish its report", "err", asked.err)
-			}
+			askOnce("Asking for the report the agent did not leave", text)
 		}
 	}
 	switch why {

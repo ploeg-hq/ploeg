@@ -25,6 +25,11 @@ const writerBranch = "agent/vik-7"
 
 func acpAgentDuringPrompt(t *testing.T, duringPrompt string) harness.Adapter {
 	t.Helper()
+	return acpAgentInTurns(t, duringPrompt, ":")
+}
+
+func acpAgentInTurns(t *testing.T, firstPrompt, laterPrompts string) harness.Adapter {
+	t.Helper()
 	script := fmt.Sprintf(`#!/bin/sh
 emit() { printf '%%s\n' "$1"; }
 while IFS= read -r line; do
@@ -35,14 +40,19 @@ while IFS= read -r line; do
     *'"method":"session/new"'*)
       emit '{"jsonrpc":"2.0","id":'"$id"',"result":{"sessionId":"s1"}}' ;;
     *'"method":"session/prompt"'*)
+      prompts=$((prompts+1))
+      if [ "$prompts" -eq 1 ]; then
       %s
+      else
+      %s
+      fi
       emit '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"usage_update","used":1200,"size":200000,"cost":0.03}}}'
       emit '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Nothing to change."}}}}'
       [ -e "$PLOEG_OUTCOME_FILE" ] || printf '{}' > "$PLOEG_OUTCOME_FILE"
       emit '{"jsonrpc":"2.0","id":'"$id"',"result":{"stopReason":"end_turn"}}' ;;
   esac
 done
-`, duringPrompt)
+`, firstPrompt, laterPrompts)
 	bin := filepath.Join(t.TempDir(), "agent.sh")
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)

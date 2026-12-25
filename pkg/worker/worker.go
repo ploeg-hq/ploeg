@@ -759,6 +759,10 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		gitEnv = forgeProxy.gitEnvironment()
 		w.Log.Info("forge token isolated behind the worker's loopback proxy", "repository", ref.ProjectPath())
 	}
+	var undelivered func(context.Context, harness.OutcomeReport) string
+	if writes && forgeToken != "" {
+		undelivered = deliveryReminder{ref: ref, dir: cloneDir, cloneURL: cloneURL, branch: branch, baseline: baseline, token: forgeCred.current, pushes: pushes}.ask
+	}
 	env := harness.RunEnv{
 		RepoDir:    cloneDir,
 		ScratchDir: scratchDir,
@@ -782,12 +786,13 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 				w.Log.Warn("prompt start not recorded; the Run's limits stay unknown", "err", err)
 			}
 		},
-		CatchUp:    board.catchUp,
-		PluginDirs: pluginDirs,
-		Spawner:    w.side().spawner,
-		Yield:      w.yield.channel(),
-		Writes:     writes,
-		Scripts:    scripts,
+		CatchUp:     board.catchUp,
+		Undelivered: undelivered,
+		PluginDirs:  pluginDirs,
+		Spawner:     w.side().spawner,
+		Yield:       w.yield.channel(),
+		Writes:      writes,
+		Scripts:     scripts,
 	}
 
 	env.BaseEnv = append(env.BaseEnv, gitEnv...)
