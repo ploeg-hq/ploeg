@@ -63,6 +63,7 @@ func startLLMProxy(upstream, key, placeholder string, activity *harness.Activity
 	root := gatewayRoot(target.Path)
 	lastCall := &lastModelCall{}
 	proxy := &httputil.ReverseProxy{
+		Transport: timedTransport{RoundTripper: http.DefaultTransport, root: root, call: lastCall},
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme = target.Scheme
 			r.Out.URL.Host = target.Host
@@ -70,7 +71,9 @@ func startLLMProxy(upstream, key, placeholder string, activity *harness.Activity
 			if key != "" {
 				swapModelKey(r.Out.Header, key)
 			}
-			activity.Touch()
+			if !lastCall.silent() {
+				activity.Touch()
+			}
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			activity.Touch()

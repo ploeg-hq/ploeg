@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/litellm"
@@ -20,6 +21,13 @@ const (
 	gatewayUnreachable = "the model gateway could not be reached"
 	gatewayBrokeOff    = "the model gateway broke off its answer"
 )
+
+var modelSilent = litellm.ErrorTimeout.Describe()
+
+// modelPatience is how long a Run's model calls stay without an answer before
+// that counts as an outage. Harnesses drop calls themselves too, a title they
+// no longer need for one, and those last seconds.
+var modelPatience = time.Minute
 
 // modelFailure is why a model call failed. A cause outside the Run, a gateway
 // or provider that is down, overloaded or out of quota, has the reason
@@ -36,22 +44,43 @@ func modelOutageOf(cause string) modelFailure {
 // lastModelCall remembers how the latest model call of a Run failed. A later
 // call that is answered clears it, so a failure the harness got past never
 // counts. It also remembers whether the model ever answered.
+//
+// A provider that hangs fails no call: the harness stops waiting and asks
+// again. So the time without an answer runs on from the first of those calls
+// until something arrives.
 type lastModelCall struct {
 	mu          sync.Mutex
 	failure     modelFailure
 	answeredOne bool
+	waiting     int
+	silentFrom  time.Time
+	silentUntil time.Time
 }
 
 func (l *lastModelCall) set(f modelFailure) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.failure = f
+	l.silentFrom = time.Time{}
 }
 
 func (l *lastModelCall) failed() modelFailure {
+	if l.silent() {
+		return modelOutageOf(modelSilent)
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.failure
+}
+
+// explains is the failed model call behind the way a harness ended. An agent
+// the system killed while it waited for a slow answer was not stopped by the
+// model.
+func (l *lastModelCall) explains(runErr error) modelFailure {
+	if l.silent() && harness.KilledReason(runErr) != "" && !errors.Is(runErr, harness.ErrIdle) {
+		return modelFailure{}
+	}
+	return l.failed()
 }
 
 func (l *lastModelCall) succeeded() {
@@ -59,12 +88,63 @@ func (l *lastModelCall) succeeded() {
 	defer l.mu.Unlock()
 	l.failure = modelFailure{}
 	l.answeredOne = true
+	l.silentFrom = time.Time{}
 }
 
 func (l *lastModelCall) anyAnswered() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.answeredOne
+}
+
+// wait marks that the harness waits for the model, until the returned
+// function is called.
+func (l *lastModelCall) wait() (done func()) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.waiting++
+	if l.silentFrom.IsZero() {
+		l.silentFrom = time.Now()
+	}
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.waiting--
+		l.silentUntil = time.Now()
+	}
+}
+
+func (l *lastModelCall) heard() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.silentFrom = time.Time{}
+}
+
+func (l *lastModelCall) silent() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.silentFrom.IsZero() {
+		return false
+	}
+	until := l.silentUntil
+	if l.waiting > 0 {
+		until = time.Now()
+	}
+	return until.Sub(l.silentFrom) >= modelPatience
+}
+
+// timedTransport notes how long each model call waits for its answer.
+type timedTransport struct {
+	http.RoundTripper
+	root string
+	call *lastModelCall
+}
+
+func (t timedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if modelCall(r, t.root) {
+		defer t.call.wait()()
+	}
+	return t.RoundTripper.RoundTrip(r)
 }
 
 // answered records what an answer says about the gateway and gives the body
@@ -105,7 +185,12 @@ type watchedBody struct {
 }
 
 func (b watchedBody) Read(p []byte) (int, error) {
+	done := b.call.wait()
 	n, err := b.ReadCloser.Read(p)
+	done()
+	if n > 0 || errors.Is(err, io.EOF) {
+		b.call.heard()
+	}
 	if err != nil && !errors.Is(err, io.EOF) && b.ctx.Err() == nil {
 		b.call.set(modelOutageOf(gatewayBrokeOff))
 	}
@@ -117,7 +202,8 @@ func (b watchedBody) Read(p []byte) (int, error) {
 //
 // An agent error after an outage becomes an infrastructure failure: the agent
 // and the ticket did nothing wrong, so the Run spends an infrastructure retry
-// with its backoff, not an agent attempt (ADR-0021, ADR-0111).
+// with its backoff, not an agent attempt (ADR-0021, ADR-0111). So does a Run
+// the idle limit stopped while the model gave no answer.
 //
 // Some harnesses exit cleanly when a model call fails and report nothing:
 // OpenHands does. Read as a finished Run, that is a writer that found nothing

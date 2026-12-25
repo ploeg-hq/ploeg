@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -88,11 +89,9 @@ func TestAgentThatStopsBecauseTheModelIsDownIsAnInfrastructureFailure(t *testing
 	for _, c := range cases {
 		for mode, isolation := range map[string]string{"isolated key": KeyIsolationProxy, "observed": ""} {
 			t.Run(c.name+", "+mode, func(t *testing.T) {
-				next := 0
+				var called atomic.Int32
 				gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					answer := c.answers[next]
-					next++
-					answer(w, r)
+					c.answers[called.Add(1)-1](w, r)
 				}))
 				defer gateway.Close()
 				routes := c.routes
@@ -108,7 +107,7 @@ func TestAgentThatStopsBecauseTheModelIsDownIsAnInfrastructureFailure(t *testing
 				if mintErr != nil || runErr != nil {
 					t.Fatalf("mint=%v run=%v", mintErr, runErr)
 				}
-				if next != len(c.answers) {
+				if next := int(called.Load()); next != len(c.answers) {
 					t.Fatalf("the gateway answered %d calls, want %d", next, len(c.answers))
 				}
 				outcome := c.report.Outcome

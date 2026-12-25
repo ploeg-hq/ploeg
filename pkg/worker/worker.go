@@ -1027,7 +1027,7 @@ func runWatchedAgent(ctx context.Context, log *slog.Logger, broker llmbroker.Bro
 	}
 
 	report, runErr = runBounded(ctx, adapter, spec, env, limit)
-	report = blameModelFailure(report, adapter.Name(), lastCall.failed())
+	report = blameModelFailure(report, adapter.Name(), lastCall.explains(runErr))
 
 	if m, ok := broker.(llmbroker.Metered); ok && cred.APIKey != "" {
 		observeCtx, observeCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -1192,6 +1192,11 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 			opened.FailureReason = report.FailureReason
 		}
 		return resolved(opened)
+	case errors.Is(runErr, harness.ErrIdle) && work.FailureReason(report.FailureReason).IsInfra():
+		if len(report.Links) == 0 && prURL != "" {
+			report.Links = []string{prURL}
+		}
+		return report
 	case errors.Is(runErr, errHarnessTimeout) || errors.Is(runErr, harness.ErrIdle):
 		reason := work.FailureTimeout
 		if errors.Is(runErr, harness.ErrIdle) {
