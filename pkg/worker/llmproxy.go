@@ -61,7 +61,7 @@ func startLLMProxy(upstream, key, placeholder string, activity *harness.Activity
 		return nil, fmt.Errorf("listen for the model key proxy: %w", err)
 	}
 	root := gatewayRoot(target.Path)
-	lastCall := &lastModelCall{}
+	lastCall := newLastModelCall()
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme = target.Scheme
@@ -69,6 +69,9 @@ func startLLMProxy(upstream, key, placeholder string, activity *harness.Activity
 			r.Out.Host = target.Host
 			if key != "" {
 				swapModelKey(r.Out.Header, key)
+			}
+			if modelCall(r.In, root) {
+				lastCall.asked()
 			}
 			activity.Touch()
 		},
