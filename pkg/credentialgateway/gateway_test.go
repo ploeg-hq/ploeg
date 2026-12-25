@@ -440,6 +440,7 @@ func TestClaimGetsTheBootstrapAndPinOnlyForTheClaimingPod(t *testing.T) {
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t, Limits{})
+			f.gateway.pods.reportedWithin = 20 * time.Millisecond
 			f.pods.set(tc.pods...)
 			resp := do(t, http.MethodPost, f.control.URL+claimPath, strings.NewReader(tc.body), map[string]string{workerIDHeader: tc.worker})
 			if resp.StatusCode != http.StatusForbidden || f.ploegd.count() != 0 {
@@ -601,6 +602,45 @@ func TestOnlyOneRunningPodAtTheAddressHoldsThePin(t *testing.T) {
 			resp := do(t, http.MethodGet, f.forgeGW.URL+"/api/v1/repos/acme/widgets/pulls", nil, map[string]string{"Authorization": "token " + runCapability})
 			if resp.StatusCode != http.StatusForbidden || resp.Header.Get(gatewaycontract.RefusalHeader) != gatewaycontract.RefusedPin || f.forge.count() != 0 {
 				t.Fatalf("status %d reason %q", resp.StatusCode, resp.Header.Get(gatewaycontract.RefusalHeader))
+			}
+		})
+	}
+}
+
+// In a cluster whose nodes start a pod fast, every claim came before Kubernetes
+// said that the pod runs, so no worker ever got work.
+func TestAClaimWaitsUntilKubernetesReportsThePodAsRunning(t *testing.T) {
+	pending := runPod()
+	pending.Phase = "Pending"
+	for name, reported := range map[string][]kubeauth.Pod{"without an address yet": nil, "as pending": {pending}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, Limits{})
+			f.pods.set(reported...)
+			time.AfterFunc(podAskedAgain/2, func() { f.pods.set(runPod()) })
+			resp := do(t, http.MethodPost, f.control.URL+claimPath, strings.NewReader(`{"team":"builders","role":"writer"}`), map[string]string{workerIDHeader: podName})
+			if resp.StatusCode != http.StatusOK || f.ploegd.count() != 1 {
+				t.Fatalf("status %d, ploegd saw %d claims", resp.StatusCode, f.ploegd.count())
+			}
+		})
+	}
+}
+
+func TestAClaimOfAPodThatNeverRunsIsRefused(t *testing.T) {
+	pending, deleting, foreign := runPod(), runPod(), runPod()
+	pending.Phase = "Pending"
+	deleting.Phase, deleting.Deleting = "Pending", true
+	foreign.OwnerKind = "ReplicaSet"
+	for name, pods := range map[string][]kubeauth.Pod{
+		"no pod": nil, "a pending pod": {pending}, "a pod deleted before it ran": {deleting}, "a pod no Job owns": {foreign},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, Limits{})
+			f.gateway.pods.reportedWithin = 20 * time.Millisecond
+			f.pods.set(pods...)
+			resp := do(t, http.MethodPost, f.control.URL+claimPath, strings.NewReader(`{"team":"builders","role":"writer"}`), map[string]string{workerIDHeader: podName})
+			if resp.StatusCode != http.StatusForbidden || f.ploegd.count() != 0 {
+				t.Fatalf("status %d, ploegd saw %d claims", resp.StatusCode, f.ploegd.count())
 			}
 		})
 	}
