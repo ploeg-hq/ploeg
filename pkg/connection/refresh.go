@@ -25,7 +25,7 @@ func refreshMargin(lifetime int64) time.Duration {
 
 func (s *Service) due(row store.ConnectionRow) bool {
 	if row.Method == MethodGitLabServiceAccount && row.ExpiresAt != nil {
-		return !s.now().Before(row.ExpiresAt.Add(-rotationMargin))
+		return !s.now().Before(row.ExpiresAt.Add(-rotationMargin(s.Config.serviceAccountDays(row.Instance))))
 	}
 	if row.Method != MethodOAuth || row.ExpiresAt == nil {
 		return false
@@ -35,12 +35,18 @@ func (s *Service) due(row store.ConnectionRow) bool {
 	return !s.now().Before(row.ExpiresAt.Add(-refreshMargin(field.Lifetime)))
 }
 
-// credentialFor returns the row's credential, refreshing an expiring OAuth
-// token first.
+// credentialFor returns the row's credential, renewing an expiring token
+// first. When the vendor does not renew a token but does not refuse it
+// either, the token stays in use until it expires.
 func (s *Service) credentialFor(ctx context.Context, row store.ConnectionRow) (provider.ConnectionCredential, map[string]string, error) {
-	if s.due(row) {
-		if err := s.refresh(ctx, row.ID, false); err != nil {
+	if s.due(row) && s.mayRenew(row) {
+		err := s.refresh(ctx, row.ID, false)
+		if err != nil && (errors.Is(err, errRefreshRefused) || s.expired(row)) {
 			return provider.ConnectionCredential{}, nil, err
+		}
+		if err != nil {
+			s.renewalFailed(row)
+			s.log().Warn("a connection's token was not renewed; it stays in use until it expires", "connection", row.ID, "kind", row.Kind, "expires", row.ExpiresAt.UTC().Format(time.RFC3339), "err", err)
 		}
 		fresh, err := s.Store.Connection(ctx, s.tenant(), row.ID)
 		if err != nil {
@@ -49,6 +55,30 @@ func (s *Service) credentialFor(ctx context.Context, row store.ConnectionRow) (p
 		row = fresh
 	}
 	return s.storedCredential(ctx, row)
+}
+
+func (s *Service) expired(row store.ConnectionRow) bool {
+	return !s.now().Before(*row.ExpiresAt)
+}
+
+// mayRenew reports whether row's renewal can be tried: always for a token
+// that has expired, and otherwise once the wait after a failed renewal is
+// over.
+func (s *Service) mayRenew(row store.ConnectionRow) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.expired(row) || !s.now().Before(s.renewAfter[row.ID])
+}
+
+// renewalFailed makes row's next renewal wait a tenth of the time its token
+// has left, and an hour at most.
+func (s *Service) renewalFailed(row store.ConnectionRow) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.renewAfter == nil {
+		s.renewAfter = map[string]time.Time{}
+	}
+	s.renewAfter[row.ID] = s.now().Add(min(time.Hour, row.ExpiresAt.Sub(s.now())/10))
 }
 
 // Credential returns a live connection's credential for a Run, a write or

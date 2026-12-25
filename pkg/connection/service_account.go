@@ -15,9 +15,12 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/store"
 )
 
-// rotationMargin is how long before its expiry the hourly pass rotates a
-// service account's token (ADR-0203).
-const rotationMargin = 30 * 24 * time.Hour
+// rotationMargin is how long before its expiry a service account's token
+// that is made for days days is rotated (ADR-0203): 30 days, and for a short
+// token half of the days it lasts at least, so a new token is never due.
+func rotationMargin(days int) time.Duration {
+	return min(30*24*time.Hour, time.Duration(days-1)*12*time.Hour)
+}
 
 // newSigningToken is a webhook secret in GitLab's signing token format,
 // whsec_ and the base64 of 32 random bytes, which also serves as a plain

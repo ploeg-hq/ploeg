@@ -83,8 +83,7 @@ type Instance struct {
 	OAuth             *OAuth `yaml:"oauth"`
 	AllowInsecureHTTP bool   `yaml:"allowInsecureHttp"`
 	// ServiceAccountTokenDays is how many days a service account's token
-	// lives before the hourly pass rotates it (ADR-0203); 0 is
-	// DefaultServiceAccountTokenDays.
+	// is made for (ADR-0203); 0 is DefaultServiceAccountTokenDays.
 	ServiceAccountTokenDays int `yaml:"serviceAccountTokenDays"`
 }
 
@@ -138,8 +137,8 @@ func (c *Config) Resolve(lookup func(string) (string, bool)) (map[string]provide
 				return nil, fmt.Errorf("connections.instances.%s: url and apiUrl must be absolute http(s) URLs", id)
 			}
 		}
-		if inst.ServiceAccountTokenDays < 0 || inst.ServiceAccountTokenDays > 365 {
-			return nil, fmt.Errorf("connections.instances.%s.serviceAccountTokenDays must be between 1 and 365", id)
+		if inst.ServiceAccountTokenDays != 0 && (inst.ServiceAccountTokenDays < 2 || inst.ServiceAccountTokenDays > 365) {
+			return nil, fmt.Errorf("connections.instances.%s.serviceAccountTokenDays must be between 2 and 365: GitLab ends a token at midnight UTC, so one of a day can end before it is renewed", id)
 		}
 		resolved := provider.ConnectionInstance{ID: id, Kind: inst.Kind, URL: inst.URL, APIURL: inst.APIURL}
 		if o := inst.OAuth; o != nil {

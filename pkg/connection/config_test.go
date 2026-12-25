@@ -54,3 +54,12 @@ func TestConfigResolveHTTPInstanceURL(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceAccountTokensLiveBetweenTwoDaysAndAYear(t *testing.T) {
+	for days, accept := range map[int]bool{-1: false, 0: true, 1: false, 2: true, 365: true, 366: false} {
+		cfg := Config{Instances: map[string]Instance{"gl": {Kind: "gitlab", URL: "https://gitlab.example", ServiceAccountTokenDays: days}}}
+		if _, err := cfg.Resolve(func(string) (string, bool) { return "", false }); (err == nil) != accept {
+			t.Errorf("%d days: err = %v, want accepted %v", days, err, accept)
+		}
+	}
+}

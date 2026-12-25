@@ -60,6 +60,7 @@ type Service struct {
 	appSecrets  map[string]string
 	heldApps    map[string]bool
 	heldAt      time.Time
+	renewAfter  map[string]time.Time
 }
 
 func (s *Service) changed(id string) {
