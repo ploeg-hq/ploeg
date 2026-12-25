@@ -452,6 +452,7 @@ func (s *Server) handleTrackerWebhook(w http.ResponseWriter, r *http.Request) {
 // delivery is about; nothing is claimed or answered then, so the delivery can
 // come again.
 func (s *Server) actOnTrackerWebhook(w http.ResponseWriter, r *http.Request, name string, tp provider.TrackerProvider) error {
+	r = r.WithContext(provider.OneRead(r.Context()))
 	events, err := tp.ParseWebhook(r)
 	if errors.Is(err, provider.ErrDeliverAgain) {
 		return err

@@ -36,6 +36,7 @@ type connectionClickUp struct {
 	mu       sync.Mutex
 	down     bool
 	lists    map[string]string
+	reads    map[string]int
 	comments []string
 	auth     []string
 	srv      *httptest.Server
@@ -43,7 +44,7 @@ type connectionClickUp struct {
 
 func newConnectionClickUp(t *testing.T) *connectionClickUp {
 	t.Helper()
-	f := &connectionClickUp{lists: map[string]string{}}
+	f := &connectionClickUp{lists: map[string]string{}, reads: map[string]int{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -61,6 +62,7 @@ func newConnectionClickUp(t *testing.T) *connectionClickUp {
 			f.comments = append(f.comments, strings.TrimSuffix(id, "/comment"))
 			return
 		}
+		f.reads[id]++
 		list, ok := f.lists[id]
 		if !ok {
 			http.NotFound(w, r)
@@ -71,6 +73,12 @@ func newConnectionClickUp(t *testing.T) *connectionClickUp {
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+func (f *connectionClickUp) readsOf(task string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reads[task]
 }
 
 func (f *connectionClickUp) set(task, list string) {
@@ -182,6 +190,9 @@ func TestAnAssignmentToTheConnectionsOwnAccountAdmitsTheTaskToTheBoundTeam(t *te
 	state, team, found := clickupItem(t, "cu-handed")
 	if !found || state != "queued" || team != "silver" {
 		t.Fatalf("assigning the connection's account = %q/%q (found %v); want queued for the bound Team", state, team, found)
+	}
+	if n := remote.readsOf("cu-handed"); n != 1 {
+		t.Fatalf("one hand-over read its task %d times; ClickUp allows 100 requests a minute, so a backlog needs it to be once", n)
 	}
 	if n, route, _ := clickupRoute(t, "cu-handed"); n != 1 || route.Repo != "docs" {
 		t.Fatalf("handed task routed to %+v (%d rows); want the binding's default target", route, n)

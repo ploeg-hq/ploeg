@@ -394,6 +394,12 @@ func (p *Provider) log() *slog.Logger {
 
 // do issues one authenticated API call and decodes an optional result.
 func (p *Provider) do(ctx context.Context, method, path string, body, out any) error {
+	reads, key := provider.ReadsOf(ctx), p.Token+" "+p.baseURL()+path
+	if method != http.MethodGet {
+		reads.Forget()
+	} else if answer, kept := reads.Answer(key); kept && out != nil {
+		return json.Unmarshal(answer, out)
+	}
 	var rdr io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -428,7 +434,17 @@ func (p *Provider) do(ctx context.Context, method, path string, body, out any) e
 	if out == nil {
 		return nil
 	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out)
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(answer, out); err != nil {
+		return err
+	}
+	if method == http.MethodGet {
+		reads.Keep(key, answer)
+	}
+	return nil
 }
 
 // apiError is a ClickUp answer outside 2xx.
@@ -499,9 +515,14 @@ func (t task) tagNames() []string {
 	return names
 }
 
+// taskPath is the one read of a task that serves everything Ploeg asks of it.
+func taskPath(externalID string) string {
+	return "/task/" + url.PathEscape(externalID) + "?include_markdown_description=true&include_subtasks=true"
+}
+
 func (p *Provider) readTask(ctx context.Context, externalID string) (task, error) {
 	var t task
-	if err := p.do(ctx, http.MethodGet, "/task/"+url.PathEscape(externalID)+"?include_markdown_description=true&include_subtasks=true", nil, &t); err != nil {
+	if err := p.do(ctx, http.MethodGet, taskPath(externalID), nil, &t); err != nil {
 		return task{}, err
 	}
 	if t.ID == "" {
@@ -632,7 +653,7 @@ func (p *Provider) Scope(ctx context.Context, externalID string) (provider.Scope
 		return provider.Scope{}, errors.New("clickup: no API credentials configured")
 	}
 	var t task
-	if err := p.do(ctx, http.MethodGet, "/task/"+externalID, nil, &t); err != nil {
+	if err := p.do(ctx, http.MethodGet, taskPath(externalID), nil, &t); err != nil {
 		return provider.Scope{}, err
 	}
 	if t.List.ID == "" {
