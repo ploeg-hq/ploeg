@@ -534,20 +534,25 @@ func TestWorkHandedOverAgainSaysWhatBecameOfItsPullRequest(t *testing.T) {
 	at := time.Now().Add(-time.Minute)
 	when := at.UTC().Format("2006-01-02 15:04 UTC")
 	for name, tc := range map[string]struct {
-		facts store.PullRequestFacts
-		role  string
-		said  []string
+		facts      store.PullRequestFacts
+		role       string
+		said       []string
+		revertedBy int
 	}{
+		"merged and reverted": {store.PullRequestFacts{State: "merged", MergedAt: &at}, "reverted earlier", []string{
+			"Pull request 77 of this Work Item was merged into the base branch on " + when + ", and pull request 78 took it out again.",
+			"Read the title, description and comments of pull request 78 for the reason",
+			"make the change in new commits"}, 78},
 		"merged": {store.PullRequestFacts{State: "merged", MergedAt: &at}, "merged earlier", []string{
 			"Pull request 77 of this Work Item was merged into the base branch on " + when + ". It may have been changed or reverted there since.",
-			"look for what is still missing or wrong"}},
+			"look for what is still missing or wrong"}, 0},
 		"closed": {store.PullRequestFacts{State: "closed", ClosedAt: &at}, "closed earlier", []string{
 			"Pull request 77 of this Work Item was closed without merging on " + when + ". Its branch may still hold those commits.",
-			"do not offer the same one again"}},
+			"do not offer the same one again"}, 0},
 		"merged in another repository": {store.PullRequestFacts{Repo: "webgrip/shop", State: "merged", MergedAt: &at}, "work in another repository", []string{
 			"Pull request 77 of this Work Item was merged on " + when + " in webgrip/shop, which is not the repository you stand in.",
-			"Do what the task still asks of this repository"}},
-		"open": {store.PullRequestFacts{State: "open"}, "", nil},
+			"Do what the task still asks of this repository"}, 0},
+		"open": {store.PullRequestFacts{State: "open"}, "", nil, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
@@ -558,6 +563,11 @@ func TestWorkHandedOverAgainSaysWhatBecameOfItsPullRequest(t *testing.T) {
 			facts.Repo = cmp.Or(facts.Repo, "webgrip/ploeg")
 			if _, err := testStore.RecordPullRequestFacts(ctx, facts); err != nil {
 				t.Fatal(err)
+			}
+			if tc.revertedBy != 0 {
+				if marked, err := testStore.RecordRevert(ctx, store.Revert{Forge: "forgejo", Repo: facts.Repo, Number: tc.revertedBy, MergedAt: &at, Numbers: []int{77}}); err != nil || len(marked) != 1 {
+					t.Fatalf("revert marked %v, err %v; want the Work Item", marked, err)
+				}
 			}
 			for _, reopen := range []string{
 				`UPDATE shifts SET closed_at = now(), close_reason = 'review_approved', opened_at = now() - interval '1 hour'`,

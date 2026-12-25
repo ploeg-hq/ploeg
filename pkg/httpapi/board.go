@@ -62,7 +62,9 @@ func settledBriefing(settled []store.SettledPullRequest) harness.Finding {
 			fmt.Fprintf(&text, "Pull request %d of this Work Item was %s on %s in %s, which is not the repository you stand in.\n", p.Number, became, at, p.Elsewhere)
 			continue
 		}
-		if p.Merged {
+		if p.RevertedBy != 0 {
+			fmt.Fprintf(&text, "Pull request %d of this Work Item was merged into the base branch on %s, and pull request %d took it out again.\n", p.Number, at, p.RevertedBy)
+		} else if p.Merged {
 			fmt.Fprintf(&text, "Pull request %d of this Work Item was merged into the base branch on %s. It may have been changed or reverted there since.\n", p.Number, at)
 		} else {
 			fmt.Fprintf(&text, "Pull request %d of this Work Item was closed without merging on %s. Its branch may still hold those commits.\n", p.Number, at)
@@ -71,6 +73,10 @@ func settledBriefing(settled []store.SettledPullRequest) harness.Finding {
 	if settled[len(settled)-1].Elsewhere != "" {
 		text.WriteString("A person sent the Work Item to this repository after that. Do what the task still asks of this repository, comments included. What the other repository holds is not yours to change or to look for here.")
 		return harness.Finding{Role: "work in another repository", Findings: text.String()}
+	}
+	if last := settled[len(settled)-1]; last.RevertedBy != 0 {
+		fmt.Fprintf(&text, "A person handed the Work Item over again after that. Read the title, description and comments of pull request %d for the reason, and do not offer the same change again. Git counts the old commits as merged, so make the change in new commits on the base branch.", last.RevertedBy)
+		return harness.Finding{Role: "reverted earlier", Findings: text.String()}
 	}
 	if settled[len(settled)-1].Merged {
 		text.WriteString("A person handed the Work Item over again after that. Compare the task as it reads now, comments included, with what is on the base branch and look for what is still missing or wrong.")

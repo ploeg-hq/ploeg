@@ -51,6 +51,9 @@ type usageReportInput struct {
 	// SentBackByReview is set when a request for changes on this pull
 	// request starts its agents again.
 	SentBackByReview bool
+	// Task is the tracker's task this pull request was made for, as a link;
+	// "" when there is none a person can open.
+	Task string
 }
 
 // Evidence is the writing Run's verification as stored; the zero value means
@@ -213,6 +216,9 @@ func usageReport(in usageReportInput) string {
 	var b strings.Builder
 	b.WriteString(usageReportMarker + "\n\n")
 	b.WriteString("### Ploeg report\n\n")
+	if in.Task != "" {
+		b.WriteString("Made for the task " + in.Task + ".\n\n")
+	}
 	b.WriteString(unwantedSection(in.Checks.Unwanted))
 	b.WriteString(weakenedSection(in.Checks.Weakened))
 	b.WriteString(forgeChecksSection(in.Checks))

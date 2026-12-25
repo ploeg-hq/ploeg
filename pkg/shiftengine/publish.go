@@ -185,6 +185,26 @@ func (e *Engine) thread(ctx context.Context, si store.ShiftInfo, reports []store
 		waitsForPerson: item.State == work.StateNeedsHuman || item.State == work.StateStale}, skip
 }
 
+// taskOf links the tracker's task a Shift works for. A repair or a rebase
+// works for the task its pull request was opened for.
+func (e *Engine) taskOf(ctx context.Context, si store.ShiftInfo) string {
+	item, err := e.Store.WorkItem(ctx, si.WorkItemID)
+	if err == nil && item.RepairsPullRequest() {
+		var source int64
+		if source, err = strconv.ParseInt(item.SourceWorkItemID, 10, 64); err == nil {
+			item, err = e.Store.WorkItem(ctx, source)
+		}
+	}
+	if err != nil {
+		e.Log.Warn("the usage report names no task: work item read failed", "shift", si.ID, "err", err)
+		return ""
+	}
+	if item.Origin == work.OriginPullRequest || untrusted.WebLink(item.URL) == "" {
+		return ""
+	}
+	return untrusted.MarkdownLink(work.Reference(item)+" "+item.Title, item.URL)
+}
+
 func (e *Engine) targetForge(ctx context.Context, si store.ShiftInfo) (fp provider.ForgeProvider, repo, skip string) {
 	item, err := e.Store.WorkItem(ctx, si.WorkItemID)
 	if err != nil {
@@ -367,6 +387,7 @@ func (e *Engine) writeUsageReport(ctx context.Context, si store.ShiftInfo, t prT
 		Evidence: parseEvidence(reports),
 		Checks:   e.forgeChecks(ctx, si, t),
 		Links:    e.ReportLinks,
+		Task:     e.taskOf(ctx, si),
 		SentBackByReview: e.SentBackByReview != nil && e.SentBackByReview(usage.Team) && !t.waitsForPerson &&
 			si.Origin != work.OriginPullRequest && si.Kind != work.KindPrepareRepository,
 	})
