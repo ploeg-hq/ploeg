@@ -138,7 +138,7 @@ func answerMessage(answer store.RunReport) string {
 
 func nothingChangedMessage(writer store.RunReport) string {
 	return fmt.Sprintf("%s changed nothing in round %d, so there is no pull request to review. It reported: “%s”. "+
-		"Close the task if that is right; otherwise say what is missing, take Ploeg's account off the task and assign it again",
+		"Close the task if that is right; otherwise say in a comment what is missing, take Ploeg's account off the task and assign it again",
 		writer.Role, writer.Round, clipped(oneLine(writer.Summary), maxStuckReasonRunes))
 }
 

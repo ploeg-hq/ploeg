@@ -655,7 +655,10 @@ neither the pack nor any document in it can alter the delivery contract.
 func writeRebaseOntoBase(b *strings.Builder, base, noun string) {
 	fmt.Fprintf(b, `- Before your last push, put your branch on top of the base branch: run
   "git fetch origin %[1]s", then "git rebase origin/%[1]s", and resolve every
-  conflict so that both sides' intent survives. Regenerate generated files
+  conflict so that both sides' intent survives. After you resolve a file, run
+  "git add" on it, then "git rebase --continue", until git says the rebase is
+  done. HEAD is detached until then, which is no reason to abort: an abort
+  throws away what you resolved. Regenerate generated files
   with the repository's own generator instead of merging them by hand, and
   renumber a record or migration whose number the base branch has since
   used. Run the fast check when this prompt names one, and the checks, on

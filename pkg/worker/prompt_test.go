@@ -331,6 +331,8 @@ func TestComposePrompt_WriterRebasesOntoTheBaseBeforeItsLastPush(t *testing.T) {
 		`"git fetch origin development"`,
 		`"git rebase origin/development"`,
 		`"git push --force-with-lease"`,
+		`"git rebase --continue", until git says the rebase is
+  done. HEAD is detached until then`,
 		`"git rebase --abort"`,
 		"naming the conflicting paths",
 	} {

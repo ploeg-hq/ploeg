@@ -118,3 +118,35 @@ func TestAStoppedExecutionIsNoStuckShiftAndNoForgottenLease(t *testing.T) {
 		t.Fatalf("a stopped session's Lease counted as one the sweep forgot: count=%d overdue=%v", m.ExpiredLeases, m.LeaseOverdueSeconds)
 	}
 }
+
+func pausedExecution(t *testing.T, session string) OperatorExecution {
+	t.Helper()
+	e := operatorCommandFixture(t, managedExecutionFixture(t, session), session+"-pause", "pause")
+	e, err := testStore.CommandOperatorExecution(context.Background(), e.ID, "workbench", "alice", OperatorExecutionCommand{ID: session + "-paused", Action: "report", State: "paused", StopConfirmed: true, ExpectedRevision: e.Revision, Generation: e.Generation}, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func TestAPausedExecutionKeepsItsKeyUntilTheKeyHasExpired(t *testing.T) {
+	resetTables(t)
+	ctx := context.Background()
+	e := pausedExecution(t, "paused-overnight")
+	for _, step := range []struct {
+		age     string
+		pending int
+	}{{"10 seconds", 0}, {"5 minutes 50 seconds", 0}, {"6 minutes 10 seconds", 1}} {
+		mustExec(t, `UPDATE agent_runs SET started_at=now()-$2::interval WHERE id=$1`, e.RunID, step.age)
+		pending, err := testStore.PendingLLMBlocks(ctx, 0, 100)
+		if err != nil || len(pending) != step.pending {
+			t.Fatalf("a key of 60 seconds, %s after its Run started: %+v %v", step.age, pending, err)
+		}
+	}
+	if resumed := operatorCommandFixture(t, e, "resume", "resume"); resumed.State != "running" {
+		t.Fatalf("resume: %+v", resumed)
+	}
+	if pending, err := testStore.PendingLLMBlocks(ctx, 0, 100); err != nil || len(pending) != 0 {
+		t.Fatalf("the sweep would take the key of an execution that works: %+v %v", pending, err)
+	}
+}

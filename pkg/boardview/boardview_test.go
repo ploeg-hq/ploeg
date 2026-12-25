@@ -83,3 +83,10 @@ func TestReviewFindingsAndQuestions_KeepTheirBudgets(t *testing.T) {
 		t.Fatalf("active work %q %+v", text, sec)
 	}
 }
+
+func TestAnAgentLeavesASubtaskWithItsOwnShiftAlone(t *testing.T) {
+	text, _ := ActiveWork("Other active work in r (1 Shift(s); 0 share a path with this Work Item):\n- CU-3 \"Morning or afternoon\"")
+	if !strings.Contains(text, "A subtask of your task that is listed here has a Shift of its own: leave that part to it.") {
+		t.Fatalf("a parent task's agent is not told who has its subtasks:\n%s", text)
+	}
+}

@@ -549,7 +549,7 @@ func (s *Server) applyAssignment(ctx context.Context, name string, tp provider.T
 	// Log the actual post-upsert state: a re-assignment of a live
 	// (queued/active) item refreshes the mirror without re-queuing (VIK-588).
 	if state == work.StateQueued {
-		s.Log.Info("work item queued", "id", id, "team", item.Team, "external_id", ev.ExternalID)
+		s.Log.Info("work item queued", "work_item", id, "team", item.Team, "external_id", ev.ExternalID)
 		// The Shift fast path. Crash between the commit above and this call
 		// leaves a queued item with no Shift — the sweeper's repair case.
 		if s.Engine != nil {
@@ -1080,7 +1080,7 @@ func (s *Server) respondClaimedRun(w http.ResponseWriter, r *http.Request, req c
 		resp.Briefing = append(resp.Briefing, s.operatorNotesBriefing(r.Context(), run.Item.ID, run.RunToken, run.Round)...)
 	}
 
-	s.Log.Info("run claimed", "team", req.Team, "role", run.Role, "shift", run.ShiftID,
+	s.Log.Info("run claimed", "work_item", run.Item.ID, "team", req.Team, "role", run.Role, "shift", run.ShiftID,
 		"round", run.Round, "writes", run.Writes, "authorized", run.Authorized,
 		"briefing", len(resp.Briefing), "review_findings", len(resp.ReviewFindings), "questions", len(resp.Questions),
 		"context", len(resp.Context), "deadline", run.Deadline)
@@ -1397,8 +1397,12 @@ func (s *Server) applyOutcome(ctx context.Context, token string, req harness.Out
 		cancel()
 	}
 	s.recordReportedHarness(ctx, token, req.Harness)
-	s.Log.Info("outcome reported", "outcome", req.Outcome, "failure_reason", req.FailureReason, "summary_bytes", len(req.Summary),
-		"created_proposed", len(req.CreatedWorkItems), "created_accepted", len(res.Created))
+	attrs := []any{"work_item", res.WorkItemID, "outcome", req.Outcome, "failure_reason", req.FailureReason, "summary_bytes", len(req.Summary),
+		"created_proposed", len(req.CreatedWorkItems), "created_accepted", len(res.Created)}
+	if res.ShiftID != nil {
+		attrs = append(attrs, "shift", *res.ShiftID)
+	}
+	s.Log.Info("outcome reported", attrs...)
 	s.openCreatedShifts(ctx, res.Created)
 	// The Shift fast path: this report may have completed a Round. Errors are
 	// logged, never surfaced — the worker's report succeeded, and the sweeper

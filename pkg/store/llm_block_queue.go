@@ -12,17 +12,27 @@ const pendingBlockSelection = `r.state='finished' AND a.state IN ('minting','iss
 var unsettledFinishedSelection = fmt.Sprintf(`((%s) OR (r.state='finished' AND a.state='blocked' AND r.finished_at<now()-make_interval(secs=>%d)))`,
 	pendingBlockSelection, int64(StuckBlockedAfter.Seconds()))
 
+// expiredStoppedSelection matches an operator execution that stopped while its
+// key was still good and that has since outlived that key. The gateway refuses
+// the key from then on, so resuming could only fail. The five minutes cover the
+// time between the Run's start, which the TTL is measured from, and the mint.
+const expiredStoppedSelection = `a.state IN ('issued','unknown') AND r.started_at+make_interval(secs=>a.ttl_seconds+300)<now()
+		AND EXISTS(SELECT 1 FROM operator_executions e WHERE e.run_id=r.id AND e.stop_confirmed AND e.state IN ('interrupted','paused'))`
+
 type PendingLLMBlock struct {
 	RunID    int64
 	RunToken string
 }
 
+// PendingLLMBlocks pages the Runs whose key must be blocked now: finished ones
+// that may still have a live key, and stopped operator executions whose key
+// has passed its TTL.
 func (s *Store) PendingLLMBlocks(ctx context.Context, after int64, limit int) ([]PendingLLMBlock, error) {
 	if after < 0 || limit < 1 || limit > 100 {
 		return nil, errors.New("invalid managed block page")
 	}
 	rows, err := s.pool.Query(ctx, `SELECT r.id,a.run_token FROM run_llm_accounts a JOIN agent_runs r USING(run_token)
-		WHERE `+pendingBlockSelection+` AND r.id>$1 ORDER BY r.id LIMIT $2`, after, limit)
+		WHERE ((`+pendingBlockSelection+`) OR (`+expiredStoppedSelection+`)) AND r.id>$1 ORDER BY r.id LIMIT $2`, after, limit)
 	if err != nil {
 		return nil, err
 	}

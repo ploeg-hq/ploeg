@@ -102,12 +102,41 @@ func (s *Server) trackerConnection(w http.ResponseWriter, r *http.Request) (stri
 		return "", nil, false
 	}
 	connection := r.PathValue("connection")
-	tracker, ok := s.Trackers[connection]
-	if !operatorName.MatchString(connection) || !principal.CanReadTracker(connection) || !ok || tracker == nil {
-		operatorError(w, 404, "unknown_connection", "No tracker connection by that id is readable by this consumer.")
+	if !operatorName.MatchString(connection) || !principal.CanReadTracker(connection) {
+		unknownTrackerConnection(w)
+		return "", nil, false
+	}
+	tracker, known := s.readableTracker(r.Context(), connection)
+	if !known {
+		unknownTrackerConnection(w)
+		return "", nil, false
+	}
+	if tracker == nil {
+		operatorError(w, 502, "tracker_unavailable", "The tracker connection cannot be used now; check its state.")
 		return "", nil, false
 	}
 	return connection, tracker, true
+}
+
+func unknownTrackerConnection(w http.ResponseWriter) {
+	operatorError(w, 404, "unknown_connection", "No tracker connection by that id is readable by this consumer.")
+}
+
+// readableTracker is the tracker behind a configured connection or one a
+// person made at runtime (ADR-0195). A known connection without a usable
+// credential has no tracker.
+func (s *Server) readableTracker(ctx context.Context, id string) (provider.TrackerProvider, bool) {
+	if tracker := s.Trackers[id]; tracker != nil {
+		return tracker, true
+	}
+	if s.TrackerBindings == nil || s.TrackerBindings.Registry == nil || s.TrackerBindings.Registry.Connections == nil {
+		return nil, false
+	}
+	c, ok := s.TrackerBindings.Registry.Connections.TrackerConnection(ctx, id)
+	if !ok || !c.Runtime {
+		return nil, false
+	}
+	return c.Tracker, true
 }
 
 func trackerID(raw string) (string, bool) {
