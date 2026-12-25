@@ -220,27 +220,28 @@ func TestAReviewerIsToldWhenTheirRequestForChangesStartsNobody(t *testing.T) {
 	for name, tc := range map[string]struct {
 		arrange func(t *testing.T, item int64)
 		said    string
+		restart string
 	}{
 		"the work was sent back as often as its Team allows": {func(t *testing.T, item int64) {
 			if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET review_requeues = 3 WHERE id = $1`, item); err != nil {
 				t.Fatal(err)
 			}
-		}, "already sent this work back 3 times"},
+		}, "already sent this work back 3 times", assignAnew},
 		"a person has the work": {func(t *testing.T, item int64) {
 			if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET state = 'needs_human' WHERE id = $1`, item); err != nil {
 				t.Fatal(err)
 			}
-		}, "already waits for a person"},
+		}, "already waits for a person", assignAnew},
 		"the pull request was merged": {func(t *testing.T, item int64) {
 			if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET state = 'done' WHERE id = $1`, item); err != nil {
 				t.Fatal(err)
 			}
-		}, "this work is finished"},
+		}, "this work is finished", assignAnew},
 		"a person took the task back": {func(t *testing.T, item int64) {
 			if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET state = 'withdrawn' WHERE id = $1`, item); err != nil {
 				t.Fatal(err)
 			}
-		}, "taken off Ploeg"},
+		}, "taken off Ploeg", "Assign the task to Ploeg again"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newGitLabReview(t, "agent/vik-773")
@@ -253,7 +254,7 @@ func TestAReviewerIsToldWhenTheirRequestForChangesStartsNobody(t *testing.T) {
 			if g.reworks(item) {
 				t.Fatal("the request started a rework")
 			}
-			if len(g.told) != 1 || !strings.Contains(g.told[0], tc.said) || !strings.Contains(g.told[0], "Assign the task again") {
+			if len(g.told) != 1 || !strings.Contains(g.told[0], tc.said) || !strings.Contains(g.told[0], tc.restart) {
 				t.Errorf("the pull request was told %q, want once why nobody starts and what does start an agent", g.told)
 			}
 		})

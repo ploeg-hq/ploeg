@@ -143,7 +143,7 @@ func (s *Server) sayConflictIsLeft(ctx context.Context, req store.RepairRequest)
 		}
 	}
 	body := fmt.Sprintf(conflictLeftMarker+"\nThis pull request conflicts with `%s` again and no agent starts on it: its Team allows %d repair(s) per pull request and they are used.\n\n"+
-		"Resolve the conflict on the branch, or assign the task again to start a new attempt.\n", untrusted.PlainText(req.Base), req.Cap)
+		"Resolve the conflict on the branch, or take Ploeg's account off the task and assign it again to start a new attempt.\n", untrusted.PlainText(req.Base), req.Cap)
 	if err := fp.Comment(ctx, req.Repo, req.PR, body); err != nil {
 		s.Log.Error("the pull request was not told that its conflict is left to a person", "repo", req.Repo, "pr", req.PR, "err", err)
 	}
@@ -236,10 +236,10 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 		s.Log.Warn("changes requested but the Work Item reached its rework cap; a person decides what happens next",
 			"work_item", owner.WorkItemID, "team", owner.Team, "pr", ev.PR, "max_reworks", policy.ReworkCap())
 		s.answerUnstartedRequest(ctx, providerName, ev, fmt.Sprintf(
-			"requests for changes already sent this work back %d times, the most its Team allows", policy.ReworkCap()))
+			"requests for changes already sent this work back %d times, the most its Team allows", policy.ReworkCap()), assignAnew)
 	case store.ReviewRecorded:
-		if why, stopped := stoppedWork(owner.State); stopped {
-			s.answerUnstartedRequest(ctx, providerName, ev, why)
+		if why, restart := stoppedWork(owner.State); why != "" {
+			s.answerUnstartedRequest(ctx, providerName, ev, why, restart)
 		}
 	case store.ReviewLiveShift:
 		if err := s.Engine.EvaluateItem(ctx, owner.WorkItemID); err != nil {
@@ -257,28 +257,33 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 	}
 }
 
-// stoppedWork says why nothing starts by itself on work in this state.
-func stoppedWork(state work.State) (why string, stopped bool) {
+// assignAnew is how a person starts work again that Ploeg is still assigned to:
+// a tracker sends no event when the same account is assigned once more.
+const assignAnew = "Take Ploeg's account off the task and assign it again"
+
+// stoppedWork says why nothing starts by itself on work in this state, and what
+// starts it. Both are empty for work that goes on.
+func stoppedWork(state work.State) (why, restart string) {
 	switch state {
 	case work.StateNeedsHuman, work.StateStale:
-		return "this work already waits for a person", true
+		return "this work already waits for a person", assignAnew
 	case work.StateDone:
-		return "this work is finished", true
+		return "this work is finished", assignAnew
 	case work.StateWithdrawn:
-		return "the task was taken off Ploeg", true
+		return "the task was taken off Ploeg", "Assign the task to Ploeg again"
 	}
-	return "", false
+	return "", ""
 }
 
 // answerUnstartedRequest tells the reviewer on the pull request that their
 // request for changes put nobody to work, and what does.
-func (s *Server) answerUnstartedRequest(ctx context.Context, providerName string, ev provider.ForgeEvent, why string) {
+func (s *Server) answerUnstartedRequest(ctx context.Context, providerName string, ev provider.ForgeEvent, why, restart string) {
 	fp := s.Forges[providerName]
 	if fp == nil {
 		return
 	}
 	body := fmt.Sprintf("No agent starts on the changes `%s` asked for: %s.\n\n"+
-		"Ploeg kept the request. Assign the task again to start a new attempt; its agents get the request with it.\n", untrusted.PlainText(ev.Actor), why)
+		"Ploeg kept the request. %s to start a new attempt; its agents get the request with it.\n", untrusted.PlainText(ev.Actor), why, restart)
 	if err := fp.Comment(ctx, ev.Repo, ev.PR, body); err != nil {
 		s.Log.Error("the reviewer was not told that no agent starts", "repo", ev.Repo, "pr", ev.PR, "err", err)
 	}

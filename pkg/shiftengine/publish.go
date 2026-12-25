@@ -706,14 +706,14 @@ func emptyPullRequestMessage(followUp work.WorkItem) string {
 		base = "`" + untrusted.PlainText(followUp.Target.BaseBranch) + "`"
 	}
 	return fmt.Sprintf("Pull request %d of this item changes nothing any more: nothing in it differs from %s. Nothing is left to merge.\n\n"+
-		"Close the pull request, and this task if you need nothing else. Otherwise say in a comment what you want and assign the task again.\n",
+		"Close the pull request, and this task if you need nothing else. Otherwise say in a comment what you want, take Ploeg's account off the task and assign it again.\n",
 		followUp.SourcePR, base)
 }
 
 func followUpStoppedMessage(followUp work.WorkItem, reason string) string {
 	return fmt.Sprintf("An agent worked on pull request %d of this item and stopped before it was done, so the pull request is not ready to merge.\n\n"+
 		"**It worked on:** %s\n**Why it stopped:** %s\n\n"+
-		"Finish it on the pull request's own branch, or assign this item again to start a new attempt.\n",
+		"Finish it on the pull request's own branch, or take Ploeg's account off the task and assign it again to start a new attempt.\n",
 		followUp.SourcePR, untrusted.PlainText(followUp.Title), untrusted.PlainText(reason))
 }
 
