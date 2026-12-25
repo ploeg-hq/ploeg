@@ -193,9 +193,9 @@ func bindingUsers(st *store.Store) func(ctx context.Context, id string) ([]conne
 }
 
 // trackerBindings builds the registry that merges runtime bindings under the
-// static rules and loads it once. A store failure leaves the static rules in
-// force and is retried by the poll.
-func trackerBindings(ctx context.Context, log *slog.Logger, st *store.Store, cfg *config.File, static target.Table,
+// static rules. The static rules alone are in force until
+// loadTrackerBindings.
+func trackerBindings(log *slog.Logger, st *store.Store, cfg *config.File, static target.Table,
 	resolver *target.MapResolver, readiness *target.Gate, trackers map[string]provider.TrackerProvider, forgeID string,
 	secrets secretstore.Store, svc *connection.Service) *trackerbinding.Registry {
 	runtime := runtimeTrackerConnections{svc: svc, st: st, secrets: secrets}
@@ -220,8 +220,15 @@ func trackerBindings(ctx context.Context, log *slog.Logger, st *store.Store, cfg
 	if svc != nil {
 		svc.Users = bindingUsers(st)
 	}
+	return reg
+}
+
+// loadTrackerBindings puts the stored bindings in force. It runs once the
+// runtime Work Targets and Teams are known, because a binding to one of
+// those is recorded as invalid, and routes nothing, while they are not. A
+// store failure leaves the static rules in force and is retried by the poll.
+func loadTrackerBindings(ctx context.Context, log *slog.Logger, reg *trackerbinding.Registry) {
 	if err := reg.Rebuild(ctx); err != nil {
 		log.Warn("runtime tracker bindings not loaded; the static routing rules alone are in force until the next poll", "err", err)
 	}
-	return reg
 }

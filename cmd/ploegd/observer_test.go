@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,11 @@ import (
 )
 
 func bootUntilReady(t *testing.T, dbURL string) {
+	t.Helper()
+	bootWithConfigUntilReady(t, dbURL, "")
+}
+
+func bootWithConfigUntilReady(t *testing.T, dbURL, config string) {
 	t.Helper()
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -33,6 +39,13 @@ func bootUntilReady(t *testing.T, dbURL string) {
 	for _, unset := range []string{"PLOEG_WORKER_SIGNING_KEY", "PLOEG_WORKER_BOOTSTRAPS", "PLOEG_CONFIG", "PLOEG_FORGEJO_URL", "PLOEG_GITLAB_URL", "PLOEG_GITHUB_URL", "PLOEG_VIKUNJA_URL", "PLOEG_CLICKUP_SECRET", "PLOEG_CLICKUP_TOKEN"} {
 		t.Setenv(unset, "")
 		_ = os.Unsetenv(unset)
+	}
+	if config != "" {
+		path := filepath.Join(t.TempDir(), "ploeg.yaml")
+		if err := os.WriteFile(path, []byte(config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PLOEG_CONFIG", path)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
