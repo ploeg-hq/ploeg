@@ -2,6 +2,7 @@ package gitlab
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -47,5 +48,25 @@ func TestHasWriteAccessNeedsAnExactActiveDeveloperOrMore(t *testing.T) {
 	}
 	if _, err := provider.HasWriteAccess(ctx, p, "acme/internal/widgets", "broken"); err == nil {
 		t.Error("a member list GitLab refused to show read as an answer")
+	}
+}
+
+func TestTheAccountOfAnAccessTokenHasNoWriteAccessOfItsOwn(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, `[{"username":%q,"access_level":30,"state":"active"}]`, r.URL.Query().Get("query"))
+	}))
+	t.Cleanup(srv.Close)
+	p := &Provider{BaseURL: srv.URL, Token: "tok"}
+	for login, want := range map[string]bool{
+		"group_461_bot_416be4106dfc14cf3153f1af2623e75b": false,
+		"project_4_bot": false,
+		"service_account_group_461_9f86d081884c7d659a2feaa0c55ad015": false,
+		"group_leader_botha": true,
+		"project_4_botanist": true,
+	} {
+		got, err := p.HasWriteAccess(context.Background(), "acme/internal/widgets", login)
+		if err != nil || got != want {
+			t.Errorf("%s: write access = %v, %v, want %v", login, got, err, want)
+		}
 	}
 }

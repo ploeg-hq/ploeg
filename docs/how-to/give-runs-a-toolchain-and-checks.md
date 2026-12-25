@@ -107,7 +107,7 @@ A Work Item reaches review only when its pull request contained its base branch 
 - The rebase conflicts: the worker pushes nothing, the Run ends `stuck` naming the conflicting paths, and the Work Item goes to `needs_human`.
 - The fast check fails on a clean rebase: the worker pushes nothing, and the Run ends `stuck` naming the failing command.
 
-The result is the "Ploeg base sync" part of the Run's findings. Declare the fast check on a target or a project in ploegd's config file. Keep it to commands that finish in seconds to a few minutes and need no git history: the worker runs it on the rebased files without `.git`. Without one, a clean rebase is pushed and the check is recorded as skipped.
+The result is the "Ploeg base sync" part of the Run's findings, which the comment on the pull request repeats unless the base had nothing new. Declare the fast check on a target or a project in ploegd's config file. Keep it to commands that finish in seconds to a few minutes and need no git history: the worker runs it on the rebased files without `.git`. Without one, a clean rebase is pushed and the check is recorded as skipped.
 
 ```yaml
 targets:

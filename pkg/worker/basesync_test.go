@@ -116,7 +116,7 @@ git push -q --force-with-lease origin HEAD:refs/heads/"$BRANCH"
 	if got := forge.branchFile(t, "main.go"); !strings.Contains(got, "const base = 1") || !strings.Contains(got, "const feature = 1") {
 		t.Errorf("main.go on the branch = %q, want both sides kept", got)
 	}
-	if !strings.Contains(report.Findings, baseSyncHeading) || !strings.Contains(report.Findings, "already contains `development`") {
+	if !strings.Contains(report.Findings, harness.BaseSyncHeading) || !strings.Contains(report.Findings, "already contains `development`") {
 		t.Errorf("findings do not record the branch as up to date with its base:\n%s", report.Findings)
 	}
 	if report.Delivery == nil || report.Delivery.Head != forge.branchHead() {

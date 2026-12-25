@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/store"
 )
 
@@ -29,7 +30,7 @@ func TestUsageReportRendersPerRunAndTotals(t *testing.T) {
 
 	for _, want := range []string{
 		usageReportMarker,
-		"### Ploeg usage report",
+		"### Ploeg report",
 		"| analyst | 1 | no | no_change_needed | — | deepseek-flash | 1.200 / 340 | US$ 0,04 | 1m30s | — |",
 		"| builder | 2 | yes | pr_opened | — | deepseek-flash, gpt-oss-120b | 15.004 / 2.200 | US$ 0,02 | 5m0s | reconciled |",
 		"Authorized: US$ 1,00",
@@ -54,6 +55,32 @@ func TestUsageReportRendersPerRunAndTotals(t *testing.T) {
 	}
 }
 
+func TestUsageReportOpensWithWhatAReviewerNeeds(t *testing.T) {
+	body := usageReport(usageReportInput{
+		Shift:            store.ShiftUsage{Team: "bronze", Round: 2, Runs: sampleRuns()},
+		Ledger:           store.ShiftLedger{Budget: 1, Spent: 0.06},
+		TraceID:          "ploeg-abcdef012345",
+		Evidence:         Evidence{Result: "passed", Commit: "abcdef123456"},
+		Checks:           ForgeChecks{State: provider.CommitSuccess, Commit: "abcdef123456"},
+		Links:            ReportLinks{SpendDashboard: "https://grafana.example/d/spend"},
+		SentBackByReview: true,
+	})
+	read, folded, found := strings.Cut(body, "<details>\n<summary>What ran and what it cost: 2 Runs, US$ 0,06 of US$ 1,00</summary>\n\n")
+	if !found {
+		t.Fatalf("the Runs and their cost are not folded behind one line:\n%s", body)
+	}
+	for _, want := range []string{"Checks on the forge: passed", "Verification: passed", "choose \"Request changes\""} {
+		if !strings.Contains(read, want) {
+			t.Errorf("a reviewer does not see %q without unfolding:\n%s", want, body)
+		}
+	}
+	for _, want := range []string{"| builder | 2 |", "Shift totals", "Trace alias", "Spend dashboard"} {
+		if !strings.Contains(folded, want) || strings.Contains(read, want) {
+			t.Errorf("%q is not folded away:\n%s", want, body)
+		}
+	}
+}
+
 func TestUsageReportMarksUnreconciledProvisional(t *testing.T) {
 	runs := []store.RunUsage{
 		{Role: "builder", Round: 1, Writes: true, Outcome: "pr_opened", HasUsage: true,
@@ -65,6 +92,9 @@ func TestUsageReportMarksUnreconciledProvisional(t *testing.T) {
 	}
 	if !strings.Contains(body, "US$ 0,03 (provisional)") {
 		t.Errorf("cost did not carry the provisional mark:\n%s", body)
+	}
+	if !strings.Contains(body, "1 Run, US$ 0,03 of US$ 1,00 (provisional)</summary>") {
+		t.Errorf("the folded line did not carry the provisional mark:\n%s", body)
 	}
 	if !strings.Contains(body, "100 / 20 (provisional)") {
 		t.Errorf("tokens did not carry the provisional mark:\n%s", body)
@@ -221,7 +251,7 @@ func TestUsageReportLinksFromConfiguration(t *testing.T) {
 	if strings.Contains(noLinks, "Where to dig deeper") || strings.Contains(noLinks, "http") {
 		t.Errorf("links rendered with no link configured:\n%s", noLinks)
 	}
-	if !strings.Contains(noLinks, "### Ploeg usage report") {
+	if !strings.Contains(noLinks, "### Ploeg report") {
 		t.Errorf("report stopped rendering when links were omitted:\n%s", noLinks)
 	}
 }

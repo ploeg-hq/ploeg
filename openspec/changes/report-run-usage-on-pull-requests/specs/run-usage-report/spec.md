@@ -19,6 +19,12 @@ not write, or the Shift predates worker verification — the report SHALL state
 that the verification was not recorded, and SHALL NOT render a blank or a
 result that could read as a pass.
 
+The person who reviews the pull request reads the report first. It SHALL open
+with what they need to judge the change: what the pull request changes about its
+own checks, what the forge's checks said, the evidence, and how to send the work
+back. The Runs, the totals and the links SHALL be folded under one line that
+says how many Runs ran and what they spent.
+
 The report's links SHALL be rendered from configuration, never hard-coded hosts:
 the Unfold — Loop dashboard filtered by the Team, the Run Explorer per Run
 filtered by the trace alias, Spend & Attribution, and the Work Item's page in
@@ -50,6 +56,13 @@ next refresh reconciles the comment.
 - **THEN** each Run's models, input and output tokens, cost and duration are listed
 - **AND** the total states authorized, reserved, settled and remaining pool
 - **AND** the writing Run's trace alias is shown so a dashboard can join on it
+
+#### Scenario: A reviewer opens the pull request
+
+- **GIVEN** a pull request that changes what an existing test expects
+- **WHEN** a person reads its report without unfolding anything
+- **THEN** the first line names that test, above any passing check
+- **AND** the Runs, their tokens and the totals are folded under one line with the number of Runs and the amount spent
 
 #### Scenario: A later Round or a fix round updates the same comment
 

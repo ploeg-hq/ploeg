@@ -71,6 +71,45 @@ func TestTheWriterAnswersAReviewOnThePullRequestInItsOwnWords(t *testing.T) {
 	}
 }
 
+func TestAWriterIsOnlyHeardOnThePullRequestWhenItHasNews(t *testing.T) {
+	current := harness.BaseSyncHeading + "\n\n" + harness.BaseCurrentNote("111111111111", "`main` at `222222222222`")
+	for name, tc := range map[string]struct {
+		findings, stuckReason string
+		comments              int
+	}{
+		"nothing had to be rebased": {current, "", 0},
+		"checks ran":                {current + "\n\n### Ploeg verification\n\nall passed", "", 1},
+		"the Run was cut short":     {current, "context deadline exceeded", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			e := newEngine(reviewPlan())
+			id, forge := usageReportEnv(t, e, "990")
+			run, err := testStore.ClaimRole(ctx, "bronze", "builder", time.Minute, 3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			report := store.Report(work.OutcomePROpened, "acp run opened a PR for t", tc.stuckReason,
+				[]string{"https://forgejo.webgrip.dev/webgrip/ploeg/pulls/47"}, nil, nil)
+			report.Findings = tc.findings
+			if _, err := testStore.ReportOutcome(ctx, run.RunToken, report); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := e.EvaluateItem(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := forge.commentsMatching("<!-- ploeg:findings run="); len(got) != tc.comments {
+				t.Errorf("comments = %q, want %d", got, tc.comments)
+			}
+			if got := forge.commentsMatching(usageReportMarker); len(got) != 1 {
+				t.Errorf("reports = %q, want the one report whatever the writer said", got)
+			}
+		})
+	}
+}
+
 func TestAPersonHearsThatTheAgentLeftWhatTheyAskedForAndCanAskAgain(t *testing.T) {
 	ctx := context.Background()
 	e := newEngine(reviewPlan())

@@ -40,6 +40,20 @@ func TestComposePrompt_GitLabWriterOpensAMergeRequest(t *testing.T) {
 	}
 }
 
+func TestComposePrompt_AWriterOpensWorkAPersonCanMerge(t *testing.T) {
+	github := gitlabSpec("builder")
+	github.Repo.Forge, github.Repo.ForgeURL = harness.ForgeGitHub, "https://github.com"
+	for name, spec := range map[string]harness.TaskSpec{
+		"GitLab": gitlabSpec("builder"), "GitHub": github, "Forgejo": roleSpec("builder", nil),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if task := ComposePrompt(spec, true, "", true); !strings.Contains(task, "ready for review, not as a draft, unless the repository's own") {
+				t.Errorf("the prompt does not say that nobody can merge a draft:\n%s", task)
+			}
+		})
+	}
+}
+
 func TestComposePrompt_ForgejoWriterUnchanged(t *testing.T) {
 	task := ComposePrompt(roleSpec("builder", nil), true, "", true)
 
