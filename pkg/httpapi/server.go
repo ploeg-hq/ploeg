@@ -1060,6 +1060,7 @@ func (s *Server) respondClaimedRun(w http.ResponseWriter, r *http.Request, req c
 	}
 	resp.MaxRounds = s.maxRounds(req.Team)
 	resp.Attribution = s.claimAttribution(r.Context(), req.Team, run.RunToken, forge, run.Item)
+	s.forgetCommentsTakenBack(r.Context(), run)
 	resp.Board = s.recordBoardClaim(r.Context(), run.RunToken)
 	resp.Briefing, resp.ReviewFindings, resp.Questions = s.runBriefing(r.Context(), run)
 	resp.Context = s.claimContext(r.Context(), run.RunToken)

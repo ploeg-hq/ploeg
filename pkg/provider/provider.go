@@ -395,8 +395,17 @@ type ReviewComment struct {
 // the request can arrive first.
 type ReviewCommentReader interface {
 	// ReviewCommentsBy is what one person wrote on a pull request since
-	// somebody else last pushed to it, oldest first.
+	// somebody else last pushed to it and nobody resolved, oldest first.
 	ReviewCommentsBy(ctx context.Context, repo string, pr int, login string) ([]ReviewComment, error)
+}
+
+// TakenBackCommentReader is implemented by a ForgeProvider that sends nothing
+// when a person deletes their comment or resolves its thread, so Ploeg asks
+// before an agent reads the comment as an instruction.
+type TakenBackCommentReader interface {
+	// CommentsTakenBack is which of the comments ids on a pull request were
+	// deleted or stand in a resolved thread. One it cannot tell is left out.
+	CommentsTakenBack(ctx context.Context, repo string, pr int, ids []string) ([]string, error)
 }
 
 // SameChangeReader is implemented by a ForgeProvider that can tell a rebase

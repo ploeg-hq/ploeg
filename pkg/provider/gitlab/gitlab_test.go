@@ -575,6 +575,51 @@ func TestPullRequestFacts(t *testing.T) {
 	}
 }
 
+func TestCommentsTakenBackAreTheResolvedAndTheDeletedOnes(t *testing.T) {
+	notes := func(newest, count int) []map[string]any {
+		var out []map[string]any
+		for id := newest; id > newest-count; id-- {
+			out = append(out, map[string]any{"id": id, "body": "x", "resolvable": true, "resolved": id == 205, "author": map[string]any{"username": "dana"}})
+		}
+		return out
+	}
+	for name, tc := range map[string]struct {
+		notes []map[string]any
+		want  []string
+	}{
+		"every note was read":            {notes(206, 5), []string{"12", "205", "300"}},
+		"older notes are on a next page": {notes(206, 100), []string{"205", "300"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(tc.notes) }))
+			defer srv.Close()
+			gone, err := (&Provider{BaseURL: srv.URL, Token: "tok", HC: srv.Client()}).CommentsTakenBack(context.Background(), "group/app", 7, []string{"12", "204", "205", "300"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(gone, tc.want) {
+				t.Errorf("taken back = %q, want %q", gone, tc.want)
+			}
+		})
+	}
+}
+
+var _ provider.TakenBackCommentReader = (*Provider)(nil)
+
+func TestAFastForwardedMergeRequestLandedAsItsOwnHead(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"state":"merged","sha":"1111aaaa","merge_commit_sha":null,"squash_commit_sha":null}`))
+	}))
+	defer srv.Close()
+	f, err := (&Provider{BaseURL: srv.URL, Token: "tok", HC: srv.Client()}).PullRequestFacts(context.Background(), "group/app", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.MergeCommitSHA != "1111aaaa" {
+		t.Errorf("merge commit = %q, want the head that landed", f.MergeCommitSHA)
+	}
+}
+
 var _ provider.MergeabilityReader = (*Provider)(nil)
 
 func TestAMergeRequestThatConflictsWithItsTargetIsReportedAsNotMergeable(t *testing.T) {

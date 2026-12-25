@@ -182,7 +182,7 @@ func (p *Provider) OpenRequestsForChanges(ctx context.Context, repo string, mr i
 }
 
 // ReviewCommentsBy reads what one person wrote on a merge request since the
-// last push by somebody else. GitLab sends each comment and the request for
+// last push by somebody else and nobody resolved. GitLab sends each comment and the request for
 // changes in deliveries of their own, in no fixed order.
 func (p *Provider) ReviewCommentsBy(ctx context.Context, repo string, mr int, login string) ([]provider.ReviewComment, error) {
 	newestFirst, err := p.notesNobodyElsePushedOver(ctx, repo, mr)
@@ -191,7 +191,7 @@ func (p *Provider) ReviewCommentsBy(ctx context.Context, repo string, mr int, lo
 	}
 	var comments []provider.ReviewComment
 	for _, n := range newestFirst {
-		if !n.System && n.Author.Username == login {
+		if !n.System && !n.Resolved && n.Author.Username == login {
 			comments = append(comments, provider.ReviewComment{ID: noteID(n.ID), Body: n.Body, Place: n.Position.place()})
 		}
 	}
@@ -204,17 +204,16 @@ type mergeRequestNote struct {
 	Body      string        `json:"body"`
 	CreatedAt string        `json:"created_at"`
 	System    bool          `json:"system"`
+	Resolved  bool          `json:"resolved"`
 	Position  *notePosition `json:"position"`
 	Author    struct {
 		Username string `json:"username"`
 	} `json:"author"`
 }
 
-// notesNobodyElsePushedOver leaves out each note that a push by somebody other
-// than its author followed. A person's own push answers nothing they asked for,
-// and GitLab writes the note of a push seconds after the push, so a request
-// made right behind it can stand in front of it.
-func (p *Provider) notesNobodyElsePushedOver(ctx context.Context, repo string, mr int) ([]mergeRequestNote, error) {
+// newestNotes reads the last activityPageSize notes on a merge request, newest
+// first.
+func (p *Provider) newestNotes(ctx context.Context, repo string, mr int) ([]mergeRequestNote, error) {
 	base, err := p.mergeRequestBase(repo, mr)
 	if err != nil {
 		return nil, err
@@ -222,6 +221,48 @@ func (p *Provider) notesNobodyElsePushedOver(ctx context.Context, repo string, m
 	var newestFirst []mergeRequestNote
 	if err := p.getJSON(ctx, fmt.Sprintf("%s/notes?sort=desc&order_by=created_at&per_page=%d", base, activityPageSize), &newestFirst); err != nil {
 		return nil, fmt.Errorf("gitlab: newest notes of %s!%d: %w", repo, mr, err)
+	}
+	return newestFirst, nil
+}
+
+// CommentsTakenBack reads the newest notes on a merge request. GitLab sends no
+// webhook for a deleted note, nor for a resolved thread while another is open.
+// A note older than the page it reads is not known to be deleted.
+func (p *Provider) CommentsTakenBack(ctx context.Context, repo string, mr int, ids []string) ([]string, error) {
+	newestFirst, err := p.newestNotes(ctx, repo, mr)
+	if err != nil {
+		return nil, err
+	}
+	resolved := map[string]bool{}
+	for _, n := range newestFirst {
+		resolved[noteID(n.ID)] = n.Resolved
+	}
+	var gone []string
+	for _, id := range ids {
+		isResolved, found := resolved[id]
+		if isResolved || !found && wouldBeAmong(newestFirst, id) {
+			gone = append(gone, id)
+		}
+	}
+	return gone, nil
+}
+
+func wouldBeAmong(newestFirst []mergeRequestNote, id string) bool {
+	if len(newestFirst) < activityPageSize {
+		return true
+	}
+	n, err := strconv.ParseInt(id, 10, 64)
+	return err == nil && n > newestFirst[len(newestFirst)-1].ID
+}
+
+// notesNobodyElsePushedOver leaves out each note that a push by somebody other
+// than its author followed. A person's own push answers nothing they asked for,
+// and GitLab writes the note of a push seconds after the push, so a request
+// made right behind it can stand in front of it.
+func (p *Provider) notesNobodyElsePushedOver(ctx context.Context, repo string, mr int) ([]mergeRequestNote, error) {
+	newestFirst, err := p.newestNotes(ctx, repo, mr)
+	if err != nil {
+		return nil, err
 	}
 	var standing []mergeRequestNote
 	pushedLater := map[string]bool{}

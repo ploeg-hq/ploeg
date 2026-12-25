@@ -129,6 +129,51 @@ func TestRecordChangesRequested_ConcurrentDuplicatesStoreOneReview(t *testing.T)
 	}
 }
 
+func TestACommentTakenBackStaysInTheBriefingOfEarlierRunsOnly(t *testing.T) {
+	ctx := context.Background()
+	item, shift := pullRequestItem(t, "agent/vik-taken-back")
+	record := func(body string) {
+		t.Helper()
+		if err := testStore.RecordReviewComment(ctx, ReviewComment{WorkItemID: item, Provider: "gitlab", Repo: "acme/webshop", PR: 7,
+			Author: "dana", Body: body, CommentID: "41", Edited: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	briefed := func(by *time.Time) []ReviewNote {
+		t.Helper()
+		notes, err := testStore.reviewsBriefedToRun(ctx, shift, 1, by)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return notes
+	}
+
+	record("round up")
+	stored := briefed(nil)
+	if len(stored) != 1 || stored[0].CommentID != "41" || stored[0].Provider != "gitlab" || stored[0].Repo != "acme/webshop" {
+		t.Fatalf("briefed with %+v, want the comment and where it stands", stored)
+	}
+	var before time.Time
+	if err := testStore.pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := testStore.TakeBackComment(ctx, stored[0].ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left := briefed(nil); len(left) != 0 {
+		t.Errorf("briefed with %+v after the comment was taken back", left)
+	}
+	if earlier := briefed(&before); len(earlier) != 1 || earlier[0].Body != "round up" {
+		t.Errorf("a Run claimed before is replayed with %+v, want the comment it read", earlier)
+	}
+	record("round up")
+	if again := briefed(nil); len(again) != 1 || again[0].Body != "round up" {
+		t.Errorf("briefed with %+v after the comment stood again, want it back", again)
+	}
+}
+
 func TestAnEditedCommentReplacesItsEarlierTextFromThenOn(t *testing.T) {
 	ctx := context.Background()
 	item, shift := pullRequestItem(t, "agent/vik-edited-comment")

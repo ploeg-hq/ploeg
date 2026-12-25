@@ -421,9 +421,12 @@ func (s *Store) RecordChangesRequested(ctx context.Context, cr ChangesRequested)
 
 const maxForgeReviewIDLength = 128
 
+// forgeReviewKey starts the key of a review the forge gave an id.
+const forgeReviewKey = "forge:"
+
 func (cr ChangesRequested) reviewKey() string {
 	if id := strings.TrimSpace(cr.ReviewID); id != "" && len(id) <= maxForgeReviewIDLength {
-		return "forge:" + id
+		return forgeReviewKey + id
 	}
 	sum := sha256.Sum256([]byte(cr.Reviewer + "\x00" + cr.HeadSHA + "\x00" + cr.Body))
 	return "digest:" + hex.EncodeToString(sum[:])
@@ -477,6 +480,41 @@ func (s *Store) RecordReviewComment(ctx context.Context, c ReviewComment) error 
 		return err
 	}
 	if err := audit(ctx, tx, "webhook:"+c.Provider, AuditReviewCommented, &c.WorkItemID, map[string]any{
+		"repo": c.Repo, "pr": c.PR, "author": c.Author,
+	}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// AuditCommentTakenBack is the audit action of a comment that people resolved
+// or deleted before an agent read it.
+const AuditCommentTakenBack = "review.comment_taken_back"
+
+// TakeBackComment keeps the stored comment id out of the briefing of every Run
+// that is claimed from now on. What an earlier Run was briefed with stays known.
+func (s *Store) TakeBackComment(ctx context.Context, id int64) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	var workItemID int64
+	var c ReviewComment
+	err = tx.QueryRow(ctx, `
+		INSERT INTO work_item_reviews (work_item_id, provider, repo, pr, reviewer, body, state, head_sha, review_key)
+		SELECT work_item_id, provider, repo, pr, reviewer, '', state, head_sha,
+		       split_part(review_key, '`+commentEdit+`', 1) || '`+commentEdit+`' || id
+		FROM work_item_reviews WHERE id = $1 AND state = 'commented' AND review_key IS NOT NULL
+		ON CONFLICT (work_item_id, provider, repo, pr, review_key) WHERE review_key IS NOT NULL DO NOTHING
+		RETURNING work_item_id, provider, repo, pr, reviewer`, id).Scan(&workItemID, &c.Provider, &c.Repo, &c.PR, &c.Author)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := audit(ctx, tx, "ploegd", AuditCommentTakenBack, &workItemID, map[string]any{
 		"repo": c.Repo, "pr": c.PR, "author": c.Author,
 	}); err != nil {
 		return err
@@ -663,10 +701,15 @@ func (s *Store) ReworkWithdrawnBy(ctx context.Context, shiftID int64) (string, e
 // ReviewNote is one person's request for changes, or their comment, as a Run
 // receives it.
 type ReviewNote struct {
-	Reviewer string
-	PR       int
-	Round    int
-	Body     string
+	ID       int64
+	Provider string
+	Repo     string
+	// CommentID is the forge's own id for a comment, empty when it sent none.
+	CommentID string
+	Reviewer  string
+	PR        int
+	Round     int
+	Body      string
 	// Comment is set when the person did not request changes.
 	Comment    bool
 	ReceivedAt time.Time
@@ -676,11 +719,15 @@ type ReviewNote struct {
 // round $2 is briefed with, oldest first: those received by $3, or by now
 // without it, each comment as its author last edited it by then. A request an earlier Shift received stays open until a writing
 // Run finished on it: one that ended stuck, failed or yielded left it for the
-// next Shift. A request its reviewer took back by approving is left out. The
+// next Shift. A request its reviewer took back by approving is left out, and so
+// is a comment whose newest text is empty, which a person took back. The
 // round it reports does not depend on a request being bound after the claim,
 // so the claim and its replay read the same.
 var reviewsBriefedToRun = `
-	SELECT rv.reviewer, rv.pr,
+	SELECT rv.id, rv.provider, rv.repo,
+	       CASE WHEN rv.state = 'commented' AND starts_with(rv.review_key, '` + forgeReviewKey + `')
+	            THEN substr(split_part(rv.review_key, '` + commentEdit + `', 1), length('` + forgeReviewKey + `') + 1) ELSE '' END,
+	       rv.reviewer, rv.pr,
 	       CASE WHEN rv.shift_id < sh.id THEN 1
 	            WHEN rv.shift_id = sh.id THEN LEAST(rv.round, $2::int)
 	            ELSE $2::int END,
@@ -688,6 +735,7 @@ var reviewsBriefedToRun = `
 	FROM shifts sh
 	JOIN work_item_reviews rv ON rv.work_item_id = sh.work_item_id
 	WHERE sh.id = $1 AND rv.received_at <= COALESCE($3, now())
+	  AND NOT (rv.state = 'commented' AND rv.body = '')
 	  AND NOT EXISTS (` + withdrawnBy("COALESCE($3, now())") + `)
 	  AND NOT EXISTS (
 	      SELECT 1 FROM work_item_reviews edit
@@ -716,7 +764,7 @@ func (s *Store) reviewsBriefedToRun(ctx context.Context, shiftID int64, round in
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ReviewNote, error) {
 		var n ReviewNote
-		err := row.Scan(&n.Reviewer, &n.PR, &n.Round, &n.Body, &n.Comment, &n.ReceivedAt)
+		err := row.Scan(&n.ID, &n.Provider, &n.Repo, &n.CommentID, &n.Reviewer, &n.PR, &n.Round, &n.Body, &n.Comment, &n.ReceivedAt)
 		return n, err
 	})
 }

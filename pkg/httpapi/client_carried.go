@@ -189,6 +189,7 @@ func (s *Server) claimClientRun(w http.ResponseWriter, r *http.Request, p Operat
 // It answers the request itself when it returns false.
 func (s *Server) clientClaimBody(w http.ResponseWriter, r *http.Request, claim store.ClientClaim, person string, sessionForge ClaimForge, credential bool) (clientClaimResponse, bool) {
 	s.recordRunConfig(r.Context(), claim.RunToken, claim.Team, claim.Role, true, runHarness{Name: claudeenv.Name, Model: claim.Model})
+	s.forgetCommentsTakenBack(r.Context(), &claim.ClaimedRun)
 	s.recordBoardClaim(r.Context(), claim.RunToken)
 	briefing, findings, questions := s.runBriefing(r.Context(), &claim.ClaimedRun)
 	if claim.Role != "ask" {
