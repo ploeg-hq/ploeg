@@ -339,7 +339,7 @@ spec:
             description: "{{ $value }} configured tracker board(s) had no assignment webhook at the last check. Assignments there do not reach Ploeg."
             runbook_url: https://docs.example/ploeg/ops/alerts/#ploegtrackerwebhookmissing
         - alert: PloegCredentialLeak
-          expr: max(increase(ploeg_runs_failed_total{reason="credential_leak",job="ploeg",namespace="default"}[15m])) > 0
+          expr: max(max by (reason) (max_over_time(ploeg_runs_failed_total{reason="credential_leak",job="ploeg",namespace="default"}[15m])) - min by (reason) (min_over_time(ploeg_runs_failed_total{reason="credential_leak",job="ploeg",namespace="default"}[15m]))) > 0
           for: 0m
           labels:
             severity: critical
@@ -349,7 +349,7 @@ spec:
             description: "{{ $value | printf \"%.0f\" }} Run(s) failed with credential_leak in the last 15 minutes. Rotate the Run's model key and forge token, then read the commits the Run left on its branch; ploegd's log names the Run and the route."
             runbook_url: https://docs.example/ploeg/ops/alerts/#ploegcredentialleak
         - alert: PloegRunsIdleKilled
-          expr: sum by (team) (increase(ploeg_runs_finished_total{outcome="failed",reason=~"idle|timeout",job="ploeg",namespace="default"}[2h])) >= 2
+          expr: sum by (team) (max by (team, role, reason) (max_over_time(ploeg_runs_finished_total{outcome="failed",reason=~"idle|timeout",job="ploeg",namespace="default"}[2h])) - min by (team, role, reason) (min_over_time(ploeg_runs_finished_total{outcome="failed",reason=~"idle|timeout",job="ploeg",namespace="default"}[2h]))) >= 2
           for: 0m
           labels:
             severity: warning
@@ -359,7 +359,7 @@ spec:
             description: "{{ $value | printf \"%.0f\" }} Run(s) of team {{ $labels.team }} failed with reason idle or timeout. Each kill throws away the Run's work and spend, and the Round retries the Role."
             runbook_url: https://docs.example/ploeg/ops/alerts/#ploegrunsidlekilled
         - alert: PloegRunsFailingRepeatedly
-          expr: sum by (team, role) (increase(ploeg_runs_finished_total{outcome="failed",job="ploeg",namespace="default"}[1h])) >= 3
+          expr: sum by (team, role) (max by (team, role, reason) (max_over_time(ploeg_runs_finished_total{outcome="failed",job="ploeg",namespace="default"}[1h])) - min by (team, role, reason) (min_over_time(ploeg_runs_finished_total{outcome="failed",job="ploeg",namespace="default"}[1h]))) >= 3
           for: 0m
           labels:
             severity: critical
@@ -369,7 +369,7 @@ spec:
             description: "{{ $value | printf \"%.0f\" }} Run(s) of Role {{ $labels.role }} on team {{ $labels.team }} ended failed, whatever the reason. ploeg_runs_finished_total{outcome=\"failed\"} by reason says which."
             runbook_url: https://docs.example/ploeg/ops/alerts/#ploegrunsfailingrepeatedly
         - alert: PloegSandboxStartFailing
-          expr: sum by (team) (increase(ploeg_runs_finished_total{outcome="failed",reason="infra_node",job="ploeg",namespace="default"}[30m])) > 0
+          expr: sum by (team) (max by (team, role, reason) (max_over_time(ploeg_runs_finished_total{outcome="failed",reason="infra_node",job="ploeg",namespace="default"}[30m])) - min by (team, role, reason) (min_over_time(ploeg_runs_finished_total{outcome="failed",reason="infra_node",job="ploeg",namespace="default"}[30m]))) > 0
           for: 0m
           labels:
             severity: warning

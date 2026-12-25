@@ -131,7 +131,7 @@ spec:
         {{- with $a.credentialLeak }}
         {{- if .enabled }}
         - alert: PloegCredentialLeak
-          expr: max(increase(ploeg_runs_failed_total{reason="credential_leak",{{ $sel }}}[15m])) > 0
+          expr: max({{ include "ploeg.growth" (dict "series" (printf `ploeg_runs_failed_total{reason="credential_leak",%s}` $sel) "by" "reason" "window" "15m") }}) > 0
           for: {{ .for }}
           labels:
             severity: {{ .severity }}
@@ -147,7 +147,7 @@ spec:
         {{- with $a.runsIdleKilled }}
         {{- if .enabled }}
         - alert: PloegRunsIdleKilled
-          expr: sum by (team) (increase(ploeg_runs_finished_total{outcome="failed",reason=~"idle|timeout",{{ $sel }}}[{{ .window }}])) >= {{ .kills }}
+          expr: sum by (team) ({{ include "ploeg.growth" (dict "series" (printf `ploeg_runs_finished_total{outcome="failed",reason=~"idle|timeout",%s}` $sel) "by" "team, role, reason" "window" .window) }}) >= {{ .kills }}
           for: {{ .for }}
           labels:
             severity: {{ .severity }}
@@ -163,7 +163,7 @@ spec:
         {{- with $a.runsFailingRepeatedly }}
         {{- if .enabled }}
         - alert: PloegRunsFailingRepeatedly
-          expr: sum by (team, role) (increase(ploeg_runs_finished_total{outcome="failed",{{ $sel }}}[{{ .window }}])) >= {{ .failures }}
+          expr: sum by (team, role) ({{ include "ploeg.growth" (dict "series" (printf `ploeg_runs_finished_total{outcome="failed",%s}` $sel) "by" "team, role, reason" "window" .window) }}) >= {{ .failures }}
           for: {{ .for }}
           labels:
             severity: {{ .severity }}
@@ -179,7 +179,7 @@ spec:
         {{- with $a.sandboxStartFailing }}
         {{- if .enabled }}
         - alert: PloegSandboxStartFailing
-          expr: sum by (team) (increase(ploeg_runs_finished_total{outcome="failed",reason="infra_node",{{ $sel }}}[{{ .window }}])) > 0
+          expr: sum by (team) ({{ include "ploeg.growth" (dict "series" (printf `ploeg_runs_finished_total{outcome="failed",reason="infra_node",%s}` $sel) "by" "team, role, reason" "window" .window) }}) > 0
           for: {{ .for }}
           labels:
             severity: {{ .severity }}

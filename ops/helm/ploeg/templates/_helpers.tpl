@@ -1451,3 +1451,14 @@ routine also needs PLOEG_CLAUDE_ROUTINES, as ploegd refuses it otherwise.
 {{- end }}
 {{- end }}
 {{- end -}}
+
+{{/*
+How much a counter ploegd reads from its database grew within a window. The
+total survives a restart, but the series does not: the new pod starts one of
+its own at the old total. increase() works per series, so it misses a failure
+during the restart, counts one failure twice while two pods report it, and on
+VictoriaMetrics counts the whole total as new after every restart.
+*/}}
+{{- define "ploeg.growth" -}}
+max by ({{ .by }}) (max_over_time({{ .series }}[{{ .window }}])) - min by ({{ .by }}) (min_over_time({{ .series }}[{{ .window }}]))
+{{- end -}}
