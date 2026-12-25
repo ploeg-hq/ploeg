@@ -185,8 +185,8 @@ spec:
             severity: {{ .severity }}
             namespace: {{ $.Release.Namespace }}
           annotations:
-            summary: {{ printf "A Run of team {{ $labels.team }} failed on its node within %s" .window | quote }}
-            description: "A Run of team {{ "{{" }} $labels.team {{ "}}" }} failed with infra_node: its sandbox or pod did not start, or its node failed under it. The failure lands on whichever Run of the team was pending, not necessarily the one that waited."
+            summary: {{ printf "A Run of team {{ $labels.team }} failed on its node or its forge within %s" .window | quote }}
+            description: "A Run of team {{ "{{" }} $labels.team {{ "}}" }} failed with infra_node: its sandbox or pod did not start, its node failed under it, or the forge did not answer or refused Ploeg. The summary of the Run says which. A sandbox that did not start fails whichever Run of the team was pending, not necessarily the one that waited."
             {{- if $runbook }}
             runbook_url: {{ printf "%s#ploegsandboxstartfailing" $runbook }}
             {{- end }}
