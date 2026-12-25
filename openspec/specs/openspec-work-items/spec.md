@@ -41,8 +41,8 @@ than one is found, the Run SHALL report `stuck` with the reason and no harness
 SHALL start.
 
 #### Scenario: Nested application
-- **WHEN** the change exists only at `apps/ploeg/openspec/changes/<id>`
-- **THEN** the OpenSpec root is `apps/ploeg`
+- **WHEN** the change exists only at `services/worker/openspec/changes/<id>`
+- **THEN** the OpenSpec root is `services/worker`
 
 #### Scenario: Missing change
 - **WHEN** no `openspec/changes/<id>` directory exists in the checkout
