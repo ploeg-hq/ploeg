@@ -470,6 +470,9 @@ func TestForgeProxyTellsARefusedWriterWhichVariableHoldsItsPlaceholder(t *testin
 		if resp.StatusCode != http.StatusForbidden || strings.Contains(string(body), "AGENT_BUILDER_TOKEN") != named {
 			t.Errorf("access %v: status %d, answer %q; only a writer has AGENT_BUILDER_TOKEN, and only it may be told to look there", access, resp.StatusCode, body)
 		}
+		if named && !strings.Contains(string(body), "write $AGENT_BUILDER_TOKEN in the command") {
+			t.Errorf("answer %q does not say how to pass the token, so an agent that shortened a copy of it shortens it again", body)
+		}
 	}
 }
 

@@ -37,7 +37,8 @@ const (
 	qualificationForgeRepo  = "PLOEG_CONFORMANCE_FORGE_REPO"
 	qualificationForgeBase  = "PLOEG_CONFORMANCE_FORGE_BASE_BRANCH"
 	qualificationForgeKind  = "PLOEG_CONFORMANCE_FORGE"
-	qualificationDeadline   = 15 * time.Minute
+	qualificationTime       = "PLOEG_CONFORMANCE_DEADLINE"
+	defaultDeadline         = 15 * time.Minute
 )
 
 type qualificationSetup struct {
@@ -45,6 +46,7 @@ type qualificationSetup struct {
 	modelKey, modelURL, model   string
 	forgeURL, forgeToken, forge string
 	owner, repo, base           string
+	deadline                    time.Duration
 }
 
 func requireQualificationSetup(t *testing.T) qualificationSetup {
@@ -88,6 +90,12 @@ func requireQualificationSetup(t *testing.T) qualificationSetup {
 		t.Skipf("%q is not on PATH", claudecode.DefaultBin)
 	}
 	s.bin = bin
+	s.deadline = defaultDeadline
+	if set := os.Getenv(qualificationTime); set != "" {
+		if s.deadline, err = time.ParseDuration(set); err != nil || s.deadline <= 0 {
+			t.Fatalf("%s=%q is not a positive duration such as 45m", qualificationTime, set)
+		}
+	}
 	return s
 }
 
@@ -277,7 +285,7 @@ func TestLiveClaudeCodeCredentialIsolation(t *testing.T) {
 		RepoOwner: setup.owner, RepoName: setup.repo, BaseBranch: setup.base, WorkDir: workDir,
 		LLMBaseURL: gatewayURL, LLMModel: setup.model,
 		LLMKeyIsolation: KeyIsolationProxy, ForgeTokenIsolation: ForgeTokenIsolationProxy,
-		Transcript: true, HarnessTimeout: qualificationDeadline, HarnessIdleTimeout: 5 * time.Minute,
+		Transcript: true, HarnessTimeout: setup.deadline, HarnessIdleTimeout: setup.deadline / 3,
 	}
 	w := New(cfg, qualifiedRun{claude}, llmbroker.Static{Key: setup.modelKey}, slog.New(slog.NewJSONHandler(logs, nil)))
 	claimed := &ClaimResponse{RunToken: "qualification", Role: "builder", Writes: true, WorkItem: work.WorkItem{
@@ -286,7 +294,7 @@ func TestLiveClaudeCodeCredentialIsolation(t *testing.T) {
 		Description: "Create QUALIFICATION.md at the repository root containing the single line `claude-code credential isolation qualification " + stamp + "`. Change nothing else.",
 	}}
 
-	ctx, cancel := context.WithTimeout(context.Background(), qualificationDeadline+5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), setup.deadline+5*time.Minute)
 	defer cancel()
 	report := w.execute(ctx, claimed, branch, "ploeg-qualify-"+stamp, "", "")
 	t.Logf("MEASURED outcome=%s pr=%v model_calls_with_real_key=%d model_calls_without_it=%d", report.Outcome, report.Delivery, front.withKey.Load(), front.withoutKey.Load())

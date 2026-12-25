@@ -261,7 +261,7 @@ func carriesForgeCredential(h http.Header) bool {
 func placeholderMessage(access forgeAccess) string {
 	message := "this Run's forge proxy serves only requests that present the Run's placeholder"
 	if access == forgeWriter {
-		message += ", which is the value of AGENT_BUILDER_TOKEN"
+		message += ", which is the whole value of AGENT_BUILDER_TOKEN: write $AGENT_BUILDER_TOKEN in the command, not a copy of its value"
 	}
 	return message
 }

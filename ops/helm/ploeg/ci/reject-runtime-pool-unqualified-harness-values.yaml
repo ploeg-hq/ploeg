@@ -9,7 +9,7 @@ executor:
   runtimeTeams:
     enabled: true
     pools:
-      - {tenant: default, harness: claude-code}
+      - {tenant: default, harness: acp/goose}
 config:
   teamCreation: {enabled: true, models: [m]}
 supportProfile: unsupported

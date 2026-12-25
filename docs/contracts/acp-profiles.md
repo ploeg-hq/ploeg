@@ -41,7 +41,9 @@ The required CI job `hostile-repository` installs `openhands`, `opencode`, `goos
 - The model receives the repository's root `AGENTS.md` without the agent being asked to read it.
 - The agent looks up no host name. The job runs without a route to the internet and with a resolver that records every question, so a version that starts calling home fails the job.
 
-All four pass at OpenHands 1.16.0, OpenCode 1.19.6, goose 1.60.1 and Qwen Code 0.28.0. A scripted model shows that the wiring holds. It does not show how a real model behaves on a harness, so this alone does not qualify a profile.
+All four pass at OpenHands 1.16.0, OpenCode 1.19.6, goose 1.60.1 and Qwen Code 0.28.0. `claude-code` is not an ACP profile, but the same job drives it through the same two Runs, at the version `ops/claude-runner/claude-code.env` pins.
+
+A scripted model shows that the wiring holds. It does not show how a real model behaves on a harness, so this alone does not qualify a profile.
 
 ## OpenCode and the npm registry
 
@@ -74,7 +76,7 @@ Checked against the `opencode` 1.18.30 binary through the adapter with a gateway
 
 ## Before a team uses `opencode`, `qwen-code` or `goose`
 
-`opencode` is qualified since 2026-12-24 ([record](../research/2026-10-04-isolation-qualification.md#2026-12-24-acpopencode)); `qwen-code` and `goose` are not. The chart keeps the qualified Harnesses in `ploeg.qualifiedHarnesses` (`openhands`, `acp/openhands`, `acp/opencode` and `exec`, the Harnesses whose Runs reached their normal outcome in the [isolation qualification record](../research/2026-10-04-isolation-qualification.md)), and adds one when the live conformance suite passes for it. A Team may still list an unqualified profile in its `harnesses`: the Teams read shows it as `unqualified`, and an operator admission may choose it only when it is a Role's default or the Team sets `allowUnqualifiedHarnesses` ([ADR-0098](../adrs/0098-an-operator-admission-may-choose-each-runs-harness-from-its-teams-allowlist.md)). The one step left for the other two is this suite, which `opencode` passed. It needs a key for a model gateway and nothing else, because the test brings its own forge:
+`opencode` is qualified since 2026-12-24 ([record](../research/2026-10-04-isolation-qualification.md#2026-12-24-acpopencode)); `qwen-code` and `goose` are not. The chart keeps the qualified Harnesses in `ploeg.qualifiedHarnesses` (`openhands`, `acp/openhands`, `acp/opencode`, `claude-code` and `exec`, the Harnesses whose Runs reached their normal outcome in the [isolation qualification record](../research/2026-10-04-isolation-qualification.md)), and adds one when the live conformance suite passes for it. A Team may still list an unqualified profile in its `harnesses`: the Teams read shows it as `unqualified`, and an operator admission may choose it only when it is a Role's default or the Team sets `allowUnqualifiedHarnesses` ([ADR-0098](../adrs/0098-an-operator-admission-may-choose-each-runs-harness-from-its-teams-allowlist.md)). The one step left for the other two is this suite, which `opencode` passed. It needs a key for a model gateway and nothing else, because the test brings its own forge:
 
 ```sh
 scripts/install-agent-harnesses.sh /tmp/agents goose

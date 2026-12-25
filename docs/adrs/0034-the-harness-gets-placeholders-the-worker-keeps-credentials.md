@@ -235,3 +235,8 @@ Any one of these reopens this record:
   which is the condition the [ACP profiles](../contracts/acp-profiles.md) page
   sets. No cluster Run has used it yet. The status and the decision above are
   unchanged.
+* 2026-12-25 — `claude-code` joined the qualified harnesses. The live test the
+  owner chose on 2026-11-27 passed for it with both proxies on
+  ([record](../research/2026-10-04-isolation-qualification.md#2026-12-25-claude-code)),
+  and a Team ran on it in a cluster under P1 with a scripted model. The status
+  and the decision above are unchanged.

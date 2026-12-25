@@ -25,6 +25,10 @@ executor:
       model: litellm_proxy/deepseek-chat
       budget: "1"
       harness: {name: acp, dind: false, acp: {profile: opencode}}
+    - name: claude-code
+      model: litellm_proxy/deepseek-chat
+      budget: "1"
+      harness: {name: claude-code, dind: false}
     - name: override
       model: litellm_proxy/deepseek-chat
       budget: "2"

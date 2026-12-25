@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
+	"github.com/ploeg-hq/ploeg/pkg/litellm"
+	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
 const (
@@ -35,6 +37,11 @@ const (
 	// LiteLLM prices advisor tokens at the executor model's rate and the
 	// key's model scope does not cover the advisor model (Ploeg ADR-0039).
 	AdvisorDisabled = "CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1"
+	// OwnTrafficOff keeps Claude Code to the Run's model calls: no metrics,
+	// error reports or update checks, no connection probe that reaches the
+	// worker's model proxy without the Run's placeholder, and no feature
+	// flags that change a pinned version from one Run to the next.
+	OwnTrafficOff = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"
 	// UserSettingsOnly is the --setting-sources value of a Run that loads
 	// Team plugins: the clone's .claude/settings.json and
 	// settings.local.json, and with them their hooks, are not read, while
@@ -89,7 +96,7 @@ func (a *Adapter) Prepare(spec harness.TaskSpec, env harness.RunEnv) (harness.In
 		mode = DefaultPermissionMode
 	}
 
-	extraEnv := []string{AdvisorDisabled}
+	extraEnv := []string{AdvisorDisabled, OwnTrafficOff}
 	if env.LLM.APIKey != "" {
 		extraEnv = append(extraEnv, "ANTHROPIC_API_KEY="+env.LLM.APIKey)
 	}
@@ -146,6 +153,9 @@ func (a *Adapter) Prepare(spec harness.TaskSpec, env harness.RunEnv) (harness.In
 	}
 	if len(env.PluginDirs) > 0 {
 		extraEnv = append(extraEnv, RepositoryInstructions)
+	}
+	if tools := toolsWithoutUse(a.Rules); len(tools) > 0 {
+		argv = append(argv, "--disallowedTools", strings.Join(tools, ","))
 	}
 	argv = append(argv, "--strict-mcp-config")
 	// --strict-mcp-config stays: the gateway's server is the only one the Run
@@ -210,16 +220,18 @@ func writeMCPConfig(scratchDir string, llm harness.LLMEnv, key string) (string, 
 // resultEnvelope is the subset of Claude Code's --output-format json
 // envelope we consume.
 type resultEnvelope struct {
-	Type          string  `json:"type"`
-	Subtype       string  `json:"subtype"`
-	IsError       bool    `json:"is_error"`
-	Result        string  `json:"result"`
-	SessionID     string  `json:"session_id"`
-	TotalCostUSD  float64 `json:"total_cost_usd"`
-	NumTurns      *int64  `json:"num_turns"`
-	DurationMs    *int64  `json:"duration_ms"`
-	DurationAPIMs *int64  `json:"duration_api_ms"`
-	Usage         struct {
+	Type           string  `json:"type"`
+	Subtype        string  `json:"subtype"`
+	IsError        bool    `json:"is_error"`
+	TerminalReason string  `json:"terminal_reason"`
+	APIErrorStatus int     `json:"api_error_status"`
+	Result         string  `json:"result"`
+	SessionID      string  `json:"session_id"`
+	TotalCostUSD   float64 `json:"total_cost_usd"`
+	NumTurns       *int64  `json:"num_turns"`
+	DurationMs     *int64  `json:"duration_ms"`
+	DurationAPIMs  *int64  `json:"duration_api_ms"`
+	Usage          struct {
 		InputTokens              int64  `json:"input_tokens"`
 		OutputTokens             int64  `json:"output_tokens"`
 		CacheReadInputTokens     *int64 `json:"cache_read_input_tokens"`
@@ -238,6 +250,35 @@ type envelopeModelUsage struct {
 }
 
 const maxModelUsageEntries = 32
+
+// modelCallFailed is the envelope's terminal_reason when Claude Code gave up
+// because its last model call failed, after its own retries.
+const modelCallFailed = "api_error"
+
+// failure is what the envelope says stopped the session, in Claude Code's own
+// words, or a zero report when it ended well. A failed model call is an
+// outcome of its own, which the worker turns into an infrastructure failure
+// when the gateway was the cause; any other error only supplies the reason.
+func (env resultEnvelope) failure() harness.OutcomeReport {
+	said := strings.TrimSpace(env.Result)
+	if !env.IsError || said == "" {
+		return harness.OutcomeReport{}
+	}
+	if env.TerminalReason != modelCallFailed && env.APIErrorStatus == 0 {
+		return harness.OutcomeReport{StuckReason: said}
+	}
+	failed := harness.OutcomeReport{
+		Outcome:       work.OutcomeFailed,
+		Summary:       "claude-code stopped because a model call failed",
+		StuckReason:   said,
+		FailureReason: string(work.FailureAgentError),
+	}
+	if gw := litellm.ClassifyError(env.APIErrorStatus, []byte(said)); gw.SharedBudgetSpent() {
+		failed.Summary = "claude-code stopped: " + gw.BudgetSpent()
+		failed.FailureReason = string(work.FailureSharedBudgetSpent)
+	}
+	return failed
+}
 
 func (env resultEnvelope) usage() *harness.Usage {
 	u := &harness.Usage{
@@ -280,8 +321,9 @@ func (env resultEnvelope) usage() *harness.Usage {
 
 // ParseOutcome combines the two channels Claude Code gives us.
 //
-// The stdout envelope owns usage (cost, tokens, session id) and asserts no
-// outcome — the forge poll and the orchestrator's exit-code heuristics stay
+// The stdout envelope owns usage (cost, tokens, session id) and, for a
+// session that ended on an error, the reason. It asserts no other outcome —
+// the forge poll and the orchestrator's exit-code heuristics stay
 // authoritative for whether a PR landed, because Claude does not know. The
 // drop box owns whatever the agent chose to report about itself, which for a
 // reading Run is the review and the verdict.
@@ -317,7 +359,11 @@ func (a *Adapter) ParseOutcome(_ harness.TaskSpec, res harness.ExecResult) (harn
 	if env.Type != "result" {
 		return box, nil
 	}
-	return harness.MergeDropBox(harness.OutcomeReport{Usage: env.usage()}, box), nil
+	report := harness.MergeDropBox(harness.OutcomeReport{Usage: env.usage()}, box)
+	if failed := env.failure(); report.Outcome == "" {
+		report.Outcome, report.Summary, report.StuckReason, report.FailureReason = failed.Outcome, failed.Summary, failed.StuckReason, failed.FailureReason
+	}
+	return report, nil
 }
 
 func agentReported(box harness.OutcomeReport) bool {

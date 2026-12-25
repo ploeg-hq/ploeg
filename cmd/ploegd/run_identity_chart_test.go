@@ -1,9 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -75,7 +78,7 @@ executor:
             - {name: tests, writes: false, cap: "0.50", harness: {name: openhands, dind: false}}
 `
 
-func TestChartRefusesRunIdentityPluginsUntilClaudeCodeRunsWithIsolatedCredentials(t *testing.T) {
+func TestChartListsEachTeamAndRolesRunIdentityAudiences(t *testing.T) {
 	helm, err := exec.LookPath("helm")
 	if err != nil {
 		t.Skip("Helm is required for chart render qualification")
@@ -89,7 +92,25 @@ func TestChartRefusesRunIdentityPluginsUntilClaudeCodeRunsWithIsolatedCredential
 		"-f", filepath.Join(chart, "ci", "required-values.yaml"),
 		"-f", filepath.Join(chart, "ci", "executor-github-values.yaml"),
 		"-f", extra).CombinedOutput()
-	if err == nil || !strings.Contains(string(output), "credential_isolation_required") || !strings.Contains(string(output), "harness claude-code is not qualified") {
-		t.Fatalf("render = %v, want a refusal naming the unqualified claude-code harness the plugins need (ADR-0034, amended 2026-11-18):\n%s", err, output)
+	if err != nil {
+		t.Fatalf("render = %v:\n%s", err, output)
+	}
+	_, rest, found := strings.Cut(string(output), "- name: PLOEG_RUN_IDENTITY_AUDIENCES\n")
+	line, _, _ := strings.Cut(rest, "\n")
+	quoted, isValue := strings.CutPrefix(strings.TrimSpace(line), "value: ")
+	value, err := strconv.Unquote(quoted)
+	if !found || !isValue || err != nil {
+		t.Fatalf("PLOEG_RUN_IDENTITY_AUDIENCES line = %q: %v", line, err)
+	}
+	var got map[string]map[string][]string
+	if err := json.Unmarshal([]byte(value), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]map[string][]string{
+		"silver": {"builder": {"https://link.example.com"}, "reviewer": {"urn:example:review"}},
+		"bronze": {"builder": {"urn:example:bronze"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("audiences = %v, want only those a claude-code Role's plugins declare: %v", got, want)
 	}
 }
