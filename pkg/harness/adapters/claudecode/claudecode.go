@@ -35,6 +35,11 @@ const (
 	// LiteLLM prices advisor tokens at the executor model's rate and the
 	// key's model scope does not cover the advisor model (Ploeg ADR-0039).
 	AdvisorDisabled = "CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1"
+	// OwnTrafficOff keeps Claude Code to the Run's model calls: no metrics,
+	// error reports or update checks, no connection probe that reaches the
+	// worker's model proxy without the Run's placeholder, and no feature
+	// flags that change a pinned version from one Run to the next.
+	OwnTrafficOff = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"
 	// UserSettingsOnly is the --setting-sources value of a Run that loads
 	// Team plugins: the clone's .claude/settings.json and
 	// settings.local.json, and with them their hooks, are not read, while
@@ -89,7 +94,7 @@ func (a *Adapter) Prepare(spec harness.TaskSpec, env harness.RunEnv) (harness.In
 		mode = DefaultPermissionMode
 	}
 
-	extraEnv := []string{AdvisorDisabled}
+	extraEnv := []string{AdvisorDisabled, OwnTrafficOff}
 	if env.LLM.APIKey != "" {
 		extraEnv = append(extraEnv, "ANTHROPIC_API_KEY="+env.LLM.APIKey)
 	}

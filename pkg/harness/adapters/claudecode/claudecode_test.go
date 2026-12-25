@@ -168,6 +168,16 @@ func TestPrepare_PinsEveryModelAliasToTheRunModelAndDisablesTheAdvisor(t *testin
 	}
 }
 
+func TestPrepare_ClaudeCodeSendsNothingButModelCalls(t *testing.T) {
+	inv, err := New("", "").Prepare(harness.TaskSpec{}, testEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(inv.ExtraEnv, OwnTrafficOff) {
+		t.Errorf("Claude Code sends metrics and an uncredentialed probe during a Run, got %v", inv.ExtraEnv)
+	}
+}
+
 func TestPrepare_NoKeyNoEnv(t *testing.T) {
 	env := testEnv()
 	env.LLM = harness.LLMEnv{}
