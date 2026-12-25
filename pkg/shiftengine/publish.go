@@ -397,7 +397,7 @@ func (e *Engine) writeUsageReport(ctx context.Context, si store.ShiftInfo, t prT
 }
 
 func (e *Engine) forgeChecks(ctx context.Context, si store.ShiftInfo, t prThread) ForgeChecks {
-	checks := ForgeChecks{Weakened: e.weakenedChecks(ctx, si, t)}
+	checks := e.whatThePullRequestChanges(ctx, si, t)
 	facts, err := t.forge.PullRequestFacts(ctx, t.repo, t.pr)
 	if err != nil {
 		e.Log.Warn("usage report without the forge's checks: pull request facts", "shift", si.ID, "repo", t.repo, "pr", t.pr, "err", err)
@@ -420,27 +420,30 @@ func (e *Engine) forgeChecks(ctx context.Context, si store.ShiftInfo, t prThread
 	return checks
 }
 
-func (e *Engine) weakenedChecks(ctx context.Context, si store.ShiftInfo, t prThread) []string {
+// whatThePullRequestChanges reads the paths and the diff of a pull request for
+// the changes a reviewer should see before its checks.
+func (e *Engine) whatThePullRequestChanges(ctx context.Context, si store.ShiftInfo, t prThread) ForgeChecks {
 	reader, ok := t.forge.(provider.ChangedPathsReader)
 	if !ok {
-		return nil
+		return ForgeChecks{}
 	}
 	changed, err := reader.ChangedPaths(ctx, t.repo, t.pr)
 	if err != nil {
-		e.Log.Warn("usage report without changes to the checks: changed paths", "shift", si.ID, "repo", t.repo, "pr", t.pr, "err", err)
-		return nil
+		e.Log.Warn("usage report without what the pull request changes: changed paths", "shift", si.ID, "repo", t.repo, "pr", t.pr, "err", err)
+		return ForgeChecks{}
 	}
-	return changesToChecks(changed.Paths, e.testDiff(ctx, si, t, changed.Paths))
+	diff := e.pullRequestDiff(ctx, si, t)
+	return ForgeChecks{Weakened: changesToChecks(changed.Paths, diff), Unwanted: addsUnwantedFiles(changed, diff)}
 }
 
-func (e *Engine) testDiff(ctx context.Context, si store.ShiftInfo, t prThread, paths []provider.ChangedPath) []byte {
+func (e *Engine) pullRequestDiff(ctx context.Context, si store.ShiftInfo, t prThread) []byte {
 	reader, ok := t.forge.(provider.PullRequestDiffReader)
-	if !ok || !slices.ContainsFunc(paths, func(p provider.ChangedPath) bool { return p.Status != provider.PathDeleted && isTest(p.Path) }) {
+	if !ok {
 		return nil
 	}
 	diff, _, err := reader.PullRequestDiff(ctx, t.repo, t.pr, provider.MaxDiffBytes)
 	if err != nil {
-		e.Log.Warn("usage report without the tests a pull request switches off: diff", "shift", si.ID, "repo", t.repo, "pr", t.pr, "err", err)
+		e.Log.Warn("usage report without what the lines of a pull request change: diff", "shift", si.ID, "repo", t.repo, "pr", t.pr, "err", err)
 		return nil
 	}
 	return diff
