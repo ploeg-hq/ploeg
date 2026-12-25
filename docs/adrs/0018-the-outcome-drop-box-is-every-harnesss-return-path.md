@@ -165,3 +165,4 @@ links it supplied itself.
 * `docs/contracts/outcomereport.v1.schema.json` — `findings` and `verdict` were
   already specified; only the transport was missing.
 * 2026-11-27: owner decision: accepted; the code on `development` matches the text: `DropBoxEnv` (`PLOEG_OUTCOME_FILE`) in `pkg/harness/dropbox.go`, and the `ReadingRunFindingsSurviveTheAdapter` property in `pkg/harness/harnesstest/conformance.go`, run by the `acp`, `claudecode`, `execbin` and `openhands` adapter tests.
+* 2026-12-25: the `acp` adapter asks once for a report that did not arrive, in one further prompt turn (`harness.AskForReport`). A run of Qwen3.5 9B ended a 54-minute writing Run with `echo '{…}' "$PLOEG_OUTCOME_FILE"`, without the `>`: it saw the report on its screen and said it was delivered. For a reading Run the same slip loses the whole review. The other adapters run an agent for one prompt and cannot ask.
