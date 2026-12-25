@@ -475,6 +475,55 @@ func TestOpenRequestsForChangesReadsEachReviewersNewestSinceTheLastPush(t *testi
 	}
 }
 
+func TestAnApprovalTakesBackTheSamePersonsRequestForChanges(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `[
+			{"id":5,"system":true,"body":"requested changes","created_at":"2026-12-24T10:05:00.000Z","author":{"username":"sam"}},
+			{"id":4,"system":true,"body":"approved this merge request","created_at":"2026-12-24T10:04:00.000Z","author":{"username":"dana"}},
+			{"id":3,"system":true,"body":"approved this merge request","created_at":"2026-12-24T10:03:00.000Z","author":{"username":"sam"}},
+			{"id":2,"system":true,"body":"requested changes","created_at":"2026-12-24T10:02:00.000Z","author":{"username":"dana"}}]`)
+	}))
+	defer srv.Close()
+
+	open, err := (&Provider{BaseURL: srv.URL, HC: srv.Client()}).OpenRequestsForChanges(context.Background(), "acme/app", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(open) != 1 || open[0].Reviewer != "sam" {
+		t.Errorf("open requests = %+v, want sam's alone", open)
+	}
+}
+
+func TestAPersonsOwnPushDoesNotAnswerWhatTheyAskedFor(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `[
+			{"id":8,"system":true,"body":"added 1 commit\n\n* abc - a revert","created_at":"2026-12-24T10:05:02.000Z","author":{"username":"dana"}},
+			{"id":7,"system":true,"body":"requested changes","created_at":"2026-12-24T10:05:00.000Z","author":{"username":"dana"}},
+			{"id":6,"system":false,"body":"Keep millimetres.","created_at":"2026-12-24T10:04:59.000Z","author":{"username":"dana"}},
+			{"id":5,"system":true,"body":"requested changes","created_at":"2026-12-24T10:04:00.000Z","author":{"username":"sam"}},
+			{"id":4,"system":true,"body":"added 1 commit\n\n* def - an agent's","created_at":"2026-12-24T10:03:00.000Z","author":{"username":"project_1_bot"}},
+			{"id":3,"system":false,"body":"Use inches.","created_at":"2026-12-24T10:02:00.000Z","author":{"username":"dana"}},
+			{"id":2,"system":true,"body":"requested changes","created_at":"2026-12-24T10:02:00.000Z","author":{"username":"dana"}}]`)
+	}))
+	defer srv.Close()
+	p := &Provider{BaseURL: srv.URL, HC: srv.Client()}
+
+	open, err := p.OpenRequestsForChanges(context.Background(), "acme/app", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(open) != 1 || open[0].ID != "7" {
+		t.Errorf("open requests = %+v, want the one dana made next to their own push", open)
+	}
+	comments, err := p.ReviewCommentsBy(context.Background(), "acme/app", 7, "dana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(comments) != 1 || comments[0].Body != "Keep millimetres." {
+		t.Errorf("comments = %+v, want the one that belongs to the open request", comments)
+	}
+}
+
 func TestReviewCommentsBySayWhereEachOneStands(t *testing.T) {
 	const newestFirst = `[
 		{"id":17,"body":"requested changes","system":true,"author":{"username":"dana"}},

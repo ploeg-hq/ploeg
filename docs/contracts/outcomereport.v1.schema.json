@@ -325,7 +325,7 @@
         "headBefore": {
           "type": "string",
           "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
-          "description": "the pull request's head commit before the Run, when it was already open"
+          "description": "the pull request's head commit before the Run, when it was already open; for a reading Run, the commit it checked out"
         },
         "headByOther": {
           "type": "boolean",

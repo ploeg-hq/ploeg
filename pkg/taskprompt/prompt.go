@@ -424,7 +424,8 @@ func updateChangeRequestInstruction(repo harness.RepoRef, number, ref string) st
   either no longer says what the branch does, for example because the request
   changed, rewrite it after your last push: %[2]s.
   Describe the whole change under "Problem" and "Solution", not only what
-  this Run did. Keep "%[3]s" in it, and what a person added.
+  this Run did. Keep "%[3]s" in it, and what a person added. Keep "Draft:" or
+  "WIP:" in front of the title: only a person takes that off.
 `
 	switch repo.Dialect() {
 	case harness.ForgeGitLab:
@@ -459,6 +460,7 @@ func readReviewCommentsInstruction(repo harness.RepoRef, number string) string {
 	case harness.ForgeGitLab:
 		return fmt.Sprintf(lead+`  GET %s/api/v4/projects/%s/merge_requests/%s/notes,
   sending the token in AGENT_BUILDER_TOKEN as the PRIVATE-TOKEN header.
+  Leave out a note with "resolved": true. People settled it.
 `+opposite, "merge request", repo.ForgeURL, url.QueryEscape(repo.ProjectPath()), number)
 	case harness.ForgeGitHub:
 		return fmt.Sprintf(lead+`  GET %[2]s/repos/%[3]s/pulls/%[4]s/comments for single lines and
@@ -469,6 +471,7 @@ func readReviewCommentsInstruction(repo harness.RepoRef, number string) string {
 		return fmt.Sprintf(lead+`  GET %[2]s/api/v1/repos/%[3]s/pulls/%[4]s/reviews, then
   .../pulls/%[4]s/reviews/<id>/comments for each review's single lines,
   authenticated as agent-builder.
+  Leave out a comment whose "resolver" names someone. People settled it.
 `+opposite, "pull request", repo.ForgeURL, repo.ProjectPath(), number)
 	}
 }

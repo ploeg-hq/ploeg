@@ -69,13 +69,15 @@ The forge's CI failed on the pull request's head. The checks, as the forge repor
   https://forge.example/api/v1/repos/o/r/pulls/7 with title and body, and the
   header "Authorization: token $AGENT_BUILDER_TOKEN".
   Describe the whole change under "Problem" and "Solution", not only what
-  this Run did. Keep "VIK-1304" in it, and what a person added.
+  this Run did. Keep "VIK-1304" in it, and what a person added. Keep "Draft:" or
+  "WIP:" in front of the title: only a person takes that off.
 - When a finding above is a person's review or comment, first
   read that person's comments on the pull request, the ones on single lines
   included, and handle each one:
   GET https://forge.example/api/v1/repos/o/r/pulls/7/reviews, then
   .../pulls/7/reviews/<id>/comments for each review's single lines,
   authenticated as agent-builder.
+  Leave out a comment whose "resolver" names someone. People settled it.
   When two people ask for opposite things there, do not pick one: ask a
   person in "questions", naming both.
 - Before your last push, put your branch on top of the base branch: run

@@ -55,6 +55,12 @@ type Provider struct {
 	// acts on each project with the credential of the connection its
 	// runtime Work Target was granted through. Nil sends Token.
 	TokenFor func(ctx context.Context, project string) (string, error)
+	// Connected returns the URL and token of the runtime forge connection
+	// a project's Work Target was granted through, for a GitLab that also
+	// has a Token of its own: Token's account need not see that project.
+	// The connection's token goes to the connection's URL alone. An empty
+	// token means no connection acts on the project, and Token does.
+	Connected func(ctx context.Context, project string) (baseURL, token string, err error)
 	// Secret is compared against X-Gitlab-Token. Empty rejects every
 	// delivery that names no runtime connection.
 	Secret string
@@ -78,8 +84,8 @@ func (p *Provider) client() *http.Client {
 	return apilimit.Client("gitlab", 30*time.Second)
 }
 
-// authorize sets the request's credential: Token, or the token TokenFor
-// returns for the project the request's path names.
+// authorize sets the request's credential: Token, or the token TokenFor or
+// Connected returns for the project the request's path names.
 func (p *Provider) authorize(req *http.Request) error {
 	token := p.Token
 	if p.TokenFor != nil {
@@ -91,11 +97,40 @@ func (p *Provider) authorize(req *http.Request) error {
 		if token, err = p.TokenFor(req.Context(), project); err != nil {
 			return err
 		}
+	} else if p.Connected != nil {
+		connected, err := p.throughConnection(req)
+		if err != nil {
+			return err
+		}
+		if connected != "" {
+			token = connected
+		}
 	}
 	if token != "" {
 		req.Header.Set("PRIVATE-TOKEN", token)
 	}
 	return nil
+}
+
+// throughConnection sends the request to the runtime connection that acts on
+// the project its path names, and returns that connection's token, or an
+// empty one when none does.
+func (p *Provider) throughConnection(req *http.Request) (string, error) {
+	project, ok := projectOfPath(req.URL)
+	if !ok {
+		return "", nil
+	}
+	base, token, err := p.Connected(req.Context(), project)
+	if err != nil || token == "" {
+		return "", err
+	}
+	path := strings.TrimPrefix(req.URL.String(), strings.TrimRight(p.BaseURL, "/"))
+	target, err := url.Parse(strings.TrimRight(base, "/") + path)
+	if err != nil {
+		return "", fmt.Errorf("gitlab: the URL of the connection that acts on %s: %w", project, err)
+	}
+	req.URL, req.Host = target, target.Host
+	return token, nil
 }
 
 // projectOfPath is the project an /api/v4/projects/:id path names, unescaped.

@@ -236,10 +236,10 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 		s.Log.Warn("changes requested but the Work Item reached its rework cap; a person decides what happens next",
 			"work_item", owner.WorkItemID, "team", owner.Team, "pr", ev.PR, "max_reworks", policy.ReworkCap())
 		s.answerUnstartedRequest(ctx, providerName, ev, fmt.Sprintf(
-			"requests for changes already sent this work back %d times, the most its Team allows", policy.ReworkCap()))
+			"requests for changes already sent this work back %d times, the most its Team allows", policy.ReworkCap()), assignAnew)
 	case store.ReviewRecorded:
-		if owner.State == work.StateNeedsHuman || owner.State == work.StateStale {
-			s.answerUnstartedRequest(ctx, providerName, ev, "this work already waits for a person")
+		if why, restart := stoppedWork(owner.State); why != "" {
+			s.answerUnstartedRequest(ctx, providerName, ev, why, restart)
 		}
 	case store.ReviewLiveShift:
 		if err := s.Engine.EvaluateItem(ctx, owner.WorkItemID); err != nil {
@@ -257,15 +257,33 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 	}
 }
 
+// assignAnew is how a person starts work again that Ploeg is still assigned to:
+// a tracker sends no event when the same account is assigned once more.
+const assignAnew = "Take Ploeg's account off the task and assign it again"
+
+// stoppedWork says why nothing starts by itself on work in this state, and what
+// starts it. Both are empty for work that goes on.
+func stoppedWork(state work.State) (why, restart string) {
+	switch state {
+	case work.StateNeedsHuman, work.StateStale:
+		return "this work already waits for a person", assignAnew
+	case work.StateDone:
+		return "this work is finished", assignAnew
+	case work.StateWithdrawn:
+		return "the task was taken off Ploeg", "Assign the task to Ploeg again"
+	}
+	return "", ""
+}
+
 // answerUnstartedRequest tells the reviewer on the pull request that their
 // request for changes put nobody to work, and what does.
-func (s *Server) answerUnstartedRequest(ctx context.Context, providerName string, ev provider.ForgeEvent, why string) {
+func (s *Server) answerUnstartedRequest(ctx context.Context, providerName string, ev provider.ForgeEvent, why, restart string) {
 	fp := s.Forges[providerName]
 	if fp == nil {
 		return
 	}
 	body := fmt.Sprintf("No agent starts on the changes `%s` asked for: %s.\n\n"+
-		"Ploeg kept the request. Take Ploeg's account off the task and assign it again to start a new attempt; its agents get the request with it.\n", untrusted.PlainText(ev.Actor), why)
+		"Ploeg kept the request. %s to start a new attempt; its agents get the request with it.\n", untrusted.PlainText(ev.Actor), why, restart)
 	if err := fp.Comment(ctx, ev.Repo, ev.PR, body); err != nil {
 		s.Log.Error("the reviewer was not told that no agent starts", "repo", ev.Repo, "pr", ev.PR, "err", err)
 	}
@@ -374,7 +392,8 @@ func reviewBriefing(notes []store.ReviewNote) []harness.Finding {
 			comments, newest = append(comments, provider.BoardComment{Author: n.Reviewer, At: n.ReceivedAt, Text: transcript.WithoutKeys(n.Body)}), n
 			continue
 		}
-		body := "(the review requested changes without a summary; read the pull request's review comments)"
+		body := fmt.Sprintf("(the review requested changes without a summary; read the pull request's review comments. "+
+			"When none says what must change, change nothing and ask %s in \"questions\".)", n.Reviewer)
 		if commented[n.Reviewer] {
 			body = "(the review requested changes without a summary; the reviewer's comments on the pull request are among these findings)"
 		}

@@ -473,9 +473,19 @@ func findingsComment(r store.RunReport) string {
 	if r.Writes {
 		b.WriteString("\n\n<sub>Posted by Ploeg for the writing Run that pushed this branch.</sub>")
 	} else {
-		b.WriteString("\n\n<sub>Posted by Ploeg on behalf of the reviewing agent. It could not push to this branch.</sub>")
+		b.WriteString("\n\n<sub>Posted by Ploeg on behalf of the reviewing agent" + whatItRead(r) + ". It could not push to this branch.</sub>")
 	}
 	return b.String()
+}
+
+// whatItRead names the commit a review is about: the thread also shows the
+// commits people pushed while the agent read.
+func whatItRead(r store.RunReport) string {
+	commit := readCommit(r)
+	if commit == "" {
+		return ""
+	}
+	return ", which read commit " + short(commit)
 }
 
 // updateAccount is what a writing Run says it changed on a pull request that
@@ -578,7 +588,13 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	if err != nil {
 		e.Log.Error("tracker write-back: reports read failed", "shift", si.ID, "err", err)
 	}
-	link, unknownForge := e.deliveredPullRequest(item, reports)
+	delivered := reports
+	if closeReason == reasonRequestWithdrawn {
+		if delivered, err = e.Store.LastDelivery(ctx, si.WorkItemID, si.ID); err != nil {
+			e.Log.Error("tracker write-back: earlier delivery read failed", "shift", si.ID, "err", err)
+		}
+	}
+	link, unknownForge := e.deliveredPullRequest(item, delivered)
 	if unknownForge {
 		reason += "; the agent named a pull request on a forge Ploeg is not configured for, which is not shown here"
 	}
@@ -590,6 +606,9 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 		notice.stuck = nil
 	}
 	notice.takenBack = settled == work.StateAwaitingReview && link != "" && e.takenBack(ctx, si, reports)
+	if settled == work.StateAwaitingReview {
+		e.describeHandover(ctx, si, delivered, &notice)
+	}
 	if lastReviewRequestsChanges(reports) {
 		notice.notReady, notice.rejection = true, lastReview(reports)
 	}
@@ -687,14 +706,14 @@ func emptyPullRequestMessage(followUp work.WorkItem) string {
 		base = "`" + untrusted.PlainText(followUp.Target.BaseBranch) + "`"
 	}
 	return fmt.Sprintf("Pull request %d of this item changes nothing any more: nothing in it differs from %s. Nothing is left to merge.\n\n"+
-		"Close the pull request, and this task if you need nothing else. Otherwise say in a comment what you want and assign the task again.\n",
+		"Close the pull request, and this task if you need nothing else. Otherwise say in a comment what you want, take Ploeg's account off the task and assign it again.\n",
 		followUp.SourcePR, base)
 }
 
 func followUpStoppedMessage(followUp work.WorkItem, reason string) string {
 	return fmt.Sprintf("An agent worked on pull request %d of this item and stopped before it was done, so the pull request is not ready to merge.\n\n"+
 		"**It worked on:** %s\n**Why it stopped:** %s\n\n"+
-		"Finish it on the pull request's own branch, or assign this item again to start a new attempt.\n",
+		"Finish it on the pull request's own branch, or take Ploeg's account off the task and assign it again to start a new attempt.\n",
 		followUp.SourcePR, untrusted.PlainText(followUp.Title), untrusted.PlainText(reason))
 }
 
@@ -718,6 +737,11 @@ type trackerNotice struct {
 	takenBack bool
 	// answer is the Run that changed nothing and says why.
 	answer *store.RunReport
+	// readCommit is what the last review read, and newerCommit what the pull
+	// request changed to after it. Both are empty when the review covers it.
+	readCommit, newerCommit string
+	// draft is a pull request the forge lets nobody merge yet.
+	draft bool
 }
 
 // trackerMessage is what the board is told, per terminal state. Pure so the
@@ -763,6 +787,10 @@ func trackerMessage(n trackerNotice) string {
 	if len(n.questions) == 0 && !n.takenBack {
 		fmt.Fprintf(&b, "**Outcome:** %s\n", untrusted.PlainText(n.reason))
 	}
+	if n.newerCommit != "" && !n.takenBack {
+		fmt.Fprintf(&b, "**Not reviewed by an agent:** what was pushed after commit `%s`, the one the reviewer read. The pull request is at `%s` now.\n",
+			short(n.readCommit), short(n.newerCommit))
+	}
 	if n.budget != nil {
 		fmt.Fprintf(&b, "**Budget exhausted:** %s\n", budgetSummary(*n.budget))
 	}
@@ -786,6 +814,9 @@ func trackerMessage(n trackerNotice) string {
 		b.WriteString("\nClose the pull request, and this task if you need nothing else. Otherwise say in a comment what you want, take Ploeg's account off the task and assign it again.\n")
 	case n.link != "":
 		fmt.Fprintf(&b, "**Pull request:** %s\n", n.link)
+		if n.draft {
+			b.WriteString("\nIt is a draft, so nobody can merge it yet. Mark it as ready when it is.\n")
+		}
 		b.WriteString("\nPlease review and merge — the agents never merge their own work.\n")
 	case n.stuck != nil:
 		b.WriteString("\nThere is no pull request for this task. Solve this first or change the task, then take Ploeg's account off it and assign it again.\n")
