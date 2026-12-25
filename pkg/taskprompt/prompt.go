@@ -445,27 +445,31 @@ func updateChangeRequestInstruction(repo harness.RepoRef, number, ref string) st
 
 // readReviewCommentsInstruction tells a writer where the comments of a review
 // are. A forge sends Ploeg at most the review's summary; what the reviewer
-// wrote on single lines is only on the forge.
+// wrote on single lines is only on the forge. People who want opposite things
+// are asked, because whichever the writer picks undoes what someone asked for.
 func readReviewCommentsInstruction(repo harness.RepoRef, number string) string {
 	const lead = `- When a finding above is a person's review or comment, first
   read that person's comments on the %s, the ones on single lines
   included, and handle each one:
 `
+	const opposite = `  When two people ask for opposite things there, do not pick one: ask a
+  person in "questions", naming both.
+`
 	switch repo.Dialect() {
 	case harness.ForgeGitLab:
 		return fmt.Sprintf(lead+`  GET %s/api/v4/projects/%s/merge_requests/%s/notes,
   sending the token in AGENT_BUILDER_TOKEN as the PRIVATE-TOKEN header.
-`, "merge request", repo.ForgeURL, url.QueryEscape(repo.ProjectPath()), number)
+`+opposite, "merge request", repo.ForgeURL, url.QueryEscape(repo.ProjectPath()), number)
 	case harness.ForgeGitHub:
 		return fmt.Sprintf(lead+`  GET %[2]s/repos/%[3]s/pulls/%[4]s/comments for single lines and
   .../pulls/%[4]s/reviews for summaries, sending the token in
   AGENT_BUILDER_TOKEN as the "Authorization: Bearer" header.
-`, "pull request", githubapi.APIURL(repo.ForgeURL), repo.ProjectPath(), number)
+`+opposite, "pull request", githubapi.APIURL(repo.ForgeURL), repo.ProjectPath(), number)
 	default:
 		return fmt.Sprintf(lead+`  GET %[2]s/api/v1/repos/%[3]s/pulls/%[4]s/reviews, then
   .../pulls/%[4]s/reviews/<id>/comments for each review's single lines,
   authenticated as agent-builder.
-`, "pull request", repo.ForgeURL, repo.ProjectPath(), number)
+`+opposite, "pull request", repo.ForgeURL, repo.ProjectPath(), number)
 	}
 }
 

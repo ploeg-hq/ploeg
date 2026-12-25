@@ -403,18 +403,26 @@ func (w *ReviewWatch) notify(ctx context.Context, t reviewTarget, next work.Stat
 	if !ok {
 		return
 	}
-	if err := tp.Comment(ctx, t.item.ExternalID, reviewMessage(next, t.link, w.MarkTrackerDone)); err != nil {
-		w.log().Error("tracker comment failed", "work_item", t.item.WorkItemID, "external_id", t.item.ExternalID, "err", err)
+	tellTrackerSettled(ctx, w.log().With("work_item", t.item.WorkItemID), tp, t.item.ExternalID, next, t.link, w.MarkTrackerDone)
+}
+
+// tellTrackerSettled moves the task of a pull request that a person merged or
+// closed and comments on it. The move comes first, so the comment does not
+// call a task done that the tracker refused to mark done.
+func tellTrackerSettled(ctx context.Context, log *slog.Logger, tp provider.TrackerProvider, externalID string, next work.State, link string, markDone bool) {
+	moved := true
+	if next != work.StateDone || markDone {
+		if err := tp.SetStatus(ctx, externalID, next); err != nil {
+			moved = false
+			log.Error("tracker status write failed", "external_id", externalID, "err", err)
+		}
 	}
-	if next == work.StateDone && !w.MarkTrackerDone {
-		return
-	}
-	if err := tp.SetStatus(ctx, t.item.ExternalID, next); err != nil {
-		w.log().Error("tracker status write failed", "work_item", t.item.WorkItemID, "external_id", t.item.ExternalID, "err", err)
+	if err := tp.Comment(ctx, externalID, reviewMessage(next, link, markDone, moved)); err != nil {
+		log.Error("tracker comment failed", "external_id", externalID, "err", err)
 	}
 }
 
-func reviewMessage(next work.State, link string, markDone bool) string {
+func reviewMessage(next work.State, link string, markDone, moved bool) string {
 	var b strings.Builder
 	if next == work.StateDone {
 		b.WriteString("The pull request for this item was merged.\n\n")
@@ -427,6 +435,8 @@ func reviewMessage(next work.State, link string, markDone bool) string {
 	switch {
 	case next != work.StateDone:
 		b.WriteString("This task now waits for a person. To start a new attempt, take Ploeg's account off it and assign it again.\n")
+	case markDone && !moved:
+		b.WriteString("Ploeg could not mark this task done in the tracker. Please do that yourself: tasks that wait for this one do not start before.\n")
 	case markDone:
 		b.WriteString("Ploeg marked the item done.\n")
 	default:

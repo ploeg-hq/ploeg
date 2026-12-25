@@ -154,6 +154,7 @@ type fakeTracker struct {
 	comments []string
 	statuses []work.State
 	err      error
+	frozen   error
 }
 
 func (f *fakeTracker) Name() string                                                { return "vikunja" }
@@ -173,6 +174,9 @@ func (f *fakeTracker) Comment(_ context.Context, _, body string) error {
 func (f *fakeTracker) SetStatus(_ context.Context, _ string, s work.State) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.frozen != nil {
+		return f.frozen
+	}
 	f.statuses = append(f.statuses, s)
 	return nil
 }

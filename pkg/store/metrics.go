@@ -17,7 +17,8 @@ type OperationalMetrics struct {
 	// without Run progress: a Run starting or finishing, or a checkpoint. A Run
 	// that ended failed made no progress, so neither its start nor its finish
 	// counts. The Shift opening counts as progress. Lease and deadline
-	// renewals do not.
+	// renewals do not. The Shift of an operator execution is left out: a
+	// person moves it on, and may leave a paused session for days.
 	ShiftIdleSeconds map[string]float64
 	// ShiftRunsWithoutPRMax is, per team with an open Shift, the most finished
 	// Runs in any open Shift that has no recorded pull request: none recorded
@@ -27,7 +28,9 @@ type OperationalMetrics struct {
 	// queued Work Item has waited since it last became queued or its backoff
 	// ended. Teams with nothing claimable are absent.
 	OldestQueuedSeconds map[string]float64
-	// ExpiredLeases counts Leases whose expiry has passed.
+	// ExpiredLeases counts Leases whose expiry has passed. The Lease of an
+	// operator execution is left out: it stays with a stopped session until a
+	// person cancels or delivers it, and no sweep releases it.
 	ExpiredLeases int
 	// LeaseOverdueSeconds is how long the most overdue Lease has been expired.
 	LeaseOverdueSeconds float64
@@ -50,7 +53,7 @@ type OperationalMetrics struct {
 	// team and Role that has a Run carries every failure reason, at zero
 	// when no Run failed that way, so the first failure is an increase.
 	FinishedRuns map[RunOutcomeKey]int
-	// UnsettledLLMAccounts counts, per account state, the finished Runs'
+	// UnsettledLLMAccounts counts, per account state, the settleable Runs'
 	// inference accounts that still hold Shift budget: reserved, or blocked
 	// and waiting for settlement. This is the UnsettledLLMAccounts predicate
 	// without its quiet period. Both states are always present.
@@ -160,7 +163,8 @@ func (s *Store) OperationalMetrics(ctx context.Context) (OperationalMetrics, err
 	defer tx.Rollback(ctx)
 
 	rows, err := tx.Query(ctx, `SELECT sh.team, count(*),
-		COALESCE(max(EXTRACT(EPOCH FROM now() - GREATEST(sh.opened_at, p.last))), 0)::float8
+		COALESCE(max(EXTRACT(EPOCH FROM now() - GREATEST(sh.opened_at, p.last)))
+			FILTER (WHERE NOT EXISTS (SELECT 1 FROM operator_executions e WHERE e.shift_id = sh.id)), 0)::float8
 		FROM shifts sh
 		LEFT JOIN LATERAL (
 			SELECT GREATEST(max(r.started_at) FILTER (WHERE r.outcome IS DISTINCT FROM 'failed'),
@@ -232,7 +236,8 @@ func (s *Store) OperationalMetrics(ctx context.Context) (OperationalMetrics, err
 
 	if err := tx.QueryRow(ctx, `SELECT count(*),
 		COALESCE(max(EXTRACT(EPOCH FROM now() - expires_at)), 0)::float8
-		FROM leases WHERE expires_at < now()`).Scan(&m.ExpiredLeases, &m.LeaseOverdueSeconds); err != nil {
+		FROM leases l WHERE expires_at < now()
+		  AND NOT EXISTS (SELECT 1 FROM operator_executions e WHERE e.shift_id = l.shift_id)`).Scan(&m.ExpiredLeases, &m.LeaseOverdueSeconds); err != nil {
 		return m, err
 	}
 
@@ -328,7 +333,7 @@ func (s *Store) OperationalMetrics(ctx context.Context) (OperationalMetrics, err
 	}
 
 	rows, err = tx.Query(ctx, `SELECT a.state, count(*) FROM run_llm_accounts a JOIN agent_runs r USING (run_token)
-		WHERE r.state = 'finished' AND a.state = ANY($1) GROUP BY a.state`, UnsettledLLMAccountStates)
+		WHERE `+settleableRun+` AND a.state = ANY($1) GROUP BY a.state`, UnsettledLLMAccountStates)
 	if err != nil {
 		return m, err
 	}

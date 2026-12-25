@@ -6,8 +6,10 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -227,31 +229,67 @@ func TestComment_SurfacesFailureWithoutLeakingTheToken(t *testing.T) {
 	}
 }
 
+// vikunjaTask answers like Vikunja 2.9 for one task: an update must carry a
+// number as the id, and empties every field it leaves out.
+func vikunjaTask(t *testing.T, stored string) (*Provider, func() (task map[string]any, writes int)) {
+	t.Helper()
+	var task map[string]any
+	if err := json.Unmarshal([]byte(stored), &task); err != nil {
+		t.Fatal(err)
+	}
+	writes := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/tasks/585" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		if r.Method == http.MethodPost {
+			writes++
+			var update map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
+				t.Error(err)
+			}
+			if _, number := update["id"].(float64); update["id"] != nil && !number {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"code":2004,"message":"Invalid model provided: Bad Request"}`))
+				return
+			}
+			for field := range task {
+				if field != "id" {
+					task[field] = update[field]
+				}
+			}
+		}
+		_ = json.NewEncoder(w).Encode(task)
+	}))
+	t.Cleanup(srv.Close)
+	return &Provider{BaseURL: srv.URL, Token: "tok"}, func() (map[string]any, int) { return task, writes }
+}
+
 // needs_human is NOT done. Marking it done would hide the item from the very
 // board that has to act on it.
 func TestSetStatus_OnlyDoneIsWritten(t *testing.T) {
-	var calls int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		calls++
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{}`))
-	}))
-	defer srv.Close()
-	p := &Provider{BaseURL: srv.URL, Token: "tok"}
+	p, read := vikunjaTask(t, `{"id":585,"title":"fix the thing","description":"<p>d</p>","priority":3,"due_date":"2027-01-10T12:00:00Z","done":false}`)
 
 	for _, st := range []work.State{work.StateNeedsHuman, work.StateStale, work.StateQueued} {
 		if err := p.SetStatus(context.Background(), "585", st); err != nil {
 			t.Fatalf("SetStatus(%s): %v", st, err)
 		}
 	}
-	if calls != 0 {
-		t.Errorf("%d write(s) for non-terminal states; needs_human must not be marked done", calls)
+	if _, writes := read(); writes != 0 {
+		t.Errorf("%d write(s) for non-terminal states; needs_human must not be marked done", writes)
 	}
-	if err := p.SetStatus(context.Background(), "585", work.StateDone); err != nil {
-		t.Fatalf("SetStatus(done): %v", err)
+	for range 2 {
+		if err := p.SetStatus(context.Background(), "585", work.StateDone); err != nil {
+			t.Fatalf("SetStatus(done): %v", err)
+		}
 	}
-	if calls != 1 {
-		t.Errorf("done wrote %d times, want 1", calls)
+	task, writes := read()
+	if writes != 1 {
+		t.Errorf("done wrote %d times, want 1", writes)
+	}
+	want := map[string]any{"id": 585.0, "title": "fix the thing", "description": "<p>d</p>", "priority": 3.0, "due_date": "2027-01-10T12:00:00Z", "done": true}
+	if !maps.Equal(task, want) {
+		t.Errorf("task = %v, want %v", task, want)
 	}
 }
 

@@ -315,6 +315,7 @@ func (p *Provider) PullRequestMergeability(ctx context.Context, repo string, mr 
 		} `json:"diff_refs"`
 		TargetBranch   string `json:"target_branch"`
 		MergeStatus    string `json:"merge_status"`
+		DetailedStatus string `json:"detailed_merge_status"`
 		HasConflicts   bool   `json:"has_conflicts"`
 		MergeCommitSHA string `json:"merge_commit_sha"`
 		SquashSHA      string `json:"squash_commit_sha"`
@@ -367,14 +368,19 @@ func (p *Provider) PullRequestMergeability(ctx context.Context, repo string, mr 
 	default:
 		return provider.PullRequestMergeability{}, fmt.Errorf("gitlab: read %s!%d: unknown state %q", repo, mr, body.State)
 	}
-	return provider.PullRequestMergeability{Facts: facts, Mergeable: mergesCleanly(body.MergeStatus, body.HasConflicts), BaseBranch: body.TargetBranch}, nil
+	return provider.PullRequestMergeability{Facts: facts, Mergeable: mergesCleanly(body.MergeStatus, body.DetailedStatus, body.HasConflicts), BaseBranch: body.TargetBranch}, nil
 }
+
+// withoutCommits is the detailed merge status of a merge request whose source
+// branch holds no commit the target branch lacks. GitLab says such a merge
+// request has conflicts too, and no rebase can take that away.
+const withoutCommits = "commits_status"
 
 // mergesCleanly is nil while GitLab still has to compute the merge status,
 // and when it refuses the merge for another reason than a conflict.
-func mergesCleanly(mergeStatus string, hasConflicts bool) *bool {
+func mergesCleanly(mergeStatus, detailedStatus string, hasConflicts bool) *bool {
 	clean := mergeStatus == "can_be_merged"
-	if !clean && !hasConflicts {
+	if !clean && (!hasConflicts || detailedStatus == withoutCommits) {
 		return nil
 	}
 	return &clean
