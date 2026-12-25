@@ -410,7 +410,7 @@ rows:
           path: docs/research/2026-10-04-isolation-qualification.md#2026-12-25-claude-code
           label: isolation qualification 2026-12-25
           contains: ["`TestLiveClaudeCodeCredentialIsolation` | Pass"]
-    limits: Qualified by a live opt-in test outside a cluster, with a self-hosted 9B model and one small Work Item. A builder and a reviewer Role ran in a k3s cluster under P1 with a scripted model; no Run under Kata has used it. The published image holds no Claude Code, so a Team needs an image of its own or egress to Anthropic's download host.
+    limits: Qualified by a live opt-in test outside a cluster, with a self-hosted 9B model and one small Work Item. A builder and a reviewer Role ran in a k3s cluster under P1, once with that model and through the credential gateway with a scripted one; no Run under Kata has used it. The published image holds no Claude Code, so a Team needs an image of its own or egress to Anthropic's download host.
 
   - id: harness-claude-environment
     axis: harness
