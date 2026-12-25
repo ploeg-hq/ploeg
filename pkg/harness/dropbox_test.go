@@ -2,6 +2,7 @@ package harness
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -222,5 +223,36 @@ func TestReadDropBox_ABrokenReportKeepsItsWords(t *testing.T) {
 	long := readWritten(t, "{"+strings.Repeat("é", maxBrokenReport))
 	if n := len([]rune(long.Findings)); n > maxBrokenReport+200 || !strings.HasSuffix(long.Findings, "é…") {
 		t.Errorf("a long broken report keeps %d characters", n)
+	}
+}
+
+// Both reports were written by a 9B model asked for the account of a change.
+func TestABrokenReportKeepsTheAccountOfTheChange(t *testing.T) {
+	for name, tc := range map[string]struct{ written, problem, solution string }{
+		"the lines for developers as a text of their own": {
+			`{"problem": "The till does not show the costs yet.", "solution": "The shop shows the costs. Not done: the till.", "### For developers\n- Added a line"}`,
+			"The till does not show the costs yet.", "The shop shows the costs. Not done: the till."},
+		"a text that is not closed": {
+			`{"problem": "The \"fee\" is hidden.\n\n### For developers\n- Nothing shows it.\n\n"solution": "The shop
+shows it.\n\n"}`,
+			"The \"fee\" is hidden.\n\n### For developers\n- Nothing shows it.", "The shop\nshows it."},
+		"no account": {`{"summary": "none", "x"}`, "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "outcome.json")
+			if err := os.WriteFile(path, []byte(tc.written), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			report, err := ReadDropBox(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if report.Problem != tc.problem || report.Solution != tc.solution {
+				t.Errorf("problem %q, solution %q, want %q and %q", report.Problem, report.Solution, tc.problem, tc.solution)
+			}
+			if !strings.Contains(report.Findings, "not valid JSON") {
+				t.Errorf("nobody is told that the report is broken: %q", report.Findings)
+			}
+		})
 	}
 }
