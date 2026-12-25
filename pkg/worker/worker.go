@@ -318,6 +318,7 @@ func (w *Worker) RunContext(parent context.Context) error {
 	// Log before reporting: if the POST fails, the pod log is the only place
 	// the run's outcome survives. It carries no text the Run wrote.
 	w.Log.Info("run finished", reportLogAttrs(report)...)
+	guard.startReporting()
 	if err := w.API.Outcome(claimed.RunToken, report); err != nil {
 		return fmt.Errorf("outcome report failed (lease left to the sweeper): %w", err)
 	}
