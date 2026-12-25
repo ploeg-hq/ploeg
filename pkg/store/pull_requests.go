@@ -216,6 +216,9 @@ type SettledPullRequest struct {
 	// Elsewhere is the pull request's owner/name when the Work Item was sent
 	// to another repository since, and empty when it is the same one.
 	Elsewhere string
+	// RevertedBy is the merged pull request that took this one out of the
+	// base branch again before the Shift opened, or zero.
+	RevertedBy int
 }
 
 // SettledBeforeShift returns the pull requests of a Shift's Work Item that
@@ -223,8 +226,10 @@ type SettledPullRequest struct {
 // person took or turned down before they handed the Work Item over again.
 func (s *Store) SettledBeforeShift(ctx context.Context, shiftID int64) ([]SettledPullRequest, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT number, merged, at, elsewhere FROM (
-			SELECT p.id, p.number, p.state = 'merged' AS merged,
+		SELECT number, merged, at, elsewhere, reverted_by FROM (
+			SELECT p.id, p.number,
+				COALESCE((SELECT max(rv.number) FROM pull_request_reverts rv
+					WHERE rv.pull_request_id = p.id AND COALESCE(rv.merged_at, rv.detected_at) <= sh.opened_at), 0) AS reverted_by, p.state = 'merged' AS merged,
 				CASE WHEN w.target_repo = '' OR lower(p.repo_owner || '/' || p.repo_name) = lower(w.target_owner || '/' || w.target_repo)
 					THEN '' ELSE p.repo_owner || '/' || p.repo_name END AS elsewhere,
 				CASE p.state WHEN 'merged' THEN p.merged_at WHEN 'closed' THEN p.closed_at END AS at, sh.opened_at
@@ -238,7 +243,7 @@ func (s *Store) SettledBeforeShift(ctx context.Context, shiftID int64) ([]Settle
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SettledPullRequest, error) {
 		var p SettledPullRequest
-		err := row.Scan(&p.Number, &p.Merged, &p.At, &p.Elsewhere)
+		err := row.Scan(&p.Number, &p.Merged, &p.At, &p.Elsewhere, &p.RevertedBy)
 		return p, err
 	})
 }
