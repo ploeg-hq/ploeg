@@ -184,6 +184,56 @@ func (s *switchedTarget) ActiveRuntimeTargets() map[string]work.Target {
 	return map[string]work.Target{"app": {Owner: "acme", Repo: "app"}}
 }
 
+func TestATaskTakenBackAndAssignedAgainStartsWithoutItsWebhook(t *testing.T) {
+	s, board, _ := catchUpServer(t)
+	ctx := context.Background()
+	s.CatchUpAssignments(ctx)
+	withdraw := func(id, reason, ago string) {
+		t.Helper()
+		item, _, err := testStore.TrackerWorkItemID(ctx, "vikunja", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := testStore.WithdrawWorkItem(ctx, item, nil, "test", reason); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := testPool.Exec(ctx, `UPDATE work_items SET updated_at = now() - $2::interval WHERE id = $1`, item, ago); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readAgo := func(ago string) {
+		t.Helper()
+		if _, err := testPool.Exec(ctx, `UPDATE tracker_assignment_reads SET read_at = now() - $1::interval`, ago); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := func(id string) string { _, state := heldItem(t, id); return state }
+	for id := 9021; id <= 9024; id++ {
+		board.assign(id, "builder")
+	}
+	s.CatchUpAssignments(ctx)
+
+	readAgo("10 minutes")
+	withdraw("9021", store.CloseReasonWithdrawnUnassigned, "5 minutes")
+	withdraw("9022", store.CloseReasonWithdrawnByOperator, "5 minutes")
+	withdraw("9023", store.CloseReasonWithdrawnUnassigned, "1 hour")
+	withdraw("9024", store.CloseReasonWithdrawnUnassigned, "1 second")
+	s.CatchUpAssignments(ctx)
+	for id, want := range map[string]string{"9021": "queued", "9022": "withdrawn", "9023": "withdrawn", "9024": "withdrawn"} {
+		if got := state(id); got != want {
+			t.Errorf("task %s is %s, want %s", id, got, want)
+		}
+	}
+
+	if _, err := testPool.Exec(ctx, `UPDATE work_items SET updated_at = now() - interval '2 minutes' WHERE external_id = '9024'`); err != nil {
+		t.Fatal(err)
+	}
+	s.CatchUpAssignments(ctx)
+	if got := state("9024"); got != "queued" {
+		t.Errorf("the next read left the task withdrawn just before the last one %s, want queued", got)
+	}
+}
+
 // slowBoard is a tracker whose items changed after its board was read.
 type slowBoard struct {
 	*vikunja.Provider

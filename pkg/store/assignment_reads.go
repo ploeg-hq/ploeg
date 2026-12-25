@@ -54,3 +54,31 @@ func (s *Store) UnreceivedItems(ctx context.Context, provider string, externalID
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
+
+// WithdrawnItem is a tracker item whose Work Item was withdrawn, and when.
+type WithdrawnItem struct {
+	ExternalID string
+	At         time.Time
+}
+
+// WithdrawnByUnassignment returns which of externalIDs have a Work Item that
+// was withdrawn because its assignment ended, and that routing has not refused
+// since. A tracker that lists such an item as assigned says it was handed over
+// again. An item an operator cancelled is not among them: its assignment never
+// ended.
+func (s *Store) WithdrawnByUnassignment(ctx context.Context, provider string, externalIDs []string) ([]WithdrawnItem, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT w.external_id, w.updated_at FROM work_items w
+		WHERE w.provider = $1 AND w.external_id = ANY($2) AND w.state = 'withdrawn'
+		  AND $3 = (SELECT a.detail->>'reason' FROM audit_log a
+			WHERE a.work_item_id = w.id AND a.action = 'work_item.withdrawn' ORDER BY a.id DESC LIMIT 1)
+		  AND NOT EXISTS (SELECT 1 FROM audit_log a
+			WHERE a.action = 'work_item.route_refused' AND a.actor = 'webhook:' || $1
+			  AND a.at >= w.updated_at AND a.detail->>'external_id' = w.external_id)
+		ORDER BY w.id`,
+		provider, externalIDs, CloseReasonWithdrawnUnassigned)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[WithdrawnItem])
+}

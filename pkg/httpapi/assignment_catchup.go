@@ -4,17 +4,25 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 )
+
+// settledWithdrawal is how old a withdrawal is before a list that names its
+// item means it was assigned again: a list read right after the change may
+// show the item as it was, and clocks differ. A younger one waits for the next
+// read.
+const settledWithdrawal = time.Minute
 
 // CatchUpAssignments compares each routed Scope's assigned open items with
 // the last list Ploeg read, and hands over an item that is new on the list
 // and never reached Ploeg. A tracker gives up on a webhook ploegd does not
 // answer, Vikunja within seconds, and then nothing else would start the
-// work. The first read of a Scope only records what is assigned: those
-// assignments are older than Ploeg's watch on the board, and starting them
-// all would spend money nobody asked for.
+// work. An item that was taken back and assigned again since the last read is
+// handed over too. The first read of a Scope only records what is assigned:
+// those assignments are older than Ploeg's watch on the board, and starting
+// them all would spend money nobody asked for.
 func (s *Server) CatchUpAssignments(ctx context.Context) {
 	if s.TrackerBindings == nil || s.TrackerBindings.Registry == nil {
 		return
@@ -58,6 +66,7 @@ func (s *Server) catchUp(ctx context.Context, wanted func(scope string) bool, re
 }
 
 func (s *Server) catchUpScope(ctx context.Context, name, scope string, tracker provider.TrackerProvider, lister provider.AssignmentLister, returned bool) error {
+	readAt := time.Now()
 	events, err := lister.ListAssigned(ctx, scope)
 	if errors.Is(err, provider.ErrNoCredentials) {
 		return nil
@@ -92,6 +101,18 @@ func (s *Server) catchUpScope(ctx context.Context, name, scope string, tracker p
 	}
 	forget := func(externalID string) {
 		assigned = slices.DeleteFunc(assigned, func(id string) bool { return id == externalID })
+	}
+	withdrawn, err := s.Store.WithdrawnByUnassignment(ctx, name, assigned)
+	if err != nil {
+		return err
+	}
+	for _, item := range withdrawn {
+		switch {
+		case item.At.After(readAt.Add(-settledWithdrawal)):
+			forget(item.ExternalID)
+		case item.At.After(last.At), slices.Contains(fresh, item.ExternalID):
+			unreceived = append(unreceived, item.ExternalID)
+		}
 	}
 	for _, ev := range events {
 		if !slices.Contains(unreceived, ev.ExternalID) {
