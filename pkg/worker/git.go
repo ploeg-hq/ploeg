@@ -58,6 +58,49 @@ func trackWriterBranch(ctx context.Context, cloneDir, cloneURL, token, branch st
 	return nil
 }
 
+// moreHistory is how much history each attempt to find the commit a branch left
+// its base at asks for, on top of the 50 commits both are fetched with. The last
+// one asks for all of it.
+var moreHistory = []string{"--deepen=500", "--deepen=5000", "--unshallow"}
+
+var historyFetchTimeout = 5 * time.Minute
+
+// reachForkPoint fetches history until branch and the clone's base commit share
+// one, and returns what git printed when a fetch fails. Once the base branch is
+// more than 50 commits ahead, a shallow clone holds no common commit: "git diff
+// base...branch" fails, and "git rebase" replays the base's own commits as if the
+// branch had made them. fetched are the names both have on the forge. Two
+// histories that share nothing at all stay as they are.
+func reachForkPoint(ctx context.Context, cloneDir, cloneURL, token, base, branch string, fetched ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, historyFetchTimeout)
+	defer cancel()
+	for _, more := range moreHistory {
+		if !cutOffFrom(ctx, cloneDir, base, branch) {
+			return nil, nil
+		}
+		if out, err := runGit(ctx, cloneDir, cloneURL, token, append([]string{"fetch", more, "origin"}, fetched...)...); err != nil {
+			return out, err
+		}
+	}
+	return nil, nil
+}
+
+// cutOffFrom reports whether the clone is shallow and names no common commit of
+// base and branch. A branch the clone does not have is not cut off.
+func cutOffFrom(ctx context.Context, cloneDir, base, branch string) bool {
+	if base == "" {
+		return false
+	}
+	if _, err := runGit(ctx, cloneDir, "", "", "rev-parse", "--verify", "--quiet", branch+"^{commit}"); err != nil {
+		return false
+	}
+	if _, err := runGit(ctx, cloneDir, "", "", "merge-base", base, branch); err == nil {
+		return false
+	}
+	shallow, err := runGit(ctx, cloneDir, "", "", "rev-parse", "--is-shallow-repository")
+	return err == nil && strings.TrimSpace(string(shallow)) == "true"
+}
+
 func plainURL(base, owner, repo string) (string, error) {
 	u, err := url.Parse(base)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {

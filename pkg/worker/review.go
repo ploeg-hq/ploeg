@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -50,6 +51,9 @@ func checkoutBranchUnderReview(ctx context.Context, log *slog.Logger, cloneDir, 
 	if out, err := runGit(fetchCtx, cloneDir, cloneURL, token, fetchBranchArgs(branch)...); err != nil {
 		return "", branchUnreachableReport(fetchCtx, branch, out), true
 	}
+	if out, err := reachForkPoint(ctx, cloneDir, cloneURL, token, "HEAD", branch, cmp.Or(base, "HEAD"), branch); err != nil {
+		return "", historyMissingReport(branch, out), true
+	}
 	if preAuthor && holdsNothingNew(ctx, cloneDir, cloneURL, token, branch) {
 		log.Info("the base branch already holds this branch's change; reviewing the base branch", "branch", branch, "base", base)
 		return "", harness.OutcomeReport{}, false
@@ -86,6 +90,15 @@ func branchUnreachableReport(fetchCtx context.Context, branch string, gitOutput 
 	return harness.OutcomeReport{
 		Outcome:       work.OutcomeFailed,
 		Summary:       fmt.Sprintf("could not fetch the branch under review %s from the forge: %s", branch, reason),
+		FailureReason: string(work.FailureInfraNode),
+	}
+}
+
+func historyMissingReport(branch string, gitOutput []byte) harness.OutcomeReport {
+	reason := cmp.Or(strings.TrimSpace(tail(fatalLines(gitOutput), maxOutageDetail)), fmt.Sprintf("no answer from the forge within %s", historyFetchTimeout))
+	return harness.OutcomeReport{
+		Outcome:       work.OutcomeFailed,
+		Summary:       fmt.Sprintf("could not fetch the commit where branch %s left its base from the forge: %s", branch, reason),
 		FailureReason: string(work.FailureInfraNode),
 	}
 }

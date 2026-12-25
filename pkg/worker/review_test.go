@@ -41,6 +41,13 @@ func (f *reviewForge) set(m reviewForgeMode) { f.mode.Store(int32(m)) }
 
 func newReviewForge(t *testing.T, withBranch bool) *reviewForge {
 	t.Helper()
+	return newReviewForgeAhead(t, withBranch, 0)
+}
+
+// newReviewForgeAhead is a review forge whose base branch got ahead commits
+// after the branch under review left it.
+func newReviewForgeAhead(t *testing.T, withBranch bool, ahead int) *reviewForge {
+	t.Helper()
 	execPath, err := exec.Command("git", "--exec-path").Output()
 	if err != nil {
 		t.Skip("git is not available")
@@ -62,7 +69,13 @@ func newReviewForge(t *testing.T, withBranch bool) *reviewForge {
 	}
 	forge := &reviewForge{}
 	src := t.TempDir()
+	release := func(number int) map[string]string {
+		return map[string]string{"release.go": fmt.Sprintf("package main\n\nconst release = %d\n", number)}
+	}
 	writeTree(t, src, map[string]string{"main.go": "package main\n"})
+	if ahead > 0 {
+		writeTree(t, src, release(0))
+	}
 	git(src, "init")
 	git(src, "add", ".")
 	git(src, "commit", "-m", "base")
@@ -73,10 +86,14 @@ func newReviewForge(t *testing.T, withBranch bool) *reviewForge {
 		forge.commit = git(src, "rev-parse", "HEAD")
 		git(src, "checkout", "development")
 	}
+	for number := 1; number <= ahead; number++ {
+		writeTree(t, src, release(number))
+		git(src, "commit", "-am", "base moved")
+	}
 	projects := t.TempDir()
 	git(projects, "clone", "--bare", src, filepath.Join(projects, "webgrip", "example.git"))
 
-	release := make(chan struct{})
+	hangUp := make(chan struct{})
 	var advertisements atomic.Int32
 	gitHandler := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + projects, "GIT_HTTP_EXPORT_ALL=1"}}
 	mux := http.NewServeMux()
@@ -94,7 +111,7 @@ func newReviewForge(t *testing.T, withBranch bool) *reviewForge {
 		case forgeHangs:
 			select {
 			case <-r.Context().Done():
-			case <-release:
+			case <-hangUp:
 			}
 		default:
 			gitHandler.ServeHTTP(w, r)
@@ -112,7 +129,7 @@ func newReviewForge(t *testing.T, withBranch bool) *reviewForge {
 	srvURL = srv.URL
 	forge.url = srv.URL
 	t.Cleanup(srv.Close)
-	t.Cleanup(func() { close(release) })
+	t.Cleanup(func() { close(hangUp) })
 	return forge
 }
 
