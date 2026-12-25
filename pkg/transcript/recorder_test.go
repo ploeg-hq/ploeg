@@ -156,6 +156,59 @@ func TestToolCallsRecordAnnouncementAndStatusChangesOnly(t *testing.T) {
 	}
 }
 
+func TestALongTestRunThatStreamsLeavesRoomForWhatComesAfterIt(t *testing.T) {
+	s := &sink{}
+	r := recorder(s, Options{})
+	r.Tool(ToolEvent{ID: "t1", Title: "npm test", Kind: "execute", Status: "in_progress", Input: "npm test"})
+	printed := ""
+	for i := range 3000 {
+		printed += fmt.Sprintf("ok %d - a test with a name of some length\n", i)
+		r.ToolOutput("t1", printed)
+	}
+	r.Tool(ToolEvent{ID: "t1", Status: "completed"})
+	r.ToolOutput("t1", printed)
+	r.Message("All 3000 tests pass.")
+	closeNow(r)
+
+	got := s.got()
+	if kinds(got) != "tool_call,tool_output,tool_call,tool_output,message" {
+		t.Fatalf("%d entries, last %+v", len(got), got[len(got)-1].Kind)
+	}
+	if len(got[1].Text) > 100 || !got[3].Clipped {
+		t.Fatalf("outputs = %d and %d bytes, clipped %v", len(got[1].Text), len(got[3].Text), got[3].Clipped)
+	}
+}
+
+func TestStreamedOutputIsRecordedLessOftenTheLongerACallWorks(t *testing.T) {
+	s := &sink{}
+	now := time.Date(2026, 12, 25, 4, 30, 0, 0, time.UTC)
+	r := recorder(s, Options{FlushInterval: DefaultFlushInterval, Now: func() time.Time { return now }})
+	r.Tool(ToolEvent{ID: "t1", Title: "npm test", Kind: "execute", Status: "in_progress", Input: "npm test"})
+	printed := ""
+	for i := range 300 {
+		printed += fmt.Sprintf("ok %d\n", i)
+		r.ToolOutput("t1", printed)
+		now = now.Add(DefaultFlushInterval)
+		r.mu.Lock()
+		r.recordStreamedLocked(false)
+		r.mu.Unlock()
+	}
+	closeNow(r)
+
+	var at []float64
+	for _, e := range s.got() {
+		if e.Kind == KindToolOutput {
+			at = append(at, e.At.Sub(time.Date(2026, 12, 25, 4, 30, 0, 0, time.UTC)).Seconds())
+		}
+	}
+	if fmt.Sprint(at[:6]) != "[0 4 8 16 32 64]" || len(at) != 15 {
+		t.Fatalf("recorded %d outputs, at %v seconds", len(at), at)
+	}
+	if last := s.got()[len(s.got())-1]; last.Text != printed {
+		t.Fatalf("the last output is missing: %q", last.Text[len(last.Text)-20:])
+	}
+}
+
 func TestEntriesAreRedactedBeforeTheyLeaveTheWorker(t *testing.T) {
 	s := &sink{}
 	runKey := "sk-live-abcdefghijklmnop"
