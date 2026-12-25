@@ -499,6 +499,12 @@ func (in *pairInstallation) itemState(ticket string) (string, error) {
 	return state, err
 }
 
+func (in *pairInstallation) itemTeam(ticket string) (string, error) {
+	var team string
+	err := in.db.QueryRow(context.Background(), `SELECT team FROM work_items WHERE provider = 'clickup' AND external_id = $1 AND target_repo <> ''`, ticket).Scan(&team)
+	return team, err
+}
+
 func (in *pairInstallation) mintedTokens() []string {
 	in.mu.Lock()
 	defer in.mu.Unlock()

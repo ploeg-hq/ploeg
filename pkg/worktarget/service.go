@@ -317,10 +317,13 @@ func (s *Service) connectionUsable(ctx context.Context, id string) (usable, know
 	return found && info.Runtime && info.State == ConnectionActive, true
 }
 
+// install swaps rows in. The readiness gate keeps a target whose connection
+// no longer works: its readiness is unknown, so a ticket for it is admitted
+// and waits.
 func (s *Service) install(rev int64, rows []store.WorkTarget) {
 	entries := map[string]target.RuntimeEntry{}
 	for _, t := range rows {
-		if t.State == store.WorkTargetActive {
+		if t.State == store.WorkTargetActive || t.State == store.WorkTargetInvalid && t.InvalidReason == store.WorkTargetConnectionUnusable {
 			entries[t.Key] = target.RuntimeEntry{Target: WorkTarget(t), Inspector: &connectionInspector{s: s, connection: t.Connection}}
 		}
 	}

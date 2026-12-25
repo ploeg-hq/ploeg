@@ -232,6 +232,10 @@ func (r *Registry) logTransition(b store.TrackerBinding, next store.BindingState
 		r.log().Warn("tracker binding shadowed by a static route; it routes nothing until the static route is removed",
 			"binding", b.ID, "team", b.Team, "scope", b.ScopeID, "static_entry", next.ShadowedBy.Entry)
 	case store.BindingInvalid:
+		if cutOff(next.InvalidDetail) {
+			r.log().Warn("the connection of a tracker binding's repository no longer works; tickets it hands over wait until it does", "binding", b.ID, "team", b.Team, "scope", b.ScopeID, "target", next.InvalidDetail.Target)
+			return
+		}
 		r.log().Warn("tracker binding invalid; it routes nothing", "binding", b.ID, "team", b.Team, "scope", b.ScopeID, "reason", next.InvalidReason)
 	default:
 		r.log().Info("tracker binding back in force", "binding", b.ID, "team", b.Team, "scope", b.ScopeID, "state", next.State)
@@ -247,6 +251,31 @@ func (r *Registry) StateOf(ctx context.Context, b store.TrackerBinding) store.Bi
 	if b.State == store.BindingInvalid && b.InvalidDetail != nil && b.InvalidDetail.TargetState == RuntimeTargetRemoved {
 		return store.BindingStateChange{State: store.BindingInvalid, InvalidReason: b.InvalidReason, InvalidDetail: b.InvalidDetail}
 	}
+	unavailable := r.unavailableTarget(b)
+	if unavailable != nil && !cutOff(unavailable) {
+		return store.BindingStateChange{State: store.BindingInvalid, InvalidReason: store.BindingTargetUnavailable, InvalidDetail: unavailable}
+	}
+	kind := b.Connection
+	if c, ok := r.connection(ctx, b.Connection); ok {
+		kind = c.Kind
+	}
+	if entry := r.StaticConflict(kind, b.ScopeID, b.Team); entry != nil {
+		return store.BindingStateChange{State: store.BindingShadowed, ShadowedBy: entry}
+	}
+	if unavailable != nil {
+		return store.BindingStateChange{State: store.BindingInvalid, InvalidReason: store.BindingTargetUnavailable, InvalidDetail: unavailable}
+	}
+	if b.Webhook.State == provider.WebhookPresent {
+		return store.BindingStateChange{State: store.BindingActive}
+	}
+	return store.BindingStateChange{State: store.BindingAwaitingWebhook}
+}
+
+// unavailableTarget is what a destination of b that is not in the effective
+// registry is missing for, nil when every destination is there. One that is
+// only cut off is named when no other is unavailable.
+func (r *Registry) unavailableTarget(b store.TrackerBinding) *store.InvalidDetail {
+	var waiting *store.InvalidDetail
 	for _, key := range destinationKeys(b.Default, b.Allow) {
 		if r.Known(key) {
 			continue
@@ -257,19 +286,28 @@ func (r *Registry) StateOf(ctx context.Context, b store.TrackerBinding) store.Bi
 				detail.TargetState, detail.TargetReason = rt.State, rt.Reason
 			}
 		}
-		return store.BindingStateChange{State: store.BindingInvalid, InvalidReason: store.BindingTargetUnavailable, InvalidDetail: detail}
+		if !cutOff(detail) {
+			return detail
+		}
+		if waiting == nil {
+			waiting = detail
+		}
 	}
-	kind := b.Connection
-	if c, ok := r.connection(ctx, b.Connection); ok {
-		kind = c.Kind
-	}
-	if entry := r.StaticConflict(kind, b.ScopeID, b.Team); entry != nil {
-		return store.BindingStateChange{State: store.BindingShadowed, ShadowedBy: entry}
-	}
-	if b.Webhook.State == provider.WebhookPresent {
-		return store.BindingStateChange{State: store.BindingActive}
-	}
-	return store.BindingStateChange{State: store.BindingAwaitingWebhook}
+	return waiting
+}
+
+// cutOff reports whether a target is out only because its connection does
+// not work, which ends when the connection is mended.
+func cutOff(d *store.InvalidDetail) bool {
+	return d != nil && d.TargetState == store.WorkTargetInvalid && d.TargetReason == store.WorkTargetConnectionUnusable
+}
+
+// stillRoutes reports whether b routes work: when its state says so, and while it
+// is invalid only because its repository is cut off. Work it hands over then
+// is admitted and waits for the connection; without its route the same
+// assignment would be dropped or run as another Team.
+func stillRoutes(b store.TrackerBinding) bool {
+	return Routed(b.State) || b.State == store.BindingInvalid && b.InvalidReason == store.BindingTargetUnavailable && cutOff(b.InvalidDetail)
 }
 
 func destinationKeys(def string, allow []string) []string {
@@ -346,9 +384,10 @@ func (r *Registry) install(rev int64, live []store.TrackerBinding) {
 		staticScopes[rule.Scope] = true
 	}
 	for _, b := range live {
-		if !Routed(b.State) {
+		if !stillRoutes(b) {
 			continue
 		}
+		r.addCutOffTargets(table.Targets, b)
 		table.Rules = append(table.Rules, target.Rule{Scope: b.ScopeID, Team: b.Team, Default: b.Default, Allow: slices.Clone(b.Allow),
 			Origin: fmt.Sprintf("tracker_bindings[%d]", b.ID)})
 		routedTeams[b.ScopeID] = append(routedTeams[b.ScopeID], b.Team)
@@ -385,6 +424,19 @@ func (r *Registry) install(rev int64, live []store.TrackerBinding) {
 	}
 }
 
+// addCutOffTargets adds the destinations of b that are cut off to targets,
+// so its rule resolves to them.
+func (r *Registry) addCutOffTargets(targets map[string]work.Target, b store.TrackerBinding) {
+	for _, key := range destinationKeys(b.Default, b.Allow) {
+		if _, ok := targets[key]; ok || r.Runtime == nil {
+			continue
+		}
+		if rt, ok := r.Runtime.RuntimeTarget(key); ok {
+			targets[key] = rt.Target
+		}
+	}
+}
+
 func (r *Registry) effectiveTargets() map[string]work.Target {
 	if r.Runtime == nil {
 		return r.Static.Targets
@@ -400,7 +452,8 @@ func (r *Registry) effectiveTargets() map[string]work.Target {
 }
 
 // Routed reports whether a binding in state routes work: active, and
-// awaiting_webhook so that a delivery that does arrive is not lost.
+// awaiting_webhook so that a delivery that does arrive is not lost. An
+// invalid binding whose repository is only cut off routes too: see stillRoutes.
 func Routed(state string) bool {
 	return state == store.BindingActive || state == store.BindingAwaitingWebhook
 }
@@ -519,7 +572,7 @@ func (r *Registry) RoutedScopes(ctx context.Context) map[string][]string {
 		add(rule.Tracker, rule.Scope)
 	}
 	for _, b := range r.Bindings() {
-		if !Routed(b.State) {
+		if !stillRoutes(b) {
 			continue
 		}
 		if c, ok := r.connection(ctx, b.Connection); ok {
@@ -561,7 +614,7 @@ func (r *Registry) Paused(scope, team string) bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for _, b := range r.bindings {
-		if b.ScopeID == scope && b.Team == team && Routed(b.State) && b.Paused() {
+		if b.ScopeID == scope && b.Team == team && stillRoutes(b) && b.Paused() {
 			return true
 		}
 	}
@@ -582,7 +635,7 @@ func (r *Registry) RoutedConnection(scope string) (string, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for _, b := range r.bindings {
-		if b.ScopeID == scope && Routed(b.State) {
+		if b.ScopeID == scope && stillRoutes(b) {
 			return b.Connection, true
 		}
 	}
