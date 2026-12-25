@@ -83,7 +83,7 @@ Ploeg leaves out the tools that only make sense for a person at a terminal, such
 
 ### Let people choose it for one job
 
-A Team with a `plan` can list Claude Code next to the agent it already uses. Whoever starts the work then chooses per Work Item, in Unfold or with `harness` on the [operator API](../contracts/README.md):
+A Team with a `plan` can list Claude Code next to the agent it already uses. Whoever starts the work then chooses per Work Item, with `harness` on the [operator API](../contracts/README.md) or in the operator consumer that offers it:
 
 ```yaml
 executor:

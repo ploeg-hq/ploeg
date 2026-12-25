@@ -128,7 +128,7 @@ The check fails when a real credential appears in Claude Code's arguments, envir
 * Ploeg then lost that decision. The reviewer had written `request_changes` in `outcome` in place of `verdict`, and Ploeg dropped the value as unknown: the Work Item went to a person as a finished review, with the findings and without the request. Such a word now counts as the verdict, and the reviewer's instructions name the field.
 * An earlier attempt with this model ended when the tester stopped the wrong process.
 
-**Two agents in one Team.** A Team with `harnesses` offered OpenCode as its default and Claude Code. Both were chosen from Unfold's screen, for a Work Item each, with a scripted model. Claude Code's pull request was reviewed and approved by OpenCode, because the reviewer Role lists only that agent.
+**Two agents in one Team.** A Team with `harnesses` offered OpenCode as its default and Claude Code. Both were chosen from an operator consumer's screen, for a Work Item each, with a scripted model. Claude Code's pull request was reviewed and approved by OpenCode, because the reviewer Role lists only that agent.
 
 **Through the credential gateway.** The same Team ran with `executor.credentialGateway` on ([ADR-0197](../adrs/0197-no-credential-enters-a-run-pod-and-a-credential-gateway-outside-it-attaches-each-one-a-run-uses.md)), with both agents and a scripted model. The builder opened its pull request, the reviewer asked for changes, the builder updated the pull request, and the reviewer approved it. The cluster showed four faults, all repaired:
 
