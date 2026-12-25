@@ -58,6 +58,23 @@ The `ploeg_sweep_*` series are in-process too, kept by the ploegd that answers t
 
 `/metrics` has no authentication, the same as `/readyz`. It exposes team names and aggregate spend. It exposes no tokens, Work Item titles or per-Run data. If the ploegd port is reachable from outside the cluster, block the path at that ingress.
 
+### Counters across a restart
+
+`ploeg_runs_finished_total`, `ploeg_runs_failed_total` and the other counters ploegd computes from its database keep their total when ploegd restarts. The series does not go on: the new pod has another `pod` and `instance`, and its series starts at the old total instead of at zero. `increase()` and `rate()` work on one series at a time, so on these counters they mislead after every restart and every upgrade:
+
+- On VictoriaMetrics, `increase()` counts the first value of a new series as growth. Every failure the installation ever had looks new.
+- On Prometheus, `increase()` does not see a failure that is recorded while the pods change places.
+- While two ploegd pods answer, a sum of `increase()` counts one failure twice.
+
+Compare the highest total with the lowest one instead, across all pods. The alerts below call this `growth`:
+
+```promql
+max by (team, role, reason) (max_over_time(ploeg_runs_finished_total{outcome="failed"}[1h]))
+  - min by (team, role, reason) (min_over_time(ploeg_runs_finished_total{outcome="failed"}[1h]))
+```
+
+This works because Ploeg never deletes a Run, so the totals only go up. The process counters (`ploeg_db_pool_*`, `ploeg_provider_api_*`, `ploeg_sweep_*`) do start at zero in a new pod, so `increase()` is right for those.
+
 ## Enable the alerts
 
 Both objects need the Prometheus Operator CRDs (`monitoring.coreos.com/v1`), and both are off by default:
@@ -178,7 +195,7 @@ At the last hourly check, at least one configured Vikunja project had no webhook
 
 ## PloegCredentialLeak
 
-`max(increase(ploeg_runs_failed_total{reason="credential_leak"}[15m])) > 0`. Default: `for: 0m`, critical.
+`max(growth(ploeg_runs_failed_total{reason="credential_leak"}[15m])) > 0`, with [growth](#counters-across-a-restart) by `reason`. Default: `for: 0m`, critical.
 
 A Run ended `failed` with `credential_leak`: the forge proxy saw the Run's real model key, real forge token or canary in a forge API request, or the worker found one in the commits the Run pushed or in the outcome it reported (summary, findings, questions, proposed work and learnings). A value encoded as base64, hexadecimal or for a URL counts too. The worker refused the request and every later forge write of the Run, and replaced the outcome with one that carries nothing the agent wrote. The commits it had already pushed stay on its branch.
 
@@ -193,7 +210,7 @@ ORDER BY r.finished_at DESC LIMIT 10;
 
 ## PloegRunsIdleKilled
 
-`sum by (team) (increase(ploeg_runs_finished_total{outcome="failed",reason=~"idle|timeout"}[window])) >= kills`. Default: 2 kills in `2h`, `for: 0m`, warning.
+`sum by (team) (growth(ploeg_runs_finished_total{outcome="failed",reason=~"idle|timeout"}[window])) >= kills`, with [growth](#counters-across-a-restart) by `team, role, reason`. Default: 2 kills in `2h`, `for: 0m`, warning.
 
 At least two Runs of the team were stopped by the harness watchdog: `idle` is `PLOEG_HARNESS_IDLE_TIMEOUT` (no output and no model call), `timeout` is `PLOEG_HARNESS_TIMEOUT` (total time). Each kill throws away the Run's work and its spend, and the Round retries the Role. In [Work Item 138](../research/2026-09-29-incident-work-item-138.md), a harness that printed nothing while it worked died at every attempt.
 
@@ -208,11 +225,11 @@ ORDER BY r.finished_at;
 
 ## PloegRunsFailingRepeatedly
 
-`sum by (team, role) (increase(ploeg_runs_finished_total{outcome="failed"}[window])) >= failures`. Default: 3 failures in `1h`, `for: 0m`, critical.
+`sum by (team, role) (growth(ploeg_runs_finished_total{outcome="failed"}[window])) >= failures`, with [growth](#counters-across-a-restart) by `team, role, reason`. Default: 3 failures in `1h`, `for: 0m`, critical.
 
 One Role of one team failed three or more Runs within the hour, whatever the reason. Each Shift retries a failed Role up to its attempt limit, so repeated failure burns attempts and spend across every Work Item the Role touches.
 
-**Check first:** the reasons. `sum by (reason) (increase(ploeg_runs_finished_total{team="<team>",role="<role>",outcome="failed"}[1h]))` splits them. `infra_node`, `infra_llm` and `lease_lost` point at the cluster or the gateway; `agent_error`, `budget`, `idle` and `timeout` point at the harness, its model or its limits. `shared_budget_spent` means a LiteLLM team, user or wider budget is spent: the Work Item already parked at `needs_human` with whose budget in its reason, so raise or reset that budget and restart the item ([ADR-0111](../adrs/0111-a-spent-litellm-budget-wider-than-the-runs-key-parks-the-work-item.md)). Read the newest Run's summary:
+**Check first:** the reasons. `max by (reason) (max_over_time(ploeg_runs_finished_total{team="<team>",role="<role>",outcome="failed"}[1h])) - min by (reason) (min_over_time(ploeg_runs_finished_total{team="<team>",role="<role>",outcome="failed"}[1h]))` splits them. `infra_node`, `infra_llm` and `lease_lost` point at the cluster or the gateway; `agent_error`, `budget`, `idle` and `timeout` point at the harness, its model or its limits. `shared_budget_spent` means a LiteLLM team, user or wider budget is spent: the Work Item already parked at `needs_human` with whose budget in its reason, so raise or reset that budget and restart the item ([ADR-0111](../adrs/0111-a-spent-litellm-budget-wider-than-the-runs-key-parks-the-work-item.md)). Read the newest Run's summary:
 
 ```sql
 SELECT r.id, r.work_item_id, r.failure_reason, r.finished_at, r.summary
@@ -223,7 +240,7 @@ ORDER BY r.finished_at DESC;
 
 ## PloegSandboxStartFailing
 
-`sum by (team) (increase(ploeg_runs_finished_total{outcome="failed",reason="infra_node"}[window])) > 0`. Default: `30m`, `for: 0m`, warning.
+`sum by (team) (growth(ploeg_runs_finished_total{outcome="failed",reason="infra_node"}[window])) > 0`, with [growth](#counters-across-a-restart) by `team, role, reason`. Default: `30m`, `for: 0m`, warning.
 
 A Run of the team failed with `infra_node`: its sandbox or pod did not become ready within `PLOEG_SANDBOX_START_TIMEOUT`, the node failed under it, or the forge did not answer or refused Ploeg. The Run's summary says which. For a sandbox that did not start, the launcher fails whichever Run of the team and Role is pending, so the failed Run may belong to another Work Item than the one that waited. These failures use the infrastructure retry budget, not the agent's attempts, so the cost is time.
 

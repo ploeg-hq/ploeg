@@ -214,6 +214,29 @@ tests:
         alertname: PloegCredentialLeak
         exp_alerts: []
 
+  - name: PloegCredentialLeak stays quiet when a restart repeats an old total, and sees a leak recorded during the restart
+    interval: 1m
+    input_series:
+      - series: 'ploeg_runs_failed_total{job="ploeg",namespace="ploeg",pod="ploeg-1",reason="credential_leak"}'
+        values: '7x20 _x80'
+      - series: 'ploeg_runs_failed_total{job="ploeg",namespace="ploeg",pod="ploeg-2",reason="credential_leak"}'
+        values: '_x20 7x39 _x40'
+      - series: 'ploeg_runs_failed_total{job="ploeg",namespace="ploeg",pod="ploeg-3",reason="credential_leak"}'
+        values: '_x60 8x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: PloegCredentialLeak
+        exp_alerts: []
+      - eval_time: 62m
+        alertname: PloegCredentialLeak
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              namespace: ploeg
+            exp_annotations:
+              summary: A Run carried one of its credentials to the forge
+              description: 1 Run(s) failed with credential_leak in the last 15 minutes. Rotate the Run's model key and forge token, then read the commits the Run left on its branch; ploegd's log names the Run and the route.
+
   - name: PloegRunsIdleKilled fires for a team with two idle or timeout kills within 2h
     interval: 1m
     input_series:
@@ -239,6 +262,18 @@ tests:
             exp_annotations:
               summary: Team alpha had 2 or more Runs killed by the idle or total timeout within 2h
               description: 2 Run(s) of team alpha failed with reason idle or timeout. Each kill throws away the Run's work and spend, and the Round retries the Role.
+
+  - name: PloegRunsIdleKilled counts one kill once while two ploegd pods report it
+    interval: 1m
+    input_series:
+      - series: 'ploeg_runs_finished_total{job="ploeg",namespace="ploeg",pod="ploeg-1",team="alpha",role="coder",outcome="failed",reason="idle"}'
+        values: '4x10 5x20'
+      - series: 'ploeg_runs_finished_total{job="ploeg",namespace="ploeg",pod="ploeg-2",team="alpha",role="coder",outcome="failed",reason="idle"}'
+        values: '4x10 5x20'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: PloegRunsIdleKilled
+        exp_alerts: []
 
   - name: PloegRunsFailingRepeatedly fires for a team and Role with three failures within 1h
     interval: 1m
