@@ -101,7 +101,7 @@ func (s *Server) catchUpScope(ctx context.Context, name, scope string, tracker p
 			s.Log.Warn("assignment never reached Ploeg by webhook; handing it over now",
 				"provider", name, "scope", scope, "external_id", ev.ExternalID, "team", ev.Team)
 		}
-		if err := s.applyAssignment(ctx, name, tracker, ev); err != nil {
+		if err := s.applyAssignment(provider.OneRead(ctx), name, tracker, ev); err != nil {
 			s.Log.Error("ingest failed; the next read tries again", "provider", name, "external_id", ev.ExternalID, "err", err)
 			assigned = slices.DeleteFunc(assigned, func(id string) bool { return id == ev.ExternalID })
 		}
