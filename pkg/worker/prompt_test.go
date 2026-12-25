@@ -199,7 +199,7 @@ func TestComposePrompt_ReaderBeforeTheWriterIsToldThereIsNoDiff(t *testing.T) {
 	if strings.Contains(task, "standing on branch") {
 		t.Errorf("recon reader told it is standing on a branch that does not exist:\n%s", task)
 	}
-	for _, want := range []string{"No work has been written for this Work Item yet", "not a diff"} {
+	for _, want := range []string{"There is no change to review yet", "not a diff"} {
 		if !strings.Contains(task, want) {
 			t.Errorf("missing %q:\n%s", want, task)
 		}

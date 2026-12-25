@@ -145,6 +145,42 @@ func TestReaderStandsOnTheBranchUnderReviewAndRecordsItsCommit(t *testing.T) {
 	}
 }
 
+// A forge keeps the branch of a merged pull request unless it is told not to.
+func TestReaderBeforeTheAuthorStandsOnTheBaseOnceTheBranchWasMerged(t *testing.T) {
+	forge := newReviewForge(t, true)
+	commitOnBase := func(cloneDir string, files map[string]string) {
+		t.Helper()
+		writeTree(t, cloneDir, files)
+		for _, args := range [][]string{{"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-m", "base moved"}} {
+			if out, err := runGit(context.Background(), cloneDir, forge.url, "tok", args...); err != nil {
+				t.Fatalf("git %v: %v\n%s", args, err, out)
+			}
+		}
+	}
+	squashed := map[string]string{"main.go": "package main\n\nfunc main() {}\n", "later.go": "package main\n"}
+	for name, tc := range map[string]struct {
+		base      map[string]string
+		preAuthor bool
+		want      string
+	}{
+		"squashed into the base":             {squashed, true, ""},
+		"not merged":                         {map[string]string{"later.go": "package main\n"}, true, forge.commit},
+		"merged, and a writer ran before it": {squashed, false, forge.commit},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cloneDir, cloneURL := forge.clone(t)
+			commitOnBase(cloneDir, tc.base)
+			commit, report, failed := checkoutBranchUnderReview(context.Background(), discardLog(), cloneDir, cloneURL, "tok", reviewBranch, "development", tc.preAuthor)
+			if failed || commit != tc.want {
+				t.Fatalf("failed=%v commit=%q report=%+v, want commit %q", failed, commit, report, tc.want)
+			}
+			if _, err := os.Stat(filepath.Join(cloneDir, "later.go")); (err == nil) != (tc.want == "") {
+				t.Fatalf("the reader stands on the wrong tree: later.go err=%v", err)
+			}
+		})
+	}
+}
+
 func TestReaderThatCannotReachTheForgeFailsAsInfrastructure(t *testing.T) {
 	previous := reviewFetchTimeout
 	reviewFetchTimeout = 2 * time.Second
