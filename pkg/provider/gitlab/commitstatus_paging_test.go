@@ -19,6 +19,10 @@ func pagedStatuses(t *testing.T, pages []string, failPage int) (*httptest.Server
 			_, _ = w.Write([]byte(`[]`))
 			return
 		}
+		if strings.Contains(r.URL.Path, "/jobs/") {
+			http.NotFound(w, r)
+			return
+		}
 		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 		requested = append(requested, page)
 		if page == failPage {
@@ -75,6 +79,10 @@ func TestCommitStatus_FollowsAFullPageWithoutANextPageHeader(t *testing.T) {
 		full[i] = `{"id":` + strconv.Itoa(i+1) + `,"name":"job` + strconv.Itoa(i) + `","status":"success"}`
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/jobs/") {
+			http.NotFound(w, r)
+			return
+		}
 		if r.URL.Query().Get("page") == "1" {
 			_, _ = w.Write([]byte("[" + strings.Join(full, ",") + "]"))
 			return

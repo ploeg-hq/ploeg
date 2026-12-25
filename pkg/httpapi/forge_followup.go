@@ -26,7 +26,7 @@ func (s *Server) actOnForgeEvent(ctx context.Context, providerName string, ev pr
 		case provider.ForgeReviewChangesRequested:
 			s.reworkOnChangesRequested(ctx, providerName, ev)
 		case provider.ForgeReviewCommented:
-			if s.isForgeBot(ctx, ev.Actor) || isPloegsOwnNote(ev.Body) {
+			if s.isPloegsOwnComment(ctx, ev) {
 				return
 			}
 			s.keepPersonsComment(ctx, providerName, ev)
@@ -426,6 +426,10 @@ func (s *Server) isForgeBot(ctx context.Context, login string) bool {
 	return slices.ContainsFunc(s.forgeLogins(ctx), func(bot string) bool {
 		return strings.EqualFold(strings.TrimSpace(bot), login)
 	})
+}
+
+func (s *Server) isPloegsOwnComment(ctx context.Context, ev provider.ForgeEvent) bool {
+	return ev.Review == provider.ForgeReviewCommented && (s.isForgeBot(ctx, ev.Actor) || isPloegsOwnNote(ev.Body))
 }
 
 // forgeLogins are the accounts Ploeg acts as: the configured ones, and the

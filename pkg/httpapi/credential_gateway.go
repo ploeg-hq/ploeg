@@ -222,12 +222,26 @@ func loadsRepositoryHooks(req claimRequest) bool {
 	return req.Harness == "openhands" || (req.Harness == "acp" && req.HarnessProfile == "openhands")
 }
 
+// gatewayForgeURL is the forge a credential gateway reaches for a claim that
+// names no URL. A release with one forge names none, because its workers have
+// the URL; the gateway has not, and reaches the forge from where ploegd does.
+func (s *Server) gatewayForgeURL(target *work.Target) string {
+	if s.ClaimForges == nil || target == nil {
+		return ""
+	}
+	forge, _, _ := s.ClaimForges.resolveTargetForge(target.Forge)
+	return strings.TrimRight(forge.PloegdURL, "/")
+}
+
 func (s *Server) recordGatewayClaim(ctx context.Context, claimed claimResponse, team string, repositoryHooks bool, pin gatewaycontract.Pin) error {
 	if s.LLMControl == nil {
 		return errors.New("managed inference unavailable")
 	}
 	grant := gatewayGrantFromClaim(claimed, pin)
 	grant.Team, grant.RepositoryHooks = team, repositoryHooks
+	if grant.ForgeURL == "" {
+		grant.ForgeURL = s.gatewayForgeURL(claimed.WorkItem.Target)
+	}
 	cred, err := s.LLMControl.Issue(ctx, claimed.RunToken)
 	if err != nil {
 		return fmt.Errorf("mint the Run's model key: %w", err)

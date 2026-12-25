@@ -312,11 +312,26 @@ func (a *Adapter) Run(ctx context.Context, spec harness.TaskSpec, env harness.Ru
 	// The agent's turn ended on its own: before it finishes, it catches up
 	// with the board once, in a further turn, when anything changed
 	// (ADR-0124).
-	if why == stopNormal && stop.err == nil && env.CatchUp != nil && !closed(env.Yield) &&
-		ParseStopReason(string(stop.resp.StopReason)) == StopEndTurn {
+	if endedOnItsOwn(stop, why) && env.CatchUp != nil && !closed(env.Yield) {
 		if text := env.CatchUp(ctx); text != "" {
 			env.Transcript.Stage("Catching up with the board before finishing")
 			stop, why = turn(text)
+		}
+	}
+	// A Run without its report is a Run nobody can read: a review that never
+	// arrived counts as no review. The agent still has the session it worked
+	// in, so it is asked once. The work itself is done by then, so a turn that
+	// goes wrong here does not turn a finished Run into a failed one.
+	if endedOnItsOwn(stop, why) && !closed(env.Yield) {
+		if text := harness.AskForReport(env.Prompt, outcomePath); text != "" {
+			log.Info("the agent finished without a readable report; asking for it once", "path", outcomePath)
+			env.Transcript.Stage("Asking for the report the agent did not leave")
+			asked, how := turn(text)
+			if endedOnItsOwn(asked, how) || how == stopYield || how == stopCancelled {
+				stop, why = asked, how
+			} else {
+				log.Warn("the agent did not finish its report", "err", asked.err)
+			}
 		}
 	}
 	switch why {
@@ -371,6 +386,12 @@ func (a *Adapter) Run(ctx context.Context, spec harness.TaskSpec, env harness.Ru
 		return rep, errors.Join(harness.ErrYielded, err)
 	}
 	return rep, err
+}
+
+// endedOnItsOwn says the agent finished its turn by itself, as opposed to
+// being stopped, refusing or running out of something.
+func endedOnItsOwn(stop promptOutcome, why stopWhy) bool {
+	return why == stopNormal && stop.err == nil && ParseStopReason(string(stop.resp.StopReason)) == StopEndTurn
 }
 
 func closed(ch <-chan struct{}) bool {

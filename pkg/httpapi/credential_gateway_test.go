@@ -330,6 +330,7 @@ func TestAWritersMintedForgeCredentialGoesIntoTheGrantAndNotTheClaim(t *testing.
 	reset(t)
 	targetedWriterShift(t, "991")
 	s.WorkerSecurity, s.LLMControl, s.ForgeCreds = a, c, mintingBroker{}
+	s.ClaimForges = &ForgeDirectory{Default: "forgejo", Forges: map[string]ClaimForge{"forgejo": {Dialect: "forgejo", PloegdURL: "http://forgejo.example:3000/"}}}
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/claim", strings.NewReader(`{"team":"bronze","role":"builder","harness":"openhands"}`))
 	r.Header.Set("Authorization", "Bearer "+bootstrap)
 	r.Header.Set("X-Ploeg-Worker-ID", "pod")
@@ -352,6 +353,9 @@ func TestAWritersMintedForgeCredentialGoesIntoTheGrantAndNotTheClaim(t *testing.
 	}
 	if grant.ForgeToken != "minted-for-this-run" || !grant.Writes || grant.Owner != "webgrip" || grant.Repo != "fixture" || grant.Branch != "agent/vik-991" {
 		t.Fatalf("grant %+v", grant)
+	}
+	if grant.ForgeURL != "http://forgejo.example:3000" {
+		t.Fatalf("in a release with one forge the gateway is told the forge %q", grant.ForgeURL)
 	}
 }
 

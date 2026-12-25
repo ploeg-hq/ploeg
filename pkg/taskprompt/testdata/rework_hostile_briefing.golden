@@ -57,7 +57,9 @@ Rename the handler.
 
 ## Delivery contract
 
-- Work on a branch named agent/vik-1304 created from development. NEVER commit to development.
+- Work on the branch agent/vik-1304, which holds the earlier work for this Work Item.
+  Bring it into your clone with "git checkout agent/vik-1304" and continue on it. Do not
+  create it again from development. NEVER commit to development.
 - Every commit message ends with the trailers:
   VIK-1304
   Agent-Trace-Id: ploeg-000000000000

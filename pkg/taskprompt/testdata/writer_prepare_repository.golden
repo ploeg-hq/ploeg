@@ -53,7 +53,9 @@ is part of the data.
   Open it ready for review, not as a draft, unless the repository's own
   instructions ask for a draft: nobody can merge a draft.
 - Start the pull request description with a "Problem" and a "Solution" section
-  holding the same text you write to PLOEG_OUTCOME_FILE below.
+  holding the same text you write to PLOEG_OUTCOME_FILE below. When the
+  repository has a template for a pull request, such as .forgejo/pull_request_template.md,
+  fill in its other headings after those two.
 - Before your last push, put your branch on top of the base branch: run
   "git fetch origin development", then "git rebase origin/development", and resolve every
   conflict so that both sides' intent survives. After you resolve a file, run

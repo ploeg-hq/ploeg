@@ -293,6 +293,7 @@ func (w *ReviewWatch) returnAfterCI(ctx context.Context, t reviewTarget, facts p
 	}
 	w.log().Info("review re-entered: forge CI passed after the CI gate parked the item", "work_item", t.item.WorkItemID,
 		"repo", t.repo, "pr", t.pr, "head", facts.HeadSHA)
+	requestReviewAgain(ctx, w.Store, w.log().With("shift", t.item.ShiftID, "work_item", t.item.WorkItemID), t.item.ShiftID, t.forge, t.repo, t.pr)
 	tp, ok := w.Trackers[t.item.Provider]
 	if !ok {
 		return

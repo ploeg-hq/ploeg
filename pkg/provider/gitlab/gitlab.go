@@ -440,8 +440,9 @@ func changesCount(raw *string) *int {
 // left out. A job with allow_failure that ended red is reported red and does
 // not count against the combined state, as in GitLab's own pipeline status. A
 // commit whose newest pipeline failed without making a job is red, also when
-// every check that reported from outside GitLab CI passed. A page that cannot
-// be read fails the whole read.
+// every check that reported from outside GitLab CI passed. A failed job that
+// GitLab's own side ended is marked so. A page or a job that cannot be read
+// fails the whole read.
 func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider.CommitStatus, bool, error) {
 	if err := validRepo(repo); err != nil {
 		return provider.CommitStatus{}, false, err
@@ -453,15 +454,20 @@ func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider
 	if err != nil {
 		return provider.CommitStatus{}, false, err
 	}
+	latest := latestPerCheck(statuses)
+	lost, err := p.lostJobs(ctx, repo, latest)
+	if err != nil {
+		return provider.CommitStatus{}, false, err
+	}
 	out := provider.CommitStatus{SHA: sha, Checks: []provider.CommitCheck{}}
 	var states []provider.CommitState
-	for _, st := range latestPerCheck(statuses) {
+	for _, st := range latest {
 		state, known := pipelineState(st.Status)
 		if !known {
 			continue
 		}
 		check := provider.CommitCheck{Context: st.Name, State: state, Description: st.Description,
-			TargetURL: st.TargetURL, Cancelled: st.Status == "canceled", AllowedToFail: st.AllowFailure}
+			TargetURL: st.TargetURL, Cancelled: st.Status == "canceled", AllowedToFail: st.AllowFailure, LostByRunner: lost[st.ID]}
 		out.Checks = append(out.Checks, check)
 		if st.AllowFailure && state != provider.CommitPending {
 			state = provider.CommitSuccess

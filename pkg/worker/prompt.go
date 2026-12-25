@@ -15,8 +15,8 @@ const (
 )
 
 // ComposePrompt renders the task prompt (taskprompt.Compose).
-func ComposePrompt(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch bool) string {
-	return taskprompt.Compose(spec, writes, priorPR, onReviewBranch)
+func ComposePrompt(spec harness.TaskSpec, writes bool, priorPR string, branchExists bool) string {
+	return taskprompt.Compose(spec, writes, priorPR, branchExists)
 }
 
 // ComposePlannerPrompt renders a planner's prompt (taskprompt.ComposePlanner).
@@ -24,8 +24,8 @@ func ComposePlannerPrompt(spec harness.TaskSpec) string {
 	return taskprompt.ComposePlanner(spec)
 }
 
-func taskPrompt(spec harness.TaskSpec, planner, writes bool, priorPR string, onReviewBranch bool) string {
-	return taskprompt.ForRun(spec, planner, writes, priorPR, onReviewBranch)
+func taskPrompt(spec harness.TaskSpec, planner, writes bool, priorPR string, branchExists bool) string {
+	return taskprompt.ForRun(spec, planner, writes, priorPR, branchExists)
 }
 
 func openSpecValidateCommand(id string) string { return taskprompt.OpenSpecValidateCommand(id) }

@@ -46,7 +46,7 @@ func TestResolveOutcome_Precedence(t *testing.T) {
 			runErr:      errors.New("exit status 1"), // even over a failed process
 			prURL:       "http://forge/pr/7",
 			wantOutcome: work.OutcomePROpened,
-			wantSummary: "openhands run opened a PR for fix the thing, then exited with an error before finishing",
+			wantSummary: "Opened a pull request for fix the thing, then exited with an error before finishing",
 			wantReason:  "tail-of-log",
 			wantLinks:   []string{"http://forge/pr/7"},
 			wantPhase:   "pr_opened",
@@ -56,7 +56,7 @@ func TestResolveOutcome_Precedence(t *testing.T) {
 			name:        "a clean run that opened a PR records no failure",
 			prURL:       "http://forge/pr/7",
 			wantOutcome: work.OutcomePROpened,
-			wantSummary: "openhands run opened a PR for fix the thing",
+			wantSummary: "Opened a pull request for fix the thing",
 			wantLinks:   []string{"http://forge/pr/7"},
 			wantPhase:   "pr_opened",
 		},
@@ -65,7 +65,7 @@ func TestResolveOutcome_Precedence(t *testing.T) {
 			runErr:      errHarnessTimeout,
 			prURL:       "http://forge/pr/7",
 			wantOutcome: work.OutcomePROpened,
-			wantSummary: "openhands run opened a PR for fix the thing, then was stopped: " + errHarnessTimeout.Error(),
+			wantSummary: "Opened a pull request for fix the thing, then was stopped: " + errHarnessTimeout.Error(),
 			wantReason:  "tail-of-log",
 			wantLinks:   []string{"http://forge/pr/7"},
 			wantPhase:   "pr_opened",
@@ -77,7 +77,7 @@ func TestResolveOutcome_Precedence(t *testing.T) {
 			ctxErr:      context.Canceled,
 			prURL:       "http://forge/pr/7",
 			wantOutcome: work.OutcomePROpened,
-			wantSummary: "openhands run opened a PR for fix the thing, then lost its lease",
+			wantSummary: "Opened a pull request for fix the thing, then lost its lease",
 			wantReason:  "tail-of-log",
 			wantLinks:   []string{"http://forge/pr/7"},
 			wantPhase:   "pr_opened",
@@ -102,7 +102,7 @@ func TestResolveOutcome_Precedence(t *testing.T) {
 			prURL:       "http://forge/pr/7",
 			prExisted:   true,
 			wantOutcome: work.OutcomePRUpdated,
-			wantSummary: "openhands run updated the open PR for fix the thing",
+			wantSummary: "Updated the pull request for fix the thing",
 			wantLinks:   []string{"http://forge/pr/7"},
 			wantPhase:   "pr_updated",
 		},
@@ -131,7 +131,7 @@ func TestResolveOutcome_Precedence(t *testing.T) {
 			ctxErr:      errTerminated,
 			prURL:       "http://forge/pr/9",
 			wantOutcome: work.OutcomePROpened,
-			wantSummary: "openhands run opened a PR for fix the thing, then was terminated mid-run (pod shutdown)",
+			wantSummary: "Opened a pull request for fix the thing, then was terminated mid-run (pod shutdown)",
 			wantReason:  "tail-of-log",
 			wantLinks:   []string{"http://forge/pr/9"},
 			wantPhase:   "pr_opened",
@@ -175,7 +175,7 @@ func TestResolveOutcome_Precedence(t *testing.T) {
 		{
 			name:        "exit 0 without PR = no_change_needed",
 			wantOutcome: work.OutcomeNoChangeNeeded,
-			wantSummary: "openhands run finished without opening a PR",
+			wantSummary: "Finished without opening a pull request",
 		},
 		{
 			name:        "ctx cancelled = failed (lease lost), the sweeper's verdict, never stuck",
@@ -214,7 +214,7 @@ func TestResolveOutcome_Precedence(t *testing.T) {
 			runErr:      &harness.ExitError{Code: -1, Status: "signal: killed"},
 			prURL:       "http://forge/pr/7",
 			wantOutcome: work.OutcomePROpened,
-			wantSummary: "openhands run opened a PR for fix the thing, then was killed before finishing, most often for lack of memory",
+			wantSummary: "Opened a pull request for fix the thing, then was killed before finishing, most often for lack of memory",
 			wantReason:  "tail-of-log",
 			wantLinks:   []string{"http://forge/pr/7"},
 			wantPhase:   "pr_opened",
@@ -243,7 +243,7 @@ func TestResolveOutcome_Precedence(t *testing.T) {
 			report:      harness.OutcomeReport{Usage: nil},
 			expectsLLM:  true,
 			wantOutcome: work.OutcomeNoChangeNeeded,
-			wantSummary: "openhands run finished without opening a PR",
+			wantSummary: "Finished without opening a pull request",
 		},
 		// exec adapter zero spend exit 0 = no_change_needed (no LLM spend expected)
 		{
@@ -251,7 +251,7 @@ func TestResolveOutcome_Precedence(t *testing.T) {
 			report:      harness.OutcomeReport{Usage: &harness.Usage{CostUSD: 0}},
 			expectsLLM:  false,
 			wantOutcome: work.OutcomeNoChangeNeeded,
-			wantSummary: "openhands run finished without opening a PR",
+			wantSummary: "Finished without opening a pull request",
 		},
 		// LLM adapter with structured failed + zero spend → infra_llm
 		{
@@ -302,7 +302,7 @@ func TestResolveOutcome_Precedence(t *testing.T) {
 			report:      harness.OutcomeReport{Usage: &harness.Usage{InputTokens: 1200, CostUSD: 0}},
 			expectsLLM:  true,
 			wantOutcome: work.OutcomeNoChangeNeeded,
-			wantSummary: "openhands run finished without opening a PR",
+			wantSummary: "Finished without opening a pull request",
 		},
 	}
 	for _, tc := range tests {
@@ -603,7 +603,7 @@ func specFor(cfg Config, item work.WorkItem, branch, trace string) harness.TaskS
 }
 
 func TestComposePrompt_DefaultBaseIsMain(t *testing.T) {
-	task := ComposePrompt(specFor(testCfg(""), testItem(), "agent/vik-585", "ploeg-abc123def456"), true, "", true)
+	task := ComposePrompt(specFor(testCfg(""), testItem(), "agent/vik-585", "ploeg-abc123def456"), true, "", false)
 	for _, want := range []string{
 		"created from main",
 		"NEVER commit to main",
@@ -616,7 +616,7 @@ func TestComposePrompt_DefaultBaseIsMain(t *testing.T) {
 }
 
 func TestComposePrompt_ConfiguredBase(t *testing.T) {
-	task := ComposePrompt(specFor(testCfg("development"), testItem(), "agent/vik-585", "ploeg-abc123def456"), true, "", true)
+	task := ComposePrompt(specFor(testCfg("development"), testItem(), "agent/vik-585", "ploeg-abc123def456"), true, "", false)
 	for _, want := range []string{
 		"created from development",
 		"NEVER commit to development",

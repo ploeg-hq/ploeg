@@ -1,10 +1,12 @@
 package store
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -12,7 +14,7 @@ import (
 // PoolConfig sizes the connection pool and sets the server-side limits of
 // every connection it opens. A zero field leaves the pgx default. A setting
 // the connection string names itself (pool_max_conns, application_name,
-// statement_timeout, ...) wins over the field, so a hand-written DSN keeps
+// statement_timeout, jit, ...) wins over the field, so a hand-written DSN keeps
 // working unchanged.
 type PoolConfig struct {
 	MaxConns                        int32
@@ -61,7 +63,21 @@ func poolConfig(databaseURL string, want PoolConfig) (*pgxpool.Config, error) {
 	if want.IdleInTransactionSessionTimeout > 0 && unnamed("idle_in_transaction_session_timeout") {
 		params["idle_in_transaction_session_timeout"] = milliseconds(want.IdleInTransactionSessionTimeout)
 	}
+	if unnamed("jit") {
+		cfg.AfterConnect = withoutJIT
+	}
 	return cfg, nil
+}
+
+// withoutJIT turns off PostgreSQL's just-in-time compilation for a new
+// connection. Ploeg's reads are short lookups behind many subqueries, whose
+// estimated cost passes jit_above_cost once the tables hold a few thousand
+// Work Items: compiling then takes about ten times as long as reading. It is a
+// statement and not a startup parameter, because a connection pooler such as
+// PgBouncer refuses startup parameters it does not know.
+func withoutJIT(ctx context.Context, conn *pgx.Conn) error {
+	_, err := conn.Exec(ctx, "SET jit = off")
+	return err
 }
 
 func connectionStringSettings(databaseURL string) (map[string]string, error) {

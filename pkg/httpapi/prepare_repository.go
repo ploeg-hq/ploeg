@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/target"
@@ -29,6 +30,12 @@ type PreparePullRequests interface {
 
 const withdrawnPreparesChecked = 10
 
+// pullRequestStateWait is how long the read of a Work Item waits for the forge
+// to say whether its pull request is open. It is well under the 5 seconds an
+// operator read has and its consumers wait, so a forge that does not answer
+// costs the reader that one fact and not the whole Work Item.
+const pullRequestStateWait = 2 * time.Second
+
 func (s *Server) preparePullRequestState(ctx context.Context, item *store.OperatorItem) {
 	if item.Kind != string(work.KindPrepareRepository) || item.PullRequest == nil || item.Target == nil {
 		return
@@ -39,6 +46,8 @@ func (s *Server) preparePullRequestState(ctx context.Context, item *store.Operat
 		return
 	}
 	t := work.Target{Forge: item.Target.Forge, Owner: item.Target.Owner, Repo: item.Target.Repo, BaseBranch: item.Target.BaseBranch}
+	ctx, cancel := context.WithTimeout(ctx, pullRequestStateWait)
+	defer cancel()
 	item.PullRequest.State = forge.PullRequestStateOf(ctx, t, *item.PullRequest.Number)
 }
 

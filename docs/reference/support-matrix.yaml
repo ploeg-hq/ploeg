@@ -410,7 +410,7 @@ rows:
           path: docs/research/2026-10-04-isolation-qualification.md#2026-12-25-claude-code
           label: isolation qualification 2026-12-25
           contains: ["`TestLiveClaudeCodeCredentialIsolation` | Pass"]
-    limits: Qualified by a live opt-in test outside a cluster, with a self-hosted 9B model and one small Work Item. A builder and a reviewer Role ran in a k3s cluster under P1 with a scripted model; no Run under Kata has used it. The published image holds no Claude Code, so a Team needs an image of its own or egress to Anthropic's download host.
+    limits: Qualified by a live opt-in test outside a cluster, with a self-hosted 9B model and one small Work Item. A builder and a reviewer Role ran in a k3s cluster under P1, once with that model and through the credential gateway with a scripted one; no Run under Kata has used it. The published image holds no Claude Code, so a Team needs an image of its own or egress to Anthropic's download host.
 
   - id: harness-claude-environment
     axis: harness
@@ -695,9 +695,9 @@ rows:
           contains: ["scripts/quickstart.sh run", "pinned", "newest", "checkout-chart"]
       - source:
           path: docs/quickstart.md
-          contains: ["cosign verify \"$artifact:$PLOEG_VERSION\"", "export PLOEG_VERSION=0.2.0-rc.168"]
+          contains: ["cosign verify \"$artifact:$PLOEG_VERSION\"", "export PLOEG_VERSION=0.2.0-rc.210"]
     limits: >-
-      Every command on the page, nightly and on chart changes, against the release the page pins, `0.2.0-rc.168`, the newest
+      Every command on the page, nightly and on chart changes, against the release the page pins, `0.2.0-rc.210`, the newest
       one and this checkout's chart. kind, kindnet, the `exec` harness and a mock model: reproducible from public artifacts,
       but not P1. For v0.2.0, G7 also needs an outsider to complete it (#12).
 

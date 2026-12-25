@@ -41,8 +41,9 @@ const MaxContextIndexBytes = 4000
 // delivers its findings in the outcome report instead. That makes the
 // reader/writer split (ADR-0010) legible to the agent rather than merely
 // enforced around it. priorPR is the pull request already open on this
-// branch, if any.
-func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch bool) string {
+// branch, if any. branchExists says that the branch holds earlier work: a
+// reader then stands on it, and a writer continues it.
+func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bool) string {
 	item := spec.WorkItem
 	// Historical default: before baseBranch existed the contract said "main".
 	// The clone above used the repo default branch in that case, so keeping
@@ -83,7 +84,7 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
 		return b.String()
 	}
 	if !writes {
-		if onReviewBranch {
+		if branchExists {
 			fmt.Fprintf(&b, `## Delivery contract (review only)
 
 - The repository checkout is your working directory, standing on branch %[1]s,
@@ -116,14 +117,20 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
   and lines, state the consequence, and say what you would change. Another
   agent acts on this text without ever seeing your session, and a human reads
   it on the %[1]s.
-- Include a "verdict" alongside it, one of:
+- Include a "verdict" field next to "outcome", one of:
       "approve"          the work is done; no further changes are needed
       "request_changes"  something must change before this can be merged
+  "outcome" stays "no_change_needed" with either verdict: it says that you
+  changed nothing.
   A request for changes sends the work back to the writer ONE more time, with
   your findings attached, up to a configured limit. Use it when you found
   something that must change — not for preferences, and not to be thorough.
   If you are unsure, omit the verdict: the work then goes to a human as it
   stands.
+- Say only what you saw yourself. Write that tests or checks pass only when
+  you ran them in this session, and name the command. What the writer says
+  about them is its claim, not your finding. When you did not run them, say
+  so: the person who merges reads this next to the forge's own checks.
 - The Work Item can also ask for something this repository does not hold. Name
   that part in your findings, and do not request changes for it: the writer
   cannot make them here.
@@ -141,7 +148,7 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
   the writer says it changed, if it said so, is above under its round.
 `, priorPR, noun)
 		}
-		writeReaderRepositoryInstructions(&b, base, onReviewBranch)
+		writeReaderRepositoryInstructions(&b, base, branchExists)
 		if prepare {
 			writePrepareReview(&b)
 		}
@@ -150,11 +157,11 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
 
 	fmt.Fprintf(&b, `## Delivery contract
 
-- Work on a branch named %[1]s created from %[4]s. NEVER commit to %[4]s.
+%[3]s
 - Every commit message ends with the trailers:
-  %[2]s
-  Agent-Trace-Id: %[3]s
-`, spec.Branch, ref, spec.TraceID, base)
+  %[1]s
+  Agent-Trace-Id: %[2]s
+`, ref, spec.TraceID, writerBranchInstruction(spec.Branch, base, branchExists || priorPR != ""))
 	for _, trailer := range spec.Trailers {
 		fmt.Fprintf(&b, "  %s\n", trailer)
 	}
@@ -168,8 +175,15 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
 	} else {
 		b.WriteString(openChangeRequestInstruction(spec.Repo, base, ref))
 		fmt.Fprintf(&b, `- Start the %[1]s description with a "Problem" and a "Solution" section
-  holding the same text you write to PLOEG_OUTCOME_FILE below.
+  holding the same text you write to PLOEG_OUTCOME_FILE below. When the
+  repository has a template for a %[1]s, such as %[2]s,
+  fill in its other headings after those two.
+`, noun, changeRequestTemplate(spec.Repo))
+		if branchExists {
+			fmt.Fprintf(&b, `- When the branch already has an open %[1]s, push to update it. Do NOT
+  open a second %[1]s.
 `, noun)
+		}
 	}
 	writeRebaseOntoBase(&b, base, noun)
 	fmt.Fprintf(&b, `- Do NOT merge the %[1]s. A human merges.
@@ -290,11 +304,11 @@ func writeReadPullRequestContract(b *strings.Builder, spec harness.TaskSpec, bas
 }
 
 // ForRun renders the planner prompt for a planner and Compose's otherwise.
-func ForRun(spec harness.TaskSpec, planner, writes bool, priorPR string, onReviewBranch bool) string {
+func ForRun(spec harness.TaskSpec, planner, writes bool, priorPR string, branchExists bool) string {
 	if planner {
 		return ComposePlanner(spec)
 	}
-	return Compose(spec, writes, priorPR, onReviewBranch)
+	return Compose(spec, writes, priorPR, branchExists)
 }
 
 // ComposePlanner renders the prompt for a Role configured as a planner
@@ -399,6 +413,30 @@ func changeRequestNoun(repo harness.RepoRef) string {
 		return "merge request"
 	}
 	return "pull request"
+}
+
+// writerBranchInstruction says which branch a writing Run works on. Its clone
+// stands on the base branch in every Round. An agent told to create the branch
+// again leaves the earlier Rounds' commits out, and the forge refuses its push.
+func writerBranchInstruction(branch, base string, exists bool) string {
+	if !exists {
+		return fmt.Sprintf("- Work on a branch named %[1]s created from %[2]s. NEVER commit to %[2]s.", branch, base)
+	}
+	return fmt.Sprintf(`- Work on the branch %[1]s, which holds the earlier work for this Work Item.
+  Bring it into your clone with "git checkout %[1]s" and continue on it. Do not
+  create it again from %[2]s. NEVER commit to %[2]s.`, branch, base)
+}
+
+// changeRequestTemplate is where a repository keeps the description it wants.
+// A forge fills it in on its own screen only, never for the API an agent uses.
+func changeRequestTemplate(repo harness.RepoRef) string {
+	switch repo.Dialect() {
+	case harness.ForgeGitLab:
+		return ".gitlab/merge_request_templates/Default.md"
+	case harness.ForgeGitHub:
+		return ".github/pull_request_template.md"
+	}
+	return ".forgejo/pull_request_template.md"
 }
 
 // openedReady keeps finished work from waiting on a click nobody knows of: the

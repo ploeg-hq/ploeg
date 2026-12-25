@@ -2,6 +2,7 @@ package shiftengine
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,7 +56,7 @@ func TestTheWriterAnswersAReviewOnThePullRequestInItsOwnWords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := testStore.ReportOutcome(ctx, run.RunToken, store.Report(work.OutcomePRUpdated, "acp run updated the open PR for t", "",
+	if _, err := testStore.ReportOutcome(ctx, run.RunToken, store.Report(work.OutcomePRUpdated, "Updated the pull request for t", "",
 		[]string{"https://forgejo.webgrip.dev/webgrip/ploeg/pulls/47"}, nil, nil).
 		WithProblemAndSolution("The README did not name the limit.", "The README names the limit.\nAll tests pass.")); err != nil {
 		t.Fatal(err)
@@ -68,6 +69,9 @@ func TestTheWriterAnswersAReviewOnThePullRequestInItsOwnWords(t *testing.T) {
 	answers := forge.commentsMatching("<!-- ploeg:findings run=")
 	if len(answers) != 1 || !strings.Contains(answers[0], "What the agent says it changed:\n\n> The README names the limit.\n> All tests pass.") {
 		t.Fatalf("comments = %q, want the writer's own account, marked as the agent's", answers)
+	}
+	if strings.Contains(answers[0], "Updated the pull request for t") {
+		t.Errorf("the comment opens with what everybody on the pull request can see:\n%s", answers[0])
 	}
 }
 
@@ -89,7 +93,7 @@ func TestAWriterIsOnlyHeardOnThePullRequestWhenItHasNews(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			report := store.Report(work.OutcomePROpened, "acp run opened a PR for t", tc.stuckReason,
+			report := store.Report(work.OutcomePROpened, "Opened a pull request for t", tc.stuckReason,
 				[]string{"https://forgejo.webgrip.dev/webgrip/ploeg/pulls/47"}, nil, nil)
 			report.Findings = tc.findings
 			if _, err := testStore.ReportOutcome(ctx, run.RunToken, report); err != nil {
@@ -144,7 +148,13 @@ func TestAPersonHearsThatTheAgentLeftWhatTheyAskedForAndCanAskAgain(t *testing.T
 	}
 
 	report("builder", work.OutcomeNoChangeNeeded, "The brief says mail only.", "")
+	if len(forge.askedAgain) != 0 {
+		t.Errorf("asked for a review before the work was finished: %q", forge.askedAgain)
+	}
 	report("reviewer", work.OutcomeNoChangeNeeded, "looks right", harness.VerdictApprove)
+	if want := []string{"ryan on webgrip/ploeg#47"}; !slices.Equal(forge.askedAgain, want) {
+		t.Errorf("asked for another review = %q, want %q", forge.askedAgain, want)
+	}
 
 	answers := forge.commentsContaining("The agent changed nothing")
 	if len(answers) != 1 || !strings.Contains(answers[0], "changed nothing for what `ryan` asked for. It says:\n\n> The brief says mail only.") {
@@ -217,5 +227,26 @@ func TestTheUsageReportSaysHowToSendTheWorkBack(t *testing.T) {
 				t.Errorf("usage report = %q, want how to send the work back: %v", reports, tc.said)
 			}
 		})
+	}
+}
+
+func TestAReadersCommentOpensWithItsVerdict(t *testing.T) {
+	for verdict, heading := range map[string]string{
+		harness.VerdictApprove:        "### reviewer — round 3: approved\n",
+		harness.VerdictRequestChanges: "### reviewer — round 3: asks for changes\n",
+		"":                            "### reviewer — round 3\n",
+	} {
+		got := findingsComment(store.RunReport{RunID: 9, Role: "reviewer", Round: 3, Verdict: verdict, Findings: "Looks right."})
+		if !strings.Contains(got, heading) {
+			t.Errorf("verdict %q: comment = %q, want the heading %q", verdict, got, heading)
+		}
+	}
+}
+
+func TestAWritersCommentKeepsHowItsRunEnded(t *testing.T) {
+	got := findingsComment(store.RunReport{RunID: 9, Role: "builder", Round: 2, Writes: true, Outcome: string(work.OutcomePRUpdated),
+		Summary: "Updated the pull request for t, then was terminated mid-run (pod shutdown)", FailureReason: string(work.FailureAgentError), Solution: "Belgium takes two days."})
+	if !strings.Contains(got, "then was terminated mid-run") {
+		t.Errorf("the comment hides that the Run was cut short: %q", got)
 	}
 }

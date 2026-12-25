@@ -2,9 +2,9 @@ package worker
 
 import (
 	"log/slog"
-	"net/url"
 	"strings"
 
+	"github.com/ploeg-hq/ploeg/pkg/untrusted"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -64,7 +64,7 @@ func attributionTrailers(a *work.Attribution, item work.WorkItem) []string {
 		out = append(out, "Ploeg-Run: "+oneLine(a.Run))
 	}
 	workItem := work.Reference(item)
-	if link := httpLink(item.URL); link != "" {
+	if link := untrusted.WebLink(item.URL); link != "" {
 		workItem += " " + link
 	}
 	out = append(out, "Work-Item: "+workItem)
@@ -80,13 +80,4 @@ func attributionTrailers(a *work.Attribution, item work.WorkItem) []string {
 
 func oneLine(s string) string {
 	return strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(s))
-}
-
-func httpLink(raw string) string {
-	raw = oneLine(raw)
-	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || strings.ContainsAny(raw, " \t") {
-		return ""
-	}
-	return raw
 }

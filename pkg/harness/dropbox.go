@@ -109,6 +109,47 @@ func ReadDropBox(path string) (OutcomeReport, error) {
 	return brokenReport(b), nil
 }
 
+// AskForReport is the prompt an adapter that can take a further turn sends
+// when an agent finished without leaving a report Ploeg can read. A model
+// that writes `echo '{…}' "$PLOEG_OUTCOME_FILE"`, without the `>`, sees its
+// report on the screen and believes it was delivered. It returns nothing when
+// the report is there, or when the agent was never asked for one.
+func AskForReport(prompt, path string) string {
+	if path == "" || !strings.Contains(prompt, DropBoxEnv) {
+		return ""
+	}
+	wrong := ""
+	info, err := os.Lstat(path)
+	switch {
+	case os.IsNotExist(err):
+		wrong = "does not exist"
+	case err != nil:
+		return ""
+	case info.Mode().IsRegular() && info.Size() == 0:
+		wrong = "is empty"
+	default:
+		if _, err := ReadDropBox(path); err == nil {
+			return ""
+		}
+		wrong = "does not hold a JSON object"
+	}
+	return fmt.Sprintf(`# Your report did not arrive
+
+The file named by the %[1]s environment variable %[2]s, so
+nobody can read what you did or found. Printing the report is not enough.
+
+Write it now, with the fields your instructions name, and do nothing else:
+change no other file, commit nothing and push nothing. Run one command of
+exactly this form:
+
+cat > "$%[1]s" <<'REPORT'
+{"outcome": "...", "summary": "..."}
+REPORT
+
+Then run cat "$%[1]s" and check that it shows your report.
+`, DropBoxEnv, wrong)
+}
+
 // withoutCodeFence drops the Markdown fence some agents write around JSON.
 func withoutCodeFence(b []byte) []byte {
 	b = bytes.TrimSpace(b)
@@ -119,8 +160,9 @@ func withoutCodeFence(b []byte) []byte {
 	return bytes.TrimSpace(bytes.TrimSuffix(body, []byte("```")))
 }
 
-// verdictInText finds the verdict in a report that is not valid JSON.
-var verdictInText = regexp.MustCompile(`"verdict"\s*:\s*"([^"]*)"`)
+// verdictInText finds the verdict in a report that is not valid JSON, also
+// where the agent wrote it as the outcome.
+var verdictInText = regexp.MustCompile(`"(?:verdict|outcome)"\s*:\s*"([^"]*)"`)
 
 // maxBrokenReport bounds what a person and the next Run are shown of a report
 // Ploeg could not read.
@@ -136,8 +178,10 @@ func brokenReport(b []byte) OutcomeReport {
 		text = append(text[:maxBrokenReport-1], '…')
 	}
 	report := OutcomeReport{Findings: "The agent's report is not valid JSON, so Ploeg shows it as the agent wrote it:\n\n" + string(text)}
-	if m := verdictInText.FindSubmatch(b); m != nil && writtenVerdict(string(m[1])) == VerdictRequestChanges {
-		report.Verdict = VerdictRequestChanges
+	for _, m := range verdictInText.FindAllSubmatch(b, -1) {
+		if writtenVerdict(string(m[1])) == VerdictRequestChanges {
+			report.Verdict = VerdictRequestChanges
+		}
 	}
 	report.Problem = textInBrokenReport(problemInText, b)
 	report.Solution = textInBrokenReport(solutionInText, b)
@@ -270,10 +314,26 @@ func withKnownVerdict(report OutcomeReport) OutcomeReport {
 	return report
 }
 
+// withVerdictFromOutcome keeps the verdict of a reviewer that wrote it as the
+// outcome. Ploeg drops an outcome it does not know, so the decision that sends
+// the work back would be lost while its findings stand. The outcome becomes the
+// one every finished review has.
+func withVerdictFromOutcome(report OutcomeReport) OutcomeReport {
+	verdict := writtenVerdict(string(report.Outcome))
+	if verdict == "" {
+		return report
+	}
+	report.Outcome = work.OutcomeNoChangeNeeded
+	if strings.TrimSpace(report.Verdict) == "" {
+		report.Verdict = verdict
+	}
+	return report
+}
+
 // DecodeReport reads what an agent wrote. A value of the wrong type, such as
 // a line written as "14-20", costs that value and nothing else: a reviewer's
 // verdict beside it must not be lost with it (ADR-0121). A verdict in other
-// words counts as the one it means.
+// words, or in the place of the outcome, counts as the one it means.
 func DecodeReport(b []byte) (OutcomeReport, error) {
 	var report OutcomeReport
 	var mistyped *json.UnmarshalTypeError
@@ -281,7 +341,7 @@ func DecodeReport(b []byte) (OutcomeReport, error) {
 		return OutcomeReport{}, err
 	}
 	report.Questions = writtenQuestions(b)
-	return withKnownVerdict(report), nil
+	return withKnownVerdict(withVerdictFromOutcome(report)), nil
 }
 
 // writtenQuestions reads the questions of a report whose JSON is sound. An

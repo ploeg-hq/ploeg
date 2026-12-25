@@ -34,11 +34,13 @@ func transcribe(rec *transcript.Recorder, line []byte) {
 	case UpdateAgentThoughtChunk:
 		rec.Thought(e.contentText())
 	case UpdateToolCall, UpdateToolCallUpdate:
+		input, named := inputSummary(e.RawInput)
 		ev := transcript.ToolEvent{
-			ID:     e.ToolCallID,
-			Title:  e.Title,
-			Status: string(ParseToolCallStatus(e.Status)),
-			Input:  inputSummary(e.RawInput),
+			ID:           e.ToolCallID,
+			Title:        e.Title,
+			Status:       string(ParseToolCallStatus(e.Status)),
+			Input:        input,
+			InputPartial: !named,
 		}
 		if e.Kind != "" {
 			ev.Kind = string(ParseToolKind(e.Kind))
@@ -59,14 +61,15 @@ func transcribe(rec *transcript.Recorder, line []byte) {
 
 // inputSummary is the one line that says what a tool call was asked to do:
 // its command, path, query or URL when the input names one, else the input
-// as compact JSON.
-func inputSummary(raw json.RawMessage) string {
+// as compact JSON and false. OpenCode and Claude Code announce a call before
+// its input is complete, with {} or only a working directory.
+func inputSummary(raw json.RawMessage) (string, bool) {
 	if len(raw) == 0 || string(raw) == "null" {
-		return ""
+		return "", false
 	}
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
-		return s
+		return s, s != ""
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) == nil {
@@ -76,15 +79,18 @@ func inputSummary(raw json.RawMessage) string {
 				continue
 			}
 			if json.Unmarshal(v, &s) == nil && s != "" {
-				return s
+				return s, true
 			}
 			var argv []string
 			if json.Unmarshal(v, &argv) == nil && len(argv) > 0 {
-				return strings.Join(argv, " ")
+				return strings.Join(argv, " "), true
 			}
 		}
+		if len(fields) == 0 {
+			return "", false
+		}
 	}
-	return compactJSON(raw)
+	return compactJSON(raw), false
 }
 
 // toolOutput is what a tool call returned: its text content, its diffs, or,

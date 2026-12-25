@@ -175,3 +175,26 @@ func TestMigrateIsNotCutOffByTheStatementTimeout(t *testing.T) {
 		t.Errorf("statement_timeout after Migrate = %q; the migration connection went back to the pool without its timeout", timeout)
 	}
 }
+
+func TestPoolReadsWithoutJITUnlessTheURLAsksForIt(t *testing.T) {
+	ctx := context.Background()
+	dsn := fmt.Sprintf("postgresql://postgres:postgres@localhost:%d/postgres?sslmode=disable", testPort)
+	for _, c := range []struct{ url, want string }{
+		{dsn, "off"},
+		{dsn + "&jit=on", "on"},
+	} {
+		s, err := New(ctx, c.url, PoolConfig{MaxConns: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		err = s.pool.QueryRow(ctx, "SELECT current_setting('jit')").Scan(&got)
+		s.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != c.want {
+			t.Errorf("jit = %q on a connection opened with %q, want %q", got, c.url, c.want)
+		}
+	}
+}

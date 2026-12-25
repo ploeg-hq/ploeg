@@ -38,6 +38,7 @@ while IFS= read -r line; do
       %s
       emit '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"usage_update","used":1200,"size":200000,"cost":0.03}}}'
       emit '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Nothing to change."}}}}'
+      [ -e "$PLOEG_OUTCOME_FILE" ] || printf '{}' > "$PLOEG_OUTCOME_FILE"
       emit '{"jsonrpc":"2.0","id":'"$id"',"result":{"stopReason":"end_turn"}}' ;;
   esac
 done
@@ -429,4 +430,35 @@ func TestWriterThatFailedKeepsItsFailureWhenItAlsoChangedTheCheckout(t *testing.
 			t.Fatalf("report = %+v, want the termination (failed, infra_node) unchanged", report)
 		}
 	})
+}
+
+// The clone of every Run stands on the base branch. A writer told to create its
+// branch from there leaves out what the earlier Rounds pushed, and the forge
+// refuses its push.
+func TestAWriterContinuesOnTheBranchThatHoldsTheEarlierWork(t *testing.T) {
+	const commitAndPush = `
+      if printf '%s' "$line" | grep -q "git checkout ` + writerBranch + `"; then git checkout -q ` + writerBranch + `; else git checkout -q -b ` + writerBranch + `; fi
+      echo "the next step" > NEXT.md; git add NEXT.md; git -c user.name=t -c user.email=t@example.com commit -q -m next
+      git push -q origin HEAD`
+	for name, tc := range map[string]struct {
+		branchExists bool
+		listing      pullListing
+		files        string
+	}{
+		"its pull request is open": {true, pullsForPushedBranch, "NEXT.md README.md"},
+		"no pull request was made": {true, pullsNone, "NEXT.md README.md"},
+		"the first Round":          {false, pullsForPushedBranch, "NEXT.md"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			forge := newWriterForge(t, tc.branchExists, tc.listing)
+			report := runWriterAgainst(t, forge, acpAgentDuringPrompt(t, commitAndPush+"\n"+shellToolCall))
+			out, err := exec.Command("git", "--git-dir", forge.bare, "diff", "--name-only", "development", writerBranch).Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if files := strings.Join(strings.Fields(string(out)), " "); files != tc.files {
+				t.Errorf("the branch changes %q, want %q; report %+v", files, tc.files, report)
+			}
+		})
+	}
 }

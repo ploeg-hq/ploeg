@@ -3,6 +3,7 @@ package shiftengine
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,6 +85,11 @@ func TestACIParkedItemWhoseCIPassesLaterAwaitsReview(t *testing.T) {
 	tracker := &fakeTracker{}
 	w := ciParkedWatch(forge, tracker)
 	shifts := shiftCount(t, id)
+	if _, err := testPool.Exec(ctx, `
+		INSERT INTO work_item_reviews (work_item_id, provider, repo, pr, reviewer, body, state, shift_id, round)
+		SELECT $1, 'webgrip', 'o/r', 1, 'ryan', 'Add a phone number.', 'changes_requested', max(id), 1 FROM shifts WHERE work_item_id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
 
 	forge.setCI(ciHead, provider.CommitCheck{Context: "ci/e2e", State: provider.CommitSuccess, UpdatedAt: time.Now()})
 	w.Reconcile(ctx)
@@ -102,6 +108,9 @@ func TestACIParkedItemWhoseCIPassesLaterAwaitsReview(t *testing.T) {
 	}
 	if len(tracker.comments) != 1 || !strings.Contains(tracker.comments[0], "ready for review again") {
 		t.Errorf("tracker comments = %q", tracker.comments)
+	}
+	if want := []string{"ryan on o/r#1"}; !slices.Equal(forge.askedAgain, want) {
+		t.Errorf("asked for another review = %q, want %q", forge.askedAgain, want)
 	}
 
 	t.Run("on a head pushed after the delivery", func(t *testing.T) {

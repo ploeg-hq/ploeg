@@ -40,7 +40,7 @@ done
 		},
 		"taken after a correction": {
 			steps:   commitAndPush + `; git commit -q --amend -m 'add main (VIK-7)' >&2; git push -q origin ` + writerBranch + ` >&2`,
-			says:    []string{"no pull request was found for it"},
+			says:    []string{"the work is on branch ", "no pull request was opened for it, so there is nothing to review yet"},
 			not:     "refused",
 			arrives: true,
 		},
@@ -111,9 +111,9 @@ func TestAPushBySomeoneElseDuringTheRunIsNotTheAgents(t *testing.T) {
 	}{
 		"only a person pushes":       {personLast: true, says: nothing, byOther: true},
 		"the agent keeps its commit": {steps: agentCommits, personLast: true, says: nothing + ", and left its own work behind: 1 commit(s) not on the forge", byOther: true},
-		"a person pushes on top":     {steps: agentCommits + agentPushes, personLast: true, says: "updated the open PR", byOther: true},
-		"the agent pushes on top":    {steps: agentCommits + agentPushes, personFirst: true, says: "updated the open PR"},
-		"only the agent pushes":      {steps: agentCommits + agentPushes, says: "updated the open PR"},
+		"a person pushes on top":     {steps: agentCommits + agentPushes, personLast: true, says: "Updated the pull request", byOther: true},
+		"the agent pushes on top":    {steps: agentCommits + agentPushes, personFirst: true, says: "Updated the pull request"},
+		"only the agent pushes":      {steps: agentCommits + agentPushes, says: "Updated the pull request"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			forge := newWriterForge(t, true, pullsForPushedBranch)

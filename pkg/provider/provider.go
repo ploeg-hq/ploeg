@@ -240,8 +240,10 @@ const (
 // its run is. Cancelled is the provider's reading that the check did not fail
 // on its own but was stopped (ADR-0119). AllowedToFail is the repository's
 // own statement that the check may be red without failing its CI. NeverStarted
-// is set when the forge failed CI before it ran anything. UpdatedAt is when
-// the forge last changed the check, zero when it did not say.
+// is set when the forge failed CI before it ran anything. LostByRunner is set
+// when the forge says that its own side ended the check, such as a runner that
+// fell over, and not the check's own commands. UpdatedAt is when the forge
+// last changed the check, zero when it did not say.
 type CommitCheck struct {
 	Context       string
 	State         CommitState
@@ -250,6 +252,7 @@ type CommitCheck struct {
 	Cancelled     bool
 	AllowedToFail bool
 	NeverStarted  bool
+	LostByRunner  bool
 	UpdatedAt     time.Time
 }
 

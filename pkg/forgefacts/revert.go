@@ -10,8 +10,11 @@ import (
 )
 
 // RevertClaim is what a merged pull request says it reverted (ADR-0052).
-// Numbers are pull request numbers in the same repository that a title
-// beginning with "Revert" names, from the title or the description. SHAs are
+// Numbers are pull request numbers in the same repository: those that a title
+// beginning with "Revert" names, from the title or the description, and those
+// in a "This reverts merge request !<number>" line, from the commits or the
+// description. GitLab's Revert button writes that line in the commit, and in
+// the description only when the project has no description template. SHAs are
 // the commits a "This reverts commit <sha>" line names, from the commits or
 // the description, lowercased. Both are empty for a pull request that
 // reverts nothing.
@@ -23,6 +26,7 @@ type RevertClaim struct {
 var (
 	revertTitle  = regexp.MustCompile(`(?i)^\s*revert\b`)
 	revertSHA    = regexp.MustCompile(`(?i)this reverts commit ([0-9a-f]{7,64})\b`)
+	revertMR     = regexp.MustCompile(`(?i)this reverts merge request ([\w.-]+(?:/[\w.-]+)+)?!([0-9]{1,9})\b`)
 	bareRef      = regexp.MustCompile(`(?:^|[^\w/.-])[#!]([0-9]{1,9})\b`)
 	qualifiedRef = regexp.MustCompile(`([\w.-]+(?:/[\w.-]+)+)[#!]([0-9]{1,9})\b`)
 )
@@ -50,6 +54,14 @@ func Reverts(repo string, change provider.PullRequestChange) RevertClaim {
 	}
 	shas := map[string]bool{}
 	for _, text := range append([]string{change.Body}, change.Commits...) {
+		for _, m := range revertMR.FindAllStringSubmatch(text, -1) {
+			if m[1] != "" && !strings.EqualFold(m[1], repo) {
+				continue
+			}
+			if n, err := strconv.Atoi(m[2]); err == nil && n > 0 {
+				numbers[n] = true
+			}
+		}
 		for _, m := range revertSHA.FindAllStringSubmatch(text, -1) {
 			shas[strings.ToLower(m[1])] = true
 		}
