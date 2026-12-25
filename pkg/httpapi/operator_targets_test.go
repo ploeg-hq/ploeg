@@ -49,6 +49,7 @@ type grantForge struct {
 	perms   map[string]map[string]string
 	moved   map[string]string
 	mints   []string
+	arrive  func(*http.Request)
 }
 
 func newGrantForge() *grantForge {
@@ -92,6 +93,9 @@ func (f *grantForge) lookup(path string) (*grantRepo, bool) {
 }
 
 func (f *grantForge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if f.arrive != nil {
+		f.arrive(r)
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	answer := func(v any) {
@@ -204,6 +208,7 @@ func (f *grantForge) forgejo(w http.ResponseWriter, parts []string, auth string,
 }
 
 type fakeTargetConnections struct {
+	mu       sync.Mutex
 	infos    map[string]worktarget.ConnectionInfo
 	creds    map[string]provider.ConnectionCredential
 	installs map[string][]string
@@ -215,18 +220,30 @@ func (c *fakeTargetConnections) Recheck(_ context.Context, id string) bool {
 }
 
 func (c *fakeTargetConnections) turn(id, state string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	info := c.infos[id]
 	info.State = state
 	c.infos[id] = info
 }
 
 func (c *fakeTargetConnections) ForgeConnection(_ context.Context, id string) (worktarget.ConnectionInfo, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	info, ok := c.infos[id]
 	return info, ok, nil
 }
 
 func (c *fakeTargetConnections) Credential(_ context.Context, id string) (provider.ConnectionCredential, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.creds[id], nil
+}
+
+func (c *fakeTargetConnections) giveToken(id, token string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.creds[id] = provider.ConnectionCredential{Port: "forge", Token: token}
 }
 
 func (c *fakeTargetConnections) ConnectionsOfInstallation(_ context.Context, appID, installationID string) ([]string, error) {
@@ -685,8 +702,10 @@ func TestARuntimeTargetReadsReadyAsSoonAsItsInstructionFileIsMergedAndKeepsItsVe
 	if code, out := rig.call("POST", targetsPath, rig.me(), `{"connection":"gh-acme","repository":"acme/bare","key":"bare"}`); code != 201 {
 		t.Fatalf("register = %d %v", code, out)
 	}
+	later := laterViews(rig.svc.Gate)
 	readiness := func() map[string]any {
 		t.Helper()
+		later()
 		code, out := rig.call("GET", targetsPath, rig.consumer, "")
 		if code != 200 {
 			t.Fatalf("list = %d %v", code, out)

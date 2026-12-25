@@ -3,9 +3,13 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -198,11 +202,18 @@ func TestConnectionsRecheckARepositoryThatWasNotReady(t *testing.T) {
 	}
 }
 
+func laterViews(gate *target.Gate) func() {
+	var passed atomic.Int64
+	gate.Now = func() time.Time { return time.Now().Add(time.Duration(passed.Load())) }
+	return func() { passed.Add(int64(time.Minute)) }
+}
+
 func TestConnectionsAskTheForgeAgainOnceAClaimFoundTheRepositoryUnready(t *testing.T) {
 	reset(t)
 	s, token, forge := connectionsServer(t, []string{AllTeams})
 	s.Readiness = target.NewGate(map[string]work.Target{"app": appTarget}, map[string]provider.RepositoryInspector{"forgejo": forge})
 	s.Readiness.Load(context.Background())
+	later := laterViews(s.Connections.Readiness)
 	setDown := func(down bool) {
 		forge.mu.Lock()
 		defer forge.mu.Unlock()
@@ -217,6 +228,7 @@ func TestConnectionsAskTheForgeAgainOnceAClaimFoundTheRepositoryUnready(t *testi
 		t.Errorf("app after a claim could not read the forge = %+v, want unknown with a reason", got)
 	}
 	setDown(false)
+	later()
 	if got := readConnections(t, s, token).Repositories[0]; got.Readiness != "ready" || got.Reason != "" {
 		t.Errorf("app with the forge back = %+v, want ready without waiting for a claim", got)
 	}
@@ -285,5 +297,108 @@ func TestConnectionsListARepositoryRegisteredAtRuntimeUntilItTakesNoWork(t *test
 		if repository.Key == "app" {
 			t.Errorf("a shadowed target is still listed: %+v", repository)
 		}
+	}
+}
+
+func meeting(size int) (arrive func(), alone func() bool) {
+	var mu sync.Mutex
+	var gaveUp bool
+	waiting, everyone := 0, make(chan struct{})
+	arrive = func() {
+		mu.Lock()
+		if waiting++; waiting == size {
+			close(everyone)
+		}
+		mu.Unlock()
+		select {
+		case <-everyone:
+		case <-time.After(time.Second):
+			mu.Lock()
+			gaveUp = true
+			mu.Unlock()
+		}
+	}
+	return arrive, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return gaveUp
+	}
+}
+
+func registerUnready(t *testing.T, rig *targetRig, connection string, count int) {
+	t.Helper()
+	for i := range count {
+		repo := fmt.Sprintf("team/bare-%d", i)
+		rig.forge.add(nil, grantRepo{ID: int64(300 + i), FullName: repo, Push: true})
+		rig.register(t, fmt.Sprintf(`{"connection":%q,"repository":%q,"key":"bare-%d"}`, connection, repo, i))
+	}
+}
+
+func TestUnreadyRepositoriesAreReadSideBySideSoAPersonDoesNotWaitForTheSum(t *testing.T) {
+	const count = 6
+	rig := newTargetRig(t, nil, AttributionProven)
+	rig.svc.Minting["forgejo"] = true
+	registerUnready(t, rig, "fj-team", count)
+	for path, listed := range map[string]string{"/api/v1/operator/connections": "repositories", targetsPath: "targets"} {
+		arrive, alone := meeting(count)
+		rig.forge.arrive = func(r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/AGENTS.md") {
+				arrive()
+			}
+		}
+		code, out := rig.call("GET", path, rig.consumer, "")
+		if code != 200 {
+			t.Fatalf("%s = %d %v", path, code, out)
+		}
+		if alone() {
+			t.Errorf("%s read the repositories one after another", path)
+		}
+		var keys []string
+		for _, v := range out[listed].([]any) {
+			if key := v.(map[string]any)["key"].(string); strings.HasPrefix(key, "bare-") {
+				keys = append(keys, key)
+			}
+		}
+		if !slices.IsSorted(keys) || len(keys) != count {
+			t.Errorf("%s lists %v, want the %d repositories in the order of their keys", path, keys, count)
+		}
+	}
+}
+
+func TestATokenRenewedForOneRepositoryIsUsedForEveryRepositoryItWasRefusedTo(t *testing.T) {
+	const count = 4
+	rig := newTargetRig(t, nil, AttributionProven)
+	rig.svc.Minting["forgejo"] = true
+	registerUnready(t, rig, "fj-team", count)
+	rig.conns.giveToken("fj-team", "revoked")
+	arrive, _ := meeting(count)
+	rig.forge.arrive = func(r *http.Request) {
+		if strings.HasSuffix(r.Header.Get("Authorization"), "revoked") {
+			arrive()
+		}
+	}
+	var renewals atomic.Int32
+	rig.conns.recheck = func(id string) bool {
+		if renewals.Add(1) > 1 {
+			return false
+		}
+		time.Sleep(100 * time.Millisecond)
+		rig.conns.giveToken(id, "forgejo-oauth-token")
+		return true
+	}
+	for _, repo := range readConnections(t, rig.server, rig.consumer).Repositories {
+		if repo.Readiness != "not_ready" || !strings.Contains(repo.Reason, "AGENTS.md") {
+			t.Errorf("%s = %s %q, want what the forge says once the token was renewed", repo.Key, repo.Readiness, repo.Reason)
+		}
+	}
+	if n := renewals.Load(); n != 1 {
+		t.Errorf("the connection was checked %d times for %d repositories, want once", n, count)
+	}
+}
+
+func TestAViewGivesUpOnASlowForgeBeforeItsConsumersGiveUpOnPloeg(t *testing.T) {
+	const consumersWait = 5 * time.Second
+	if connectionReadinessTimeout >= consumersWait {
+		t.Errorf("a slow forge may hold the view for %s, while a consumer such as ploeg mcp stops waiting after %s", connectionReadinessTimeout, consumersWait)
 	}
 }

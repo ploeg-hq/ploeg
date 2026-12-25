@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/ploeg-hq/ploeg/pkg/config"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/store"
@@ -53,6 +55,8 @@ type Service struct {
 	revision int64
 	live     []store.WorkTarget
 	loaded   bool
+
+	rechecks singleflight.Group
 }
 
 func (s *Service) tenant() string {
@@ -407,9 +411,16 @@ func (e notActive) Error() string { return string(e) }
 
 func (notActive) Unwrap() error { return provider.ErrCredentialRefused }
 
+// recheck checks a connection once for every read it was refused to at the
+// same time, and answers each of them with the outcome, so all of them go on
+// when it was mended.
 func (s *Service) recheck(ctx context.Context, connection string) bool {
 	rechecks, ok := s.Connections.(Rechecks)
-	return ok && rechecks.Recheck(ctx, connection)
+	if !ok {
+		return false
+	}
+	mended, _, _ := s.rechecks.Do(connection, func() (any, error) { return rechecks.Recheck(ctx, connection), nil })
+	return mended.(bool)
 }
 
 // grantsOf returns the grant prober, instance and credential of a usable

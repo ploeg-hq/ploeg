@@ -17,9 +17,11 @@ import (
 // for a repository's latest forge webhook event.
 const connectionEventWindowDays = 30
 
-// connectionReadinessTimeout bounds the forge reads one connections request
-// may make for repositories that were not ready when last inspected.
-const connectionReadinessTimeout = 10 * time.Second
+// connectionReadinessTimeout bounds the forge reads one connections or targets
+// request may make for repositories that were not ready when last inspected.
+// It is shorter than the 5 seconds a consumer such as ploeg mcp waits, so
+// a slow forge costs it a fresh verdict and not the whole view.
+const connectionReadinessTimeout = 4 * time.Second
 
 // Board webhook states in the connections view.
 const (
@@ -223,12 +225,18 @@ func (s *Server) handleOperatorConnections(w http.ResponseWriter, r *http.Reques
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), connectionReadinessTimeout)
 	defer cancel()
-	for _, repo := range c.Repositories {
-		body.Repositories = append(body.Repositories, connectionRepository(s.repositoryReadiness(ctx, c.Readiness, repo), repo, boards, events))
-	}
-	runtime, gate := s.runtimeRepositories(principal)
-	for _, repo := range runtime {
-		body.Repositories = append(body.Repositories, connectionRepository(s.repositoryReadiness(ctx, gate, repo), repo, boards, events))
+	runtime, runtimeGate := s.runtimeRepositories(principal)
+	repositories := slices.Concat(c.Repositories, runtime)
+	readiness := make([]*target.Readiness, len(repositories))
+	target.InspectEach(len(repositories), func(i int) {
+		gate := c.Readiness
+		if i >= len(c.Repositories) {
+			gate = runtimeGate
+		}
+		readiness[i] = s.repositoryReadiness(ctx, gate, repositories[i])
+	})
+	for i, repo := range repositories {
+		body.Repositories = append(body.Repositories, connectionRepository(readiness[i], repo, boards, events))
 	}
 	operatorJSON(w, 200, body)
 }
@@ -306,11 +314,9 @@ func (s *Server) repositoryReadiness(ctx context.Context, gate *target.Gate, rep
 	if gate == nil {
 		return nil
 	}
-	var v target.Readiness
-	if s.lastClaimFoundUnready(repo.Target) {
-		v = gate.Check(ctx, repo.Key)
-	} else {
-		v = gate.Admit(ctx, repo.Key)
+	v, seen := gate.Verdict(repo.Key)
+	if !seen || !v.Ready || s.lastClaimFoundUnready(repo.Target) {
+		v = gate.View(ctx, repo.Key)
 	}
 	return &v
 }

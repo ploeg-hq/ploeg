@@ -6,6 +6,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
+
+	"golang.org/x/sync/singleflight"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -51,12 +54,17 @@ func (r Readiness) PrepareAvailable() bool {
 // configuration loads, when an item resolves to a target that was not ready,
 // and again when a Run claims the item.
 type Gate struct {
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
+
 	targets    map[string]work.Target
 	inspectors map[string]provider.RepositoryInspector
 
 	mu       sync.Mutex
 	verdicts map[string]Readiness
 	runtime  map[string]RuntimeEntry
+	viewed   map[string]time.Time
+	views    singleflight.Group
 }
 
 // RuntimeEntry is a Work Target registered at runtime (ADR-0193) and the
@@ -74,6 +82,7 @@ func (g *Gate) SetRuntime(entries map[string]RuntimeEntry) {
 	for key := range g.runtime {
 		if _, ok := entries[key]; !ok {
 			delete(g.verdicts, key)
+			delete(g.viewed, key)
 		}
 	}
 	g.runtime = entries
@@ -92,7 +101,7 @@ func (g *Gate) lookup(key string) (work.Target, provider.RepositoryInspector, bo
 // NewGate gates targets by asking the inspector registered under each
 // target's forge id. A target whose forge has no inspector is never ready.
 func NewGate(targets map[string]work.Target, inspectors map[string]provider.RepositoryInspector) *Gate {
-	return &Gate{targets: targets, inspectors: inspectors, verdicts: map[string]Readiness{}}
+	return &Gate{targets: targets, inspectors: inspectors, verdicts: map[string]Readiness{}, viewed: map[string]time.Time{}}
 }
 
 // Load inspects every registered target and returns the verdicts by key.
@@ -129,6 +138,82 @@ func (g *Gate) Check(ctx context.Context, key string) Readiness {
 	g.verdicts[key] = v
 	g.mu.Unlock()
 	return v
+}
+
+const (
+	// viewedAgainAfter is how long a view shows what an earlier view found
+	// before it asks the forge again. One page reads the same repositories
+	// several times, and several people may have it open.
+	viewedAgainAfter = 5 * time.Second
+	// viewInspectionTimeout bounds an inspection a view started. It outlives
+	// the view's own wait, so a slow forge's answer is there for the next one.
+	viewInspectionTimeout = 10 * time.Second
+	// inspectionsAtOnce bounds how many repositories one view asks about at
+	// the same time.
+	inspectionsAtOnce = 8
+)
+
+// View returns the target's verdict for a person who is looking at it. It
+// inspects the target, unless another view is doing so or did so in the last
+// viewedAgainAfter; a verdict recorded since then by any other check counts.
+// When ctx ends before the forge answers, the recorded verdict stands.
+func (g *Gate) View(ctx context.Context, key string) Readiness {
+	recorded, seen := g.Verdict(key)
+	if ctx.Err() == nil {
+		inspected := g.views.DoChan(key, func() (any, error) {
+			if v, recent := g.viewedJustNow(key); recent {
+				return v, nil
+			}
+			own, cancel := context.WithTimeout(context.WithoutCancel(ctx), viewInspectionTimeout)
+			defer cancel()
+			v := g.Check(own, key)
+			g.mu.Lock()
+			g.viewed[key] = g.now()
+			g.mu.Unlock()
+			return v, nil
+		})
+		select {
+		case r := <-inspected:
+			return r.Val.(Readiness)
+		case <-ctx.Done():
+		}
+	}
+	if seen {
+		return recorded
+	}
+	return Readiness{Unknown: true, Reason: fmt.Sprintf("the forge of target %q did not answer in time", key)}
+}
+
+func (g *Gate) viewedJustNow(key string) (Readiness, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	v, seen := g.verdicts[key]
+	at, viewed := g.viewed[key]
+	return v, seen && viewed && g.now().Sub(at) < viewedAgainAfter
+}
+
+func (g *Gate) now() time.Time {
+	if g.Now != nil {
+		return g.Now()
+	}
+	return time.Now()
+}
+
+// InspectEach calls inspect with every index below n, inspectionsAtOnce at a
+// time, and returns once every call has. A forge takes a few hundred
+// milliseconds per repository, so a person who waits for a list of them would
+// otherwise wait for the sum.
+func InspectEach(n int, inspect func(i int)) {
+	var running sync.WaitGroup
+	slots := make(chan struct{}, inspectionsAtOnce)
+	for i := range n {
+		slots <- struct{}{}
+		running.Go(func() {
+			defer func() { <-slots }()
+			inspect(i)
+		})
+	}
+	running.Wait()
 }
 
 // Target returns the registered target named key. A nil Gate registers none.
