@@ -62,7 +62,11 @@ func (f forgeUpstream) fence(run Run) (http.Handler, error) {
 		return run.state.forge, run.state.forgeErr
 	}
 	grant := run.Grant
-	if grant.ForgeToken == "" || grant.ForgeURL == "" || grant.Owner == "" || grant.Repo == "" {
+	if grant.ForgeToken != "" && (grant.ForgeURL == "" || grant.Owner == "" || grant.Repo == "") {
+		run.state.forgeErr = errors.New("ploegd named no forge address or repository for this Run")
+		return nil, run.state.forgeErr
+	}
+	if grant.ForgeToken == "" {
 		run.state.forgeErr = errors.New("ploegd minted no forge credential for this Run")
 		return nil, run.state.forgeErr
 	}
