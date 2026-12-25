@@ -49,11 +49,15 @@ type ToolEvent struct {
 	Kind   string
 	Status string
 	Input  string
-	Paths  []string
+	// InputPartial says that Input does not name what the call does, so a
+	// later event's Input replaces it.
+	InputPartial bool
+	Paths        []string
 }
 
 type toolState struct {
 	title, kind, status, input string
+	inputPartial               bool
 	paths                      []string
 	output                     string
 }
@@ -161,8 +165,8 @@ func (r *Recorder) Tool(ev ToolEvent) {
 	set(&st.title, ev.Title)
 	set(&st.kind, ev.Kind)
 	set(&st.status, ev.Status)
-	if ev.Input != "" && st.input == "" {
-		st.input = ev.Input
+	if ev.Input != "" && ev.Input != st.input && (st.input == "" || st.inputPartial) {
+		st.input, st.inputPartial = ev.Input, ev.InputPartial
 		changed = true
 	}
 	for _, p := range ev.Paths {
