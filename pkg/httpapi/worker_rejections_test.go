@@ -160,3 +160,29 @@ func TestAnInternalErrorNamesOnlyItsRequest(t *testing.T) {
 		})
 	}
 }
+
+func TestTheLogSaysWhyAWorkerIsRejectedAndTheWorkerIsNotTold(t *testing.T) {
+	s, bootstrap := secureWorkerFixture(t, &managedBrokerFixture{})
+	log := &bytes.Buffer{}
+	s.Log = slog.New(slog.NewTextHandler(log, nil))
+	claim := func(team string) string { return `{"team":"` + team + `","role":"reviewer","harness":"openhands"}` }
+	for name, c := range map[string]struct {
+		path, token, worker, body string
+		why                       workerRefusal
+	}{
+		"no token":           {"/api/v1/claim", "", "pod", claim("bronze"), refusedWithoutToken},
+		"a token added late": {"/api/v1/claim", strings.Repeat("n", 32), "pod", claim("bronze"), refusedUnknownToken},
+		"another Team":       {"/api/v1/claim", bootstrap, "pod", claim("silver"), refusedOtherScope},
+		"no worker id":       {"/api/v1/claim", bootstrap, "", claim("bronze"), refusedMalformed},
+		"an unknown Run":     {"/api/v1/runs/none/heartbeat", bootstrap, "pod", "{}", refusedUnknownRun},
+	} {
+		log.Reset()
+		answer := workerRequest(s, http.MethodPost, c.path, c.token, c.worker, c.body)
+		if answer.Code != http.StatusUnauthorized || strings.TrimSpace(answer.Body.String()) != "worker request unauthorized" {
+			t.Errorf("%s: answered %d %q", name, answer.Code, answer.Body.String())
+		}
+		if !strings.Contains(log.String(), string(c.why)) {
+			t.Errorf("%s: the log says %q, want %q", name, log.String(), c.why)
+		}
+	}
+}

@@ -156,20 +156,24 @@ func (s *Server) WorkerHandler(next http.Handler) http.Handler {
 		}
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") || token == "" {
-			s.rejectWorker(w, r)
+			s.rejectWorker(w, r, refusedWithoutToken)
 			return
 		}
 		if path == "/api/v1/claim" {
 			b, ok := a.bootstrap(token)
 			worker := r.Header.Get("X-Ploeg-Worker-ID")
-			if !ok || worker == "" || len(worker) > 128 || r.Method != http.MethodPost {
-				s.rejectWorker(w, r)
+			if !ok {
+				s.rejectWorker(w, r, refusedUnknownToken)
+				return
+			}
+			if worker == "" || len(worker) > 128 || r.Method != http.MethodPost {
+				s.rejectWorker(w, r, refusedMalformed)
 				return
 			}
 			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 			var req claimRequest
 			if err != nil || json.Unmarshal(body, &req) != nil || req.Team != b.Team || req.Role != b.Role {
-				s.rejectWorker(w, r)
+				s.rejectWorker(w, r, refusedOtherScope)
 				return
 			}
 			if b.Pool != nil {
@@ -222,32 +226,32 @@ func (s *Server) WorkerHandler(next http.Handler) http.Handler {
 			return
 		}
 		if strings.HasPrefix(path, "/api/v1/queue/") {
-			s.rejectWorker(w, r)
+			s.rejectWorker(w, r, refusedMalformed)
 			return
 		}
 		parts := strings.Split(strings.TrimPrefix(path, "/api/v1/runs/"), "/")
 		worker := r.Header.Get("X-Ploeg-Worker-ID")
 		if len(parts) < 2 || worker == "" {
-			s.rejectWorker(w, r)
+			s.rejectWorker(w, r, refusedMalformed)
 			return
 		}
 		run, err := s.Store.RunControl(r.Context(), parts[0])
 		if err != nil {
-			s.rejectWorker(w, r)
+			s.rejectWorker(w, r, refusedUnknownRun)
 			return
 		}
 		ctx := r.Context()
 		if txntoken.LooksSigned(token) {
 			actor, ok := s.verifyTransactionToken(token, worker, run)
 			if !ok {
-				s.rejectWorker(w, r)
+				s.rejectWorker(w, r, refusedOtherRun)
 				return
 			}
 			ctx = store.WithRunActor(ctx, actor)
 		} else {
 			c, ok := a.verify(token)
 			if !ok || c.RunToken != parts[0] || c.WorkerID != worker || run.Team != c.Team || run.Role != c.Role {
-				s.rejectWorker(w, r)
+				s.rejectWorker(w, r, refusedOtherRun)
 				return
 			}
 		}
@@ -263,7 +267,7 @@ func (s *Server) WorkerHandler(next http.Handler) http.Handler {
 		}
 		terminalReplay := len(parts) == 2 && parts[1] == "outcome" && run.State == "finished"
 		if !terminalReplay && (run.State != "running" || !run.Deadline.After(time.Now())) {
-			s.rejectWorker(w, r)
+			s.rejectWorker(w, r, refusedEndedRun)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(withRunWorker(ctx, worker)))
@@ -330,7 +334,7 @@ func (s *Server) poolClaim(w http.ResponseWriter, r *http.Request, body []byte, 
 	var fields map[string]any
 	var req claimRequest
 	if json.Unmarshal(body, &fields) != nil || json.Unmarshal(body, &req) != nil || req.harnessKey() != b.Pool.Harness {
-		s.rejectWorker(w, r)
+		s.rejectWorker(w, r, refusedOtherScope)
 		return r, body, b, false
 	}
 	fields["team"], fields["role"] = next.Team, next.Role

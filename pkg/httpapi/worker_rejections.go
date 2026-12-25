@@ -19,6 +19,21 @@ const (
 	rejectionRecordTimeout    = 10 * time.Second
 )
 
+// workerRefusal is why ploegd rejects a worker request, in the words its log
+// gives an operator. It repeats nothing the request itself says, and the
+// worker is told only that it is unauthorized.
+type workerRefusal string
+
+const (
+	refusedWithoutToken workerRefusal = "the request carries no worker token"
+	refusedUnknownToken workerRefusal = "no worker in the registry that ploegd read at its start has this token; restart ploegd after adding or replacing one"
+	refusedOtherScope   workerRefusal = "the token belongs to another Team, Role or Harness than the claim names"
+	refusedMalformed    workerRefusal = "the request is not one a worker makes, or it names no worker"
+	refusedUnknownRun   workerRefusal = "the request names no Run ploegd knows"
+	refusedOtherRun     workerRefusal = "the token is not for this Run and worker, or it has expired"
+	refusedEndedRun     workerRefusal = "the Run has ended or its Lease ran out"
+)
+
 // limitedSources counts the worker requests ploegd rejects from an address
 // past its limit, so that guessing credentials leaves its size on record
 // without a row and a log line for every guess.
@@ -79,14 +94,14 @@ func requestSource(r *http.Request) string {
 	return host
 }
 
-func (s *Server) rejectWorker(w http.ResponseWriter, r *http.Request) {
+func (s *Server) rejectWorker(w http.ResponseWriter, r *http.Request, why workerRefusal) {
 	source := requestSource(r)
 	if s.workerRejectionLimited(r.Context(), source) {
 		http.Error(w, "worker request rate limited", http.StatusTooManyRequests)
 		return
 	}
 	if s.Log != nil {
-		s.Log.Warn("worker request rejected", "source", source)
+		s.Log.Warn("worker request rejected", "source", source, "reason", string(why))
 	}
 	http.Error(w, "worker request unauthorized", http.StatusUnauthorized)
 }
