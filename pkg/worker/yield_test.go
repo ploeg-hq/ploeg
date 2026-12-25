@@ -208,6 +208,37 @@ func TestYieldedWriterThatChangedNothingPushesNothing(t *testing.T) {
 	}
 }
 
+// A repair starts on the base branch while the Work Item's branch holds the
+// earlier work. A person who stops it before it changed anything was told that
+// its last changes could not be put on the branch.
+func TestYieldedWriterThatChangedNothingLeavesTheEarlierWorkAlone(t *testing.T) {
+	forge := newWriterForge(t, true, pullsNone)
+	before := forge.branchHead()
+	report := runYieldingWriter(t, forge, &yieldingAdapter{}, nil)
+	if report.Yield == nil || !report.Yield.Pushed || report.Yield.Commit != before || report.Yield.Detail != "" ||
+		report.Summary != "A person took over the Run before it changed anything" {
+		t.Fatalf("report = %+v, yield = %+v", report, report.Yield)
+	}
+	if forge.branchHead() != before {
+		t.Fatal("an empty yield moved the branch")
+	}
+}
+
+// An agent that pushed by itself and went back to the base branch has nothing
+// left to push, and its work is on the branch.
+func TestYieldedWriterThatWentBackToTheBaseBranchNamesWhatItPushed(t *testing.T) {
+	forge := newWriterForge(t, true, pullsNone)
+	report := runYieldingWriter(t, forge, &yieldingAdapter{edit: func(string, harness.RunEnv) {
+		own := forge.git(t, "-c", "user.name=agent", "-c", "user.email=agent@example.invalid",
+			"commit-tree", "-p", forge.branchHead(), "-m", "the agent's own", forge.branchHead()+"^{tree}")
+		forge.git(t, "update-ref", "refs/heads/"+writerBranch, own)
+	}}, nil)
+	if report.Yield == nil || !report.Yield.Pushed || report.Yield.Commit != forge.branchHead() ||
+		!strings.Contains(report.Summary, "is on "+writerBranch) {
+		t.Fatalf("report = %+v, yield = %+v", report, report.Yield)
+	}
+}
+
 // ADR-0142: the first writer after a hand back stands on the branch as the
 // person left it and is told which commits they added since the yield.
 func TestHandedBackWriterStandsOnThePersonsHeadAndIsToldTheirCommits(t *testing.T) {
@@ -237,7 +268,7 @@ func TestHandbackBriefingWhenTheEarlierRunPushedNothing(t *testing.T) {
 	forge := newWriterForge(t, true, pullsNone)
 	adapter := &yieldingAdapter{}
 	runYieldingWriter(t, forge, adapter, &work.Handback{Branch: writerBranch})
-	if text := adapter.spec.Briefing[0].Findings; !strings.Contains(text, "pushed nothing") {
+	if text := adapter.spec.Briefing[0].Findings; !strings.Contains(text, "pushed nothing") || !strings.Contains(text, "what was there before that Run") {
 		t.Fatalf("briefing = %s", text)
 	}
 }
