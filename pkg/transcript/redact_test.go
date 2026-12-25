@@ -158,6 +158,54 @@ func TestSealRedactsWholeFieldWhenAnExactSecretHoldsWhitespace(t *testing.T) {
 	}
 }
 
+func TestEndsNeverKeepsPartOfASecret(t *testing.T) {
+	r := NewRedactor("exactRunSecretValue0123")
+	key := "-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("QWERTYUIOPASDFGHJKLZ\n", 160) + "-----END PRIVATE KEY-----"
+	secrets := []string{"ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", "exactRunSecretValue0123", "Bearer QWERTYUIOPASDFGHJKLZ", "password: QWERTYUIOPASDFGHJKLZ", key}
+	line := "ordinary words\n"
+	for _, size := range []int{MaxTextBytes + 200, 3 * MaxTextBytes, 2*endsScanBytes + 200, 3 * endsScanBytes} {
+		filler := strings.Repeat(line, size/len(line)+1)
+		cuts := []int{endsFirstBytes, len(filler) - MaxTextBytes + endsFirstBytes, len(filler) - 40, endsScanBytes, len(filler) - endsScanBytes}
+		for _, secret := range secrets {
+			for _, cut := range cuts {
+				for offset := cut - len(secret) - 60; offset < cut+60; offset += 7 + len(secret)/50 + size>>14 {
+					at := min(max(0, offset), len(filler))
+					got, cutShort := r.Ends(filler[:at] + " " + secret + " " + filler[at:])
+					if !cutShort || len(got) > MaxTextBytes {
+						t.Fatalf("size %d at %d: %d bytes, cut=%v", size, at, len(got), cutShort)
+					}
+					for _, fragment := range []string{"QWERTYUI", "ABCDEFGH", "exactRun", "SecretValue"} {
+						if strings.Contains(got, fragment) {
+							t.Fatalf("size %d at %d: kept %q of %q", size, at, fragment, secret[:20])
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestEndsKeepsAShortOutputWholeAndCutsOnlyAtCharacters(t *testing.T) {
+	r := NewRedactor("two word secret phrase")
+	if got, cut := r.Ends("ok\nBearer QWERTYUIOPASDFGHJKLZ\n"); got != "ok\n[redacted]\n" || cut {
+		t.Fatalf("%q, cut=%v", got, cut)
+	}
+	if got, cut := r.Ends("-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("QUFB\n", MaxTextBytes) + "-----END PRIVATE KEY-----\nok\n"); got != "[redacted]\nok\n" || cut {
+		t.Fatalf("an output that fits once its key is gone is whole: %q, cut=%v", got, cut)
+	}
+	hidden := "-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("QUFB\n", 2*endsScanBytes/5) + "-----END PRIVATE KEY-----\n"
+	if got, cut := r.Ends("first\n" + hidden + strings.Repeat("ordinary\n", 2*endsScanBytes/9) + hidden + "ok\n"); !cut || !strings.HasPrefix(got, "first\n") || !strings.HasSuffix(got, "ok\n") {
+		t.Fatalf("%q, cut=%v", got, cut)
+	}
+	got, cut := r.Ends(strings.Repeat("é", 3*endsScanBytes))
+	if !cut || len(got) > MaxTextBytes || strings.Contains(got, "\uFFFD") || !strings.HasPrefix(got, "é") || !strings.HasSuffix(got, "é") {
+		t.Fatalf("%d bytes, cut=%v, %q", len(got), cut, got[:20])
+	}
+	if got, _ := r.Ends(strings.Repeat("x\n", 2*endsScanBytes) + "two word secret phrase"); strings.Contains(got, "phrase") {
+		t.Fatalf("%q", got[len(got)-40:])
+	}
+}
+
 func TestSealMatchesRedactThenClampForOrdinaryEntries(t *testing.T) {
 	r := NewRedactor("0123456789abcdef0123456789abcdef0123456789abcdef")
 	long := benchmarkToolOutput(10 << 10)

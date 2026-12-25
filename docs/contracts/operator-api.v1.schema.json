@@ -5637,7 +5637,7 @@
         "text": {
           "type": "string",
           "maxLength": 4096,
-          "description": "message and thought: the agent's text, coalesced from its chunks. tool_output: what the tool returned, an edit as removed (-) and added (+) lines. stage: what the worker or adapter did. truncated: why recording stopped. Redacted; at most 4 KiB."
+          "description": "message and thought: the agent's text, coalesced from its chunks. tool_output: what the tool returned, an edit as removed (-) and added (+) lines, and of a longer output of a command its start and its end. stage: what the worker or adapter did. truncated: why recording stopped. Redacted; at most 4 KiB."
         },
         "toolCallId": {
           "type": "string",

@@ -73,8 +73,10 @@ type Step struct {
 	Status  string `json:"status"`
 }
 
+const toolKindExecute = "execute"
+
 var (
-	toolKinds    = []string{"read", "edit", "delete", "move", "search", "execute", "think", "fetch", "switch_mode", "other"}
+	toolKinds    = []string{"read", "edit", "delete", "move", "search", toolKindExecute, "think", "fetch", "switch_mode", "other"}
 	toolStatuses = []string{"pending", "in_progress", "completed", "failed"}
 	stepStatuses = []string{"pending", "in_progress", "completed"}
 )

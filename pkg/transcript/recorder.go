@@ -197,7 +197,8 @@ func (r *Recorder) Tool(ev ToolEvent) {
 // the same as the call's last one is skipped. A harness that streams sends
 // everything a command printed so far with every line, so while a call works
 // its first output is recorded at once and the latest one after a wait that
-// doubles up to a minute. Otherwise one long test run fills the transcript.
+// doubles up to a minute. Otherwise one long test run fills the transcript. Of
+// what a command printed, both ends are kept (Redactor.Ends).
 func (r *Recorder) ToolOutput(id, text string) {
 	if r == nil || text == "" {
 		return
@@ -216,9 +217,13 @@ func (r *Recorder) ToolOutput(id, text string) {
 }
 
 func (r *Recorder) recordOutputLocked(id string, st *toolState, text string) {
+	e := Entry{Kind: KindToolOutput, ToolCallID: id, Text: text}
 	if st != nil {
 		st.held = ""
-		recorded, _ := clip(text, MaxTextBytes)
+		if st.kind == toolKindExecute {
+			e.Text, e.Clipped = r.redactorLocked().Ends(text)
+		}
+		recorded, _ := clip(e.Text, MaxTextBytes)
 		if st.output == recorded {
 			return
 		}
@@ -227,7 +232,7 @@ func (r *Recorder) recordOutputLocked(id string, st *toolState, text string) {
 		st.outputDue = r.opts.Now().Add(st.outputWait)
 	}
 	r.closeOpenLocked()
-	r.appendLocked(Entry{Kind: KindToolOutput, ToolCallID: id, Text: text})
+	r.appendLocked(e)
 }
 
 func (r *Recorder) recordStreamedLocked(all bool) {
@@ -336,15 +341,18 @@ func (r *Recorder) toolIDLocked(id string) string {
 	return "anon-" + strconv.Itoa(r.anonymous)
 }
 
+func (r *Recorder) redactorLocked() Redactor {
+	if r.opts.Secrets == nil {
+		return NewRedactor()
+	}
+	return NewRedactor(r.opts.Secrets()...)
+}
+
 func (r *Recorder) appendLocked(e Entry) {
 	if e.At.IsZero() {
 		e.At = r.opts.Now()
 	}
-	var secrets []string
-	if r.opts.Secrets != nil {
-		secrets = r.opts.Secrets()
-	}
-	e = NewRedactor(secrets...).Seal(e)
+	e = r.redactorLocked().Seal(e)
 	r.noteProgressLocked(e)
 	if r.truncated || r.disabled {
 		return
