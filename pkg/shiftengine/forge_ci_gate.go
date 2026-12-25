@@ -92,10 +92,11 @@ func readForgeCI(ctx context.Context, fp provider.ForgeProvider, repo string, pr
 
 // sortForgeCI sorts head, the CI read at facts.HeadSHA, by cause. The base
 // commit is read only when a check failed that the provider did not mark
-// cancelled. CI that never started is the writer's to fix only when the pull
-// request changes the CI configuration: otherwise the forge refused the
-// account that pushed, and an agent could only make CI start by taking away
-// what the repository checks.
+// cancelled. CI that never started, or that its runner ended, is the writer's
+// to fix only when the pull request changes the CI configuration, which can
+// name a file or an image that does not exist. Otherwise the forge refused the
+// account that pushed or the runner fell over, and an agent could only make CI
+// pass by taking away what the repository checks.
 func sortForgeCI(ctx context.Context, fp provider.ForgeProvider, repo string, pr int, facts provider.PullRequestFacts, head *provider.CommitStatus) (ciReading, error) {
 	r := ciReading{headSHA: facts.HeadSHA}
 	if head == nil || head.State == provider.CommitSuccess {
@@ -105,7 +106,7 @@ func sortForgeCI(ctx context.Context, fp provider.ForgeProvider, repo string, pr
 	if err != nil {
 		return r, err
 	}
-	refusedStart, err := neverStartedOverAccess(ctx, fp, repo, pr, head)
+	configurationKept, err := sameCIConfiguration(ctx, fp, repo, pr, head)
 	if err != nil {
 		return r, err
 	}
@@ -115,8 +116,10 @@ func sortForgeCI(ctx context.Context, fp provider.ForgeProvider, repo string, pr
 			r.pending = append(r.pending, c)
 		case c.Failed() && c.Cancelled:
 			r.excused = append(r.excused, excusedCheck{check: c, why: "the forge reports it cancelled"})
-		case c.Failed() && c.NeverStarted && refusedStart:
+		case c.Failed() && c.NeverStarted && configurationKept:
 			r.excused = append(r.excused, excusedCheck{check: c, why: "it never started and the pull request does not change the CI configuration"})
+		case c.Failed() && c.LostByRunner && configurationKept:
+			r.excused = append(r.excused, excusedCheck{check: c, why: "the forge or its runner ended it, not its own commands"})
 		case c.Failed() && failingOnBase[c.Context]:
 			r.excused = append(r.excused, excusedCheck{check: c, why: "it also fails on the base commit"})
 		case c.Failed():
@@ -155,9 +158,9 @@ func baseFailures(ctx context.Context, fp provider.ForgeProvider, repo string, f
 	return failing, nil
 }
 
-func neverStartedOverAccess(ctx context.Context, fp provider.ForgeProvider, repo string, pr int, head *provider.CommitStatus) (bool, error) {
-	neverStarted := func(c provider.CommitCheck) bool { return c.Failed() && c.NeverStarted }
-	if !slices.ContainsFunc(head.Checks, neverStarted) {
+func sameCIConfiguration(ctx context.Context, fp provider.ForgeProvider, repo string, pr int, head *provider.CommitStatus) (bool, error) {
+	endedByTheForge := func(c provider.CommitCheck) bool { return c.Failed() && (c.NeverStarted || c.LostByRunner) }
+	if !slices.ContainsFunc(head.Checks, endedByTheForge) {
 		return false, nil
 	}
 	reader, can := fp.(provider.ChangedPathsReader)
@@ -269,9 +272,9 @@ func (g ciGate) reRunOnce(ctx context.Context, shiftID int64, fp provider.ForgeP
 		strings.Join(quoted(checkNames(awaited)), ", "), timeout)), nil
 }
 
-// awaitReRunInForge starts the wait for someone to run CI that was cancelled
-// or never started again in the forge, which cannot do so on Ploeg's request,
-// and says so once on the pull request.
+// awaitReRunInForge starts the wait for someone to run CI that was cancelled,
+// lost its runner or never started again in the forge, which cannot do so on
+// Ploeg's request, and says so once on the pull request.
 func (g ciGate) awaitReRunInForge(ctx context.Context, shiftID int64, fp provider.ForgeProvider, repo string, pr int,
 	reading ciReading, awaited []excusedCheck, timeout time.Duration) (ciStep, error) {
 	started, err := g.store.MarkCIReRun(ctx, shiftID, reading.headSHA)
@@ -292,8 +295,8 @@ func (g ciGate) awaitReRunInForge(ctx context.Context, shiftID int64, fp provide
 }
 
 func reRunRequest(headSHA string, awaited []excusedCheck, timeout time.Duration) string {
-	what := fmt.Sprintf("was cancelled: %s. This forge cannot re-run CI on Ploeg's request.",
-		untrusted.PlainText(strings.Join(quoted(checkNames(awaited)), ", ")))
+	what := fmt.Sprintf("%s: %s. This forge cannot re-run CI on Ploeg's request.",
+		howItEnded(awaited), untrusted.PlainText(strings.Join(quoted(checkNames(awaited)), ", ")))
 	how := "Re-run it"
 	if slices.ContainsFunc(awaited, func(e excusedCheck) bool { return e.check.NeverStarted }) {
 		what = "never started, and this pull request does not change the CI configuration. An agent's push starts CI with that agent's own account, " +
@@ -304,10 +307,21 @@ func reRunRequest(headSHA string, awaited []excusedCheck, timeout time.Duration)
 		headSHA, what, how, timeout)
 }
 
+func howItEnded(awaited []excusedCheck) string {
+	lost := func(e excusedCheck) bool { return e.check.LostByRunner }
+	switch {
+	case !slices.ContainsFunc(awaited, lost):
+		return "was cancelled"
+	case slices.ContainsFunc(awaited, func(e excusedCheck) bool { return !lost(e) }):
+		return "was cancelled, or ended by the forge or its runner and not by its own commands"
+	}
+	return "was ended by the forge or its runner, not by its own commands"
+}
+
 func checksToRunAgain(excused []excusedCheck) []excusedCheck {
 	var out []excusedCheck
 	for _, e := range excused {
-		if e.check.Cancelled || e.check.NeverStarted {
+		if e.check.Cancelled || e.check.NeverStarted || e.check.LostByRunner {
 			out = append(out, e)
 		}
 	}

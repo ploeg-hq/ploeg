@@ -2,8 +2,11 @@ package httpapi
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -76,6 +79,28 @@ func TestACommentReachesNoRunUnlessItsAuthorMaySendWorkBack(t *testing.T) {
 				t.Errorf("the comment reached a Run: %s", briefing)
 			}
 		})
+	}
+}
+
+func TestPloegsOwnCommentsAreNoReviews(t *testing.T) {
+	forge := forgePermissions(t, map[string]string{"/api/v1/repos/webgrip/ploeg/collaborators/dana/permission": "write"})
+	h := followUpServerOn(t, reworkOnly(0), forge)
+	awaitingReviewItem(t, "762")
+
+	forgeEvent(t, h, "c-1", commented("agent/vik-762", "dana", "count in whole cents"))
+	forgeEvent(t, h, "c-2", commented("agent/vik-762", "agent-builder", "I will look at it"))
+	forgeEvent(t, h, "c-3", commented("agent/vik-762", "someone", "<!-- ploeg:report -->\nDone."))
+
+	rows, err := testPool.Query(context.Background(), `SELECT reviewer FROM pull_request_reviews ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewers, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(reviewers, []string{"dana"}) {
+		t.Errorf("reviews by %q, want only the person's", reviewers)
 	}
 }
 

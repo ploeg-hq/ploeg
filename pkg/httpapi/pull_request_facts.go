@@ -21,7 +21,7 @@ func (s *Server) recordPullRequestFacts(ctx context.Context, fp provider.ForgePr
 	}
 	pr := forgefacts.PullRequest{Forge: fp.Name(), Repo: ev.Repo, Number: ev.PR, Branch: ev.Branch}
 	rec := forgefacts.Facts(pr, ev.PullRequest, nil, time.Time{})
-	if ev.Kind == provider.ForgeReviewSubmitted {
+	if ev.Kind == provider.ForgeReviewSubmitted && !s.isPloegsOwnComment(ctx, ev) {
 		rec.Review = &store.PullRequestReview{Reviewer: ev.Actor, State: string(ev.Review), HeadSHA: ev.PullRequest.HeadSHA}
 	}
 	recorded, err := s.Store.RecordPullRequestFacts(ctx, rec)
