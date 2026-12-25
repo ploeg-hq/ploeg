@@ -3,6 +3,7 @@ package shiftengine
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -41,6 +42,18 @@ func takeOverMessage(t store.TakeOver) string {
 		msg += fmt.Sprintf("Its work in progress is on branch %s at commit %s. ", t.Branch, short(t.YieldedCommit))
 	}
 	return msg + "Hand it back by resuming the Work Item"
+}
+
+// takenOverNotice is what the task says when a person took over. The pull
+// request holds half of the work, so it never asks for a merge, and what the
+// branch holds is for whoever runs Ploeg.
+func takenOverNotice(n trackerNotice) string {
+	body := "A person took over this task, so Ploeg's agent stopped working on it.\n\n"
+	if n.link != "" {
+		body += fmt.Sprintf("**Pull request (not finished):** %s\n\nDo not merge it yet. ", n.link)
+	}
+	return body + "The agent goes on when that person hands the task back.\n" +
+		runsFooter(n, strings.TrimPrefix(n.reason, "shift stopped: "))
 }
 
 func short(sha string) string {

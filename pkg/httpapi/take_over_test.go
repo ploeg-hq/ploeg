@@ -59,6 +59,7 @@ func itemDetail(t *testing.T, s *Server, token string, id int64) map[string]any 
 func TestTakeOverAndHandBackOverTheAPIs(t *testing.T) {
 	f := newRequeueFixture(t)
 	s, token := f.server, f.token
+	f.engine.Trackers = s.Trackers
 	h := s.Handler()
 	id := f.item(t, "5801")
 	status, claim := postClaim(t, h, yieldClaim)
@@ -136,6 +137,9 @@ func TestTakeOverAndHandBackOverTheAPIs(t *testing.T) {
 	}
 	if n := countRows(t, `SELECT count(*) FROM shifts WHERE work_item_id=$1 AND close_reason=$2`, id, work.CloseReasonTakenOver); n != 1 {
 		t.Fatalf("taken_over Shifts = %d", n)
+	}
+	if told, merge := f.comments.matching("A person took over this task"), f.comments.matching("review and merge"); len(told) != 1 || len(merge) != 0 {
+		t.Fatalf("the task heard about the take-over %d times and was asked for a merge %d times", len(told), len(merge))
 	}
 
 	if w := operatorExecutionRequest(s, "POST", requeuePath(id), token, "bob", map[string]any{"commandId": "r1", "resume": true}); w.Code != 409 || errorCode(t, w) != "taken_over_by_another" {

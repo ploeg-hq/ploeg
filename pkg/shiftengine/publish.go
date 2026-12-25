@@ -908,6 +908,9 @@ func trackerMessage(n trackerNotice) string {
 	if n.answer != nil {
 		return answerMessage(*n.answer) + runsFooter(n, "")
 	}
+	if n.closeReason == work.CloseReasonTakenOver {
+		return takenOverNotice(n)
+	}
 	var b strings.Builder
 	switch {
 	case len(n.questions) > 0:

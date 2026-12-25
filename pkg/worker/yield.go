@@ -47,8 +47,9 @@ type yieldCheck struct {
 
 // yieldedReport turns the adapter's report of a Run that yielded to a person
 // into the yielded outcome: the agent's usage and notes stay, the verdict
-// and any failure go, and Yield says where the work is.
-func yieldedReport(report harness.OutcomeReport, y harness.YieldReport) harness.OutcomeReport {
+// and any failure go, and Yield says where the work is. A branch that stands
+// where it stood before the Run, at the commit before, holds nothing of it.
+func yieldedReport(report harness.OutcomeReport, y harness.YieldReport, before string) harness.OutcomeReport {
 	report.Outcome = work.OutcomeYielded
 	report.FailureReason, report.StuckReason, report.Verdict = "", "", ""
 	report.Links = nil
@@ -56,7 +57,7 @@ func yieldedReport(report harness.OutcomeReport, y harness.YieldReport) harness.
 	switch {
 	case !y.Pushed:
 		report.Summary = "A person took over the Run; its work in progress could not be put on " + y.Branch + ": " + y.Detail
-	case y.Commit == "":
+	case y.Commit == "" || y.Commit == before:
 		report.Summary = "A person took over the Run before it changed anything"
 	default:
 		report.Summary = "A person took over the Run; its work in progress is on " + y.Branch + " at " + shortCommit(y.Commit)
@@ -114,8 +115,11 @@ func yieldWork(ctx context.Context, c yieldCheck) harness.YieldReport {
 		tip = strings.TrimSpace(string(out))
 		y.WorkInProgress = tip
 	}
-	if tip == c.baseline.start && c.baseline.branch.commit == "" {
-		y.Pushed = true
+	if tip == c.baseline.start {
+		y.Commit, y.Pushed = c.baseline.branch.commit, true
+		if after := repo.branchHead(ctx, c.branch); after.err == nil {
+			y.Commit = after.commit
+		}
 		return y
 	}
 	if kind, found, err := scanBeforeYieldPush(ctx, repo, c.leaks, tip, c.baseline.start); err != nil {
@@ -219,7 +223,7 @@ func (w *Worker) yielded(ctx context.Context, report harness.OutcomeReport, c yi
 	y := yieldWork(bg, c)
 	w.Log.Info("yielded the Run to a person", "branch", y.Branch, "commit", y.Commit,
 		"work_in_progress", y.WorkInProgress, "pushed", y.Pushed, "detail", y.Detail)
-	final := yieldedReport(report, y)
+	final := yieldedReport(report, y, c.baseline.branch.commit)
 	after, prErr := readChangeRequest(ref, c.token, c.branch)
 	final.Delivery = observedDelivery(ref, c.branch, prior, after, errors.Join(priorErr, prErr))
 	scanCtx, cancel := context.WithTimeout(bg, leakScanTimeout)
@@ -262,7 +266,7 @@ func handbackBriefing(ctx context.Context, dir string, h work.Handback, round in
 		"Your checkout stands on %s as they left it; continue from there and push to the same branch.", h.Branch)
 	switch {
 	case h.YieldedCommit == "":
-		b.WriteString("\n\nThe earlier Run had pushed nothing when it yielded, so everything on the branch is the person's.")
+		b.WriteString("\n\nThe earlier Run had pushed nothing when it yielded. The branch holds what was there before that Run and what the person added.")
 	case runGitQuiet(ctx, dir, "cat-file", "-e", h.YieldedCommit+"^{commit}") != nil:
 		fmt.Fprintf(&b, "\n\nThe commit the earlier Run yielded at, %s, is not in the last 50 commits of the branch, "+
 			"so Ploeg cannot list what the person changed. Read the branch's history yourself.", shortCommit(h.YieldedCommit))
