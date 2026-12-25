@@ -248,31 +248,13 @@ func (s *Store) WorkItemFacts(ctx context.Context, id int64, teams []string, opt
 
 	f := WorkItemFacts{BotLogins: factsBots(opts.Bots), LiveUsage: []FactsLiveUsage{}, Roster: []FactsRosterEntry{}}
 	item := &f.WorkItem
-	var forge, owner, repo, base string
-	err = tx.QueryRow(ctx, `SELECT i.id::text, i.provider, i.external_id, left(i.url, 4096), left(i.title, 4096), i.state, i.team,
+	batch := &pgx.Batch{}
+	batch.Queue(`SELECT i.id::text, i.provider, i.external_id, left(i.url, 4096), left(i.title, 4096), i.state, i.team,
 		i.created_at, i.updated_at, i.tracker_created_at, i.estimate_seconds, i.external_scope,
 		(SELECT a.at FROM audit_log a WHERE a.work_item_id = i.id AND a.action IN ('work_item.queued', 'work_item.approved')
 		 ORDER BY a.id LIMIT 1),
 		i.target_forge, i.target_owner, i.target_repo, i.target_base_branch, `+factsActivity+`
-		FROM work_items i WHERE i.id = $1 AND ($2::text[] IS NULL OR i.team = ANY($2))`, id, teams).
-		Scan(&item.ID, &item.Provider, &item.ExternalID, &item.URL, &item.Title, &item.State, &item.Team,
-			&item.CreatedAt, &item.UpdatedAt, &item.TrackerCreatedAt, &item.EstimateSeconds, &item.ExternalScope, &item.AdmittedAt, &forge, &owner, &repo, &base, &f.ActivityAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return WorkItemFacts{}, ErrOperatorNotFound
-	}
-	if err != nil {
-		return WorkItemFacts{}, err
-	}
-	if item.Provider != "manual" && item.ExternalID != "" {
-		item.ExternalRef = work.Reference(work.WorkItem{Provider: item.Provider, ExternalID: item.ExternalID})
-	}
-	if item.URL == "" && opts.TaskURL != nil {
-		item.URL = opts.TaskURL(item.Provider, item.ExternalID)
-	}
-	if forge != "" && owner != "" && repo != "" {
-		item.Target = &FactsTarget{Forge: forge, Owner: owner, Repo: repo, BaseBranch: base}
-	}
-
+		FROM work_items i WHERE i.id = $1 AND ($2::text[] IS NULL OR i.team = ANY($2))`, id, teams)
 	var shifts, runs []json.RawMessage
 	queries := []struct {
 		into  *[]json.RawMessage
@@ -317,7 +299,35 @@ func (s *Store) WorkItemFacts(ctx context.Context, id int64, teams []string, opt
 			ORDER BY d.forge, d.repo_owner, d.repo_name, d.environment LIMIT $2`},
 	}
 	for _, q := range queries {
-		rows, err := factsRows(ctx, tx, q.sql, id, q.limit+1)
+		batch.Queue(q.sql, id, q.limit+1)
+	}
+	batch.Queue(factsRosterQuery, id)
+	batch.Queue(factsRunningQuery, id)
+	results := tx.SendBatch(ctx, batch)
+	defer results.Close() //nolint:errcheck
+
+	var forge, owner, repo, base string
+	err = results.QueryRow().
+		Scan(&item.ID, &item.Provider, &item.ExternalID, &item.URL, &item.Title, &item.State, &item.Team,
+			&item.CreatedAt, &item.UpdatedAt, &item.TrackerCreatedAt, &item.EstimateSeconds, &item.ExternalScope, &item.AdmittedAt, &forge, &owner, &repo, &base, &f.ActivityAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return WorkItemFacts{}, ErrOperatorNotFound
+	}
+	if err != nil {
+		return WorkItemFacts{}, err
+	}
+	if item.Provider != "manual" && item.ExternalID != "" {
+		item.ExternalRef = work.Reference(work.WorkItem{Provider: item.Provider, ExternalID: item.ExternalID})
+	}
+	if item.URL == "" && opts.TaskURL != nil {
+		item.URL = opts.TaskURL(item.Provider, item.ExternalID)
+	}
+	if forge != "" && owner != "" && repo != "" {
+		item.Target = &FactsTarget{Forge: forge, Owner: owner, Repo: repo, BaseBranch: base}
+	}
+
+	for _, q := range queries {
+		rows, err := factsRows(results.Query())
 		if err != nil {
 			return WorkItemFacts{}, err
 		}
@@ -335,11 +345,14 @@ func (s *Store) WorkItemFacts(ctx context.Context, id int64, teams []string, opt
 	if f.Runs, err = factsDecode[OperatorRun](runs); err != nil {
 		return WorkItemFacts{}, err
 	}
-	if f.Roster, err = factsRoster(ctx, tx, id); err != nil {
+	if f.Roster, err = factsRoster(results.Query()); err != nil {
 		return WorkItemFacts{}, err
 	}
-	running, err := factsRunningRuns(ctx, tx, id)
+	running, err := factsRunningRuns(results.Query())
 	if err != nil {
+		return WorkItemFacts{}, err
+	}
+	if err := results.Close(); err != nil {
 		return WorkItemFacts{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -359,8 +372,7 @@ func (s *Store) WorkItemFacts(ctx context.Context, id int64, teams []string, opt
 	return clean, nil
 }
 
-func factsRows(ctx context.Context, tx pgx.Tx, sql string, id int64, limit int) ([]json.RawMessage, error) {
-	rows, err := tx.Query(ctx, sql, id, limit)
+func factsRows(rows pgx.Rows, err error) ([]json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -388,8 +400,9 @@ func factsDecode[T any](rows []json.RawMessage) ([]T, error) {
 	return out, nil
 }
 
-func factsRoster(ctx context.Context, tx pgx.Tx, id int64) ([]FactsRosterEntry, error) {
-	rows, err := tx.Query(ctx, `SELECT DISTINCT left(login, 256), role FROM (`+factsPeople+`) people WHERE id = $1 LIMIT 2000`, id)
+const factsRosterQuery = `SELECT DISTINCT left(login, 256), role FROM (` + factsPeople + `) people WHERE id = $1 LIMIT 2000`
+
+func factsRoster(rows pgx.Rows, err error) ([]FactsRosterEntry, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -427,9 +440,10 @@ func factsRoster(ctx context.Context, tx pgx.Tx, id int64) ([]FactsRosterEntry, 
 	return out, nil
 }
 
-func factsRunningRuns(ctx context.Context, tx pgx.Tx, id int64) ([]factsRunning, error) {
-	rows, err := tx.Query(ctx, `SELECT id, run_token FROM agent_runs
-		WHERE work_item_id = $1 AND state = 'running' AND role <> 'ask' AND started_at IS NOT NULL AND finished_at IS NULL ORDER BY id LIMIT 50`, id)
+const factsRunningQuery = `SELECT id, run_token FROM agent_runs
+		WHERE work_item_id = $1 AND state = 'running' AND role <> 'ask' AND started_at IS NOT NULL AND finished_at IS NULL ORDER BY id LIMIT 50`
+
+func factsRunningRuns(rows pgx.Rows, err error) ([]factsRunning, error) {
 	if err != nil {
 		return nil, err
 	}

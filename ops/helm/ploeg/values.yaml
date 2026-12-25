@@ -578,13 +578,15 @@ webhook:
 # Guaranteed QoS: ploegd runs the sweeper — the self-heal backbone (lease
 # expiry, requeue, key revocation). It must survive the node pressure that
 # kills everything else, and only requests==limits keeps it out of the
-# burstable cgroup tree the Talos OOMController sweeps (ADR-0049).
+# burstable cgroup tree the Talos OOMController sweeps (ADR-0049). The CPU
+# limit also bounds how fast an operator consumer's pages load: with a year of
+# work, delivery figures over 30 days take 5 seconds at 250m and 18 at 100m.
 resources:
   requests:
-    cpu: 100m
+    cpu: 250m
     memory: 256Mi
   limits:
-    cpu: 100m
+    cpu: 250m
     memory: 256Mi
 
 # GOMEMLIMIT for ploegd. "" = 90% of resources.limits.memory, so the Go
