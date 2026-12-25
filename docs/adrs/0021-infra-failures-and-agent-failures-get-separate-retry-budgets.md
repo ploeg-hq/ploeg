@@ -196,6 +196,8 @@ Go/SQL agreement the split rests on.
   five minutes of silence the Run ends as `infra_llm` and says how long the
   model gave no answer. A Run that ends while the model has been at work for a
   shorter time keeps its own reason.
+  Asking a silent model again is no sign of life, so the idle limit ends such a
+  Run instead of the hour or more a harness keeps asking.
 * 2026-12-24 — the missing backoff landed. Since a forge or gateway outage at
   the start of a Run counts as infrastructure, ten attempts were gone within 41
   seconds on a cluster that polls every five seconds, and the ticket parked for

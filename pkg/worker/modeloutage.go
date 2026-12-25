@@ -54,14 +54,17 @@ type lastModelCall struct {
 
 func newLastModelCall() *lastModelCall { return &lastModelCall{now: time.Now} }
 
-// asked starts the wait for an answer. A harness that asks again after it gave
-// up on a call is still waiting for the same model, so the first wait counts.
-func (l *lastModelCall) asked() {
+// asked starts the wait for an answer and reports whether it did. A harness
+// that asks again after it gave up on a call is still waiting for the same
+// model, so the first wait counts and asking again is no sign of life.
+func (l *lastModelCall) asked() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.waitingSince.IsZero() {
-		l.waitingSince = l.now()
+	if !l.waitingSince.IsZero() {
+		return false
 	}
+	l.waitingSince = l.now()
+	return true
 }
 
 func (l *lastModelCall) heard(moreToCome bool) {

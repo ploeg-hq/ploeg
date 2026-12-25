@@ -70,10 +70,9 @@ func startLLMProxy(upstream, key, placeholder string, activity *harness.Activity
 			if key != "" {
 				swapModelKey(r.Out.Header, key)
 			}
-			if modelCall(r.In, root) {
-				lastCall.asked()
+			if !modelCall(r.In, root) || lastCall.asked() {
+				activity.Touch()
 			}
-			activity.Touch()
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			activity.Touch()
