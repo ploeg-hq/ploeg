@@ -136,6 +136,9 @@ type Connections interface {
 	ForgeConnection(ctx context.Context, id string) (ConnectionInfo, bool, error)
 	// Credential returns a runtime connection's credential, refreshed.
 	Credential(ctx context.Context, id string) (provider.ConnectionCredential, error)
+	// RefusedInUse says that the forge refused the credential of a runtime
+	// connection while Ploeg used it, so the connection is checked now.
+	RefusedInUse(ctx context.Context, id string)
 	// ConnectionsOfInstallation returns the runtime connections of one App
 	// installation.
 	ConnectionsOfInstallation(ctx context.Context, appID, installationID string) ([]string, error)

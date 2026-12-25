@@ -38,6 +38,7 @@ func (s *Service) check(ctx context.Context, t store.WorkTarget) finding {
 		return finding{state: store.WorkTargetInvalid, reason: store.WorkTargetConnectionUnusable}
 	}
 	grant, err := grants.ProbeRepositoryGrant(ctx, inst, cred, t.Repository)
+	s.noteRefusal(ctx, t.Connection, err)
 	switch {
 	case errors.Is(err, provider.ErrRepositoryNotGranted):
 		return finding{state: store.WorkTargetInvalid, reason: store.WorkTargetGrantRevoked}

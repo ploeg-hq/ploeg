@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/secretstore/secretstoretest"
 	"github.com/ploeg-hq/ploeg/pkg/store"
+	"github.com/ploeg-hq/ploeg/pkg/target"
 	"github.com/ploeg-hq/ploeg/pkg/trackerbinding"
 	"github.com/ploeg-hq/ploeg/pkg/worktarget"
 )
@@ -125,6 +127,12 @@ func TestAGitLabTokenRevokedInUseMarksItsConnectionAtOnce(t *testing.T) {
 			_, err := broker.Mint(ctx, forgebroker.MintRequest{RunToken: "run-1", Owner: standInGroup, Repo: "app", Connection: id, RepositoryID: "300"})
 			return err
 		},
+		"checking the repository before a claim": func(t *testing.T, _ *connection.Service, _ string, targets *worktarget.Service, _ provider.ForgeProvider) error {
+			if readiness := targets.Gate.Admit(ctx, "app"); !readiness.Ready {
+				return errors.New(readiness.Reason)
+			}
+			return nil
+		},
 	}
 	for name, use := range uses {
 		t.Run(name, func(t *testing.T) {
@@ -136,7 +144,8 @@ func TestAGitLabTokenRevokedInUseMarksItsConnectionAtOnce(t *testing.T) {
 				t.Fatal(err)
 			}
 			targets := &worktarget.Service{Store: testStore, Config: &config.TargetRegistration{Enabled: true}, Connections: targetConnections{svc: svc},
-				Connectors: svc.Connectors, Instances: svc.Instances, DefaultForge: "gitlab"}
+				Connectors: svc.Connectors, Instances: svc.Instances, DefaultForge: "gitlab",
+				Gate: target.NewGate(nil, nil)}
 			if err := targets.Rebuild(ctx); err != nil {
 				t.Fatal(err)
 			}

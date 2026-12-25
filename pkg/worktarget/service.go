@@ -379,7 +379,17 @@ func (c *connectionInspector) InspectRepository(ctx context.Context, owner, repo
 	if e != nil {
 		return provider.RepositoryState{}, errors.New(e.Message)
 	}
-	return grants.InspectGrantedRepository(ctx, inst, cred, owner+"/"+repo, branch)
+	state, err := grants.InspectGrantedRepository(ctx, inst, cred, owner+"/"+repo, branch)
+	c.s.noteRefusal(ctx, c.connection, err)
+	return state, err
+}
+
+// noteRefusal has a connection checked when a call with its credential ended
+// in err because the forge refused that credential.
+func (s *Service) noteRefusal(ctx context.Context, id string, err error) {
+	if errors.Is(err, provider.ErrCredentialRefused) {
+		s.Connections.RefusedInUse(ctx, id)
+	}
 }
 
 // grantsOf returns the grant prober, instance and credential of a usable

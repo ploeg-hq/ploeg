@@ -218,6 +218,8 @@ func (c *fakeTargetConnections) Credential(_ context.Context, id string) (provid
 	return c.creds[id], nil
 }
 
+func (c *fakeTargetConnections) RefusedInUse(context.Context, string) {}
+
 func (c *fakeTargetConnections) ConnectionsOfInstallation(_ context.Context, appID, installationID string) ([]string, error) {
 	return c.installs[appID+"/"+installationID], nil
 }

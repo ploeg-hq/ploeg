@@ -139,6 +139,7 @@ func (s *Service) Probe(ctx context.Context, req Request) Plan {
 		plan.pass("webhook", "")
 	}
 	grant, err := grants.ProbeRepositoryGrant(ctx, inst, cred, req.Repository)
+	s.noteRefusal(ctx, req.Connection, err)
 	switch {
 	case errors.Is(err, provider.ErrRepositoryNotGranted):
 		plan.fail("granted", "the connection's grant does not reach "+req.Repository,

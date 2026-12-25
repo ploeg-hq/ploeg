@@ -37,6 +37,8 @@ func (c targetConnections) Credential(ctx context.Context, id string) (provider.
 	return c.svc.Credential(ctx, id)
 }
 
+func (c targetConnections) RefusedInUse(ctx context.Context, id string) { c.svc.RefusedInUse(ctx, id) }
+
 func (c targetConnections) ConnectionsOfInstallation(ctx context.Context, appID, installationID string) ([]string, error) {
 	return c.svc.ConnectionsOfInstallation(ctx, appID, installationID)
 }
