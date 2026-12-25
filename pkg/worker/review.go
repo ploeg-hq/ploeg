@@ -50,6 +50,10 @@ func checkoutBranchUnderReview(ctx context.Context, log *slog.Logger, cloneDir, 
 	if out, err := runGit(fetchCtx, cloneDir, cloneURL, token, fetchBranchArgs(branch)...); err != nil {
 		return "", branchUnreachableReport(fetchCtx, branch, out), true
 	}
+	if preAuthor && holdsNothingNew(ctx, cloneDir, cloneURL, token, branch) {
+		log.Info("the base branch already holds this branch's change; reviewing the base branch", "branch", branch, "base", base)
+		return "", harness.OutcomeReport{}, false
+	}
 	if out, err := runGit(ctx, cloneDir, cloneURL, token, "checkout", branch); err != nil {
 		return "", stuckReport("could not check out the branch under review", tail(out, 2000)), true
 	}
@@ -58,6 +62,20 @@ func checkoutBranchUnderReview(ctx context.Context, log *slog.Logger, cloneDir, 
 		return "", stuckReport("could not read the commit under review", tail(out, 2000)), true
 	}
 	return strings.TrimSpace(string(out)), harness.OutcomeReport{}, false
+}
+
+// holdsNothingNew reports whether merging branch into the checked out base
+// would change no file. That is a branch whose pull request was merged, also by
+// squashing, and which the forge kept: a Work Item a person hands over again
+// starts on the base, not on the change of its earlier attempt. False when git
+// cannot tell.
+func holdsNothingNew(ctx context.Context, cloneDir, cloneURL, token, branch string) bool {
+	merged, err := runGit(ctx, cloneDir, cloneURL, token, "merge-tree", "--write-tree", "HEAD", branch)
+	if err != nil {
+		return false
+	}
+	base, err := runGit(ctx, cloneDir, cloneURL, token, "rev-parse", "HEAD^{tree}")
+	return err == nil && strings.TrimSpace(string(merged)) == strings.TrimSpace(string(base))
 }
 
 func branchUnreachableReport(fetchCtx context.Context, branch string, gitOutput []byte) harness.OutcomeReport {

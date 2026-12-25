@@ -119,6 +119,12 @@ is part of the data.
 
   Put nothing else in the file apart from the fields below: Ploeg reads the
   forge to learn what you delivered.
+- The Work Item can also ask for something this repository does not hold. Then
+  do the part that belongs here, and end the solution's first part with a
+  sentence that starts with "Not done:" and names what is missing and where it
+  is kept. A merge finishes the Work Item, so a person who does not read it
+  there never learns that a part is missing. Never call that part done or
+  arranged. When no part belongs here, the Work Item cannot be completed.
 - If the Work Item cannot be completed, write
   {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
   to that file instead. The Work Item then stops and a person reads the reason.
@@ -131,6 +137,11 @@ is part of the data.
   answer), reviewer (the next reviewer answers it) or next_run (the next Run
   answers it). Ask only what the Work Item, the code and the briefing cannot
   tell you.
+- Write what the people of the tracker read in the language the Work Item's
+  title and description are written in, unless the repository's own
+  instructions name another one: the first part of the problem and of the
+  solution, a question for a person and a stuckReason. Everything else, such
+  as code, commits and the lines for developers, follows the repository.
 
 ## Repository instructions
 

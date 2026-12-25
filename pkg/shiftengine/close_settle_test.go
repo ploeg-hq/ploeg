@@ -133,7 +133,7 @@ func TestReplayingAClosedShiftChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	closed, state, err := testStore.CloseShiftAndSettle(ctx, si.ID, "replayed", work.StateQueued, "replayed")
+	closed, state, err := testStore.CloseShiftAndSettle(ctx, si.ID, si.Round, "replayed", work.StateQueued, "replayed")
 	if err != nil {
 		t.Fatal(err)
 	}

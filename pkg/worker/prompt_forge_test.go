@@ -123,7 +123,7 @@ func TestComposePrompt_AReworkingWriterKeepsTheTextAPersonMergesOnTrue(t *testin
 			[]string{"title and the description of that pull request", "PATCH\n", "/api/v1/repos/webgrip/ploeg/pulls/7 with title and body"}},
 	} {
 		task := ComposePrompt(c.spec, true, c.pr, true)
-		for _, want := range append(c.want, "because the request\n  changed", "in it, and what a person added") {
+		for _, want := range append(c.want, "because the request\n  changed", "in it, and what a person added", `Keep "Draft:"`) {
 			if !strings.Contains(task, want) {
 				t.Errorf("rework prompt for %s missing %q:\n%s", c.pr, want, task)
 			}
@@ -141,11 +141,11 @@ func TestComposePrompt_AReworkingWriterIsToldWhereTheReviewersCommentsAre(t *tes
 		want []string
 	}{
 		{gitlabSpec("builder"), "https://gitlab.com/acme/internal/widgets/-/merge_requests/4",
-			[]string{"/api/v4/projects/acme%2Finternal%2Fwidgets/merge_requests/4/notes", "PRIVATE-TOKEN"}},
+			[]string{"/api/v4/projects/acme%2Finternal%2Fwidgets/merge_requests/4/notes", "PRIVATE-TOKEN", `Leave out a note with "resolved": true`}},
 		{githubSpec("builder"), "https://github.com/acme/widgets/pull/9",
 			[]string{"https://api.github.com/repos/acme/widgets/pulls/9/comments", "pulls/9/reviews", "Authorization: Bearer"}},
 		{roleSpec("builder", nil), "https://forgejo.example/webgrip/ploeg/pulls/7",
-			[]string{"/pulls/7/reviews", "/pulls/7/reviews/<id>/comments"}},
+			[]string{"/pulls/7/reviews", "/pulls/7/reviews/<id>/comments", `Leave out a comment whose "resolver" names someone`}},
 	} {
 		task := ComposePrompt(c.spec, true, c.pr, true)
 		for _, want := range append(c.want, "read that person's comments", "When two people ask for opposite things there, do not pick one") {

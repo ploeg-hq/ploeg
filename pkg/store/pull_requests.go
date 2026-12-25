@@ -213,6 +213,9 @@ type SettledPullRequest struct {
 	Number int
 	Merged bool
 	At     time.Time
+	// Elsewhere is the pull request's owner/name when the Work Item was sent
+	// to another repository since, and empty when it is the same one.
+	Elsewhere string
 }
 
 // SettledBeforeShift returns the pull requests of a Shift's Work Item that
@@ -220,10 +223,13 @@ type SettledPullRequest struct {
 // person took or turned down before they handed the Work Item over again.
 func (s *Store) SettledBeforeShift(ctx context.Context, shiftID int64) ([]SettledPullRequest, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT number, merged, at FROM (
+		SELECT number, merged, at, elsewhere FROM (
 			SELECT p.id, p.number, p.state = 'merged' AS merged,
+				CASE WHEN w.target_repo = '' OR lower(p.repo_owner || '/' || p.repo_name) = lower(w.target_owner || '/' || w.target_repo)
+					THEN '' ELSE p.repo_owner || '/' || p.repo_name END AS elsewhere,
 				CASE p.state WHEN 'merged' THEN p.merged_at WHEN 'closed' THEN p.closed_at END AS at, sh.opened_at
 			FROM pull_requests p JOIN shifts sh ON sh.work_item_id = p.work_item_id
+			JOIN work_items w ON w.id = p.work_item_id
 			WHERE sh.id = $1) settled
 		WHERE at <= opened_at
 		ORDER BY at, id`, shiftID)
@@ -232,7 +238,7 @@ func (s *Store) SettledBeforeShift(ctx context.Context, shiftID int64) ([]Settle
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (SettledPullRequest, error) {
 		var p SettledPullRequest
-		err := row.Scan(&p.Number, &p.Merged, &p.At)
+		err := row.Scan(&p.Number, &p.Merged, &p.At, &p.Elsewhere)
 		return p, err
 	})
 }

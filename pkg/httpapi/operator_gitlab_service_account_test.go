@@ -430,3 +430,52 @@ func TestAReconnectKeepsTheConnectionsOwnServiceAccount(t *testing.T) {
 		t.Fatalf("the reconnect kept the old token, err %v", err)
 	}
 }
+
+func TestARecheckFollowsATokenThatGitLabRevokesAndTakesAgain(t *testing.T) {
+	rig := newConnRig(t)
+	gl := rig.gitlabServiceAccounts(t)
+	code, out := rig.connectGroup(t, gl, "acme/team")
+	if code != 201 {
+		t.Fatalf("connect = %d %v", code, out)
+	}
+	id := out["connection"].(map[string]any)["id"].(string)
+	state := func() string {
+		info, _, err := rig.svc.ForgeConnection(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.State
+	}
+	probedLongAgo := func() {
+		if _, err := testPool.Exec(context.Background(), `UPDATE connections SET probe_claimed_at = now() - interval '31 seconds' WHERE id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !rig.svc.Recheck(context.Background(), id) || state() != "active" {
+		t.Fatalf("state = %q; a refusal that was not the token's leaves the connection active", state())
+	}
+	revoke := func(on bool) {
+		gl.mu.Lock()
+		defer gl.mu.Unlock()
+		for token := range gl.tokens {
+			if token != glOwnerToken {
+				gl.revoked[token] = on
+			}
+		}
+	}
+	revoke(true)
+	if rig.svc.Recheck(context.Background(), id) || state() != "active" {
+		t.Fatal("a second check within thirty seconds asked GitLab again")
+	}
+	probedLongAgo()
+	var changed []string
+	rig.svc.OnChange = func(id string) { changed = append(changed, id) }
+	if !rig.svc.Recheck(context.Background(), id) || state() != "invalid" || len(changed) != 1 {
+		t.Fatalf("state = %q, changes = %v; want invalid, told once", state(), changed)
+	}
+	revoke(false)
+	probedLongAgo()
+	if !rig.svc.Recheck(context.Background(), id) || state() != "active" {
+		t.Fatalf("state = %q after GitLab took the token again, want active", state())
+	}
+}

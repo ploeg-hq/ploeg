@@ -63,6 +63,7 @@ func writeBlackboardContract(b *strings.Builder, spec harness.TaskSpec, writes b
   answers it). Ask only what the Work Item, the code and the briefing cannot
   tell you.
 `)
+	b.WriteString(languageOfTheTask(writes))
 	if answerable(spec.Questions, writes) {
 		b.WriteString(`- Answer the unanswered questions under "Questions asked earlier" that you
   can, in the same file:
@@ -70,6 +71,25 @@ func writeBlackboardContract(b *strings.Builder, spec harness.TaskSpec, writes b
       "questionAnswers": [{"questionId": "<id>", "answer": "<your answer>"}]
 `)
 	}
+}
+
+// languageOfTheTask asks for the text the people of the tracker read in the
+// language they wrote the Work Item in. Without it an agent explains itself in
+// the language of these instructions.
+func languageOfTheTask(writes bool) string {
+	if writes {
+		return `- Write what the people of the tracker read in the language the Work Item's
+  title and description are written in, unless the repository's own
+  instructions name another one: the first part of the problem and of the
+  solution, a question for a person and a stuckReason. Everything else, such
+  as code, commits and the lines for developers, follows the repository.
+`
+	}
+	return `- Write what the people of the tracker read in the language the Work Item's
+  title and description are written in, unless the repository's own
+  instructions name another one: a question for a person and a stuckReason.
+  Everything else follows the repository.
+`
 }
 
 func answerable(questions []harness.BriefedQuestion, writes bool) bool {

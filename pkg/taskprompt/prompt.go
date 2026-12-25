@@ -94,8 +94,8 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
 			fmt.Fprintf(&b, `## Delivery contract (review only)
 
 - The repository checkout is your working directory, on the base branch %[1]s.
-  No work has been written for this Work Item yet — you are running BEFORE the
-  author, so review the Work Item against the existing code, not a diff.
+  There is no change to review yet — you are running BEFORE the author, so
+  review the Work Item against the existing code, not a diff.
 `, base)
 		}
 		fmt.Fprintf(&b, `- Do NOT modify, commit or push anything. Your clone's origin has no
@@ -124,6 +124,9 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
   something that must change — not for preferences, and not to be thorough.
   If you are unsure, omit the verdict: the work then goes to a human as it
   stands.
+- The Work Item can also ask for something this repository does not hold. Name
+  that part in your findings, and do not request changes for it: the writer
+  cannot make them here.
 - If the work cannot be reviewed at all, write
   {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
   to that file instead. A person then decides.
@@ -215,6 +218,12 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
 
   Put nothing else in the file apart from the fields below: Ploeg reads the
   forge to learn what you delivered.
+- The Work Item can also ask for something this repository does not hold. Then
+  do the part that belongs here, and end the solution's first part with a
+  sentence that starts with "Not done:" and names what is missing and where it
+  is kept. A merge finishes the Work Item, so a person who does not read it
+  there never learns that a part is missing. Never call that part done or
+  arranged. When no part belongs here, the Work Item cannot be completed.
 - If the Work Item cannot be completed, write
   {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
   to that file instead. The Work Item then stops and a person reads the reason.
@@ -424,7 +433,8 @@ func updateChangeRequestInstruction(repo harness.RepoRef, number, ref string) st
   either no longer says what the branch does, for example because the request
   changed, rewrite it after your last push: %[2]s.
   Describe the whole change under "Problem" and "Solution", not only what
-  this Run did. Keep "%[3]s" in it, and what a person added.
+  this Run did. Keep "%[3]s" in it, and what a person added. Keep "Draft:" or
+  "WIP:" in front of the title: only a person takes that off.
 `
 	switch repo.Dialect() {
 	case harness.ForgeGitLab:
@@ -459,6 +469,7 @@ func readReviewCommentsInstruction(repo harness.RepoRef, number string) string {
 	case harness.ForgeGitLab:
 		return fmt.Sprintf(lead+`  GET %s/api/v4/projects/%s/merge_requests/%s/notes,
   sending the token in AGENT_BUILDER_TOKEN as the PRIVATE-TOKEN header.
+  Leave out a note with "resolved": true. People settled it.
 `+opposite, "merge request", repo.ForgeURL, url.QueryEscape(repo.ProjectPath()), number)
 	case harness.ForgeGitHub:
 		return fmt.Sprintf(lead+`  GET %[2]s/repos/%[3]s/pulls/%[4]s/comments for single lines and
@@ -469,6 +480,7 @@ func readReviewCommentsInstruction(repo harness.RepoRef, number string) string {
 		return fmt.Sprintf(lead+`  GET %[2]s/api/v1/repos/%[3]s/pulls/%[4]s/reviews, then
   .../pulls/%[4]s/reviews/<id>/comments for each review's single lines,
   authenticated as agent-builder.
+  Leave out a comment whose "resolver" names someone. People settled it.
 `+opposite, "pull request", repo.ForgeURL, repo.ProjectPath(), number)
 	}
 }

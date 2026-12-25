@@ -139,7 +139,72 @@ func brokenReport(b []byte) OutcomeReport {
 	if m := verdictInText.FindSubmatch(b); m != nil && writtenVerdict(string(m[1])) == VerdictRequestChanges {
 		report.Verdict = VerdictRequestChanges
 	}
+	report.Problem = textInBrokenReport(problemInText, b)
+	report.Solution = textInBrokenReport(solutionInText, b)
+	report.Questions = questionsInBrokenReport(b)
+	if reason := stuckReasonInBrokenReport(b); reason != "" {
+		report.Outcome, report.StuckReason = work.OutcomeStuck, reason
+	}
 	return report
+}
+
+// stuckInText and stuckReasonInText find a report of work that cannot go on.
+// Unlike an approval it counts in a report that is not valid JSON: it stops
+// the agents and calls a person.
+var (
+	stuckInText       = regexp.MustCompile(`"outcome"\s*:\s*"stuck"`)
+	stuckReasonInText = regexp.MustCompile(`"stuckReason"\s*:\s*("(?:[^"\\]|\\.)*")`)
+	nextFieldInText   = regexp.MustCompile(`\s*\n\s*(?:questions|summary|problem|solution|findings)$`)
+)
+
+// stuckReasonInBrokenReport is "" unless the agent wrote that it is stuck and
+// why. An agent that forgets to close the reason runs into the name of the
+// next field, which is no part of it.
+func stuckReasonInBrokenReport(b []byte) string {
+	if !stuckInText.Match(b) {
+		return ""
+	}
+	return nextFieldInText.ReplaceAllString(textInBrokenReport(stuckReasonInText, b), "")
+}
+
+// objectInText finds the objects that hold no other object, as a question is.
+var objectInText = regexp.MustCompile(`\{[^{}]*\}`)
+
+// questionsInBrokenReport reads the questions whose own JSON is sound. Only an
+// object that names an addressee Ploeg knows is one: a finding has a text too.
+func questionsInBrokenReport(b []byte) []Question {
+	var written []json.RawMessage
+	for _, object := range objectInText.FindAll(b, -1) {
+		object = escapeLineBreaksInStrings(object)
+		var entry struct {
+			To string `json:"to"`
+		}
+		if json.Unmarshal(object, &entry) == nil && ValidQuestionTo(entry.To) {
+			written = append(written, object)
+		}
+	}
+	return questionsFrom(written)
+}
+
+// problemInText and solutionInText find a writer's account in a report that
+// is not valid JSON. A small model often writes the lines for developers as a
+// string of their own, or forgets to close the text before them, and the
+// account is what a person reads before they open the pull request (ADR-0042).
+var (
+	problemInText  = regexp.MustCompile(`"problem"\s*:\s*("(?:[^"\\]|\\.)*")`)
+	solutionInText = regexp.MustCompile(`"solution"\s*:\s*("(?:[^"\\]|\\.)*")`)
+)
+
+func textInBrokenReport(field *regexp.Regexp, b []byte) string {
+	m := field.FindSubmatch(b)
+	if m == nil {
+		return ""
+	}
+	var text string
+	if json.Unmarshal(escapeLineBreaksInStrings(m[1]), &text) != nil {
+		return ""
+	}
+	return strings.TrimSpace(text)
 }
 
 // escapeLineBreaksInStrings repairs the mistake agents make most in a report
@@ -228,8 +293,12 @@ func writtenQuestions(b []byte) []Question {
 		Questions []json.RawMessage `json:"questions"`
 	}
 	_ = json.Unmarshal(b, &written)
+	return questionsFrom(written.Questions)
+}
+
+func questionsFrom(written []json.RawMessage) []Question {
 	var out []Question
-	for _, raw := range written.Questions {
+	for _, raw := range written {
 		var entry struct {
 			To       string `json:"to"`
 			Text     string `json:"text"`

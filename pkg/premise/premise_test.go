@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -22,6 +23,7 @@ type fakeGateway struct {
 	minted           []map[string]any
 	revoked          []string
 	completes        []map[string]any
+	completed        string
 	reply            string
 	headers          map[string]string
 	refuseStructured bool
@@ -32,8 +34,9 @@ func (f *fakeGateway) handler(t *testing.T) http.Handler {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.paths = append(f.paths, r.URL.Path)
+		raw, _ := io.ReadAll(r.Body)
 		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		_ = json.Unmarshal(raw, &body)
 		switch r.URL.Path {
 		case "/model/info":
 			fmt.Fprint(w, `{"data":[
@@ -53,7 +56,7 @@ func (f *fakeGateway) handler(t *testing.T) http.Handler {
 			if r.Header.Get("Authorization") != "Bearer sk-premise" {
 				t.Errorf("completion authorised with %q, not the minted key", r.Header.Get("Authorization"))
 			}
-			f.completes = append(f.completes, body)
+			f.completes, f.completed = append(f.completes, body), string(raw)
 			if f.refuseStructured && body["response_format"] != nil {
 				w.WriteHeader(http.StatusBadRequest)
 				fmt.Fprint(w, `{"error":"response_format json_schema is not supported"}`)
@@ -116,6 +119,39 @@ func TestACheckOnAFreeModelMintsAScopedKeyWithoutFallbacksAndRevokesIt(t *testin
 	}
 	if len(f.revoked) != 1 || f.revoked[0] != "sk-premise" {
 		t.Errorf("revoked = %v", f.revoked)
+	}
+}
+
+// A gateway that constrains a reply to the schema has the model write its
+// fields in the schema's order. A question before the verdict makes a small
+// model ask about every Work Item.
+func TestTheReplyGivesItsVerdictBeforeAnythingItCouldAsk(t *testing.T) {
+	f := &fakeGateway{reply: `{"reason":"clear","verdict":"proceed","question":""}`}
+	if _, err := newChecker(t, f).Check(context.Background(), "free-qwen", input); err != nil {
+		t.Fatal(err)
+	}
+	_, properties, found := strings.Cut(f.completed, `"properties":`)
+	if !found {
+		t.Fatalf("the call holds no schema: %s", f.completed)
+	}
+	verdict, reason, question := strings.Index(properties, `"verdict"`), strings.Index(properties, `"reason"`), strings.Index(properties, `"question"`)
+	if verdict < 0 || reason < verdict || question < reason {
+		t.Errorf("the schema orders its fields %s", properties)
+	}
+}
+
+// The person who answers wrote the Work Item, so that is the language they read.
+func TestTheQuestionIsAskedInTheLanguageOfTheWorkItem(t *testing.T) {
+	f := &fakeGateway{reply: `{"verdict":"ask","reason":"Nobody says who is a regular.","question":"Wie is een vaste klant?"}`}
+	got, err := newChecker(t, f).Check(context.Background(), "free-qwen", input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.completed, "write both in the language of the Work Item") {
+		t.Errorf("the model is not told which language to ask in: %s", f.completed)
+	}
+	if got.Question != "Wie is een vaste klant?" {
+		t.Errorf("question = %q", got.Question)
 	}
 }
 

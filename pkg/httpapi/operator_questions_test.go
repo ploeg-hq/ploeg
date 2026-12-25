@@ -158,6 +158,9 @@ func TestResumeOverTheOperatorAPI(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil || body.Requeue.FromRound != 2 || !body.Requeue.Resume {
 		t.Fatalf("resume response = %s", w.Body)
 	}
+	if comments := f.comments.matching("Restarted from Round 2 by alice. Ploeg's question was answered outside this task."); len(comments) != 1 {
+		t.Errorf("restart comments that say the question was answered = %d, want 1", len(comments))
+	}
 	if d := detail(); d["resume"] != nil {
 		t.Fatalf("a resumed Work Item still offers a resume: %v", d["resume"])
 	}

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,10 +25,11 @@ func (s *Server) actOnForgeEvent(ctx context.Context, providerName string, ev pr
 		case provider.ForgeReviewChangesRequested:
 			s.reworkOnChangesRequested(ctx, providerName, ev)
 		case provider.ForgeReviewCommented:
-			s.keepPersonsComment(ctx, providerName, ev)
-			if !s.isForgeBot(ev.Actor) {
-				s.HearRequestsForChanges(ctx, providerName, ev.Repo, ev.Branch, ev.PR, ev.PullRequest.HeadSHA)
+			if s.isForgeBot(ctx, ev.Actor) || isPloegsOwnNote(ev.Body) {
+				return
 			}
+			s.keepPersonsComment(ctx, providerName, ev)
+			s.HearRequestsForChanges(ctx, providerName, ev.Repo, ev.Branch, ev.PR, ev.PullRequest.HeadSHA)
 		}
 	case provider.ForgeReviewerUpdated:
 		s.HearRequestsForChanges(ctx, providerName, ev.Repo, ev.Branch, ev.PR, ev.PullRequest.HeadSHA)
@@ -109,7 +111,7 @@ func (s *Server) queueRepair(ctx context.Context, owner store.BranchOwner, req s
 		s.Log.Info("repair follow-up not created", "source", owner.WorkItemID, "branch", req.Branch,
 			"pr", req.PR, "kind", string(req.Kind), "reason", string(result))
 		if result == store.FollowUpCapped && req.Kind == store.RepairConflict {
-			s.sayConflictIsLeft(ctx, req)
+			s.sayConflictIsLeft(ctx, owner, req)
 		}
 		return
 	}
@@ -127,7 +129,7 @@ const conflictLeftMarker = "<!-- ploeg:conflict-left -->"
 // sayConflictIsLeft tells the people on a pull request that nobody resolves
 // its conflict any more. Its task still asks them to merge it. It says so
 // once: every merge into the base branch can confirm the conflict again.
-func (s *Server) sayConflictIsLeft(ctx context.Context, req store.RepairRequest) {
+func (s *Server) sayConflictIsLeft(ctx context.Context, owner store.BranchOwner, req store.RepairRequest) {
 	fp := s.Forges[req.Provider]
 	if fp == nil {
 		return
@@ -142,8 +144,12 @@ func (s *Server) sayConflictIsLeft(ctx context.Context, req store.RepairRequest)
 			return
 		}
 	}
+	restart := "take Ploeg's account off the task and assign it again"
+	if work.HeldByNoTracker(owner.Provider) {
+		restart = "restart it in the application you follow this work in"
+	}
 	body := fmt.Sprintf(conflictLeftMarker+"\nThis pull request conflicts with `%s` again and no agent starts on it: its Team allows %d repair(s) per pull request and they are used.\n\n"+
-		"Resolve the conflict on the branch, or take Ploeg's account off the task and assign it again to start a new attempt.\n", untrusted.PlainText(req.Base), req.Cap)
+		"Resolve the conflict on the branch, or %s to start a new attempt.\n", untrusted.PlainText(req.Base), req.Cap, restart)
 	if err := fp.Comment(ctx, req.Repo, req.PR, body); err != nil {
 		s.Log.Error("the pull request was not told that its conflict is left to a person", "repo", req.Repo, "pr", req.PR, "err", err)
 	}
@@ -173,7 +179,7 @@ func (s *Server) HearRequestsForChanges(ctx context.Context, forge, repo, branch
 		return
 	}
 	for _, request := range requests {
-		if s.isForgeBot(request.Reviewer) {
+		if s.isForgeBot(ctx, request.Reviewer) {
 			continue
 		}
 		recorded, owned, err := s.Store.LastChangesRequested(ctx, fp.Name(), repo, pr, request.Reviewer)
@@ -193,7 +199,7 @@ func (s *Server) HearRequestsForChanges(ctx context.Context, forge, repo, branch
 }
 
 func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName string, ev provider.ForgeEvent) {
-	if ev.Actor == "" || s.isForgeBot(ev.Actor) {
+	if ev.Actor == "" || s.isForgeBot(ctx, ev.Actor) {
 		return
 	}
 	owner, ok := s.forgeEventOwner(ctx, providerName, ev)
@@ -221,6 +227,9 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 		return
 	}
 	s.takeInRequestedChanges(ctx, providerName, owner.WorkItemID, ev)
+	if ev.ReviewID == "" {
+		ev.ReviewID = s.requestIDOnForge(ctx, providerName, ev)
+	}
 	action, err := s.Store.RecordChangesRequested(ctx, store.ChangesRequested{
 		WorkItemID: owner.WorkItemID, Provider: providerName, Repo: ev.Repo, PR: ev.PR,
 		Reviewer: ev.Actor, Body: ev.Body, HeadSHA: ev.PullRequest.HeadSHA, ReviewID: ev.ReviewID, MaxReworks: policy.ReworkCap(),
@@ -236,10 +245,10 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 		s.Log.Warn("changes requested but the Work Item reached its rework cap; a person decides what happens next",
 			"work_item", owner.WorkItemID, "team", owner.Team, "pr", ev.PR, "max_reworks", policy.ReworkCap())
 		s.answerUnstartedRequest(ctx, providerName, ev, fmt.Sprintf(
-			"requests for changes already sent this work back %d times, the most its Team allows", policy.ReworkCap()))
+			"requests for changes already sent this work back %d times, the most its Team allows", policy.ReworkCap()), restartWithRequest(owner))
 	case store.ReviewRecorded:
-		if owner.State == work.StateNeedsHuman || owner.State == work.StateStale {
-			s.answerUnstartedRequest(ctx, providerName, ev, "this work already waits for a person")
+		if why, next := stoppedWork(owner); why != "" {
+			s.answerUnstartedRequest(ctx, providerName, ev, why, next)
 		}
 	case store.ReviewLiveShift:
 		if err := s.Engine.EvaluateItem(ctx, owner.WorkItemID); err != nil {
@@ -257,15 +266,75 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 	}
 }
 
+// requestIDOnForge is the forge's own id for the request for changes a webhook
+// reported without one. The same request read back from the forge carries that
+// id, so whichever of the two comes second is known as the same request. Empty
+// when the forge has no such id or does not answer.
+func (s *Server) requestIDOnForge(ctx context.Context, providerName string, ev provider.ForgeEvent) string {
+	reader, can := s.Forges[providerName].(provider.ChangesRequestReader)
+	if !can {
+		return ""
+	}
+	requests, err := reader.OpenRequestsForChanges(ctx, ev.Repo, ev.PR)
+	if err != nil {
+		s.Log.Warn("request for changes not found on the forge; it may be counted twice", "provider", providerName,
+			"repo", ev.Repo, "pr", ev.PR, "reviewer", ev.Actor, "err", err)
+		return ""
+	}
+	for _, request := range requests {
+		if strings.EqualFold(request.Reviewer, ev.Actor) {
+			return request.ID
+		}
+	}
+	return ""
+}
+
+// restartWithRequest is how a person starts a new attempt that gets the
+// request for changes. A tracker sends no event when Ploeg's account is
+// assigned to a task it is still on, and work no tracker holds has no task.
+func restartWithRequest(owner store.BranchOwner) string {
+	restart := "Take Ploeg's account off the task and assign it again"
+	if work.HeldByNoTracker(owner.Provider) {
+		restart = "Restart it in the application you follow this work in"
+	}
+	return keptRequest(restart)
+}
+
+func keptRequest(restart string) string {
+	return "Ploeg kept the request. " + restart + " to start a new attempt; its agents get the request with it."
+}
+
+// stoppedWork says why nothing starts by itself on this work, and what starts
+// it. Both are empty for work that goes on.
+func stoppedWork(owner store.BranchOwner) (why, next string) {
+	untracked := work.HeldByNoTracker(owner.Provider)
+	switch owner.State {
+	case work.StateNeedsHuman, work.StateStale:
+		return "this work already waits for a person", restartWithRequest(owner)
+	case work.StateDone:
+		why, next = "this work is finished", restartWithRequest(owner)
+	case work.StateWithdrawn:
+		why, next = "the task was taken off Ploeg", keptRequest("Assign the task to Ploeg again")
+		if untracked {
+			why = "this work was cancelled"
+		}
+	default:
+		return "", ""
+	}
+	if untracked {
+		next = "Start new work for it in the application you follow this work in."
+	}
+	return why, next
+}
+
 // answerUnstartedRequest tells the reviewer on the pull request that their
 // request for changes put nobody to work, and what does.
-func (s *Server) answerUnstartedRequest(ctx context.Context, providerName string, ev provider.ForgeEvent, why string) {
+func (s *Server) answerUnstartedRequest(ctx context.Context, providerName string, ev provider.ForgeEvent, why, next string) {
 	fp := s.Forges[providerName]
 	if fp == nil {
 		return
 	}
-	body := fmt.Sprintf("No agent starts on the changes `%s` asked for: %s.\n\n"+
-		"Ploeg kept the request. Take Ploeg's account off the task and assign it again to start a new attempt; its agents get the request with it.\n", untrusted.PlainText(ev.Actor), why)
+	body := fmt.Sprintf("No agent starts on the changes `%s` asked for: %s.\n\n%s\n", untrusted.PlainText(ev.Actor), why, next)
 	if err := fp.Comment(ctx, ev.Repo, ev.PR, body); err != nil {
 		s.Log.Error("the reviewer was not told that no agent starts", "repo", ev.Repo, "pr", ev.PR, "err", err)
 	}
@@ -275,7 +344,7 @@ func (s *Server) answerUnstartedRequest(ctx context.Context, providerName string
 // request, from the same people whose request for changes sends work back
 // (ADR-0151). A comment by anyone else is left on the forge.
 func (s *Server) keepPersonsComment(ctx context.Context, providerName string, ev provider.ForgeEvent) {
-	if ev.Actor == "" || s.isForgeBot(ev.Actor) || strings.TrimSpace(ev.Body) == "" {
+	if ev.Actor == "" || strings.TrimSpace(ev.Body) == "" {
 		return
 	}
 	owner, ok := s.forgeEventOwner(ctx, providerName, ev)
@@ -349,16 +418,29 @@ func (s *Server) reworkRefusal(ctx context.Context, providerName string, policy 
 	return "", false
 }
 
-func (s *Server) isForgeBot(login string) bool {
+func (s *Server) isForgeBot(ctx context.Context, login string) bool {
 	if strings.HasPrefix(login, provider.RunActorPrefix) {
 		return true
 	}
-	for _, bot := range s.ForgeBots {
-		if strings.EqualFold(strings.TrimSpace(bot), login) {
-			return true
-		}
+	return slices.ContainsFunc(s.forgeLogins(ctx), func(bot string) bool {
+		return strings.EqualFold(strings.TrimSpace(bot), login)
+	})
+}
+
+// forgeLogins are the accounts Ploeg acts as: the configured ones, and the
+// service accounts it made when a forge was connected on screen.
+func (s *Server) forgeLogins(ctx context.Context) []string {
+	made, err := s.Store.ConnectedServiceAccounts(ctx)
+	if err != nil {
+		s.Log.Error("service accounts of the connections not read; what they write may count as a person's", "err", err)
 	}
-	return false
+	return slices.Concat(s.ForgeBots, made)
+}
+
+// isPloegsOwnNote recognises a report or finding Ploeg posted, whatever
+// account posted it: a static forge need not name its account.
+func isPloegsOwnNote(body string) bool {
+	return strings.HasPrefix(strings.TrimSpace(body), ploegMarkerPrefix)
 }
 
 func reviewBriefing(notes []store.ReviewNote) []harness.Finding {
@@ -374,7 +456,8 @@ func reviewBriefing(notes []store.ReviewNote) []harness.Finding {
 			comments, newest = append(comments, provider.BoardComment{Author: n.Reviewer, At: n.ReceivedAt, Text: transcript.WithoutKeys(n.Body)}), n
 			continue
 		}
-		body := "(the review requested changes without a summary; read the pull request's review comments)"
+		body := fmt.Sprintf("(the review requested changes without a summary; read the pull request's review comments. "+
+			"When none says what must change, change nothing and ask %s in \"questions\".)", n.Reviewer)
 		if commented[n.Reviewer] {
 			body = "(the review requested changes without a summary; the reviewer's comments on the pull request are among these findings)"
 		}

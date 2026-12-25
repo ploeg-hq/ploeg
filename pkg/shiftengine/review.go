@@ -438,7 +438,7 @@ func reviewMessage(next work.State, link string, markDone, moved bool) string {
 	case markDone && !moved:
 		b.WriteString("Ploeg could not mark this task done in the tracker. Please do that yourself: tasks that wait for this one do not start before.\n")
 	case markDone:
-		b.WriteString("Ploeg marked the item done.\n")
+		b.WriteString("Ploeg marked the item done. If something is still missing, say so in a comment, take Ploeg's account off the task and assign it again.\n")
 	default:
 		b.WriteString("Ploeg marked its Work Item done. This task stays open until it is in production and its first telemetry has been seen.\n")
 	}

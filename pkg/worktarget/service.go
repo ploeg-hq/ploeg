@@ -374,12 +374,39 @@ type connectionInspector struct {
 	connection string
 }
 
+// InspectRepository reads the repository through the connection. When the
+// forge refuses it, or the connection is not active, the connection is
+// checked and the repository read once more, so the reason names a broken
+// connection rather than the repository, and a mended one works at once.
 func (c *connectionInspector) InspectRepository(ctx context.Context, owner, repo, branch string) (provider.RepositoryState, error) {
-	grants, inst, cred, e := c.s.grantsOf(ctx, c.connection)
+	state, err := c.inspect(ctx, owner+"/"+repo, branch)
+	if errors.Is(err, provider.ErrCredentialRefused) && c.s.recheck(ctx, c.connection) {
+		return c.inspect(ctx, owner+"/"+repo, branch)
+	}
+	return state, err
+}
+
+func (c *connectionInspector) inspect(ctx context.Context, fullName, branch string) (provider.RepositoryState, error) {
+	grants, inst, cred, info, e := c.s.connectionGrants(ctx, c.connection)
 	if e != nil {
+		if info.Runtime && info.State != ConnectionActive {
+			return provider.RepositoryState{}, notActive(e.Message)
+		}
 		return provider.RepositoryState{}, errors.New(e.Message)
 	}
-	return grants.InspectGrantedRepository(ctx, inst, cred, owner+"/"+repo, branch)
+	return grants.InspectGrantedRepository(ctx, inst, cred, fullName, branch)
+}
+
+// notActive is the refusal of a connection that is not active.
+type notActive string
+
+func (e notActive) Error() string { return string(e) }
+
+func (notActive) Unwrap() error { return provider.ErrCredentialRefused }
+
+func (s *Service) recheck(ctx context.Context, connection string) bool {
+	rechecks, ok := s.Connections.(Rechecks)
+	return ok && rechecks.Recheck(ctx, connection)
 }
 
 // grantsOf returns the grant prober, instance and credential of a usable

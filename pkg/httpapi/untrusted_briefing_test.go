@@ -27,6 +27,9 @@ func TestAnEmptyReviewBodyIsPloegsOwnPointerNotAFrame(t *testing.T) {
 	if len(got) != 1 || strings.Contains(got[0].Findings, "<untrusted") || !strings.Contains(got[0].Findings, "without a summary") {
 		t.Fatalf("empty review briefing = %+v", got)
 	}
+	if !strings.Contains(got[0].Findings, `change nothing and ask maintainer in "questions"`) {
+		t.Errorf("an agent that finds no request is not told to ask for one: %s", got[0].Findings)
+	}
 }
 
 func TestForgeCIStatusTextReachesTheBriefingAsAnUntrustedFrameAfterPloegsLead(t *testing.T) {

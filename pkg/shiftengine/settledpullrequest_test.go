@@ -33,7 +33,7 @@ func TestAPullRequestAPersonSettledDuringTheReviewIsNotOfferedAgain(t *testing.T
 		"merged": {state: provider.PullRequestMerged, wantState: work.StateDone, wantReason: reasonPullRequestMerged,
 			wantComment: "The pull request for this item was merged.", wantStatus: []work.State{work.StateActive}},
 		"merged, on a board a merge finishes": {state: provider.PullRequestMerged, doneOnMerge: true, wantState: work.StateDone,
-			wantReason: reasonPullRequestMerged, wantComment: "Ploeg marked the item done.", wantStatus: []work.State{work.StateActive, work.StateDone}},
+			wantReason: reasonPullRequestMerged, wantComment: "Ploeg marked the item done. If something is still missing, say so in a comment, take Ploeg's account off the task and assign it again.", wantStatus: []work.State{work.StateActive, work.StateDone}},
 		"closed": {state: provider.PullRequestClosed, wantState: work.StateNeedsHuman, wantReason: store.CloseReasonPullRequestClosed,
 			wantComment: "The pull request for this item was closed without merging.", wantStatus: []work.State{work.StateActive, work.StateNeedsHuman}},
 	} {

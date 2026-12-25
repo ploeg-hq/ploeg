@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 )
 
@@ -48,5 +49,40 @@ func TestTokenForActsOnEachProjectWithItsOwnTokenAndFailsClosed(t *testing.T) {
 	}
 	if len(seen) != before {
 		t.Fatal("a request without a token reached GitLab")
+	}
+}
+
+func TestAProjectOfAConnectionIsActedOnAtTheConnectionsURLWithItsToken(t *testing.T) {
+	type request struct{ path, token string }
+	record := func(seen *[]request) *httptest.Server {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			*seen = append(*seen, request{r.URL.RequestURI(), r.Header.Get("PRIVATE-TOKEN")})
+			w.WriteHeader(http.StatusCreated)
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	var own, connected []request
+	ownSrv, connectedSrv := record(&own), record(&connected)
+	expired := errors.New("the connection's token expired")
+	p := &Provider{BaseURL: ownSrv.URL, Token: "own-token", Connected: func(_ context.Context, project string) (string, string, error) {
+		switch project {
+		case "garden/storefront":
+			return connectedSrv.URL + "/gitlab/", "connection-token", nil
+		case "garden/expired":
+			return connectedSrv.URL, "", expired
+		}
+		return "", "", nil
+	}}
+	for repo, want := range map[string]error{"garden/storefront": nil, "acme/webshop": nil, "garden/expired": expired} {
+		if err := p.Comment(context.Background(), repo, 7, "card"); !errors.Is(err, want) {
+			t.Fatalf("comment on %s = %v, want %v", repo, err, want)
+		}
+	}
+	if want := []request{{"/api/v4/projects/acme%2Fwebshop/merge_requests/7/notes", "own-token"}}; !slices.Equal(own, want) {
+		t.Fatalf("the release's own GitLab saw %v, want %v: a project of a connection is not its account's to act on", own, want)
+	}
+	if want := []request{{"/gitlab/api/v4/projects/garden%2Fstorefront/merge_requests/7/notes", "connection-token"}}; !slices.Equal(connected, want) {
+		t.Fatalf("the connection's GitLab saw %v, want %v", connected, want)
 	}
 }

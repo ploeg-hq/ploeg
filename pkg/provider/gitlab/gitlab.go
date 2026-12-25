@@ -55,6 +55,12 @@ type Provider struct {
 	// acts on each project with the credential of the connection its
 	// runtime Work Target was granted through. Nil sends Token.
 	TokenFor func(ctx context.Context, project string) (string, error)
+	// Connected returns the URL and token of the runtime forge connection
+	// a project's Work Target was granted through, for a GitLab that also
+	// has a Token of its own: Token's account need not see that project.
+	// The connection's token goes to the connection's URL alone. An empty
+	// token means no connection acts on the project, and Token does.
+	Connected func(ctx context.Context, project string) (baseURL, token string, err error)
 	// Secret is compared against X-Gitlab-Token. Empty rejects every
 	// delivery that names no runtime connection.
 	Secret string
@@ -78,18 +84,26 @@ func (p *Provider) client() *http.Client {
 	return apilimit.Client("gitlab", 30*time.Second)
 }
 
-// authorize sets the request's credential: Token, or the token TokenFor
-// returns for the project the request's path names.
+// authorize sets the request's credential: Token, or the token TokenFor or
+// Connected returns for the project the request's path names.
 func (p *Provider) authorize(req *http.Request) error {
 	token := p.Token
 	if p.TokenFor != nil {
-		project, ok := projectOfPath(req.URL)
+		project, ok := ProjectOfPath(req.URL)
 		if !ok {
 			return fmt.Errorf("gitlab: %s names no project to authorize", req.URL.Path)
 		}
 		var err error
 		if token, err = p.TokenFor(req.Context(), project); err != nil {
 			return err
+		}
+	} else if p.Connected != nil {
+		connected, err := p.throughConnection(req)
+		if err != nil {
+			return err
+		}
+		if connected != "" {
+			token = connected
 		}
 	}
 	if token != "" {
@@ -98,8 +112,29 @@ func (p *Provider) authorize(req *http.Request) error {
 	return nil
 }
 
-// projectOfPath is the project an /api/v4/projects/:id path names, unescaped.
-func projectOfPath(u *url.URL) (string, bool) {
+// throughConnection sends the request to the runtime connection that acts on
+// the project its path names, and returns that connection's token, or an
+// empty one when none does.
+func (p *Provider) throughConnection(req *http.Request) (string, error) {
+	project, ok := ProjectOfPath(req.URL)
+	if !ok {
+		return "", nil
+	}
+	base, token, err := p.Connected(req.Context(), project)
+	if err != nil || token == "" {
+		return "", err
+	}
+	path := strings.TrimPrefix(req.URL.String(), strings.TrimRight(p.BaseURL, "/"))
+	target, err := url.Parse(strings.TrimRight(base, "/") + path)
+	if err != nil {
+		return "", fmt.Errorf("gitlab: the URL of the connection that acts on %s: %w", project, err)
+	}
+	req.URL, req.Host = target, target.Host
+	return token, nil
+}
+
+// ProjectOfPath is the project an /api/v4/projects/:id path names, unescaped.
+func ProjectOfPath(u *url.URL) (string, bool) {
 	_, rest, found := strings.Cut(u.EscapedPath(), "/api/v4/projects/")
 	if !found {
 		return "", false
@@ -404,8 +439,9 @@ func changesCount(raw *string) *int {
 // a check name repeats its newest status counts. Skipped and manual jobs are
 // left out. A job with allow_failure that ended red is reported red and does
 // not count against the combined state, as in GitLab's own pipeline status. A
-// commit without any status whose newest pipeline failed is red: GitLab made
-// no job for it. A page that cannot be read fails the whole read.
+// commit whose newest pipeline failed without making a job is red, also when
+// every check that reported from outside GitLab CI passed. A page that cannot
+// be read fails the whole read.
 func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider.CommitStatus, bool, error) {
 	if err := validRepo(repo); err != nil {
 		return provider.CommitStatus{}, false, err
@@ -433,8 +469,20 @@ func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider
 		states = append(states, state)
 	}
 	combined, known := provider.CombineCommitStates(states)
+	if known && combined != provider.CommitSuccess {
+		out.State = combined
+		return out, true, nil
+	}
+	unstarted, found, err := p.unstartedPipeline(ctx, repo, sha, statuses)
+	if err != nil {
+		return provider.CommitStatus{}, false, err
+	}
+	if found {
+		out.Checks = append(out.Checks, unstarted)
+		combined, known = provider.CommitFailure, true
+	}
 	if !known {
-		return p.unstartedPipeline(ctx, repo, sha)
+		return provider.CommitStatus{}, false, nil
 	}
 	out.State = combined
 	return out, true, nil
@@ -449,6 +497,7 @@ type commitStatus struct {
 	Description  string `json:"description"`
 	TargetURL    string `json:"target_url"`
 	AllowFailure bool   `json:"allow_failure"`
+	PipelineID   int64  `json:"pipeline_id"`
 }
 
 func (p *Provider) commitStatuses(ctx context.Context, repo, sha string) ([]commitStatus, error) {

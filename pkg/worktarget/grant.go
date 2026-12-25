@@ -139,6 +139,26 @@ func (s *Service) Reconcile(ctx context.Context) {
 	}
 }
 
+// ConnectionChanged asks the forge again about the runtime targets of a
+// connection whose state or credential changed: a mended connection takes
+// its targets back at once, a broken one takes them out of the registry.
+func (s *Service) ConnectionChanged(ctx context.Context, id string) {
+	rows, err := s.Store.LiveWorkTargetsByConnection(ctx, s.tenant(), id)
+	if err != nil {
+		s.log().Error("runtime targets of a changed connection not read", "connection", id, "err", err)
+		return
+	}
+	for _, t := range rows {
+		s.apply(ctx, t, s.check(ctx, t), connectionAudit(id))
+	}
+	if len(rows) == 0 {
+		return
+	}
+	if err := s.Rebuild(ctx); err != nil {
+		s.log().Warn("runtime targets not rebuilt after a connection changed", "connection", id, "err", err)
+	}
+}
+
 // HandleGrant applies a signed App installation delivery to the runtime
 // targets of that installation's connections (ADR-0193 section 7): a
 // deletion or removal makes them invalid with grant_revoked, a suspension
@@ -212,10 +232,16 @@ type Claim struct {
 	Reason  string
 }
 
+// RefusalConnectionUnusable is the refusal of a target whose connection is
+// broken: unlike every other refusal it ends when the connection is mended,
+// without anyone touching the target or its Work Items.
+const RefusalConnectionUnusable = store.WorkTargetConnectionUnusable
+
 // ClaimTarget reads the runtime target that serves t from the store, never
 // from the cache, so a target removed or made invalid through another
 // replica refuses the Run before anything is minted (ADR-0193 section 4). A
-// target the configuration registers is static and not a runtime target.
+// target the configuration registers is static and not a runtime target. A
+// broken connection is checked once more before it refuses the Run.
 func (s *Service) ClaimTarget(ctx context.Context, t work.Target) (Claim, error) {
 	forge := t.Forge
 	if forge == "" {
@@ -225,6 +251,15 @@ func (s *Service) ClaimTarget(ctx context.Context, t work.Target) (Claim, error)
 	if s.StaticRepositoryConflict(forge, repository) != nil {
 		return Claim{}, nil
 	}
+	claim, err := s.claimRow(ctx, forge, repository)
+	if err != nil || claim.Refusal != RefusalConnectionUnusable || !s.recheck(ctx, claim.Connection) {
+		return claim, err
+	}
+	s.ConnectionChanged(ctx, claim.Connection)
+	return s.claimRow(ctx, forge, repository)
+}
+
+func (s *Service) claimRow(ctx context.Context, forge, repository string) (Claim, error) {
 	row, found, err := s.Store.WorkTargetForRepository(ctx, s.tenant(), forge, repository)
 	if err != nil || !found {
 		return Claim{}, err
@@ -232,8 +267,9 @@ func (s *Service) ClaimTarget(ctx context.Context, t work.Target) (Claim, error)
 	c := Claim{Runtime: true, Key: row.Key, Connection: row.Connection, RepositoryID: row.RepositoryID}
 	usable, known := s.connectionUsable(ctx, row.Connection)
 	switch {
-	case row.RemovedAt == nil && row.State == store.WorkTargetActive && (!known || !usable):
-		c.Refusal, c.Reason = "target_invalid", "the connection "+row.Connection+" of runtime target "+row.Key+" is not usable"
+	case row.RemovedAt == nil && (row.State == store.WorkTargetActive && (!known || !usable) ||
+		row.State == store.WorkTargetInvalid && row.InvalidReason == store.WorkTargetConnectionUnusable):
+		c.Refusal, c.Reason = RefusalConnectionUnusable, "the connection "+row.Connection+" no longer gets into "+row.Repository+"; reconnect it and this work goes on by itself"
 	case row.RemovedAt != nil:
 		c.Refusal, c.Reason = "target_not_registered", "the runtime target "+row.Key+" was removed"
 	case row.State == store.WorkTargetInvalid:

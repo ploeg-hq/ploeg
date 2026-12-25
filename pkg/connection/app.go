@@ -21,7 +21,7 @@ func (s *Service) completeManifest(ctx context.Context, caller Caller, flow stor
 	app, err := conn.Manifest.Convert(ctx, inst, code)
 	if err != nil {
 		if errors.Is(err, provider.ErrVendorUnavailable) {
-			return Completed{}, refuse(503, "vendor_unavailable", "The vendor could not be reached to convert the manifest code.")
+			return Completed{}, s.vendorUnavailable("The vendor could not be reached to convert the manifest code", start.Kind, start.Instance, err)
 		}
 		return Completed{}, &Error{Status: 422, Code: "probe_failed", Message: "The vendor refused the manifest code.", Checks: []Check{{Name: "manifest_conversion", Result: "fail"}}}
 	}
@@ -102,7 +102,7 @@ func (s *Service) completeInstallation(ctx context.Context, caller Caller, flow 
 	case errors.Is(err, provider.ErrForeignInstallation), errors.Is(err, provider.ErrCredentialRefused):
 		return Completed{}, &Error{Status: 422, Code: "probe_failed", Message: "That installation is not an installation of this App.", Checks: []Check{{Name: "installation_belongs_to_app", Result: "fail"}}}
 	case err != nil:
-		return Completed{}, refuse(503, "vendor_unavailable", "The vendor could not be reached to read the installation.")
+		return Completed{}, s.vendorUnavailable("The vendor could not be reached to read the installation", start.Kind, start.Instance, err)
 	}
 	if setupAction == "request" {
 		row.State, row.AccountID = StateAwaitingConsent, installation.Account.ID
@@ -113,7 +113,7 @@ func (s *Service) completeInstallation(ctx context.Context, caller Caller, flow 
 	report := s.probeCredential(ctx, start.Port, start.Kind, inst, cred, nil)
 	if report.Result != "pass" {
 		if report.Unknown {
-			return Completed{}, &Error{Status: 503, Code: "vendor_unavailable", Message: "The vendor could not be reached to probe the installation.", Checks: report.Checks}
+			return Completed{}, probeUnavailable("The vendor could not be reached to probe the installation", report)
 		}
 		return Completed{}, &Error{Status: 422, Code: "probe_failed", Message: "The installation failed its probe; nothing was stored.", Checks: report.Checks}
 	}

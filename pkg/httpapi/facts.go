@@ -26,7 +26,7 @@ func (s *Server) registerFacts(mux *http.ServeMux) {
 }
 
 func (s *Server) factsOptions(ctx context.Context) store.FactsOptions {
-	return store.FactsOptions{Bots: s.ForgeBots, Live: s.liveRunUsage(ctx), TaskURL: s.taskURL}
+	return store.FactsOptions{Bots: s.forgeLogins(ctx), Live: s.liveRunUsage(ctx), TaskURL: s.taskURL}
 }
 
 func (s *Server) liveRunUsage(ctx context.Context) func(context.Context, string) (store.LiveUsage, error) {

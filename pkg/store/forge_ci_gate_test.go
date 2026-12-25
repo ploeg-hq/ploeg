@@ -19,7 +19,7 @@ func TestAnAwaitingReviewItemWhoseCIWentRedLeavesReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := testStore.CloseShiftAndSettle(ctx, shift, "review_approved", work.StateAwaitingReview, "plan complete"); err != nil {
+	if _, _, err := testStore.CloseShiftAndSettle(ctx, shift, 0, "review_approved", work.StateAwaitingReview, "plan complete"); err != nil {
 		t.Fatal(err)
 	}
 	record := func(state string) {

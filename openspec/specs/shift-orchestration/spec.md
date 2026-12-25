@@ -254,6 +254,17 @@ release the item's live-Shift slot so a later re-mandate can open a fresh one.
 - **THEN** the Shift closes with a recorded reason
 - **AND** the Work Item reaches `awaiting_review` when a writer opened or updated a pull request whose checks did not fail, so a person reviews and merges it; otherwise it reaches `needs_human`
 
+#### Scenario: A writer does not follow a request for changes
+
+- **GIVEN** a Shift that a person's request for changes opened on a pull
+  request of an earlier Shift
+- **WHEN** its writing Run changes nothing and the plan ends without a review
+  that asks for changes
+- **THEN** a comment on the pull request names the person, says that nothing
+  changed and quotes the Run's reason
+- **AND** the Work Item returns to `awaiting_review` while the pull request is
+  open, so that the next request for changes opens a Shift
+
 #### Scenario: A stuck Outcome freezes the plan
 
 - **GIVEN** any Run reports `stuck` with a reason (R4)
@@ -278,6 +289,15 @@ release the item's live-Shift slot so a later re-mandate can open a fresh one.
 - **THEN** no further Round opens, whatever the Run's verdict
 - **AND** the Work Item becomes `done` after a merge and `needs_human` after a
   close, as it does during review
+
+#### Scenario: A reviewer approves after asking for changes
+
+- **GIVEN** a Shift that a request for changes opened, and no writing Run in it
+- **WHEN** the person who asked approves the pull request and nobody else's
+  request stands
+- **THEN** no writing Round opens and the Work Item returns to
+  `awaiting_review`
+- **AND** the tracker comment says who approved
 
 ### Requirement: A pull request is ready for review only when its checks passed on the pushed commit
 

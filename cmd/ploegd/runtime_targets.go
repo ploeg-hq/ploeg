@@ -11,6 +11,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/forgebroker"
 	"github.com/ploeg-hq/ploeg/pkg/githubapp"
 	"github.com/ploeg-hq/ploeg/pkg/httpapi"
+	"github.com/ploeg-hq/ploeg/pkg/httpclient"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/provider/github"
 	"github.com/ploeg-hq/ploeg/pkg/provider/gitlab"
@@ -36,6 +37,10 @@ func (c targetConnections) Credential(ctx context.Context, id string) (provider.
 	return c.svc.Credential(ctx, id)
 }
 
+func (c targetConnections) Recheck(ctx context.Context, id string) bool {
+	return c.svc.Recheck(ctx, id)
+}
+
 func (c targetConnections) ConnectionsOfInstallation(ctx context.Context, appID, installationID string) ([]string, error) {
 	return c.svc.ConnectionsOfInstallation(ctx, appID, installationID)
 }
@@ -55,7 +60,7 @@ func runtimeTargets(ctx context.Context, log *slog.Logger, cfg *config.File, st 
 	}
 	svc := &worktarget.Service{Store: st, Config: cfg.TargetRegistration, Connections: targetConnections{svc: conns},
 		Connectors: conns.Connectors, Instances: conns.Instances, Static: static.Targets, DefaultForge: forgeID,
-		Gate: gate, Bindings: bindings, Log: log, ForgeHosts: forgeHosts(directory), Minting: map[string]bool{"github": true},
+		Gate: gate, Log: log, ForgeHosts: forgeHosts(directory), Minting: map[string]bool{"github": true},
 		PublicWebhookBase: conns.PublicWebhookBase}
 	bindings.Runtime = svc
 	bindingUsers := conns.Users
@@ -77,6 +82,7 @@ func runtimeTargets(ctx context.Context, log *slog.Logger, cfg *config.File, st 
 	if err := svc.Rebuild(ctx); err != nil {
 		log.Warn("runtime Work Targets not loaded; the static targets alone are in force until the next poll", "err", err)
 	}
+	svc.Bindings = bindings
 	log.Info("runtime Work Targets configured", "enabled", cfg.TargetRegistration.Enabled, "live", len(svc.Live()))
 	return svc
 }
@@ -116,7 +122,8 @@ func connectionBroker(conns *connection.Service, projects func(connection string
 			return nil, err
 		}
 		inst := conns.Instances[info.Instance]
-		return &forgebroker.GitHubApp{App: &githubapp.Minter{AppID: cred.AppID, Key: key, APIURL: github.ConnectionAPIURL(inst), Installation: installation}}, nil
+		return &forgebroker.GitHubApp{App: &githubapp.Minter{AppID: cred.AppID, Key: key, APIURL: github.ConnectionAPIURL(inst), Installation: installation,
+			HC: watchConnection(httpclient.New(vendorTimeout), conns, id)}}, nil
 	}
 }
 
@@ -133,6 +140,7 @@ func gitlabConnectionBroker(ctx context.Context, conns *connection.Service, info
 	}
 	id := info.ID
 	return &forgebroker.GitLab{APIURL: gitlab.ConnectionAPIURL(conns.Instances[info.Instance]), Token: cred.Token,
+		HC: watchConnection(httpclient.New(vendorTimeout), conns, id),
 		Projects: func(context.Context) ([]string, error) {
 			if projects == nil {
 				return nil, nil

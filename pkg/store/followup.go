@@ -24,6 +24,9 @@ type BranchOwner struct {
 	// OriginPullRequest belongs to someone else's pull request, which Ploeg
 	// reads and never writes to (ADR-0109).
 	Origin work.Origin
+	// Provider is the tracker that holds the Work Item, or one of the
+	// providers work.HeldByNoTracker names.
+	Provider string
 }
 
 // FindBranchOwner resolves a pull request branch in a repository ("owner/name")
@@ -37,14 +40,14 @@ func (s *Store) FindBranchOwner(ctx context.Context, repo, branch string) (Branc
 	var o BranchOwner
 	var state string
 	err := s.pool.QueryRow(ctx, `
-		SELECT w.id, w.team, w.state, w.origin FROM work_items w
+		SELECT w.id, w.team, w.state, w.origin, w.provider FROM work_items w
 		WHERE w.id = (
 			SELECT CASE WHEN i.source_run_id IS NULL THEN COALESCE(i.source_work_item_id, i.id) ELSE i.id END
 			FROM shifts sh JOIN work_items i ON i.id = sh.work_item_id
 			WHERE sh.branch = $1 AND i.target_owner <> ''
 			  AND i.target_owner || '/' || i.target_repo = $2
 			ORDER BY sh.id DESC
-			LIMIT 1)`, branch, repo).Scan(&o.WorkItemID, &o.Team, &state, &o.Origin)
+			LIMIT 1)`, branch, repo).Scan(&o.WorkItemID, &o.Team, &state, &o.Origin, &o.Provider)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return BranchOwner{}, false, nil
 	}
@@ -525,8 +528,7 @@ func (s *Store) RequeueForPendingReview(ctx context.Context, workItemID int64, c
 	var pending bool
 	var team string
 	if err := tx.QueryRow(ctx, `
-		SELECT EXISTS (SELECT 1 FROM work_item_reviews
-			WHERE work_item_id = $1 AND shift_id IS NULL AND state = 'changes_requested'), team
+		SELECT EXISTS (`+standingRequestsOn("$1")+`), team
 		FROM work_items WHERE id = $1 FOR UPDATE`, workItemID).Scan(&pending, &team); err != nil {
 		return false, err
 	}
@@ -552,7 +554,7 @@ func (s *Store) RequeueForPendingReview(ctx context.Context, workItemID int64, c
 		return false, nil
 	}
 	if err := audit(ctx, tx, "ploegd:shift-engine", "work_item.queued", &workItemID,
-		map[string]any{"reason": "a request for changes arrived while the previous Shift ran"}); err != nil {
+		map[string]any{"reason": requestedDuringShift}); err != nil {
 		return false, err
 	}
 	return true, tx.Commit(ctx)
@@ -599,14 +601,63 @@ func requeueAwaitingReview(ctx context.Context, tx pgx.Tx, workItemID int64, lim
 	return requeueSkipped, nil
 }
 
+// requestedDuringShift is why a Work Item is queued again for a request for
+// changes that arrived too late for the Shift that was running.
+const requestedDuringShift = "a request for changes arrived while the previous Shift ran"
+
+// withdrawnBy selects the approval that took the request for changes rv back:
+// the same person approved the same pull request after it, by the time at.
+func withdrawnBy(at string) string {
+	return `
+	SELECT 1 FROM pull_request_reviews approval
+	JOIN pull_requests p ON p.id = approval.pull_request_id
+	WHERE rv.state = 'changes_requested' AND approval.state = 'approved'
+	  AND approval.reviewer = left(rv.reviewer, 256)
+	  AND approval.received_at > rv.received_at AND approval.received_at <= ` + at + `
+	  AND p.work_item_id = rv.work_item_id AND p.number = rv.pr AND p.repo_owner || '/' || p.repo_name = rv.repo`
+}
+
+// standingRequestsOn selects the requests for changes on a Work Item that no
+// writing Round has received yet and that their reviewer did not take back.
+func standingRequestsOn(workItemID string) string {
+	return `
+	SELECT rv.id FROM work_item_reviews rv
+	WHERE rv.work_item_id = ` + workItemID + ` AND rv.shift_id IS NULL AND rv.state = 'changes_requested'
+	  AND NOT EXISTS (` + withdrawnBy("now()") + `)`
+}
+
 // PendingReviews counts the requests for changes on a Work Item that no
-// writing Round has received yet.
+// writing Round has received yet, without those their reviewer took back by
+// approving the pull request.
 func (s *Store) PendingReviews(ctx context.Context, workItemID int64) (int, error) {
 	var n int
-	err := s.pool.QueryRow(ctx,
-		`SELECT count(*) FROM work_item_reviews
-		 WHERE work_item_id = $1 AND shift_id IS NULL AND state = 'changes_requested'`, workItemID).Scan(&n)
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM (`+standingRequestsOn("$1")+`) standing`, workItemID).Scan(&n)
 	return n, err
+}
+
+// ReworkWithdrawnBy names the person whose approval took back the request for
+// changes a Shift was opened for, and is empty when the Shift still has a
+// reason to run: another request stands, a writing Run already started on it,
+// or the Work Item was queued by anything else than a request for changes.
+func (s *Store) ReworkWithdrawnBy(ctx context.Context, shiftID int64) (string, error) {
+	var reviewer string
+	err := s.pool.QueryRow(ctx, `
+		SELECT taken.reviewer FROM shifts sh
+		JOIN work_item_reviews taken ON taken.work_item_id = sh.work_item_id AND taken.shift_id IS NULL AND taken.state = 'changes_requested'
+		WHERE sh.id = $1
+		  AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.shift_id = sh.id AND r.writes)
+		  AND NOT EXISTS (`+standingRequestsOn("sh.work_item_id")+`)
+		  AND (SELECT a.action = 'review.changes_requested' OR a.detail->>'reason' = $2
+		       FROM audit_log a
+		       WHERE a.work_item_id = sh.work_item_id AND a.at <= sh.opened_at
+		         AND (a.action IN ('work_item.queued', 'work_item.approved', '`+AuditWorkItemRequeued+`')
+		              OR a.action = 'review.changes_requested' AND a.detail->>'action' = '`+string(ReviewRequeued)+`')
+		       ORDER BY a.id DESC LIMIT 1)
+		ORDER BY taken.id DESC LIMIT 1`, shiftID, requestedDuringShift).Scan(&reviewer)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return reviewer, err
 }
 
 // ReviewNote is one person's request for changes, or their comment, as a Run
@@ -625,9 +676,10 @@ type ReviewNote struct {
 // round $2 is briefed with, oldest first: those received by $3, or by now
 // without it, each comment as its author last edited it by then. A request an earlier Shift received stays open until a writing
 // Run finished on it: one that ended stuck, failed or yielded left it for the
-// next Shift. The round it reports does not depend on a request being bound
-// after the claim, so the claim and its replay read the same.
-const reviewsBriefedToRun = `
+// next Shift. A request its reviewer took back by approving is left out. The
+// round it reports does not depend on a request being bound after the claim,
+// so the claim and its replay read the same.
+var reviewsBriefedToRun = `
 	SELECT rv.reviewer, rv.pr,
 	       CASE WHEN rv.shift_id < sh.id THEN 1
 	            WHEN rv.shift_id = sh.id THEN LEAST(rv.round, $2::int)
@@ -636,6 +688,7 @@ const reviewsBriefedToRun = `
 	FROM shifts sh
 	JOIN work_item_reviews rv ON rv.work_item_id = sh.work_item_id
 	WHERE sh.id = $1 AND rv.received_at <= COALESCE($3, now())
+	  AND NOT EXISTS (` + withdrawnBy("COALESCE($3, now())") + `)
 	  AND NOT EXISTS (
 	      SELECT 1 FROM work_item_reviews edit
 	      WHERE edit.work_item_id = rv.work_item_id AND edit.provider = rv.provider AND edit.repo = rv.repo AND edit.pr = rv.pr

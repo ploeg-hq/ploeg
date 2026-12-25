@@ -143,3 +143,45 @@ func TestRetryWait_TheCloseReasonNamesWhatTheLastRunHit(t *testing.T) {
 		}
 	}
 }
+
+func TestRetryWait_AMendedConnectionEndsTheWait(t *testing.T) {
+	resetTables(t)
+	ctx := context.Background()
+	e := newEngine(bronzePlan(10))
+	itemID, shiftID := runThroughReaders(t, e, "2703")
+	if _, err := testPool.Exec(ctx, `UPDATE work_items SET target_forge = 'gitlab', target_owner = 'garden', target_repo = 'Storefront', target_base_branch = 'main' WHERE id = $1`, itemID); err != nil {
+		t.Fatal(err)
+	}
+	audit := store.WorkTargetAudit{Actor: "test"}
+	broken, _, err := testStore.CreateWorkTarget(ctx, store.NewWorkTarget{Tenant: "default", Key: "garden", Connection: "gl", Forge: "gitlab",
+		Repository: "garden/storefront", RepositoryID: "4", Branch: "main", Max: 10}, audit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = testPool.Exec(ctx, "DELETE FROM work_targets") })
+	turn := func(to, reason string) {
+		t.Helper()
+		changed, err := testStore.SetWorkTargetState(ctx, broken.ID, broken, store.WorkTargetStateChange{State: to, InvalidReason: reason}, store.AuditWorkTargetInvalid, audit, nil)
+		if err != nil || !changed {
+			t.Fatalf("target to %s: changed %v, %v", to, changed, err)
+		}
+		broken.State, broken.InvalidReason = to, reason
+	}
+
+	failOnTheForge(t, e, itemID, "builder")
+	failOnTheForge(t, e, itemID, "builder")
+	turn(store.WorkTargetInvalid, store.WorkTargetConnectionUnusable)
+	e.EvaluateAll(ctx)
+	if n := pendingRuns(t, shiftID, "builder"); n != 0 {
+		t.Fatalf("pending builders = %d while the connection is broken, want the wait to hold", n)
+	}
+	turn(store.WorkTargetActive, "")
+	e.EvaluateAll(ctx)
+	if n := pendingRuns(t, shiftID, "builder"); n != 1 {
+		t.Fatalf("pending builders = %d once the connection was mended, want the next attempt at once", n)
+	}
+	failOnTheForge(t, e, itemID, "builder")
+	if n := pendingRuns(t, shiftID, "builder"); n != 0 {
+		t.Fatalf("pending builders = %d after it failed again, want the wait back", n)
+	}
+}

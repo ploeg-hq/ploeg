@@ -196,7 +196,7 @@ func TestAFollowUpThatStopsTellsTheTaskItCameFrom(t *testing.T) {
 		t.Fatalf("setup: follow-up state = %q, want needs_human", got)
 	}
 	got := lastTrackerComment(t, tracker)
-	for _, want := range []string{"pull request 1 of this item", "not ready to merge", "Rebase onto main: t", "CHANGELOG.md conflicts", "assign this item again"} {
+	for _, want := range []string{"pull request 1 of this item", "not ready to merge", "Rebase onto main: t", "CHANGELOG.md conflicts", "take Ploeg's account off the task and assign it again"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the task was told %q, want it to say %q", got, want)
 		}

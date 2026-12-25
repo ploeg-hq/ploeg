@@ -41,6 +41,15 @@ func observedDelivery(ref harness.RepoRef, branch string, before, after changeRe
 	return d
 }
 
+// nameCommitRead makes d start at the commit a reading Run checked out. The
+// forge is asked for the head a moment later, when someone may have pushed.
+func nameCommitRead(d *harness.Delivery, commit string) {
+	if commit == "" || d.Number == 0 || d.Observed == harness.DeliveryUpdated && commit == d.Head {
+		return
+	}
+	d.HeadBefore = commit
+}
+
 func forgeUnreadableBeforeRun(ref harness.RepoRef, branch string, err error) harness.OutcomeReport {
 	return harness.OutcomeReport{
 		Outcome: work.OutcomeFailed,

@@ -121,9 +121,10 @@ func TestComposePrompt_BriefingIsCapped(t *testing.T) {
 		{Role: "security", Round: 1, Findings: huge},
 		{Role: "tests", Round: 1, Findings: "this one is short"},
 	}), true, "", true)
+	briefing := len(task) - len(ComposePrompt(roleSpec("builder", nil), true, "", true))
 
-	if len(task) > maxBriefingBytes*2 {
-		t.Errorf("prompt grew to %d bytes; the briefing cap did not hold", len(task))
+	if introduction := 1_000; briefing > maxBriefingBytes+introduction {
+		t.Errorf("the briefing takes %d bytes of the prompt; its cap did not hold", briefing)
 	}
 	if !strings.Contains(task, "truncated") {
 		t.Errorf("oversized finding was not marked truncated:\n%s", task[:500])
@@ -199,7 +200,7 @@ func TestComposePrompt_ReaderBeforeTheWriterIsToldThereIsNoDiff(t *testing.T) {
 	if strings.Contains(task, "standing on branch") {
 		t.Errorf("recon reader told it is standing on a branch that does not exist:\n%s", task)
 	}
-	for _, want := range []string{"No work has been written for this Work Item yet", "not a diff"} {
+	for _, want := range []string{"There is no change to review yet", "not a diff"} {
 		if !strings.Contains(task, want) {
 			t.Errorf("missing %q:\n%s", want, task)
 		}

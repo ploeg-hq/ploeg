@@ -227,6 +227,9 @@ func TestOperatorRequeueReRunsTheReviewWithABriefing(t *testing.T) {
 	if comments := f.comments.matching("Restarted from Round 2 by alice."); len(comments) != 1 {
 		t.Fatalf("tracker restart comments = %v, want 1", comments)
 	}
+	if comments := f.comments.matching("was answered outside this task"); len(comments) != 0 {
+		t.Fatalf("restart comments = %v, want no word of a question nobody asked", comments)
+	}
 
 	code, claim := postClaim(t, f.server.Handler(), `{"team":"bronze","role":"reviewer","harness":"openhands","forgeTokenIsolation":"proxy","llmKeyIsolation":"proxy"}`)
 	if code != 200 || claim.Round != 2 || fmt.Sprint(claim.Shift) != *got.ShiftID {

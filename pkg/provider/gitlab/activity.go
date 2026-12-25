@@ -151,36 +151,41 @@ notes:
 }
 
 // OpenRequestsForChanges reads the requests for changes from the system notes
-// on a merge request, back to its last push. Only the notes name them all:
-// GitLab keeps one state per reviewer and not when it was given again, and
-// without multiple reviewers a second person's request changes no reviewer.
+// on a merge request, back to the last push by somebody else. Only the notes
+// name them all: GitLab keeps one state per reviewer and not when it was given
+// again, and without multiple reviewers a second person's request changes no
+// reviewer. An approval takes back what the same person asked for before it.
 func (p *Provider) OpenRequestsForChanges(ctx context.Context, repo string, mr int) ([]provider.RequestForChanges, error) {
-	newestFirst, err := p.notesSinceLastPush(ctx, repo, mr)
+	newestFirst, err := p.notesNobodyElsePushedOver(ctx, repo, mr)
 	if err != nil {
 		return nil, err
 	}
 	var open []provider.RequestForChanges
-	asked := map[string]bool{}
+	decided := map[string]bool{}
 	for _, n := range newestFirst {
-		if !n.System {
+		if !n.System || decided[n.Author.Username] {
 			continue
 		}
 		at := provider.ParseForgeTime(n.CreatedAt)
-		if _, verdict, _ := systemNote(n.Body); verdict != provider.ForgeReviewChangesRequested || at == nil || asked[n.Author.Username] {
+		_, verdict, _ := systemNote(n.Body)
+		if verdict == provider.ForgeReviewApproved {
+			decided[n.Author.Username] = true
+		}
+		if verdict != provider.ForgeReviewChangesRequested || at == nil {
 			continue
 		}
-		asked[n.Author.Username] = true
+		decided[n.Author.Username] = true
 		open = append(open, provider.RequestForChanges{ID: noteID(n.ID), Reviewer: n.Author.Username, At: *at})
 	}
 	slices.Reverse(open)
 	return open, nil
 }
 
-// ReviewCommentsBy reads what one person wrote on a merge request since its
-// last push. GitLab sends each comment and the request for changes in
-// deliveries of their own, in no fixed order.
+// ReviewCommentsBy reads what one person wrote on a merge request since the
+// last push by somebody else. GitLab sends each comment and the request for
+// changes in deliveries of their own, in no fixed order.
 func (p *Provider) ReviewCommentsBy(ctx context.Context, repo string, mr int, login string) ([]provider.ReviewComment, error) {
-	newestFirst, err := p.notesSinceLastPush(ctx, repo, mr)
+	newestFirst, err := p.notesNobodyElsePushedOver(ctx, repo, mr)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +210,11 @@ type mergeRequestNote struct {
 	} `json:"author"`
 }
 
-func (p *Provider) notesSinceLastPush(ctx context.Context, repo string, mr int) ([]mergeRequestNote, error) {
+// notesNobodyElsePushedOver leaves out each note that a push by somebody other
+// than its author followed. A person's own push answers nothing they asked for,
+// and GitLab writes the note of a push seconds after the push, so a request
+// made right behind it can stand in front of it.
+func (p *Provider) notesNobodyElsePushedOver(ctx context.Context, repo string, mr int) ([]mergeRequestNote, error) {
 	base, err := p.mergeRequestBase(repo, mr)
 	if err != nil {
 		return nil, err
@@ -214,12 +223,18 @@ func (p *Provider) notesSinceLastPush(ctx context.Context, repo string, mr int) 
 	if err := p.getJSON(ctx, fmt.Sprintf("%s/notes?sort=desc&order_by=created_at&per_page=%d", base, activityPageSize), &newestFirst); err != nil {
 		return nil, fmt.Errorf("gitlab: newest notes of %s!%d: %w", repo, mr, err)
 	}
-	for i, n := range newestFirst {
+	var standing []mergeRequestNote
+	pushedLater := map[string]bool{}
+	for _, n := range newestFirst {
+		author := n.Author.Username
+		if len(pushedLater) == 0 || len(pushedLater) == 1 && pushedLater[author] {
+			standing = append(standing, n)
+		}
 		if n.System && pushedNote.MatchString(n.Body) {
-			return newestFirst[:i], nil
+			pushedLater[author] = true
 		}
 	}
-	return newestFirst, nil
+	return standing, nil
 }
 
 // notePosition is where on the diff a note stands. GitLab leaves out the line

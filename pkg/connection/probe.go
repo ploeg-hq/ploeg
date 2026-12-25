@@ -47,7 +47,9 @@ func (s *Service) probeCredential(ctx context.Context, port, kind string, inst p
 		return report
 	case err != nil:
 		report.Unknown, report.Result = true, "unknown"
-		report.Checks = append(report.Checks, Check{Name: "credential_accepted", Result: "unknown", Detail: "the vendor could not be reached"})
+		report.Checks = append(report.Checks, Check{Name: "credential_accepted", Result: "unknown", Detail: "the vendor could not be reached" + reasonSuffix(err)})
+		report.unavailable = err
+		s.log().Warn("connection vendor unavailable", "kind", kind, "instance", inst.ID, "err", err)
 		return report
 	}
 	report.Checks = append(report.Checks, Check{Name: "credential_accepted", Result: "pass"})

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -543,6 +544,9 @@ func TestWorkHandedOverAgainSaysWhatBecameOfItsPullRequest(t *testing.T) {
 		"closed": {store.PullRequestFacts{State: "closed", ClosedAt: &at}, "closed earlier", []string{
 			"Pull request 77 of this Work Item was closed without merging on " + when + ". Its branch may still hold those commits.",
 			"do not offer the same one again"}},
+		"merged in another repository": {store.PullRequestFacts{Repo: "webgrip/shop", State: "merged", MergedAt: &at}, "work in another repository", []string{
+			"Pull request 77 of this Work Item was merged on " + when + " in webgrip/shop, which is not the repository you stand in.",
+			"Do what the task still asks of this repository"}},
 		"open": {store.PullRequestFacts{State: "open"}, "", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -550,7 +554,8 @@ func TestWorkHandedOverAgainSaysWhatBecameOfItsPullRequest(t *testing.T) {
 			f := newRequeueFixture(t)
 			id := f.item(t, "settled-1")
 			facts := tc.facts
-			facts.Forge, facts.Repo, facts.Number, facts.WorkItemID = "forgejo", "webgrip/ploeg", 77, id
+			facts.Forge, facts.Number, facts.WorkItemID = "forgejo", 77, id
+			facts.Repo = cmp.Or(facts.Repo, "webgrip/ploeg")
 			if _, err := testStore.RecordPullRequestFacts(ctx, facts); err != nil {
 				t.Fatal(err)
 			}
@@ -563,6 +568,9 @@ func TestWorkHandedOverAgainSaysWhatBecameOfItsPullRequest(t *testing.T) {
 				}
 			}
 			f.item(t, "settled-1")
+			if _, err := testPool.Exec(ctx, `UPDATE work_items SET target_forge = 'forgejo', target_owner = 'webgrip', target_repo = 'ploeg'`); err != nil {
+				t.Fatal(err)
+			}
 			run, err := testStore.ClaimRole(ctx, "bronze", "builder", time.Minute, 0)
 			if err != nil || run == nil {
 				t.Fatalf("claim builder: %v", err)

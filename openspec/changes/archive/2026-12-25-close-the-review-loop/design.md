@@ -6,7 +6,7 @@ do is act on them. A plan is a fixed list of Rounds, so a reviewer's verdict
 has no way to change what happens next, and a human's review reaches nothing
 at all — there is no forge webhook route (architecture.md §9.1).
 
-The durable decision is [ADR-0017](../../../docs/adrs/0017-the-review-loop-is-verdict-driven-and-capped.md);
+The durable decision is [ADR-0017](../../../../docs/adrs/0017-the-review-loop-is-verdict-driven-and-capped.md);
 this document records only how it is built.
 
 ## Goals / Non-Goals

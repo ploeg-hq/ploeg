@@ -70,7 +70,7 @@ func (s *Server) handleOperatorRequeue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !res.Replayed {
-		s.notifyRequeued(r.Context(), id, res.FromRound, actor)
+		s.notifyRequeued(r.Context(), res, actor)
 	}
 	operatorJSON(w, 200, map[string]any{"schemaVersion": "1.0", "requeue": map[string]any{
 		"workItemId":      strconv.FormatInt(res.WorkItemID, 10),
@@ -180,8 +180,8 @@ func (s *Server) requeueError(w http.ResponseWriter, err error) bool {
 	return true
 }
 
-func (s *Server) notifyRequeued(ctx context.Context, workItemID int64, fromRound int, actor string) {
-	item, err := s.Store.WorkItem(ctx, workItemID)
+func (s *Server) notifyRequeued(ctx context.Context, res store.Requeued, actor string) {
+	item, err := s.Store.WorkItem(ctx, res.WorkItemID)
 	if err != nil {
 		return
 	}
@@ -189,8 +189,16 @@ func (s *Server) notifyRequeued(ctx context.Context, workItemID int64, fromRound
 	if !ok {
 		return
 	}
-	if err := tp.Comment(ctx, item.ExternalID, fmt.Sprintf("Restarted from Round %d by %s.", fromRound, work.PersonName(actor))); err != nil {
-		s.Log.Error("tracker comment failed", "work_item", workItemID, "err", err)
+	text := fmt.Sprintf("Restarted from Round %d by %s.", res.FromRound, work.PersonName(actor))
+	answered, err := s.Store.AnsweredOffTracker(ctx, res.WorkItemID, res.PreviousShiftID)
+	if err != nil {
+		s.Log.Error("restart comment: answers not read", "work_item", res.WorkItemID, "err", err)
+	}
+	if answered {
+		text += " Ploeg's question was answered outside this task. The next run reads that answer and the comments here."
+	}
+	if err := tp.Comment(ctx, item.ExternalID, text); err != nil {
+		s.Log.Error("tracker comment failed", "work_item", res.WorkItemID, "err", err)
 	}
 }
 

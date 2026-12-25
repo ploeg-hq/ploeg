@@ -135,7 +135,7 @@ The generator follows each binary's imports inside the module and records every 
 | `PLOEG_GITHUB_TRACKER_SECRET` | ploegd |  | Verifies `X-Hub-Signature-256` on `POST /webhooks/tracker/github` (chart `tracker.github.webhookSecret`). The GitHub Issues tracker is registered when this, `PLOEG_GITHUB_APP_ID` or a `trackers.github.projects` entry is set. Unset rejects every GitHub Issues webhook. | [github.go](../../cmd/ploegd/github.go) |
 | `PLOEG_GITHUB_URL` | ploegd |  | GitHub web root for the GitHub forge, `https://github.com` or a GitHub Enterprise Server root (chart `executor.github.url`). The REST API is derived unless `PLOEG_GITHUB_API_URL` is set. Empty configures no GitHub forge provider (ADR-0086). | [github_forge.go](../../cmd/ploegd/github_forge.go) |
 | `PLOEG_GITHUB_WORKER_URL` | ploegd |  | The GitHub URL a claim hands workers for a Run on GitHub (chart `executor.github.url`, rendered in a multi-forge release). Unset in a multi-forge release = `PLOEG_GITHUB_URL`; unset with one forge = the worker keeps its `FORGE_URL` (ADR-0192). | [forges.go](../../cmd/ploegd/forges.go) |
-| `PLOEG_GITLAB_BOT` | ploegd |  | GitLab username Ploeg acts as. Like `PLOEG_FORGEJO_BOT`, a review event from it never sends work back under `teams.<name>.forgeFollowUps`. Unset adds no GitLab identity. | [main.go](../../cmd/ploegd/main.go) |
+| `PLOEG_GITLAB_BOT` | ploegd |  | GitLab username Ploeg acts as. Like `PLOEG_FORGEJO_BOT`, a review event from it never sends work back under `teams.<name>.forgeFollowUps`. Unset adds no GitLab identity, except that Ploeg knows the service account of a GitLab connected on screen. | [main.go](../../cmd/ploegd/main.go) |
 | `PLOEG_GITLAB_MINT_PER_RUN` | ploegd | `false` | `on` mints a project access token per Run with `PLOEG_GITLAB_TOKEN`, which must then be a group service account's token with `api` scope and Maintainer on the target projects (chart `executor.gitlab.mintPerRun`, ADR-0203): Developer for a writing Run, Reporter for a reading one, revoked when the Run settles and ended by GitLab within two days at the latest. Required for GitLab to serve beside another forge. Unset or `off` = writing Runs need `PLOEG_SHARED_FORGE_TOKEN`. | [forges.go](../../cmd/ploegd/forges.go) |
 | `PLOEG_GITLAB_SECRET` | ploegd |  | Shared secret GitLab sends as `X-Gitlab-Token` to `POST /webhooks/forge/gitlab` (chart `executor.gitlab.webhookSecret`). Unset rejects every GitLab webhook. | [main.go](../../cmd/ploegd/main.go) |
 | `PLOEG_GITLAB_TOKEN` | ploegd |  | Token with `api` scope on the target projects, sent as `PRIVATE-TOKEN` (chart `executor.gitlab.tokenSecret`). With `PLOEG_GITLAB_MINT_PER_RUN` on, a group service account's token that mints each Run's project access token (ADR-0203). | [forges.go](../../cmd/ploegd/forges.go), [main.go](../../cmd/ploegd/main.go) |
@@ -605,6 +605,9 @@ Keys come from [values.yaml](../../ops/helm/ploeg/values.yaml) and [values.schem
 | `monitoring.prometheusRule.alerts.awaitingReviewWithUnsuccessfulCI.enabled` | boolean | `true` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.awaitingReviewWithUnsuccessfulCI.for` | string | `90m` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.awaitingReviewWithUnsuccessfulCI.severity` | string | `warning` |  | values.yaml, values.schema.json |
+| `monitoring.prometheusRule.alerts.connectionBroken.enabled` | boolean | `true` |  | values.yaml, values.schema.json |
+| `monitoring.prometheusRule.alerts.connectionBroken.for` | string | `5m` |  | values.yaml, values.schema.json |
+| `monitoring.prometheusRule.alerts.connectionBroken.severity` | string | `critical` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.credentialLeak.enabled` | boolean | `true` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.credentialLeak.for` | string | `0m` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.credentialLeak.severity` | string | `critical` |  | values.yaml, values.schema.json |
@@ -659,6 +662,9 @@ Keys come from [values.yaml](../../ops/helm/ploeg/values.yaml) and [values.schem
 | `monitoring.prometheusRule.alerts.trackerWebhookMissing.enabled` | boolean | `true` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.trackerWebhookMissing.for` | string | `15m` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.trackerWebhookMissing.severity` | string | `warning` |  | values.yaml, values.schema.json |
+| `monitoring.prometheusRule.alerts.unreachable.enabled` | boolean | `true` |  | values.yaml, values.schema.json |
+| `monitoring.prometheusRule.alerts.unreachable.for` | string | `5m` |  | values.yaml, values.schema.json |
+| `monitoring.prometheusRule.alerts.unreachable.severity` | string | `critical` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.enabled` | boolean | `false` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.labels` | object | `{}` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.runbookBaseUrl` | string | `""` | URL of the rendered alerts page; each alert appends its anchor | values.yaml, values.schema.json |
