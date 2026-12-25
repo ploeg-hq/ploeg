@@ -44,9 +44,9 @@ func TestResolveOutcome_AFailureOfAStoppedRunIsTheStop(t *testing.T) {
 	}
 }
 
-func TestBlameModelOutage_AFailedModelCallOfClaudeCodeSpendsAnInfrastructureRetry(t *testing.T) {
+func TestBlameModelFailure_AFailedModelCallOfClaudeCodeSpendsAnInfrastructureRetry(t *testing.T) {
 	report := harness.OutcomeReport{Outcome: work.OutcomeFailed, FailureReason: string(work.FailureAgentError), Summary: "claude-code stopped because a model call failed"}
-	got := blameModelOutage(report, "the model provider is unavailable")
+	got := blameModelFailure(report, "claude-code", modelOutageOf("the model provider is unavailable"))
 	if got.FailureReason != string(work.FailureInfraLLM) || !strings.HasSuffix(got.Summary, ": the model provider is unavailable") {
 		t.Errorf("report = %+v, want infra_llm with the cause", got)
 	}

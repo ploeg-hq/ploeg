@@ -28,7 +28,7 @@ type llmKeyProxy struct {
 	server      *http.Server
 	baseURL     string
 	placeholder string
-	outage      *modelOutage
+	lastCall    *lastModelCall
 }
 
 type proxyRun struct {
@@ -61,7 +61,7 @@ func startLLMProxy(upstream, key, placeholder string, activity *harness.Activity
 		return nil, fmt.Errorf("listen for the model key proxy: %w", err)
 	}
 	root := gatewayRoot(target.Path)
-	outage := &modelOutage{}
+	lastCall := &lastModelCall{}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme = target.Scheme
@@ -76,13 +76,13 @@ func startLLMProxy(upstream, key, placeholder string, activity *harness.Activity
 			activity.Touch()
 			resp.Body = activityBody{ReadCloser: resp.Body, activity: activity}
 			if modelCall(resp.Request, root) {
-				outage.answered(resp)
+				lastCall.answered(resp)
 			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() == nil && modelCall(r, root) {
-				outage.set(gatewayUnreachable)
+				lastCall.set(modelOutageOf(gatewayUnreachable))
 			}
 			if run.log != nil {
 				run.log.Warn("the model gateway gave no answer", "trace", run.trace, "err", err)
@@ -108,7 +108,7 @@ func startLLMProxy(upstream, key, placeholder string, activity *harness.Activity
 		},
 		baseURL:     "http://" + ln.Addr().String() + strings.TrimRight(target.Path, "/"),
 		placeholder: placeholder,
-		outage:      outage,
+		lastCall:    lastCall,
 	}
 	go func() { _ = p.server.Serve(ln) }()
 	return p, nil
