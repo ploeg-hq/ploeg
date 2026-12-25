@@ -163,6 +163,7 @@ type issue struct {
 	HTMLURL     string          `json:"html_url"`
 	UpdatedAt   string          `json:"updated_at"`
 	CreatedAt   string          `json:"created_at"`
+	ClosedAt    string          `json:"closed_at"`
 	Labels      []label         `json:"labels"`
 	Assignees   []login         `json:"assignees"`
 	PullRequest json.RawMessage `json:"pull_request"`
@@ -286,6 +287,7 @@ func (p *Provider) snapshot(i issue, scope, externalID, team string) *work.WorkI
 		Labels:           i.labelNames(),
 		TrackerCreatedAt: parseTime(i.CreatedAt),
 		Closed:           i.State == "closed",
+		ClosedAt:         parseTime(i.ClosedAt),
 	}
 }
 

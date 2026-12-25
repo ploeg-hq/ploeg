@@ -38,7 +38,7 @@ func (p *Provider) BoardStatus(ctx context.Context, externalID string) (provider
 	if task.ID == 0 {
 		return provider.BoardStatus{}, fmt.Errorf("vikunja: task %s not found", externalID)
 	}
-	out := provider.BoardStatus{Statuses: []string{}, Labels: []string{}, Created: createdAt(task.Created)}
+	out := provider.BoardStatus{Statuses: []string{}, Labels: []string{}, Created: trackerTime(task.Created)}
 	if task.ProjectID > 0 {
 		out.Scope = fmt.Sprint(task.ProjectID)
 	}
@@ -53,7 +53,7 @@ func (p *Provider) BoardStatus(ctx context.Context, externalID string) (provider
 	return out, nil
 }
 
-func createdAt(raw string) time.Time {
+func trackerTime(raw string) time.Time {
 	at, err := time.Parse(time.RFC3339, raw)
 	if err != nil || at.Year() <= 1 {
 		return time.Time{}

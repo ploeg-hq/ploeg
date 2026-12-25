@@ -101,6 +101,22 @@ func (s *Store) TaskClosedDuringShift(ctx context.Context, shiftID int64) (bool,
 	return closed, err
 }
 
+// GivenToPloegAfter reports whether a person gave the Work Item to Ploeg after
+// at: by assigning its tracker task, or by starting it again. A task that was
+// already closed then is work a person asked for. A zero at, a tracker that
+// does not say when it closed a task, reports false.
+func (s *Store) GivenToPloegAfter(ctx context.Context, workItemID int64, at time.Time) (bool, error) {
+	if at.IsZero() {
+		return false, nil
+	}
+	var given bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM audit_log a JOIN work_items w ON w.id = a.work_item_id
+		WHERE w.id = $1 AND a.at > $2
+			AND (a.action = 'work_item.queued' AND a.actor = 'webhook:' || w.provider OR a.action = $3))`,
+		workItemID, at, AuditWorkItemRequeued).Scan(&given)
+	return given, err
+}
+
 // SettleClosedInTracker withdraws a stopped Work Item whose tracker task a
 // person closed. Only needs_human and awaiting_review items settle; an item
 // with a running Run, or in any other state, is left as it is and reported

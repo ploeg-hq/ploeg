@@ -422,3 +422,29 @@ func TestClosingATaskSettlesStoppedWorkWithoutAComment(t *testing.T) {
 		t.Fatalf("re-assignment did not start new work: %+v", got)
 	}
 }
+
+func TestAnEditOfAFinishedTaskThatWasGivenAgainKeepsTheWork(t *testing.T) {
+	for name, tc := range map[string]struct {
+		closed time.Duration
+		want   string
+	}{
+		"closed before it was given": {-time.Hour, "awaiting_review"},
+		"closed after it was given":  {time.Hour, string(work.StateWithdrawn)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reset(t)
+			id := stoppedFixture(t, "4401", "awaiting_review")
+			h := withdrawalServer(&shiftengine.Engine{Store: testStore, Log: slog.New(slog.DiscardHandler), Uniform: true}).Handler()
+			body := fmt.Sprintf(`{"event_name":"task.updated","data":{"task":{"id":4401,"title":"a clearer title","project_id":7,"done":true,"done_at":%q}}}`,
+				time.Now().Add(tc.closed).UTC().Format(time.RFC3339))
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, signedTrackerHook("vikunja", body))
+			if w.Code != http.StatusAccepted {
+				t.Fatalf("webhook: %d", w.Code)
+			}
+			if got := snapshotItem(t, id); got.state != tc.want {
+				t.Fatalf("state = %s, want %s", got.state, tc.want)
+			}
+		})
+	}
+}

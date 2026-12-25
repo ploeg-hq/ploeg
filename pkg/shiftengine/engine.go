@@ -817,6 +817,14 @@ func (e *Engine) settleClosedInTracker(ctx context.Context) {
 		if !item.Closed {
 			continue
 		}
+		given, err := e.Store.GivenToPloegAfter(ctx, d.WorkItemID, item.ClosedAt)
+		if err != nil {
+			e.Log.Error("shift sweep: hand-over read failed", "work_item", d.WorkItemID, "err", err)
+			continue
+		}
+		if given {
+			continue
+		}
 		wd, err := e.Store.SettleClosedInTracker(ctx, d.WorkItemID, "sweep:"+d.Provider)
 		if err != nil {
 			e.Log.Error("shift sweep: closed tracker task settle failed", "work_item", d.WorkItemID, "err", err)

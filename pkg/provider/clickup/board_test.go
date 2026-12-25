@@ -156,3 +156,23 @@ func TestPeopleCommentsLeavesOutPloegAndEarlierComments(t *testing.T) {
 		}
 	})
 }
+
+func TestFetchItemSaysWhenTheTaskWasClosed(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body string
+		want time.Time
+	}{
+		"done, then closed": {`{"id":"abc","date_done":"1759310400000","date_closed":"1759314000000","status":{"status":"closed","type":"closed"}}`, time.UnixMilli(1759314000000).UTC()},
+		"done":              {`{"id":"abc","date_done":"1759310400000","date_closed":null,"status":{"status":"complete","type":"done"}}`, time.UnixMilli(1759310400000).UTC()},
+		"open again":        {`{"id":"abc","date_done":"1759310400000","date_closed":null,"status":{"status":"to do","type":"open"}}`, time.Time{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, tc.body) }))
+			defer srv.Close()
+			item, err := (&Provider{BaseURL: srv.URL, Token: "pk_x"}).FetchItem(context.Background(), "abc")
+			if err != nil || !item.ClosedAt.Equal(tc.want) {
+				t.Fatalf("closed at %v, %v; want %v", item.ClosedAt, err, tc.want)
+			}
+		})
+	}
+}

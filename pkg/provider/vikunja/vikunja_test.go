@@ -335,3 +335,18 @@ func TestParseWebhookClosedTaskIsAClose(t *testing.T) {
 		}
 	}
 }
+
+func TestAClosedTaskSaysWhenItWasClosed(t *testing.T) {
+	const task = `{"id":585,"title":"fix the thing","project_id":11,"done":true,"done_at":"2026-07-29T10:00:00Z"}`
+	want := time.Date(2026, 7, 29, 10, 0, 0, 0, time.UTC)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(task)) }))
+	defer srv.Close()
+	item, err := (&Provider{BaseURL: srv.URL, Token: "tok"}).FetchItem(context.Background(), "585")
+	if err != nil || !item.Closed || !item.ClosedAt.Equal(want) {
+		t.Fatalf("read closed=%t at %v, %v; want %v", item.Closed, item.ClosedAt, err, want)
+	}
+	events, err := (&Provider{Secret: fixtureSecret, DefaultTeam: "default"}).ParseWebhook(signedHook(`{"event_name": "task.updated", "data": {"task": ` + task + `}}`))
+	if err != nil || len(events) != 1 || !events[0].Item.Closed || !events[0].Item.ClosedAt.Equal(want) {
+		t.Fatalf("webhook read %+v, %v; want a task closed at %v", events, err, want)
+	}
+}
