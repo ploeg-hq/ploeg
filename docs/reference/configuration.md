@@ -737,10 +737,10 @@ Keys come from [values.yaml](../../ops/helm/ploeg/values.yaml) and [values.schem
 | `operator.personTokens.jwksUrl` | string |  | Forwarded as `PLOEG_OPERATOR_PERSON_JWKS_URL`. | values.schema.json |
 | `operator.personTokens.maxLifetime` | string |  | Forwarded as `PLOEG_OPERATOR_PERSON_MAX_LIFETIME`. | values.schema.json |
 | `operator.personTokens.subjectNamespace` | string |  | Forwarded as `PLOEG_OPERATOR_PERSON_SUBJECT_NAMESPACE`. | values.schema.json |
-| `resources` | object |  | Guaranteed QoS: ploegd runs the sweeper — the self-heal backbone (lease expiry, requeue, key revocation). It must survive the node pressure that kills everything else, and only requests==limits keeps it out of the burstable cgroup tree the Talos OOMController sweeps (ADR-0049). | values.yaml, values.schema.json |
-| `resources.limits.cpu` |  | `100m` |  | values.yaml |
+| `resources` | object |  | Guaranteed QoS: ploegd runs the sweeper — the self-heal backbone (lease expiry, requeue, key revocation). It must survive the node pressure that kills everything else, and only requests==limits keeps it out of the burstable cgroup tree the Talos OOMController sweeps (ADR-0049). The CPU limit also bounds how fast an operator consumer's pages load: with a year of work, delivery figures over 30 days take 5 seconds at 250m and 18 at 100m. | values.yaml, values.schema.json |
+| `resources.limits.cpu` |  | `250m` |  | values.yaml |
 | `resources.limits.memory` |  | `256Mi` |  | values.yaml |
-| `resources.requests.cpu` |  | `100m` |  | values.yaml |
+| `resources.requests.cpu` |  | `250m` |  | values.yaml |
 | `resources.requests.memory` |  | `256Mi` |  | values.yaml |
 | `runIdentity` | object | `{}` | ADR-0149: the key ploegd signs Run identities with (PLOEG_RUN_IDENTITY_*). Empty issues none. | values.yaml, values.schema.json |
 | `runIdentity.issuer` | string |  | The URL consumers reach ploegd at, the `iss` of every Run identity (`PLOEG_RUN_IDENTITY_ISSUER`, ADR-0149). Required with `runIdentity.signingKeySecret`. | values.schema.json |

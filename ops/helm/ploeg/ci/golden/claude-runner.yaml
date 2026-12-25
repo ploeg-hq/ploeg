@@ -454,8 +454,8 @@ spec:
                 seconds: 5
           resources:
             limits:
-              cpu: 100m
+              cpu: 250m
               memory: 256Mi
             requests:
-              cpu: 100m
+              cpu: 250m
               memory: 256Mi
