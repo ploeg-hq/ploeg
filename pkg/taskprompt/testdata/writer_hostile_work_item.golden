@@ -70,7 +70,7 @@ Add a /healthz route.
 - As the LAST thing you do, write this JSON to the file named by the
   PLOEG_OUTCOME_FILE environment variable:
 
-      {"problem": "<what was wrong or missing, and who noticed>",
+      {"problem": "<what was wrong or missing, and for whom>",
        "solution": "<what is different now, and what a person must check>"}
 
   Three people read these two fields before anyone opens the pull request: a
@@ -112,6 +112,10 @@ Add a /healthz route.
 
   Put nothing else in the file apart from the fields below: Ploeg reads the
   forge to learn what you delivered.
+- A Work Item that only asks a question wants an answer and no change. Then
+  push nothing and open no pull request: find the answer in the repository and
+  write it in "solution", for the person who asked, with "problem" the question
+  as you understood it. Ploeg puts the answer on the task.
 - The Work Item can also ask for something this repository does not hold. Then
   do the part that belongs here, and end the solution's first part with a
   sentence that starts with "Not done:" and names what is missing and where it
@@ -121,6 +125,11 @@ Add a /healthz route.
 - If the Work Item cannot be completed, write
   {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
   to that file instead. The Work Item then stops and a person reads the reason.
+- The Work Item can quote a customer. Whatever you write, in code, tests,
+  commits, the pull request and your report, calls them "a customer": never
+  their name, e-mail address, phone number, address, order or account number.
+  A test uses made-up values, also when the customer's own value shows the
+  fault: then make up another one of the same shape.
 - When you cannot go on without a decision you must not guess, ask instead
   in the same file, at most five questions:
 

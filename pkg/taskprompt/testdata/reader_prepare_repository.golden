@@ -67,6 +67,13 @@ Add a /healthz route.
 - If the work cannot be reviewed at all, write
   {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
   to that file instead. A person then decides.
+- The Work Item can quote a customer. Whatever you write, in code, tests,
+  commits, the pull request and your report, calls them "a customer": never
+  their name, e-mail address, phone number, address, order or account number.
+  A test uses made-up values, also when the customer's own value shows the
+  fault: then make up another one of the same shape.
+  Where the change under review holds such details, that must change
+  before a merge.
 - Next to the findings prose, list each finding in "findingItems", so the
   writer can answer it by id:
 
