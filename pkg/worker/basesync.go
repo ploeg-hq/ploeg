@@ -190,17 +190,11 @@ func (r *workerRepository) contains(ctx context.Context, head, base string) (boo
 }
 
 func (r *workerRepository) conflictedPaths(ctx context.Context) []string {
-	out, err := r.inWorkTree(ctx, "diff", "--name-only", "--diff-filter=U").Output()
+	out, err := r.inWorkTree(ctx, "diff", "--name-only", "--diff-filter=U", "-z").Output()
 	if err != nil {
 		return nil
 	}
-	var paths []string
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line != "" {
-			paths = append(paths, line)
-		}
-	}
-	return paths
+	return pathsIn(out)
 }
 
 func (s baseSync) namedConflicts() string {

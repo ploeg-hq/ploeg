@@ -179,6 +179,17 @@ func TestAConflictTheAgentCouldNotResolveEndsTheRunForAPersonNamingThePaths(t *t
 	}
 }
 
+func TestAConflictingFileIsNamedAsItIsCalled(t *testing.T) {
+	const menu = "menü van de dag.md"
+	forge := newWriterForge(t, false, pullsForPushedBranch)
+	agent := &rebasingAgent{t: t, script: "git checkout -q -b \"$BRANCH\"\necho soup > '" + menu + "'\ngit add .\ngit commit -qm menu\n" + agentPushes,
+		after: func() { forge.advanceBase(t, map[string]string{menu: "salad\n"}) }}
+
+	report := runWithSandboxOn(t, forge, writerClaim(), agent, Config{})
+
+	wantStuck(t, report, "both sides added the same file", menu)
+}
+
 func TestAConflictWithAnEarlierCommitOnlyIsNoConflictOfThePullRequest(t *testing.T) {
 	const undoesItsFirstCommit = agentDelivers + "git checkout -q HEAD~1 -- main.go\necho feature > feature.txt\ngit add feature.txt\ngit commit -qm 'leave main.go alone'\n"
 	forge := newWriterForge(t, false, pullsForPushedBranch)
