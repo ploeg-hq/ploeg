@@ -7,8 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+const queryCanceled = "57014"
 
 var ploegdPool = PoolConfig{
 	MaxConns:                        8,
@@ -161,19 +164,28 @@ func TestMigrateIsNotCutOffByTheStatementTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close)
-	if _, err := s.pool.Exec(ctx, `SELECT pg_sleep(0.05)`); err == nil {
+	if !sleepIsCutOff(ctx, t, s) {
 		t.Fatal("the pool's 1ms statement timeout did not apply")
 	}
 	if err := s.Migrate(ctx); err != nil {
 		t.Fatalf("migrate under a 1ms statement timeout: %v", err)
 	}
-	var timeout string
-	if err := s.pool.QueryRow(ctx, `SELECT current_setting('statement_timeout')`).Scan(&timeout); err != nil {
-		t.Fatal(err)
+	if !sleepIsCutOff(ctx, t, s) {
+		t.Error("the migration connection went back to the pool without its statement timeout")
 	}
-	if timeout != "1ms" {
-		t.Errorf("statement_timeout after Migrate = %q; the migration connection went back to the pool without its timeout", timeout)
+}
+
+func sleepIsCutOff(ctx context.Context, t *testing.T, s *Store) bool {
+	t.Helper()
+	_, err := s.pool.Exec(ctx, `SELECT pg_sleep(0.05)`)
+	if err == nil {
+		return false
 	}
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != queryCanceled {
+		t.Fatalf("sleep under a 1ms statement timeout: %v", err)
+	}
+	return true
 }
 
 func TestPoolReadsWithoutJITUnlessTheURLAsksForIt(t *testing.T) {

@@ -54,8 +54,24 @@ type leaseGuard struct {
 	cancel context.CancelCauseFunc
 	log    *slog.Logger
 
-	mu   sync.Mutex
-	stop func() bool
+	mu        sync.Mutex
+	stop      func() bool
+	reporting bool
+}
+
+// startReporting says that the Run is over and its outcome is on its way.
+// Accepting the outcome releases the lease, so a renewal that finds it gone
+// from here on is how a Run ends well.
+func (g *leaseGuard) startReporting() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.reporting = true
+}
+
+func (g *leaseGuard) isReporting() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.reporting
 }
 
 func (g *leaseGuard) holdUntil(leaseEnds time.Time) {
@@ -92,6 +108,9 @@ func renewLoop(ctx context.Context, cancel context.CancelCauseFunc, api *APIClie
 			renewal, err := api.Renew(ctx, token)
 			switch {
 			case ctx.Err() != nil:
+				return
+			case renewal.Gone && guard.isReporting():
+				log.Info("the reported outcome released the lease")
 				return
 			case renewal.Gone:
 				log.Error("lease no longer ours; cancelling run")

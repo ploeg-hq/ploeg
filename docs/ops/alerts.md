@@ -212,7 +212,7 @@ ORDER BY r.finished_at DESC LIMIT 10;
 
 `sum by (team) (growth(ploeg_runs_finished_total{outcome="failed",reason=~"idle|timeout"}[window])) >= kills`, with [growth](#counters-across-a-restart) by `team, role, reason`. Default: 2 kills in `2h`, `for: 0m`, warning.
 
-At least two Runs of the team were stopped by the harness watchdog: `idle` is `PLOEG_HARNESS_IDLE_TIMEOUT` (no output and no model call; a Run stopped while the model gave no answer counts as `infra_llm`), `timeout` is `PLOEG_HARNESS_TIMEOUT` (total time). Each kill throws away the Run's work and its spend, and the Round retries the Role. In [Work Item 138](../research/2026-09-29-incident-work-item-138.md), a harness that printed nothing while it worked died at every attempt.
+At least two Runs of the team were stopped by the harness watchdog: `idle` is `PLOEG_HARNESS_IDLE_TIMEOUT` (no output and no model call), `timeout` is `PLOEG_HARNESS_TIMEOUT` (total time). Each kill throws away the Run's work and its spend, and the Round retries the Role. In [Work Item 138](../research/2026-09-29-incident-work-item-138.md), a harness that printed nothing while it worked died at every attempt.
 
 **Check first:** whether the killed Runs were busy or hung. Their model calls in the gateway's spend logs (the alias is the Run's trace) show a busy Run. Then decide between a longer timeout for that Team and Role, and pausing the Team.
 

@@ -167,8 +167,7 @@ const (
 	// could not create its session because the gateway or provider refused
 	// it: the Run's own key over its budget, a spent budget the gateway did
 	// not name, a rejected key, a rate limit or quota, or an upstream error
-	// (litellm.ClassifyError). It is also written when the harness stopped, or
-	// the idle limit stopped it, while its model calls got no answer.
+	// (litellm.ClassifyError).
 	FailureInfraLLM FailureReason = "infra_llm"
 	// FailureAgentError is written when the harness exited with an error.
 	FailureAgentError FailureReason = "agent_error"
@@ -181,8 +180,7 @@ const (
 	// harness: it was still working when its wall-clock limit ran out.
 	FailureTimeout FailureReason = "timeout"
 	// FailureIdle is written when PLOEG_HARNESS_IDLE_TIMEOUT stopped the
-	// harness: it printed nothing and made no model call for that long, and
-	// it was not waiting for the model.
+	// harness: it printed nothing and made no model call for that long.
 	FailureIdle FailureReason = "idle"
 	// FailureCredentialLeak is written when the worker found one of the Run's
 	// credentials, or its canary, in a forge request or a pushed commit. The
