@@ -255,3 +255,8 @@ each button sends. `go test ./internal/ledger/` gates this record.
   after a second restart the agents no longer knew what the person had asked
   the first time. It is now briefed as an operator note, to every later Run of
   the Work Item.
+* 2026-12-25: when a person answered a question of the previous Shift through an
+  operator consumer, the comment on the tracker task says so. People who read
+  only the task saw their own comment under the question and a restart, and
+  took it that their comment was the answer. The answer itself stays out of the
+  comment, because more people may read the task than the consumer.
