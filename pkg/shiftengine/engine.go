@@ -443,6 +443,11 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 		// Past the plan: the review loop decides whether anything more runs.
 		loopRound, reason, ok := e.nextFixRound(ctx, si, tp, reports)
 		if !ok {
+			standing, err := e.standingPullRequest(ctx, si, reports)
+			if err != nil {
+				return err
+			}
+			reports = append(standing, reports...)
 			message := closeMessage(reason)
 			if missing, found := missingReview(reports); found && reason == reasonPlanExhausted {
 				reason, message = reasonReviewFailed, missing.message()

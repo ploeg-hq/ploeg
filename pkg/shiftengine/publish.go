@@ -1,6 +1,7 @@
 package shiftengine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -79,8 +80,12 @@ func (e *Engine) publishRound(ctx context.Context, si store.ShiftInfo, reports [
 		return
 	}
 	var pending []store.RunReport
+	unanswered := map[int64][]string{}
 	for _, r := range reports {
-		if r.Round == round && !r.Shadow && (strings.TrimSpace(r.Findings) != "" || len(r.FindingItems) > 0 || len(r.FindingAnswers) > 0 || updateAccount(r) != "") {
+		if r.Round == round && (changedNothing(r) || gaveUp(r)) {
+			unanswered[r.RunID] = e.askedForChanges(ctx, si, reports, r)
+		}
+		if r.Round == round && !r.Shadow && (len(unanswered[r.RunID]) > 0 || strings.TrimSpace(r.Findings) != "" || len(r.FindingItems) > 0 || len(r.FindingAnswers) > 0 || updateAccount(r) != "") {
 			pending = append(pending, r)
 		}
 	}
@@ -113,7 +118,11 @@ func (e *Engine) publishRound(ctx context.Context, si store.ShiftInfo, reports [
 				"round", r.Round, "repo", repo, "pr", pr)
 			continue
 		}
-		if err := fp.Comment(ctx, repo, pr, findingsComment(r)); err != nil {
+		comment := findingsComment(r)
+		if askedBy := unanswered[r.RunID]; len(askedBy) > 0 {
+			comment = unansweredComment(r, askedBy)
+		}
+		if err := fp.Comment(ctx, repo, pr, comment); err != nil {
 			e.Log.Error("findings comment failed", "shift", si.ID, "role", r.Role,
 				"repo", repo, "pr", pr, "err", err)
 			continue
@@ -475,6 +484,68 @@ func findingsComment(r store.RunReport) string {
 	} else {
 		b.WriteString("\n\n<sub>Posted by Ploeg on behalf of the reviewing agent" + whatItRead(r) + ". It could not push to this branch.</sub>")
 	}
+	return b.String()
+}
+
+func changedNothing(r store.RunReport) bool {
+	return r.Writes && !r.Shadow && r.Outcome == string(work.OutcomeNoChangeNeeded)
+}
+
+func gaveUp(r store.RunReport) bool {
+	return r.Writes && !r.Shadow && r.Outcome == string(work.OutcomeStuck)
+}
+
+// askedForChanges names the people whose request for changes the writing Run r
+// was the first of its Shift to work on.
+func (e *Engine) askedForChanges(ctx context.Context, si store.ShiftInfo, reports []store.RunReport, r store.RunReport) []string {
+	notes, err := e.Store.ShiftReviews(ctx, si.ID, r.Round)
+	if err != nil {
+		e.Log.Error("people who asked for changes are not told that none were made: reviews read failed", "shift", si.ID, "round", r.Round, "err", err)
+		return nil
+	}
+	wroteBefore := 0
+	for _, earlier := range reports {
+		if earlier.Writes && !earlier.Shadow && earlier.Round < r.Round {
+			wroteBefore = max(wroteBefore, earlier.Round)
+		}
+	}
+	var people []string
+	for _, n := range notes {
+		if !n.Comment && n.Round > wroteBefore && !slices.Contains(people, n.Reviewer) {
+			people = append(people, n.Reviewer)
+		}
+	}
+	return people
+}
+
+// unansweredComment tells the people whose request for changes a writing Run
+// did not follow that it stays undone, and why. The forge shows them no push,
+// and Ploeg counts their request as handled, so nothing else does.
+func unansweredComment(r store.RunReport, askedBy []string) string {
+	names := make([]string, len(askedBy))
+	for i, person := range askedBy {
+		names[i] = "`" + untrusted.PlainText(person) + "`"
+	}
+	asked := strings.Join(names, " and ")
+	happened := "The agent changed nothing for what " + asked + " asked for."
+	said := cmp.Or(strings.TrimSpace(r.Solution), strings.TrimSpace(r.Summary))
+	next := "Request changes again if this does not settle it."
+	if gaveUp(r) {
+		happened = "The agent could not finish what " + asked + " asked for and needs a person."
+		said = cmp.Or(strings.TrimSpace(r.StuckReason), strings.TrimSpace(r.Summary))
+		next = "No agent goes on by itself. Solve this first, then assign the task to Ploeg again or restart it in the application you follow this work in."
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n\n### %s — round %d\n\n%s", findingsMarker(r.RunID), r.Role, r.Round, happened)
+	if said != "" {
+		b.WriteString(" It says:\n\n" + untrusted.MarkdownQuote(clipped(said, maxAnswerRunes)))
+	}
+	if strings.TrimSpace(r.Findings) != "" {
+		b.WriteString("\n\n" + untrusted.MarkdownQuote(r.Findings))
+	}
+	writeFindingItems(&b, r.FindingItems)
+	writeFindingAnswers(&b, r.FindingAnswers)
+	b.WriteString("\n\n" + next + "\n\n<sub>Posted by Ploeg for the writing Run.</sub>")
 	return b.String()
 }
 
