@@ -38,6 +38,26 @@ func TestAnOutcomeReportLogsNoTextTheRunWrote(t *testing.T) {
 	assertLogsCarryNone(t, logs.String(), seededSummary, seededStuck, seededFinding, seededQuery, "SEED")
 }
 
+func TestTheClaimAndTheOutcomeOfARunNameItsWorkItemInTheLog(t *testing.T) {
+	s, logs := harnessServer(t)
+	token := harnessClaim(t, s, `{"team":"bronze","role":"reviewer","harness":"openhands","forgeTokenIsolation":"proxy","llmKeyIsolation":"proxy"}`)
+	harnessOutcome(t, s, token, `{"outcome":"stuck","failureReason":"infra_node","stuckReason":"the gateway refused the key","summary":"no answer"}`)
+	for _, message := range []string{"run claimed", "outcome reported"} {
+		line := ""
+		for _, l := range strings.Split(logs.String(), "\n") {
+			if strings.Contains(l, `msg="`+message+`"`) {
+				line = l
+			}
+		}
+		if !strings.Contains(line, " work_item=") || !strings.Contains(line, " shift=") {
+			t.Errorf("%q does not say which Work Item and Shift it is about: %s", message, line)
+		}
+		if strings.Contains(line, "shift=0x") {
+			t.Errorf("%q logs an address instead of the Shift: %s", message, line)
+		}
+	}
+}
+
 func TestATrackerWebhookLogsNoWorkItemTitle(t *testing.T) {
 	reset(t)
 	var logs bytes.Buffer
