@@ -106,6 +106,15 @@ func TestBoardFile_RefusesAnAgentsReport(t *testing.T) {
 	}
 }
 
+// A small model told to "read the file named by the PLOEG_BOARD_FILE
+// environment variable" opened a file called PLOEG_BOARD_FILE and went on
+// without what people had written meanwhile.
+func TestTheBoardSectionShowsTheCommandThatReadsTheFile(t *testing.T) {
+	if section := boardSection(work.BoardVersions{}); !strings.Contains(section, "\ncat \"$PLOEG_BOARD_FILE\"\n") {
+		t.Fatalf("the section names the file but not how to read it:\n%s", section)
+	}
+}
+
 // An older ploegd without the route switches the watch off for the Run.
 func TestBoardWatch_OffWhenPloegdServesNoBoard(t *testing.T) {
 	api := &fakeBoard{err: errBoardOff}

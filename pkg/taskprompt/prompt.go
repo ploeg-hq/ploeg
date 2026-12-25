@@ -137,7 +137,7 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 - If the work cannot be reviewed at all, write
   {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
   to that file instead. A person then decides.
-`, noun)
+`+keepCustomersOut+"\n"+keepCustomersOutOfTheChange, noun)
 		writeBlackboardContract(&b, spec, false)
 		// The pull request the findings will land on. A reader was never told
 		// it existed, which made "review the pull request" unsayable — it
@@ -190,7 +190,7 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 - As the LAST thing you do, write this JSON to the file named by the
   PLOEG_OUTCOME_FILE environment variable:
 
-      {"problem": "<what was wrong or missing, and who noticed>",
+      {"problem": "<what was wrong or missing, and for whom>",
        "solution": "<what is different now, and what a person must check>"}
 
   Three people read these two fields before anyone opens the %[1]s: a
@@ -232,6 +232,10 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 
   Put nothing else in the file apart from the fields below: Ploeg reads the
   forge to learn what you delivered.
+%[2]s- A Work Item that only asks a question wants an answer and no change. Then
+  push nothing and open no %[1]s: find the answer in the repository and
+  write it in "solution", for the person who asked, with "problem" the question
+  as you understood it. Ploeg puts the answer on the task.
 - The Work Item can also ask for something this repository does not hold. Then
   do the part that belongs here, and end the solution's first part with a
   sentence that starts with "Not done:" and names what is missing and where it
@@ -241,7 +245,7 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 - If the Work Item cannot be completed, write
   {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
   to that file instead. The Work Item then stops and a person reads the reason.
-`, noun)
+`+keepCustomersOut+"\n", noun, accountOfTheWholeChange(branchExists || priorPR != "", noun))
 	writeBlackboardContract(&b, spec, true)
 	if prepare {
 		writePrepareRepositoryInstructions(&b, noun)
@@ -250,6 +254,35 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 	}
 	return b.String()
 }
+
+// accountOfTheWholeChange tells a writer that continues earlier work to
+// describe all of it. People read the newest account only: one that names the
+// last repair hides what the work does and what an earlier round left undone.
+func accountOfTheWholeChange(continues bool, noun string) string {
+	if !continues {
+		return ""
+	}
+	return fmt.Sprintf(`- Earlier rounds worked on this too, and people read only the newest account.
+  So both fields cover the whole change as the %s holds it now,
+  not just what you did this round, and the solution repeats every "Not done:"
+  that is still true.
+`, noun)
+}
+
+// keepCustomersOut tells an agent what to leave out of everything it writes.
+// People paste a customer's message into a tracker task, which few can read;
+// a commit, a test or a merge request keeps it for everyone, for good.
+const keepCustomersOut = `- The Work Item can quote a customer. Whatever you write, in code, tests,
+  commits, the %[1]s and your report, calls them "a customer": never
+  their name, e-mail address, phone number, address, order or account number.
+  A test uses made-up values, also when the customer's own value shows the
+  fault: then make up another one of the same shape.`
+
+// keepCustomersOutOfTheChange asks the reviewer for the second pair of eyes: a
+// writer that starts from a customer's message copies from it easily.
+const keepCustomersOutOfTheChange = `  Where the change under review holds such details, that must change
+  before a merge.
+`
 
 // writeReadPullRequestContract is the reading contract of a Run that reads a
 // pull request someone else opened (ADR-0109): the branch under review is
