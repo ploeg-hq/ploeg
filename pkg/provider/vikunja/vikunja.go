@@ -238,7 +238,7 @@ func (p *Provider) do(ctx context.Context, method, path string, body, out any) e
 	if out == nil {
 		return nil
 	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(out)
+	return provider.DecodeAnswer(resp.Body, out)
 }
 
 // FetchItem reads authoritative task state — the thin-payload rule's "truth"

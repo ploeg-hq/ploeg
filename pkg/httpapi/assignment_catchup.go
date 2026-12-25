@@ -4,17 +4,25 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 )
+
+// settledWithdrawal is how old a withdrawal is before a list that names its
+// item means it was assigned again: a list read right after the change may
+// show the item as it was, and clocks differ. A younger one waits for the next
+// read.
+const settledWithdrawal = time.Minute
 
 // CatchUpAssignments compares each routed Scope's assigned open items with
 // the last list Ploeg read, and hands over an item that is new on the list
 // and never reached Ploeg. A tracker gives up on a webhook ploegd does not
 // answer, Vikunja within seconds, and then nothing else would start the
-// work. The first read of a Scope only records what is assigned: those
-// assignments are older than Ploeg's watch on the board, and starting them
-// all would spend money nobody asked for.
+// work. An item that was taken back and assigned again since the last read is
+// handed over too. The first read of a Scope only records what is assigned:
+// those assignments are older than Ploeg's watch on the board, and starting
+// them all would spend money nobody asked for.
 func (s *Server) CatchUpAssignments(ctx context.Context) {
 	if s.TrackerBindings == nil || s.TrackerBindings.Registry == nil {
 		return
@@ -58,6 +66,7 @@ func (s *Server) catchUp(ctx context.Context, wanted func(scope string) bool, re
 }
 
 func (s *Server) catchUpScope(ctx context.Context, name, scope string, tracker provider.TrackerProvider, lister provider.AssignmentLister, returned bool) error {
+	readAt := time.Now()
 	events, err := lister.ListAssigned(ctx, scope)
 	if errors.Is(err, provider.ErrNoCredentials) {
 		return nil
@@ -90,8 +99,30 @@ func (s *Server) catchUpScope(ctx context.Context, name, scope string, tracker p
 	if s.Connections != nil && len(fresh) > 0 && !returned {
 		s.Connections.RecordDelivery(name, scope, len(unreceived) == 0)
 	}
+	forget := func(externalID string) {
+		assigned = slices.DeleteFunc(assigned, func(id string) bool { return id == externalID })
+	}
+	withdrawn, err := s.Store.WithdrawnByUnassignment(ctx, name, assigned)
+	if err != nil {
+		return err
+	}
+	for _, item := range withdrawn {
+		switch {
+		case item.At.After(readAt.Add(-settledWithdrawal)):
+			forget(item.ExternalID)
+		case item.At.After(last.At), slices.Contains(fresh, item.ExternalID):
+			unreceived = append(unreceived, item.ExternalID)
+		}
+	}
 	for _, ev := range events {
 		if !slices.Contains(unreceived, ev.ExternalID) {
+			continue
+		}
+		one := provider.OneRead(ctx)
+		if takenBack(one, tracker, ev.ExternalID) {
+			s.Log.Info("assigned when Ploeg read its board and taken back since; not handing it over",
+				"provider", name, "scope", scope, "external_id", ev.ExternalID)
+			forget(ev.ExternalID)
 			continue
 		}
 		if returned {
@@ -101,10 +132,22 @@ func (s *Server) catchUpScope(ctx context.Context, name, scope string, tracker p
 			s.Log.Warn("assignment never reached Ploeg by webhook; handing it over now",
 				"provider", name, "scope", scope, "external_id", ev.ExternalID, "team", ev.Team)
 		}
-		if err := s.applyAssignment(ctx, name, tracker, ev); err != nil {
+		if err := s.applyAssignment(one, name, tracker, ev); err != nil {
 			s.Log.Error("ingest failed; the next read tries again", "provider", name, "external_id", ev.ExternalID, "err", err)
-			assigned = slices.DeleteFunc(assigned, func(id string) bool { return id == ev.ExternalID })
+			forget(ev.ExternalID)
 		}
 	}
 	return s.Store.RecordAssignmentRead(ctx, name, scope, assigned)
+}
+
+// takenBack reports whether a person took an item back after its board was
+// read. An item that cannot be read is not: handing it over reads it again and
+// waits for the next read of the board when that fails too.
+func takenBack(ctx context.Context, tracker provider.TrackerProvider, externalID string) bool {
+	checker, ok := tracker.(provider.AssignmentChecker)
+	if !ok {
+		return false
+	}
+	still, err := checker.StillAssigned(ctx, externalID)
+	return err == nil && !still
 }

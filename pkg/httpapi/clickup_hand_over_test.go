@@ -36,6 +36,7 @@ type connectionClickUp struct {
 	mu       sync.Mutex
 	down     bool
 	lists    map[string]string
+	reads    map[string]int
 	comments []string
 	auth     []string
 	srv      *httptest.Server
@@ -43,7 +44,7 @@ type connectionClickUp struct {
 
 func newConnectionClickUp(t *testing.T) *connectionClickUp {
 	t.Helper()
-	f := &connectionClickUp{lists: map[string]string{}}
+	f := &connectionClickUp{lists: map[string]string{}, reads: map[string]int{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -61,6 +62,7 @@ func newConnectionClickUp(t *testing.T) *connectionClickUp {
 			f.comments = append(f.comments, strings.TrimSuffix(id, "/comment"))
 			return
 		}
+		f.reads[id]++
 		list, ok := f.lists[id]
 		if !ok {
 			http.NotFound(w, r)
@@ -71,6 +73,12 @@ func newConnectionClickUp(t *testing.T) *connectionClickUp {
 	}))
 	t.Cleanup(f.srv.Close)
 	return f
+}
+
+func (f *connectionClickUp) readsOf(task string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reads[task]
 }
 
 func (f *connectionClickUp) set(task, list string) {
@@ -183,14 +191,17 @@ func TestAnAssignmentToTheConnectionsOwnAccountAdmitsTheTaskToTheBoundTeam(t *te
 	if !found || state != "queued" || team != "silver" {
 		t.Fatalf("assigning the connection's account = %q/%q (found %v); want queued for the bound Team", state, team, found)
 	}
+	if n := remote.readsOf("cu-handed"); n != 1 {
+		t.Fatalf("one hand-over read its task %d times; ClickUp allows 100 requests a minute, so a backlog needs it to be once", n)
+	}
 	if n, route, _ := clickupRoute(t, "cu-handed"); n != 1 || route.Repo != "docs" {
 		t.Fatalf("handed task routed to %+v (%d rows); want the binding's default target", route, n)
 	}
 
 	remote.set("cu-outage", "901")
 	remote.setDown(true)
-	if code := clickupMemberDelivery(h, "cu-outage", "assignee_add", handOverAccount, "Ploeg Bot"); code != http.StatusServiceUnavailable {
-		t.Fatalf("a hand-over during a ClickUp outage answered %d; want 503, so ClickUp delivers it again", code)
+	if code := clickupMemberDelivery(h, "cu-outage", "assignee_add", handOverAccount, "Ploeg Bot"); code != http.StatusAccepted {
+		t.Fatalf("a hand-over during a ClickUp outage answered %d; want 202, because ClickUp suspends a webhook after 100 refusals", code)
 	}
 	if _, _, found := clickupItem(t, "cu-outage"); found {
 		t.Fatal("a task Ploeg could not read was queued")
@@ -205,8 +216,8 @@ func TestAnAssignmentToTheConnectionsOwnAccountAdmitsTheTaskToTheBoundTeam(t *te
 	for _, task := range []string{"cu-burst-1", "cu-burst-2"} {
 		remote.set(task, "901")
 		for range 2 {
-			if code := clickupMemberDelivery(h, task, "assignee_add", handOverAccount, "Ploeg Bot"); code != http.StatusServiceUnavailable {
-				t.Fatalf("a hand-over ClickUp did not let Ploeg read answered %d; want 503", code)
+			if code := clickupMemberDelivery(h, task, "assignee_add", handOverAccount, "Ploeg Bot"); code != http.StatusAccepted {
+				t.Fatalf("a hand-over ClickUp did not let Ploeg read answered %d; want 202", code)
 			}
 		}
 	}

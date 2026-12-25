@@ -23,6 +23,13 @@ type AssignmentLister interface {
 	ListAssigned(ctx context.Context, scopeID string) ([]TrackerEvent, error)
 }
 
+// AssignmentChecker is implemented by an AssignmentLister whose tracker is
+// slow to read. Handing over a long list then takes minutes, in which a person
+// may take an item back; StillAssigned reads that one item just before.
+type AssignmentChecker interface {
+	StillAssigned(ctx context.Context, externalID string) (bool, error)
+}
+
 // ErrNoCredentials marks a read an adapter cannot do because it holds no API
 // credential, which an installation that only receives webhooks may intend.
 var ErrNoCredentials = errors.New("no API credentials configured")

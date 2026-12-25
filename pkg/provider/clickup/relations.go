@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 )
@@ -22,7 +21,7 @@ func (p *Provider) Parents(ctx context.Context, externalID string) ([]provider.T
 		ID     string  `json:"id"`
 		Parent *string `json:"parent"`
 	}
-	if err := p.do(ctx, http.MethodGet, "/task/"+url.PathEscape(externalID), nil, &t); err != nil {
+	if err := p.do(ctx, http.MethodGet, taskPath(externalID), nil, &t); err != nil {
 		return nil, err
 	}
 	if t.ID == "" {
@@ -35,7 +34,7 @@ func (p *Provider) Parents(ctx context.Context, externalID string) ([]provider.T
 	var named struct {
 		Name string `json:"name"`
 	}
-	if err := p.do(ctx, http.MethodGet, "/task/"+url.PathEscape(*t.Parent), nil, &named); err != nil {
+	if err := p.do(ctx, http.MethodGet, taskPath(*t.Parent), nil, &named); err != nil {
 		p.log().Warn("clickup parent name not read", "task", externalID, "parent", *t.Parent, "err", err)
 	} else {
 		parent.Title = named.Name

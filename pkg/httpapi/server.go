@@ -434,19 +434,27 @@ func (s *Server) handleTrackerWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	again := copyOfDelivery(r)
-	if err := s.actOnTrackerWebhook(w, r, name, tp); err != nil {
-		s.Log.Warn("webhook not acted on yet; Ploeg acts on it again soon, or when the tracker delivers it again", "provider", name, "err", err)
-		s.actLater(name, tp, again)
+	err := s.actOnTrackerWebhook(w, r, name, tp)
+	if err == nil {
+		return
 	}
+	if !s.actLater(name, tp, again) {
+		s.Log.Warn("webhook not acted on; too many wait already, so the tracker has to deliver it again", "provider", name, "err", err)
+		http.Error(w, "webhook not acted on; deliver it again", http.StatusServiceUnavailable)
+		return
+	}
+	s.Log.Warn("webhook not acted on yet; Ploeg acts on it again soon", "provider", name, "err", err)
+	w.WriteHeader(http.StatusAccepted)
 }
 
 // actOnTrackerWebhook answers one delivery. Its error is
 // provider.ErrDeliverAgain when the tracker did not let Ploeg read what the
-// delivery is about; nothing is claimed then, so the delivery can come again.
+// delivery is about; nothing is claimed or answered then, so the delivery can
+// come again.
 func (s *Server) actOnTrackerWebhook(w http.ResponseWriter, r *http.Request, name string, tp provider.TrackerProvider) error {
+	r = r.WithContext(provider.OneRead(r.Context()))
 	events, err := tp.ParseWebhook(r)
 	if errors.Is(err, provider.ErrDeliverAgain) {
-		http.Error(w, "webhook not acted on; deliver it again", http.StatusServiceUnavailable)
 		return err
 	}
 	if err != nil {
@@ -505,7 +513,6 @@ func (s *Server) applyTrackerEvents(w http.ResponseWriter, r *http.Request, name
 		}
 		err := s.applyAssignment(r.Context(), name, tp, ev)
 		if errors.Is(err, provider.ErrDeliverAgain) {
-			http.Error(w, "webhook not acted on; deliver it again", http.StatusServiceUnavailable)
 			return err
 		}
 		if err != nil {

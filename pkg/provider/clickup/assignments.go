@@ -11,6 +11,8 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
+var errOwnAccount = errors.New("clickup: the token's own account could not be read")
+
 // ListAssigned lists a List's open tasks that are assigned to one of Ploeg's
 // own accounts (ADR-0205): an extra agent or team account by name, or the
 // account whose credential reads the List. A List bound through a
@@ -29,7 +31,7 @@ func (p *Provider) ListAssigned(ctx context.Context, listID string) ([]provider.
 	if !bound {
 		own = p.ownID(ctx)
 		if own == "" {
-			return nil, errors.New("clickup: the token's own account could not be read")
+			return nil, errOwnAccount
 		}
 	}
 	var assigned []provider.TrackerEvent
@@ -53,6 +55,29 @@ func (p *Provider) ListAssigned(ctx context.Context, listID string) ([]provider.
 		}
 	}
 	return nil, fmt.Errorf("clickup: %w", provider.ErrTooManyOpenItems(listID))
+}
+
+// StillAssigned reads whether a task is open and assigned to one of Ploeg's
+// accounts now.
+func (p *Provider) StillAssigned(ctx context.Context, externalID string) (bool, error) {
+	t, err := p.via(ctx, externalID).readTask(ctx, externalID)
+	if err != nil {
+		return false, err
+	}
+	own := ""
+	if p.Connections != nil {
+		if c, ok := p.Connections.BoundThrough(ctx, t.List.ID); ok {
+			own = c.Agent
+		}
+	}
+	if own == "" {
+		own = p.ownID(ctx)
+	}
+	_, assigned := p.assignedAgent(t, own)
+	if !assigned && own == "" {
+		return false, errOwnAccount
+	}
+	return assigned && !t.Archived && !t.closed(), nil
 }
 
 func (p *Provider) openTasks(ctx context.Context, listID string, page int) ([]task, bool, error) {

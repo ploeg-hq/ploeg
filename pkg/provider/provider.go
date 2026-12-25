@@ -110,8 +110,8 @@ type TaskLinker interface {
 }
 
 // ErrDeliverAgain says a verified webhook carries work Ploeg could not read
-// from the tracker just now. ploegd answers it 503, so the tracker sends the
-// delivery again instead of counting it as taken.
+// from the tracker just now. ploegd keeps the delivery and acts on it later;
+// only when too many wait does it ask the tracker to send it again.
 var ErrDeliverAgain = errors.New("webhook not acted on; deliver it again")
 
 // TrackerProvider adapts one task-management system (reference: Vikunja).

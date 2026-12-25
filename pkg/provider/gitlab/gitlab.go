@@ -242,7 +242,7 @@ func (p *Provider) Comments(ctx context.Context, repo string, mr int) ([]provide
 			return nil, fmt.Errorf("gitlab: list %s!%d notes: HTTP %d: %s", repo, mr, resp.StatusCode, bytes.TrimSpace(snippet))
 		}
 		var notes []note
-		err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&notes)
+		err = provider.DecodeAnswer(resp.Body, &notes)
 		resp.Body.Close()
 		if err != nil {
 			return nil, fmt.Errorf("gitlab: list %s!%d notes: %w", repo, mr, err)

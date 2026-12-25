@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -41,6 +42,24 @@ func TestReadLaterWaitsLongerEachTimeAndGivesUpAloud(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "given up") || !strings.Contains(logs.String(), "edit clickup 1") {
 		t.Errorf("nothing says what is lost: %s", logs)
+	}
+}
+
+func TestReadLaterRefusesWhatDoesNotFit(t *testing.T) {
+	s := &Server{Log: slog.New(slog.DiscardHandler)}
+	later := func(key int) bool {
+		return s.readLater(strconv.Itoa(key), func(context.Context) error { return nil })
+	}
+	for key := range maxReadsWaiting {
+		if !later(key) {
+			t.Fatalf("read %d of %d was refused", key+1, maxReadsWaiting)
+		}
+	}
+	if later(maxReadsWaiting) {
+		t.Error("a read that did not fit was promised")
+	}
+	if !later(0) {
+		t.Error("a read that waits already was refused")
 	}
 }
 

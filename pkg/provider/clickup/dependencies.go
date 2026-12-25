@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 )
@@ -27,7 +26,7 @@ func (p *Provider) Dependencies(ctx context.Context, externalID string) ([]provi
 			DependsOn string `json:"depends_on"`
 		} `json:"dependencies"`
 	}
-	if err := p.do(ctx, http.MethodGet, "/task/"+url.PathEscape(externalID), nil, &t); err != nil {
+	if err := p.do(ctx, http.MethodGet, taskPath(externalID), nil, &t); err != nil {
 		return nil, err
 	}
 	if t.ID == "" {
