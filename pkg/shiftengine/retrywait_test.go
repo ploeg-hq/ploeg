@@ -149,24 +149,7 @@ func TestRetryWait_AMendedConnectionEndsTheWait(t *testing.T) {
 	ctx := context.Background()
 	e := newEngine(bronzePlan(10))
 	itemID, shiftID := runThroughReaders(t, e, "2703")
-	if _, err := testPool.Exec(ctx, `UPDATE work_items SET target_forge = 'gitlab', target_owner = 'garden', target_repo = 'Storefront', target_base_branch = 'main' WHERE id = $1`, itemID); err != nil {
-		t.Fatal(err)
-	}
-	audit := store.WorkTargetAudit{Actor: "test"}
-	broken, _, err := testStore.CreateWorkTarget(ctx, store.NewWorkTarget{Tenant: "default", Key: "garden", Connection: "gl", Forge: "gitlab",
-		Repository: "garden/storefront", RepositoryID: "4", Branch: "main", Max: 10}, audit)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _, _ = testPool.Exec(ctx, "DELETE FROM work_targets") })
-	turn := func(to, reason string) {
-		t.Helper()
-		changed, err := testStore.SetWorkTargetState(ctx, broken.ID, broken, store.WorkTargetStateChange{State: to, InvalidReason: reason}, store.AuditWorkTargetInvalid, audit, nil)
-		if err != nil || !changed {
-			t.Fatalf("target to %s: changed %v, %v", to, changed, err)
-		}
-		broken.State, broken.InvalidReason = to, reason
-	}
+	turn := connectedTarget(t, itemID)
 
 	failOnTheForge(t, e, itemID, "builder")
 	failOnTheForge(t, e, itemID, "builder")
