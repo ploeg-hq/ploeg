@@ -291,22 +291,31 @@ func TestAReviewerIsToldWhenTheirRequestForChangesStartsNobody(t *testing.T) {
 			if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET review_requeues = 3 WHERE id = $1`, item); err != nil {
 				t.Fatal(err)
 			}
-		}, "already sent this work back 3 times", assignAnew},
+		}, "already sent this work back 3 times", "Take Ploeg's account off the task and assign it again to start"},
 		"a person has the work": {func(t *testing.T, item int64) {
 			if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET state = 'needs_human' WHERE id = $1`, item); err != nil {
 				t.Fatal(err)
 			}
-		}, "already waits for a person", assignAnew},
+		}, "already waits for a person", "Take Ploeg's account off the task and assign it again to start"},
 		"the pull request was merged": {func(t *testing.T, item int64) {
 			if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET state = 'done' WHERE id = $1`, item); err != nil {
 				t.Fatal(err)
 			}
-		}, "this work is finished", assignAnew},
+		}, "this work is finished", "Take Ploeg's account off the task and assign it again to start"},
 		"a person took the task back": {func(t *testing.T, item int64) {
 			if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET state = 'withdrawn' WHERE id = $1`, item); err != nil {
 				t.Fatal(err)
 			}
 		}, "taken off Ploeg", "Assign the task to Ploeg again"},
+		"a person has work that no tracker holds": {func(t *testing.T, item int64) {
+			execSQL(t, `UPDATE work_items SET state = 'needs_human', provider = 'manual' WHERE id = $1`, item)
+		}, "already waits for a person", "Ploeg kept the request. Restart it in the application"},
+		"work that no tracker holds is finished": {func(t *testing.T, item int64) {
+			execSQL(t, `UPDATE work_items SET state = 'done', provider = 'manual' WHERE id = $1`, item)
+		}, "this work is finished", "Start new work for it in the application"},
+		"a person cancelled work that no tracker holds": {func(t *testing.T, item int64) {
+			execSQL(t, `UPDATE work_items SET state = 'withdrawn', provider = 'manual' WHERE id = $1`, item)
+		}, "this work was cancelled", "Start new work for it in the application"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newGitLabReview(t, "agent/vik-773")
