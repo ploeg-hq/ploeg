@@ -83,3 +83,17 @@ func TestA426WithoutABodyIsStillAVersionRefusal(t *testing.T) {
 		t.Fatalf("Claim() = %v, want an UnsupportedWorkerVersion naming HTTP 426", err)
 	}
 }
+
+func TestAWorkerWhoseTokenPloegdRefusesSaysWhereToLook(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "worker request unauthorized", http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+
+	api := &APIClient{Base: srv.URL, HC: srv.Client()}
+	_, err := api.Claim("bronze", "")
+
+	if err == nil || !strings.Contains(err.Error(), "HTTP 401") || !strings.Contains(err.Error(), "restart it after adding or replacing a token") {
+		t.Fatalf("the refused claim says %v, want what to do about the token", err)
+	}
+}

@@ -212,6 +212,8 @@ func (a *APIClient) Claim(team, role string) (*ClaimResponse, error) {
 		refusal := &UnsupportedWorkerVersion{}
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(refusal)
 		return nil, refusal
+	case http.StatusUnauthorized:
+		return nil, errors.New("claim: HTTP 401: ploegd refused this worker's token and its log says why; it reads its worker registry at start, so restart it after adding or replacing a token")
 	case http.StatusForbidden:
 		reason, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return nil, fmt.Errorf("claim: HTTP 403: %s", strings.TrimSpace(string(reason)))

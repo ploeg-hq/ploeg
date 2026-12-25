@@ -55,7 +55,7 @@ func runtimeTargets(ctx context.Context, log *slog.Logger, cfg *config.File, st 
 	}
 	svc := &worktarget.Service{Store: st, Config: cfg.TargetRegistration, Connections: targetConnections{svc: conns},
 		Connectors: conns.Connectors, Instances: conns.Instances, Static: static.Targets, DefaultForge: forgeID,
-		Gate: gate, Bindings: bindings, Log: log, ForgeHosts: forgeHosts(directory), Minting: map[string]bool{"github": true},
+		Gate: gate, Log: log, ForgeHosts: forgeHosts(directory), Minting: map[string]bool{"github": true},
 		PublicWebhookBase: conns.PublicWebhookBase}
 	bindings.Runtime = svc
 	bindingUsers := conns.Users
@@ -77,6 +77,7 @@ func runtimeTargets(ctx context.Context, log *slog.Logger, cfg *config.File, st 
 	if err := svc.Rebuild(ctx); err != nil {
 		log.Warn("runtime Work Targets not loaded; the static targets alone are in force until the next poll", "err", err)
 	}
+	svc.Bindings = bindings
 	log.Info("runtime Work Targets configured", "enabled", cfg.TargetRegistration.Enabled, "live", len(svc.Live()))
 	return svc
 }

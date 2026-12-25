@@ -154,7 +154,7 @@ Legacy compatibility is configured deliberately with `PLOEG_WORKER_AUTH_MODE=leg
 
 ## See rejected worker requests
 
-ploegd answers 401 to a worker request whose token, Run or worker id does not fit, and records the address it came from. An address gets 30 such records a minute, and all addresses together 600. After that ploegd answers its rejected requests with 429 and counts them, and when the minute ends it records the sum once. Requests that carry a valid token are never limited. ploegd does not trust forwarded headers, so callers behind one proxy share that proxy's address.
+ploegd answers 401 to a worker request whose token, Run or worker id does not fit, and records the address it came from. Its log line gives the reason, such as a token that is missing from the registry ploegd read at its start, or a Run that has ended. The worker itself is told only that it is unauthorized. An address gets 30 such records a minute, and all addresses together 600. After that ploegd answers its rejected requests with 429 and counts them, and when the minute ends it records the sum once. Requests that carry a valid token are never limited. ploegd does not trust forwarded headers, so callers behind one proxy share that proxy's address.
 
 ```sql
 SELECT detail->>'source' AS source, sum(COALESCE((detail->>'suppressed')::int, 1)) AS rejected, max(at) AS last

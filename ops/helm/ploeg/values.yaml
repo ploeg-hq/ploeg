@@ -288,6 +288,14 @@ monitoring:
     # Base URL of the rendered alerts page; each alert links to its anchor.
     runbookBaseUrl: ""
     alerts:
+      unreachable:
+        enabled: true
+        for: 5m
+        severity: critical
+      connectionBroken:
+        enabled: true
+        for: 5m
+        severity: critical
       stuckShift:
         enabled: true
         idleHours: 6

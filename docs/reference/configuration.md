@@ -605,6 +605,9 @@ Keys come from [values.yaml](../../ops/helm/ploeg/values.yaml) and [values.schem
 | `monitoring.prometheusRule.alerts.awaitingReviewWithUnsuccessfulCI.enabled` | boolean | `true` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.awaitingReviewWithUnsuccessfulCI.for` | string | `90m` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.awaitingReviewWithUnsuccessfulCI.severity` | string | `warning` |  | values.yaml, values.schema.json |
+| `monitoring.prometheusRule.alerts.connectionBroken.enabled` | boolean | `true` |  | values.yaml, values.schema.json |
+| `monitoring.prometheusRule.alerts.connectionBroken.for` | string | `5m` |  | values.yaml, values.schema.json |
+| `monitoring.prometheusRule.alerts.connectionBroken.severity` | string | `critical` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.credentialLeak.enabled` | boolean | `true` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.credentialLeak.for` | string | `0m` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.credentialLeak.severity` | string | `critical` |  | values.yaml, values.schema.json |
@@ -659,6 +662,9 @@ Keys come from [values.yaml](../../ops/helm/ploeg/values.yaml) and [values.schem
 | `monitoring.prometheusRule.alerts.trackerWebhookMissing.enabled` | boolean | `true` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.trackerWebhookMissing.for` | string | `15m` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.trackerWebhookMissing.severity` | string | `warning` |  | values.yaml, values.schema.json |
+| `monitoring.prometheusRule.alerts.unreachable.enabled` | boolean | `true` |  | values.yaml, values.schema.json |
+| `monitoring.prometheusRule.alerts.unreachable.for` | string | `5m` |  | values.yaml, values.schema.json |
+| `monitoring.prometheusRule.alerts.unreachable.severity` | string | `critical` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.enabled` | boolean | `false` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.labels` | object | `{}` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.runbookBaseUrl` | string | `""` | URL of the rendered alerts page; each alert appends its anchor | values.yaml, values.schema.json |

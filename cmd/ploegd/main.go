@@ -483,7 +483,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 		log.Info("clickup receiver for runtime connections configured; no static ClickUp tracker is set")
 	}
 	readiness = ensureGate(readiness, cfg, forges)
-	bindings := trackerBindings(ctx, log, st, cfg, staticTable, targets, readiness, trackers, forgeID, secrets, runtimeConns)
+	bindings := trackerBindings(log, st, cfg, staticTable, targets, readiness, trackers, forgeID, secrets, runtimeConns)
 	workTargets := runtimeTargets(ctx, log, cfg, st, runtimeConns, staticTable, readiness, bindings, forgeID, release.directory())
 	release.runtime = runtimeForges(log, runtimeConns, forges, workTargets)
 	tools := toolRegistry(ctx, log, cfg, st, secrets, teams)
@@ -504,6 +504,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 	if err != nil {
 		return fmt.Errorf("runtime Teams: %w", err)
 	}
+	loadTrackerBindings(ctx, log, bindings)
 	if llmControl != nil {
 		llmControl.Runtime = runtimeLLMPolicy(runtimeTeams, llmControl.Policies)
 	}
