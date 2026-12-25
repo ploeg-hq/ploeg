@@ -501,6 +501,32 @@ func (f prepareFixture) itemPullRequestState(t *testing.T, id int64) string {
 	return body.Item.PullRequest.State
 }
 
+func TestAPrepareReadsInTimeWhileItsForgeDoesNotAnswer(t *testing.T) {
+	f := newPrepareFixture(t)
+	f.withForgejo(t, &forgejoPullRequests{state: "open"})
+	id, _ := admittedPrepare(t, f.proven(t, prepareBody("prepare-silent-forge")))
+	f.openPullRequest(t, id)
+	released := make(chan struct{})
+	silent := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-released:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(func() { close(released); silent.Close() })
+	f.engine.Forges = map[string]provider.ForgeProvider{"forgejo": &forgejo.Provider{BaseURL: silent.URL, Secret: "shh", Token: "t"}}
+
+	asked := time.Now()
+	state := f.itemPullRequestState(t, id)
+
+	if state != "unknown" {
+		t.Errorf("work item pullRequest.state = %q, want unknown while the forge does not answer", state)
+	}
+	if took := time.Since(asked); took > 4*time.Second {
+		t.Errorf("the read took %s, want it done well before a consumer stops waiting at 5s", took)
+	}
+}
+
 func TestTheTeamsReadShowsEachTeamsPrepareCap(t *testing.T) {
 	f := newPrepareFixture(t)
 	f.server.PrepareRepositoryCaps = map[string]float64{"silver": 5}
