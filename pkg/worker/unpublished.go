@@ -131,6 +131,9 @@ func guardUnpublishedWork(ctx context.Context, report harness.OutcomeReport, c d
 	if !c.writes {
 		return report
 	}
+	if report.Outcome == work.OutcomePROpened {
+		return guardEmptyPullRequest(ctx, report, c)
+	}
 	if report.Outcome != work.OutcomeNoChangeNeeded && report.Outcome != work.OutcomePRUpdated {
 		return report
 	}
@@ -198,6 +201,38 @@ func guardUnpublishedWork(ctx context.Context, report harness.OutcomeReport, c d
 	return stuck(summary,
 		writer+claim+", but its checkout differs from "+shortCommit(c.baseline.start)+
 			" and branch "+c.branch+" on the forge did not move. "+changes.describe())
+}
+
+// guardEmptyPullRequest keeps a pull request without a change from reaching a
+// person as work to review. GitHub refuses one; GitLab and Forgejo open it.
+func guardEmptyPullRequest(ctx context.Context, report harness.OutcomeReport, c deliveryCheck) harness.OutcomeReport {
+	head := readBranchHeadOutsideAnyRepository(ctx, c.cloneURL, c.token, c.branch)
+	if head.err != nil || head.commit == "" || head.commit != c.baseline.start {
+		return report
+	}
+	next := "When the base branch already does what the task asks, close the pull request and the task. Otherwise say on the task what is missing and start the work again"
+	if left := unpublishedChanges(ctx, c, head.commit); left.any() {
+		next = "What it made stayed in its checkout: " + left.describe() + ". Start the work again"
+	}
+	report.Outcome = work.OutcomeStuck
+	report.Summary = "the writer opened a pull request without a change"
+	report.StuckReason = fmt.Sprintf("the pull request is empty: branch %s is still at %s, where the writer started. %s",
+		c.branch, head, next)
+	report.Verdict = ""
+	return report
+}
+
+func unpublishedChanges(ctx context.Context, c deliveryCheck, published string) checkoutChanges {
+	repo, err := openWorkerRepository(ctx, c.dir, c.cloneURL, c.token)
+	if err != nil {
+		return checkoutChanges{}
+	}
+	defer repo.remove()
+	changes, err := repo.inspect(ctx, c.baseline.start, published)
+	if err != nil {
+		return checkoutChanges{}
+	}
+	return changes
 }
 
 func shortCommit(sha string) string {
