@@ -84,7 +84,13 @@ func (r *workerRepository) paths(ctx context.Context, args ...string) ([]string,
 	if err != nil {
 		return nil, fmt.Errorf("git %s: %w", args[0], err)
 	}
-	return strings.FieldsFunc(string(out), func(c rune) bool { return c == 0 }), nil
+	return pathsIn(out), nil
+}
+
+// pathsIn reads what git prints with -z. Without it git quotes a name that
+// holds an accent or a quotation mark.
+func pathsIn(out []byte) []string {
+	return strings.FieldsFunc(string(out), func(c rune) bool { return c == 0 })
 }
 
 func (c readerChanges) namedIn(report harness.OutcomeReport) readerChanges {

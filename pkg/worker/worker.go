@@ -435,7 +435,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		w.Log.Info("standing on the branch a person handed back", "branch", claimed.Handback.Branch, "yielded_at", claimed.Handback.YieldedCommit)
 	}
 	var baseline writerBaseline
-	continuesBranch, keepsMerge := false, false
+	continuesBranch, keepsMerge, landed := false, false, ""
 	if writes {
 		if err := trackWriterBranch(ctx, cloneDir, cloneURL, forgeToken, branch); err != nil {
 			return stuckReport("could not track the writer's branch in its clone", err.Error())
@@ -448,10 +448,19 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 			return stuckReport("could not record the commit the writer starts from", err.Error())
 		}
 		baseline = recorded
-		continuesBranch = handedBack != nil || recorded.branch.commit != "" && !holdsNothingNew(ctx, cloneDir, cloneURL, forgeToken, recorded.branch.commit)
-		if recorded.branch.commit != "" {
-			if keepsMerge, err = holdsResolvedMerge(cloneReader(ctx, cloneDir), "refs/remotes/origin/"+branch, baseCommit); err != nil {
-				w.Log.Warn("whether the branch holds a merge with resolved conflicts is unknown; the agent is asked to rebase", "branch", branch, "err", err)
+		continuesBranch = handedBack != nil
+		if started := recorded.branch.commit; started != "" {
+			read := cloneReader(ctx, cloneDir)
+			switch {
+			case landedOn(read, "HEAD", started):
+				landed = started
+			case !holdsNothingNew(read, "HEAD", started):
+				continuesBranch = true
+			}
+			if landed == "" {
+				if keepsMerge, err = holdsResolvedMerge(read, "refs/remotes/origin/"+branch, baseCommit); err != nil {
+					w.Log.Warn("whether the branch holds a merge with resolved conflicts is unknown; the agent is asked to rebase", "branch", branch, "err", err)
+				}
 			}
 		}
 	}
@@ -521,6 +530,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		Briefing: withHandback(withHandback(claimed.Briefing, handedBack), writerInstructions),
 
 		KeepsMerge:     keepsMerge,
+		StartsAnew:     landed != "",
 		ReviewFindings: claimed.ReviewFindings,
 		ActiveWork:     claimed.ActiveWork,
 		Questions:      claimed.Questions,
@@ -756,7 +766,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		if hooksFence != nil {
 			fences = append(fences, hooksFence)
 		}
-		fences = append(fences, &overwriteFence{dir: cloneDir, cloneURL: cloneURL, base: ref.BaseBranch, start: baseline.branch.commit, token: forgeCred.current, identity: identity})
+		fences = append(fences, &overwriteFence{dir: cloneDir, cloneURL: cloneURL, base: ref.BaseBranch, start: baseline.branch.commit, landed: landed, token: forgeCred.current, identity: identity})
 		forgeProxy, err := startForgeTokenProxy(ref, forgeCred, forgeWriter, branch, leaks, fences...)
 		if err != nil {
 			return stuckReport("could not isolate the forge token", err.Error())

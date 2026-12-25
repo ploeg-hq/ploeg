@@ -179,6 +179,44 @@ func TestAConflictTheAgentCouldNotResolveEndsTheRunForAPersonNamingThePaths(t *t
 	}
 }
 
+func TestAConflictingFileIsNamedAsItIsCalled(t *testing.T) {
+	const menu = "menü van de dag.md"
+	forge := newWriterForge(t, false, pullsForPushedBranch)
+	agent := &rebasingAgent{t: t, script: "git checkout -q -b \"$BRANCH\"\necho soup > '" + menu + "'\ngit add .\ngit commit -qm menu\n" + agentPushes,
+		after: func() { forge.advanceBase(t, map[string]string{menu: "salad\n"}) }}
+
+	report := runWithSandboxOn(t, forge, writerClaim(), agent, Config{})
+
+	wantStuck(t, report, "both sides added the same file", menu)
+}
+
+func TestAConflictWithAnEarlierCommitOnlyIsNoConflictOfThePullRequest(t *testing.T) {
+	const undoesItsFirstCommit = agentDelivers + "git checkout -q HEAD~1 -- main.go\necho feature > feature.txt\ngit add feature.txt\ngit commit -qm 'leave main.go alone'\n"
+	forge := newWriterForge(t, false, pullsForPushedBranch)
+	var delivered string
+	agent := &rebasingAgent{t: t, script: undoesItsFirstCommit + agentPushes, after: func() {
+		delivered = forge.branchHead()
+		forge.advanceBase(t, map[string]string{"main.go": baseOnMain})
+	}}
+
+	report := runWithSandboxOn(t, forge, claimWithFastCheck("grep -q 'const base' main.go"), agent, Config{})
+
+	if report.Outcome != work.OutcomePROpened {
+		t.Fatalf("outcome = %q (%s), want pr_opened: the forge can merge this pull request", report.Outcome, report.StuckReason)
+	}
+	if !forge.branchContainsBase(t) || forge.branchFile(t, "main.go")+"\n" != baseOnMain || forge.branchFile(t, "feature.txt") != "feature" {
+		t.Error("the branch does not hold the base's main.go and the agent's feature.txt")
+	}
+	if baseGit(t, "", "--git-dir", forge.bare, "rev-parse", "refs/heads/"+writerBranch+"^1") != delivered {
+		t.Error("the agent's commits were rewritten")
+	}
+	for _, want := range []string{"Ploeg merged `development`", "an earlier commit of the branch conflicts", "fast check on the merged tree"} {
+		if !strings.Contains(report.Findings, want) {
+			t.Errorf("findings lack %q:\n%s", want, report.Findings)
+		}
+	}
+}
+
 func TestARebaseWhoseFastCheckFailsIsNotPushedAndReachesAPerson(t *testing.T) {
 	forge := newWriterForge(t, false, pullsForPushedBranch)
 	var agentHead string

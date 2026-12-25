@@ -109,7 +109,8 @@ A Work Item reaches review only when its pull request contained its base branch 
 - The head already contains the base: nothing changes.
 - The base moved and the rebase is clean: the worker rebases, runs the repository's fast check on the rebased tree, and pushes with a lease on the head it read. The summary ends with `[rebased onto <base>]`.
 - The branch holds a merge in which somebody resolved a conflict, as a forge's **Resolve conflicts** button makes one: a rebase would leave that merge out and lose the resolution. The writer is told to merge the base instead, and the worker merges it too. The summary ends with `[merged <base> into it]`.
-- The rebase or the merge conflicts: the worker pushes nothing, the Run ends `stuck` naming the conflicting paths, and the Work Item goes to `needs_human`.
+- The rebase conflicts and a merge does not, because a later commit of the branch undid what conflicts: the worker merges the base, as the forge would. The summary ends with `[merged <base> into it]`.
+- The merge conflicts too: the worker pushes nothing, the Run ends `stuck` naming the conflicting paths, and the Work Item goes to `needs_human`.
 - The fast check fails on the result: the worker pushes nothing, and the Run ends `stuck` naming the failing command.
 
 The result is the "Ploeg base sync" part of the Run's findings, which the comment on the pull request repeats unless the base had nothing new. Declare the fast check on a target or a project in ploegd's config file. Keep it to commands that finish in seconds to a few minutes and need no git history: the worker runs it on the rebased files without `.git`. Without one, a clean rebase is pushed and the check is recorded as skipped.

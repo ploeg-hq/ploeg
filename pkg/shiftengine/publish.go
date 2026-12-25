@@ -740,7 +740,8 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 		_, notice.answerHere = tp.(provider.ReplyReader)
 	}
 	if _, byPerson := settledByPerson(closeReason); byPerson {
-		tellTrackerSettled(ctx, e.Log.With("shift", si.ID), tp, item.ExternalID, settled, link, e.TrackerDoneOnMerge)
+		tellTrackerSettled(ctx, e.Log.With("shift", si.ID), tp, item.ExternalID,
+			settledNotice{next: settled, link: link, markDone: e.TrackerDoneOnMerge, rejection: notice.rejection})
 		return
 	}
 

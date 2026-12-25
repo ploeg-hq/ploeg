@@ -1,6 +1,7 @@
 package shiftengine
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -24,6 +25,7 @@ func (f *fakeForge) setState(pr int, state provider.PullRequestState) {
 func TestAPullRequestAPersonSettledDuringTheReviewIsNotOfferedAgain(t *testing.T) {
 	for name, tc := range map[string]struct {
 		state       provider.PullRequestState
+		verdict     string
 		doneOnMerge bool
 		wantState   work.State
 		wantReason  string
@@ -31,7 +33,10 @@ func TestAPullRequestAPersonSettledDuringTheReviewIsNotOfferedAgain(t *testing.T
 		wantStatus  []work.State
 	}{
 		"merged": {state: provider.PullRequestMerged, wantState: work.StateDone, wantReason: reasonPullRequestMerged,
-			wantComment: "The pull request for this item was merged.", wantStatus: []work.State{work.StateActive}},
+			wantComment: "The pull request for this item was merged, and the last agent review of it still asks for changes.\n\n**The review says:** reviewer done\n**Pull request:** ",
+			wantStatus:  []work.State{work.StateActive}},
+		"merged, and the review approves": {state: provider.PullRequestMerged, verdict: harness.VerdictApprove, wantState: work.StateDone,
+			wantReason: reasonPullRequestMerged, wantComment: "The pull request for this item was merged.\n\n**Pull request:** ", wantStatus: []work.State{work.StateActive}},
 		"merged, on a board a merge finishes": {state: provider.PullRequestMerged, doneOnMerge: true, wantState: work.StateDone,
 			wantReason: reasonPullRequestMerged, wantComment: "Ploeg marked the item done. If something is still missing, say so in a comment, take Ploeg's account off the task and assign it again.", wantStatus: []work.State{work.StateActive, work.StateDone}},
 		"closed": {state: provider.PullRequestClosed, wantState: work.StateNeedsHuman, wantReason: store.CloseReasonPullRequestClosed,
@@ -44,7 +49,7 @@ func TestAPullRequestAPersonSettledDuringTheReviewIsNotOfferedAgain(t *testing.T
 			runWriterRound(t, e, id, "bronze", "builder", work.OutcomePROpened, passedOn(realCommit))
 			forge.setState(1, tc.state)
 
-			runRound(t, e, id, "reviewer", work.OutcomeNoChangeNeeded, harness.VerdictRequestChanges)
+			runRound(t, e, id, "reviewer", work.OutcomeNoChangeNeeded, cmp.Or(tc.verdict, harness.VerdictRequestChanges))
 
 			if n, _ := testStore.PendingRuns(context.Background(), "bronze", "builder"); n != 0 {
 				t.Fatal("the writer runs again and would open a second pull request")
