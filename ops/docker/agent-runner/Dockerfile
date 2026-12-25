@@ -50,10 +50,10 @@ ENV PYTHONUNBUFFERED=1 \
 RUN printf 'https://packages.wolfi.dev/os\n' > /etc/apk/repositories \
  && sed -i 's/[<>=~].*//' /etc/apk/world \
  && apk upgrade --no-cache \
- && apk add --no-cache bash ca-certificates-bundle git nodejs-26 python-3.12 \
+ && apk add --no-cache bash ca-certificates-bundle curl git nodejs-26 python-3.12 \
  && install -d /usr/local/bin \
  && ln -sf /usr/bin/python3.12 /usr/local/bin/python3 \
- && python3 --version && node --version | grep "^v26\."
+ && python3 --version && node --version | grep "^v26\." && curl --version
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 COPY ops/docker/agent-runner/openhands-${OPENHANDS_VERSION}.constraints.txt /tmp/openhands.constraints.txt

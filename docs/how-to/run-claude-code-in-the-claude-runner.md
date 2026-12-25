@@ -81,6 +81,29 @@ networkPolicy:
 
 Ploeg leaves out the tools that only make sense for a person at a terminal, such as timers and extra worktrees; a Team that names one in its `allow` rules keeps it ([configuration](../reference/configuration.md)).
 
+### Let people choose it for one job
+
+A Team with a `plan` can list Claude Code next to the agent it already uses. Whoever starts the work then chooses per Work Item, with `harness` on the [operator API](../contracts/README.md) or in the operator consumer that offers it:
+
+```yaml
+executor:
+  teams:
+    - name: <team>
+      model: litellm_proxy/<a model your gateway serves>
+      harnesses:
+        - {name: acp, default: true, image: <your agent image>, acp: {profile: opencode}}
+        - {name: claude-code, image: "registry.example.com/team/claude-runner:<tag>@<digest>"}
+      plan:
+        - roles:
+            - {name: builder, writes: true, cap: "3.00"}
+        - roles:
+            - {name: reviewer, writes: false, cap: "0.75", harnesses: [acp/opencode]}
+```
+
+* The `default` entry does the work when nobody chooses.
+* A Role with its own `harnesses` list offers only those. Here the reviewer stays on OpenCode, so Claude Code's work is read by another agent.
+* The model, the budget, the caps and the bootstrap keys stay those of the Team and the Role. Every agent gets its own worker workload, `ploeg-worker-<team>-<role>-<agent>`.
+
 ## Run another Claude Code version
 
 For the runner, set the version and, ideally, its linux-x64 checksum from that release's `manifest.json`:

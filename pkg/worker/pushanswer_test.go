@@ -40,7 +40,7 @@ done
 		},
 		"taken after a correction": {
 			steps:   commitAndPush + `; git commit -q --amend -m 'add main (VIK-7)' >&2; git push -q origin ` + writerBranch + ` >&2`,
-			says:    []string{"no pull request was found for it"},
+			says:    []string{"the work is on branch ", "no pull request was opened for it, so there is nothing to review yet"},
 			not:     "refused",
 			arrives: true,
 		},

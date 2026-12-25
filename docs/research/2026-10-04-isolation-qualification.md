@@ -121,6 +121,24 @@ The check fails when a real credential appears in Claude Code's arguments, envir
 * The builder's Run ended `pr_opened` and the reviewer's Run returned `approve`, on the pull request it could not push to. The Work Item ended `awaiting_review`. A second Work Item went the same way.
 * A builder that changed nothing ended `no_change_needed`, and its Shift closed as `nothing_changed`.
 
+**In the same cluster, with the real model.** One Work Item ran on the self-hosted 9B model. Its text asked for "Hello, world!" in a file that said "Helo world".
+
+* The builder opened its pull request after 41 minutes and 14 model turns, about 10 of the minutes lost when the model server ran out of memory and was started again. Claude Code kept retrying and went on by itself.
+* It wrote "Hello world", without the comma and the mark. The reviewer read the change for 22 minutes and 7 turns, found exactly that, and asked for changes.
+* Ploeg then lost that decision. The reviewer had written `request_changes` in `outcome` in place of `verdict`, and Ploeg dropped the value as unknown: the Work Item went to a person as a finished review, with the findings and without the request. Such a word now counts as the verdict, and the reviewer's instructions name the field.
+* An earlier attempt with this model ended when the tester stopped the wrong process.
+
+**Two agents in one Team.** A Team with `harnesses` offered OpenCode as its default and Claude Code. Both were chosen from an operator consumer's screen, for a Work Item each, with a scripted model. Claude Code's pull request was reviewed and approved by OpenCode, because the reviewer Role lists only that agent.
+
+**Through the credential gateway.** The same Team ran with `executor.credentialGateway` on ([ADR-0197](../adrs/0197-no-credential-enters-a-run-pod-and-a-credential-gateway-outside-it-attaches-each-one-a-run-uses.md)), with both agents and a scripted model. The builder opened its pull request, the reviewer asked for changes, the builder updated the pull request, and the reviewer approved it. The cluster showed four faults, all repaired:
+
+| Fault | What happened | Now |
+| --- | --- | --- |
+| A worker claims about a second before Kubernetes reports its pod as running | The gateway refused every claim, so no Run started | The claim waits for that report, for at most ten seconds |
+| A release with one forge leaves the forge's address out of a claim | The gateway had no address and every Run ended stuck at the clone | The grant carries the address `ploegd` uses |
+| A writer in a second Round was told to create its branch from the base branch | The forge refused the push and the Work Item ended stuck | The instructions name the branch that holds the earlier work |
+| The agent image had no `curl`, and the instructions ask for a call to the forge's API | OpenCode pushed its branch and opened no pull request | The image carries `curl` |
+
 **Earlier attempts.** None showed a credential outside the worker. The three stopped by hand ended before the test looks for one.
 
 * Attempt 1 stopped at the first model call: the model's chat template refuses a system message after the first position, and Claude Code sends one. The template on the test's model server now accepts it.
@@ -142,8 +160,8 @@ A Team that names one of these tools in its `allow` rules keeps it. Leaving them
 
 **Limits.**
 
-* The cluster Runs used a scripted model. Kata and the credential gateway of [ADR-0197](../adrs/0197-no-credential-enters-a-run-pod-and-a-credential-gateway-outside-it-attaches-each-one-a-run-uses.md) were not part of them, and the node had no route to the internet, so the NetworkPolicies were in force but not what stopped a call out.
+* One cluster Run used a real model; the others, and every Run through the credential gateway, used a scripted one. Kata was not part of them, and the node had no route to the internet, so the NetworkPolicies were in force but not what stopped a call out.
 * One small model and one small Work Item. This says that credentials stay out of Claude Code's reach and that a Run finishes. It says nothing about the quality of its work.
 * Claude Code ran with a gateway key. Running it on a Claude plan is the `claude-environment` harness ([ADR-0084](../adrs/0084-a-claude-code-run-can-execute-in-a-teams-self-hosted-claude-environment.md)), which this does not qualify.
 * No Run loaded a plugin ([ADR-0139](../adrs/0139-a-team-declares-claude-code-plugins-pinned-to-a-commit-whose-hooks-run-guarded-with-only-their-declared-environment.md)). What a Team declares for a plugin is readable by the agent, as that record says, and so is a Run identity, which authorizes nothing. The chart still refuses a plugin variable from a Secret that holds a Ploeg credential.
-* A reviewer Role ran only with a scripted model, in the cluster and in the CI job `hostile-repository`, which repeats the credential and egress checks for every change.
+* The CI job `hostile-repository` repeats the credential and egress checks for a builder and a reviewer Role on every change, with a scripted model.

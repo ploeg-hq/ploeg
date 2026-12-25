@@ -100,7 +100,7 @@ func New(cfg Config) (*Gateway, error) {
 		cfg:       cfg,
 		ploegd:    ploegd,
 		grants:    &grantCache{ploegd: ploegd, now: cfg.Now, entries: map[string]cachedGrant{}},
-		pods:      &podCache{lookup: cfg.Pods, namespace: cfg.Namespace, selector: cfg.RunPodSelector, now: cfg.Now, entries: map[string]cachedPods{}},
+		pods:      &podCache{lookup: cfg.Pods, namespace: cfg.Namespace, selector: cfg.RunPodSelector, now: cfg.Now, entries: map[string]cachedPods{}, reportedWithin: podReportedWithin},
 		sessions:  &podCache{lookup: cfg.Pods, namespace: cfg.Namespace, selector: cfg.SessionPodSelector, now: cfg.Now, entries: map[string]cachedPods{}},
 		limits:    newLimiter(cfg.Limits, cfg.Now),
 		audit:     newAuditor(ploegd, cfg.Log),

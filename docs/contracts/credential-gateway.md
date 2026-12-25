@@ -22,7 +22,7 @@ Every request a gateway sends ploegd carries `X-Ploeg-Gateway-Authorization: Bea
 
 The worker of a gateway Team sends `POST /api/v1/claim` to the gateway with no `Authorization` and its worker identity in `X-Ploeg-Worker-ID`. The gateway:
 
-1. resolves the source address to exactly one pod of its namespace that matches the Run pod selector, is `Running`, is not being deleted and is controlled by a `Job` or a `Sandbox`;
+1. resolves the source address to exactly one pod of its namespace that matches the Run pod selector, is `Running`, is not being deleted and is controlled by a `Job` or a `Sandbox`. A container starts before Kubernetes reports its pod as running, so a claim from an address without a pod, or with a pending one, waits up to 10 seconds for that report;
 2. checks that the worker identity is that pod's name or UID, and that the claim's `team` and `role` equal the pod's `ploeg.webgrip.dev/team` and `ploeg.webgrip.dev/role` labels;
 3. attaches the bootstrap capability of that Team and Role, which only the gateway holds, its own token, and the pin headers `X-Ploeg-Gateway-Pod-Name`, `X-Ploeg-Gateway-Pod-Uid` and `X-Ploeg-Gateway-Pod-Ip`, and forwards the claim.
 

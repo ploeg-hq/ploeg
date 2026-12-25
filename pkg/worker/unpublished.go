@@ -177,8 +177,8 @@ func guardUnpublishedWork(ctx context.Context, report harness.OutcomeReport, c d
 	}
 	if moved {
 		return stuck("the writer pushed its branch but opened no pull request",
-			fmt.Sprintf("branch %s changed on the forge during the Run (%s to %s), but no pull request was found for it, so nothing was delivered",
-				c.branch, c.baseline.branch, after))
+			fmt.Sprintf("the work is on branch %s at commit %s, but no pull request was opened for it, so there is nothing to review yet. Open one yourself, or let the agents go on from that branch",
+				c.branch, after))
 	}
 	changes, err := repo.inspect(ctx, c.baseline.start, after.commit)
 	if err != nil {
