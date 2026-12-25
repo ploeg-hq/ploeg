@@ -208,7 +208,7 @@ func (s *Service) completeOAuth(ctx context.Context, caller Caller, flow store.C
 	cred, err := conn.Authorizer.Exchange(ctx, inst, start.RedirectURI, code, verifier)
 	if err != nil {
 		if errors.Is(err, provider.ErrVendorUnavailable) {
-			return Completed{}, refuse(503, "vendor_unavailable", "The vendor's token endpoint could not be reached.")
+			return Completed{}, s.vendorUnavailable("The vendor's token endpoint could not be reached", start.Kind, start.Instance, err)
 		}
 		return Completed{}, &Error{Status: 422, Code: "probe_failed", Message: "The vendor refused the authorization code.", Checks: []Check{{Name: "code_exchange", Result: "fail"}}}
 	}
@@ -268,7 +268,7 @@ func (s *Service) finishCredential(ctx context.Context, caller Caller, flow stor
 	if report.Result != "pass" {
 		discard()
 		if report.Unknown {
-			return Completed{}, &Error{Status: 503, Code: "vendor_unavailable", Message: "The vendor could not be reached to probe the credential.", Checks: report.Checks}
+			return Completed{}, probeUnavailable("The vendor could not be reached to probe the credential", report)
 		}
 		return Completed{}, &Error{Status: 422, Code: "probe_failed", Message: "The credential failed its probe; nothing was stored.", Checks: report.Checks}
 	}

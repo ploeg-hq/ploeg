@@ -94,8 +94,8 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, onReviewBranch 
 			fmt.Fprintf(&b, `## Delivery contract (review only)
 
 - The repository checkout is your working directory, on the base branch %[1]s.
-  No work has been written for this Work Item yet — you are running BEFORE the
-  author, so review the Work Item against the existing code, not a diff.
+  There is no change to review yet — you are running BEFORE the author, so
+  review the Work Item against the existing code, not a diff.
 `, base)
 		}
 		fmt.Fprintf(&b, `- Do NOT modify, commit or push anything. Your clone's origin has no

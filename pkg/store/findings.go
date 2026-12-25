@@ -231,6 +231,18 @@ func (s *Store) QuestionsForPerson(ctx context.Context, workItemID, shiftID int6
 	return findings.WaitingForPerson(runs, shiftID, round, persons), nil
 }
 
+// AnsweredOffTracker reports whether a person answered a question of shiftID
+// through an operator consumer, where people who read only the tracker item
+// do not see it.
+func (s *Store) AnsweredOffTracker(ctx context.Context, workItemID, shiftID int64) (bool, error) {
+	var answered bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM question_answers a
+		JOIN agent_runs r ON a.question_id LIKE 'q' || r.id || '-%'
+		WHERE a.work_item_id = $1 AND r.shift_id = $2 AND NOT starts_with(a.actor, $3))`,
+		workItemID, shiftID, TrackerActor("")).Scan(&answered)
+	return answered, err
+}
+
 // QuestionAnswerCommand is a person's answer to a question a Run addressed
 // to a person.
 type QuestionAnswerCommand struct {
