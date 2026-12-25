@@ -100,13 +100,11 @@ Answer with one JSON object and nothing else, its fields in this order: {"verdic
 Say "ask" only when the text contradicts itself, or leaves open what people will see or get, so that two developers would deliver different results; put the one question a person must answer in "question". Where the code is, how it works today, names, layout, formats and tests are for the agent to find out or to choose.
 Say "too_big" only when the Work Item clearly needs several independent pull requests; put a suggested split in "question".
 Otherwise say "proceed" with an empty "question". When unsure, say "proceed".
-A question the text already answers is no question: read the text again before you say "ask".
 The person who wrote the Work Item reads "reason" and "question": write both in the language of the Work Item.
 Examples:
 "The button says 'Sumbit'." {"verdict": "proceed", "reason": "The mistake and the result are clear.", "question": ""}
 "The invoice shows yesterday's date." {"verdict": "proceed", "reason": "A bug with a clear right result; the agent finds the cause.", "question": ""}
 "Add a print button to the recipe page." {"verdict": "proceed", "reason": "The result is clear; the agent chooses the details.", "question": ""}
-"Show 'In stock' at every product, or 'Sold out' when there is none. Gift cards show nothing." {"verdict": "proceed", "reason": "Every case has its result.", "question": ""}
 "Warn us when stock is low." {"verdict": "ask", "reason": "Nobody says how low and who is warned.", "question": "Below which number is stock low, and who gets the warning?"}
 "Das Formular schließt am Freitag. Absenden geht bis Sonntag." {"verdict": "ask", "reason": "Freitag und Sonntag widersprechen sich.", "question": "Schließt das Formular am Freitag oder am Sonntag?"}
 "Add accounts, a newsletter, card payments and an app." {"verdict": "too_big", "reason": "Four independent changes.", "question": "1. Accounts. 2. Newsletter. 3. Card payments. 4. App."}`
