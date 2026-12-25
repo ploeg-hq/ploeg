@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 
@@ -28,7 +29,9 @@ var runtimeForgeDialects = []string{"forgejo", "gitlab", "github"}
 // its CI and its notes, and takes the project webhooks Ploeg registered.
 // With exactly one such GitLab instance it also serves
 // /webhooks/forge/gitlab. A release with a static forge of a dialect keeps
-// serving that dialect's runtime targets exactly as before.
+// serving that dialect's runtime targets through it. A static GitLab whose id
+// is also a connection's instance acts on each project such a connection was
+// granted as that connection, since its own account need not see the project.
 func runtimeForges(log *slog.Logger, conns *connection.Service, forges map[string]provider.ForgeProvider, targets *worktarget.Service) map[string]httpapi.ClaimForge {
 	if conns == nil || conns.Config == nil {
 		return nil
@@ -41,7 +44,18 @@ func runtimeForges(log *slog.Logger, conns *connection.Service, forges map[strin
 	var gitlabs []string
 	for _, a := range conns.Config.Allow {
 		inst, ok := conns.Instances[a.Instance]
-		if a.Port != connection.PortForge || !ok || inst.URL == "" || !slices.Contains(runtimeForgeDialects, inst.Kind) || static[inst.Kind] {
+		if own, isGitLab := forges[a.Instance].(*gitlab.Provider); isGitLab && targets != nil && ok && a.Port == connection.PortForge && inst.Kind == own.Name() && inst.URL != "" {
+			own.Connected = connectedProject(inst, targets.ActingToken)
+			log.Info("static GitLab forge also acts through the connections made on it", "forge_id", inst.ID, "url", inst.URL)
+			continue
+		}
+		if a.Port != connection.PortForge || !ok || inst.URL == "" || !slices.Contains(runtimeForgeDialects, inst.Kind) {
+			continue
+		}
+		if static[inst.Kind] {
+			if forges[inst.ID] == nil {
+				log.Warn("work on this instance gets no pull request card and no CI check: the release serves its dialect with a static forge of another id", "forge_id", inst.ID, "dialect", inst.Kind)
+			}
 			continue
 		}
 		if _, taken := forges[inst.ID]; taken {
@@ -73,6 +87,19 @@ func runtimeForges(log *slog.Logger, conns *connection.Service, forges map[strin
 		log.Warn("more than one runtime GitLab instance and no static GitLab: /webhooks/forge/gitlab verifies and acknowledges their deliveries without acting on them", "instances", gitlabs)
 	}
 	return out
+}
+
+// connectedProject answers with the connection on inst that a project's
+// runtime Work Target was granted through, and with no token for a project
+// no connection acts on.
+func connectedProject(inst provider.ConnectionInstance, acting func(ctx context.Context, forge, project string) (string, error)) func(context.Context, string) (string, string, error) {
+	return func(ctx context.Context, project string) (string, string, error) {
+		token, err := acting(ctx, inst.ID, project)
+		if errors.Is(err, worktarget.ErrNoActingConnection) {
+			return "", "", nil
+		}
+		return trimSlash(inst.URL), token, err
+	}
 }
 
 // runtimeCommitter reads, once per repository, the account of the connection

@@ -80,6 +80,36 @@ func TestAStaticForgeOfTheDialectKeepsServingItsRuntimeTargetsAsBefore(t *testin
 	}
 }
 
+func TestAStaticGitLabActsThroughTheConnectionsMadeOnIt(t *testing.T) {
+	conns := runtimeGitLabConnections()
+	conns.Config.Allow[0].Instance = "gitlab"
+	conns.Instances["gitlab"] = provider.ConnectionInstance{ID: "gitlab", Kind: "gitlab", URL: "https://gitlab.example/"}
+	static := &gitlab.Provider{BaseURL: "http://gitlab.internal", Token: "static"}
+	forges := map[string]provider.ForgeProvider{"gitlab": static}
+	if runtime := runtimeForges(slog.New(slog.DiscardHandler), conns, forges, &worktarget.Service{}); len(runtime) != 0 || forges["gitlab"] != static {
+		t.Fatalf("runtime forges = %+v, forges = %+v; the static GitLab stays the forge of its id", runtime, forges)
+	}
+	if static.Connected == nil || static.Token != "static" {
+		t.Fatalf("static GitLab = %+v; want it to act through its connections and keep its own token", static)
+	}
+	if _, token, err := static.Connected(context.Background(), "acme/app"); token != "" || err != nil {
+		t.Fatalf("a project no connection was granted = %q %v, want the static token to act on it", token, err)
+	}
+
+	acting := connectedProject(conns.Instances["gitlab"], func(_ context.Context, forge, project string) (string, error) {
+		if forge != "gitlab" || project != "garden/storefront" {
+			return "", errors.New("asked for another project")
+		}
+		return "connection-token", nil
+	})
+	if url, token, err := acting(context.Background(), "garden/storefront"); url != "https://gitlab.example" || token != "connection-token" || err != nil {
+		t.Fatalf("a connected project acts at %q with %q, %v", url, token, err)
+	}
+	if _, _, err := acting(context.Background(), "garden/other"); err == nil {
+		t.Fatal("a connection whose credential cannot be read fell back to the static token")
+	}
+}
+
 func TestRunStartsWithOnlyARuntimeGitLabConnection(t *testing.T) {
 	dbURL := startEmbeddedPostgres(t)
 	addr := freeAddr(t)
