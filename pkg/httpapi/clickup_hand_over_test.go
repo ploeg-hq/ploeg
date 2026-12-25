@@ -189,8 +189,8 @@ func TestAnAssignmentToTheConnectionsOwnAccountAdmitsTheTaskToTheBoundTeam(t *te
 
 	remote.set("cu-outage", "901")
 	remote.setDown(true)
-	if code := clickupMemberDelivery(h, "cu-outage", "assignee_add", handOverAccount, "Ploeg Bot"); code != http.StatusServiceUnavailable {
-		t.Fatalf("a hand-over during a ClickUp outage answered %d; want 503, so ClickUp delivers it again", code)
+	if code := clickupMemberDelivery(h, "cu-outage", "assignee_add", handOverAccount, "Ploeg Bot"); code != http.StatusAccepted {
+		t.Fatalf("a hand-over during a ClickUp outage answered %d; want 202, because ClickUp suspends a webhook after 100 refusals", code)
 	}
 	if _, _, found := clickupItem(t, "cu-outage"); found {
 		t.Fatal("a task Ploeg could not read was queued")
@@ -205,8 +205,8 @@ func TestAnAssignmentToTheConnectionsOwnAccountAdmitsTheTaskToTheBoundTeam(t *te
 	for _, task := range []string{"cu-burst-1", "cu-burst-2"} {
 		remote.set(task, "901")
 		for range 2 {
-			if code := clickupMemberDelivery(h, task, "assignee_add", handOverAccount, "Ploeg Bot"); code != http.StatusServiceUnavailable {
-				t.Fatalf("a hand-over ClickUp did not let Ploeg read answered %d; want 503", code)
+			if code := clickupMemberDelivery(h, task, "assignee_add", handOverAccount, "Ploeg Bot"); code != http.StatusAccepted {
+				t.Fatalf("a hand-over ClickUp did not let Ploeg read answered %d; want 202", code)
 			}
 		}
 	}

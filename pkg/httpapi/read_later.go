@@ -37,17 +37,22 @@ type laterRead struct {
 	read  func(context.Context) error
 }
 
-// readLater has read run again soon. Asking twice for the same key reads once.
-func (s *Server) readLater(key string, read func(context.Context) error) {
+// readLater has read run again soon, and reports whether it will. Asking twice
+// for the same key reads once.
+func (s *Server) readLater(key string, read func(context.Context) error) bool {
 	s.later.mu.Lock()
 	defer s.later.mu.Unlock()
-	if _, waits := s.later.waiting[key]; waits || len(s.later.waiting) >= maxReadsWaiting {
-		return
+	if _, waits := s.later.waiting[key]; waits {
+		return true
+	}
+	if len(s.later.waiting) >= maxReadsWaiting {
+		return false
 	}
 	if s.later.waiting == nil {
 		s.later.waiting = map[string]laterRead{}
 	}
 	s.later.waiting[key] = laterRead{due: time.Now().Add(firstReadLater), read: read}
+	return true
 }
 
 // ReadLater runs the reads that are due at now, the longest waiting first and
@@ -102,11 +107,13 @@ func (d delivery) again(ctx context.Context) *http.Request {
 	return r
 }
 
-// actLater acts on a delivery again without waiting for the tracker to send
-// it again: ClickUp repeats one within seconds, while its limit still holds,
-// and then stops. Both may arrive; the delivery's claim lets one act.
-func (s *Server) actLater(name string, tp provider.TrackerProvider, d delivery) {
-	s.readLater(fmt.Sprintf("%s webhook %x", name, sha256.Sum256(d.body.Bytes())), func(ctx context.Context) error {
+// actLater acts on a delivery again without the tracker sending it again, and
+// reports whether it will. ClickUp repeats a refused delivery within seconds,
+// while its limit still holds, and suspends a webhook after a hundred refused
+// ones, so a delivery that waits here is answered as accepted. A copy may
+// still arrive; the delivery's claim lets one act.
+func (s *Server) actLater(name string, tp provider.TrackerProvider, d delivery) bool {
+	return s.readLater(fmt.Sprintf("%s webhook %x", name, sha256.Sum256(d.body.Bytes())), func(ctx context.Context) error {
 		answer := &unsentAnswer{}
 		if err := s.actOnTrackerWebhook(answer, d.again(ctx), name, tp); err != nil {
 			return err
