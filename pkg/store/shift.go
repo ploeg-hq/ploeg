@@ -97,6 +97,59 @@ func (s *Store) OpenShift(ctx context.Context, workItemID int64, team, branch st
 // Round is complete; without the guard the second would double-advance and
 // materialise a duplicate roster.
 func (s *Store) OpenRound(ctx context.Context, shiftID int64, fromRound int, roles []Role) (int, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	round, err := openRound(ctx, tx, shiftID, fromRound, roles)
+	if err != nil {
+		return 0, err
+	}
+	return round, tx.Commit(ctx)
+}
+
+// ReplaceUnclaimedRound opens the Round after fromRound with roles instead of
+// the Runs of fromRound, when no worker claimed one of those yet. They finish
+// with why as their summary. When a worker was first it changes nothing and
+// reports false.
+func (s *Store) ReplaceUnclaimedRound(ctx context.Context, shiftID int64, fromRound int, roles []Role, why string) (int, bool, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, false, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	tag, err := tx.Exec(ctx, `UPDATE agent_runs SET state = 'finished', finished_at = now(), summary = $3
+		WHERE shift_id = $1 AND round = $2 AND state = 'pending'`, shiftID, fromRound, "cancelled: "+why)
+	if err != nil {
+		return 0, false, err
+	}
+	var claimed bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM agent_runs WHERE shift_id = $1 AND round = $2 AND started_at IS NOT NULL)`,
+		shiftID, fromRound).Scan(&claimed); err != nil {
+		return 0, false, err
+	}
+	if claimed || tag.RowsAffected() == 0 {
+		return 0, false, nil
+	}
+	round, err := openRound(ctx, tx, shiftID, fromRound, roles)
+	if err != nil {
+		return 0, false, err
+	}
+	return round, true, tx.Commit(ctx)
+}
+
+// RoundUnclaimed reports whether every Run of round still waits for a worker.
+func (s *Store) RoundUnclaimed(ctx context.Context, shiftID int64, round int) (bool, error) {
+	var unclaimed bool
+	err := s.pool.QueryRow(ctx, `SELECT count(*) > 0 AND bool_and(state = 'pending' AND carrier IS NULL)
+		FROM agent_runs WHERE shift_id = $1 AND round = $2`, shiftID, round).Scan(&unclaimed)
+	return unclaimed, err
+}
+
+func openRound(ctx context.Context, tx pgx.Tx, shiftID int64, fromRound int, roles []Role) (int, error) {
 	if len(roles) == 0 {
 		return 0, errors.New("a round needs at least one role")
 	}
@@ -104,12 +157,6 @@ func (s *Store) OpenRound(ctx context.Context, shiftID int64, fromRound int, rol
 	if err != nil {
 		return 0, err
 	}
-
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback(ctx) //nolint:errcheck
 
 	var round int
 	var workItemID int64
@@ -143,7 +190,7 @@ func (s *Store) OpenRound(ctx context.Context, shiftID int64, fromRound int, rol
 		map[string]any{"shift": shiftID, "round": round, "roles": roleNames(roles)}); err != nil {
 		return 0, err
 	}
-	return round, tx.Commit(ctx)
+	return round, nil
 }
 
 // checkRoundRoles enforces the Round shape both OpenRound and ReopenRound
