@@ -481,7 +481,7 @@ func (p *Provider) do(ctx context.Context, ref issueRef, method, target string, 
 		if out == nil {
 			return resp.Header, nil
 		}
-		return resp.Header, json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(out)
+		return resp.Header, provider.DecodeAnswer(resp.Body, out)
 	}
 }
 

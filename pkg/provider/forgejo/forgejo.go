@@ -145,7 +145,7 @@ func (p *Provider) Comments(ctx context.Context, repo string, pr int) ([]provide
 			resp.Body.Close()
 			return nil, fmt.Errorf("forgejo: list %s#%d comments: HTTP %d: %s", repo, pr, resp.StatusCode, bytes.TrimSpace(snippet))
 		}
-		err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&pageComments)
+		err = provider.DecodeAnswer(resp.Body, &pageComments)
 		resp.Body.Close()
 		if err != nil {
 			return nil, fmt.Errorf("forgejo: list %s#%d comments: %w", repo, pr, err)

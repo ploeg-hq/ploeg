@@ -434,8 +434,8 @@ func (p *Provider) do(ctx context.Context, method, path string, body, out any) e
 	if out == nil {
 		return nil
 	}
-	answer, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
+	var answer json.RawMessage
+	if err := provider.DecodeAnswer(resp.Body, &answer); err != nil {
 		return err
 	}
 	if err := json.Unmarshal(answer, out); err != nil {
