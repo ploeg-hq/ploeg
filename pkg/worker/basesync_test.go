@@ -18,13 +18,14 @@ type rebasingAgent struct {
 	before func()
 	after  func()
 	output []byte
+	prompt string
 	env    []string
 }
 
 func (a *rebasingAgent) Name() string     { return "rebasing" }
 func (a *rebasingAgent) ExpectsLLM() bool { return false }
 func (a *rebasingAgent) Run(_ context.Context, spec harness.TaskSpec, env harness.RunEnv) (harness.OutcomeReport, error) {
-	a.env = env.BaseEnv
+	a.env, a.prompt = env.BaseEnv, env.Prompt
 	if a.before != nil {
 		a.before()
 	}

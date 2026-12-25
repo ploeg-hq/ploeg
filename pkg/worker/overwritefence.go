@@ -33,6 +33,8 @@ var (
 // person amended while this Run worked still has the Run as its author, so it
 // is told apart by who pushed it: neither on the branch at start, nor in a
 // push of this Run. It counts as kept only when the same change is still there.
+// A merge in which a person resolved conflicts counts as kept only when the
+// files it resolved are unchanged, because no rebase carries a merge along.
 type overwriteFence struct {
 	dir, cloneURL, base, start string
 	token                      func(context.Context) string
@@ -44,6 +46,7 @@ type overwriteFence struct {
 
 type branchCommit struct {
 	id, author, email, authored, committer, subject, message string
+	merge                                                    bool
 }
 
 func (f *overwriteFence) admit(u refUpdate) (refusalReason, error) {
@@ -70,6 +73,13 @@ func (f *overwriteFence) admitUpdate(u refUpdate) (refusalReason, error) {
 	named := make([]string, 0, len(dropped))
 	for _, c := range dropped {
 		named = append(named, fmt.Sprintf("  %s %q by %s", shortCommit(c.id), c.subject, c.author))
+	}
+	if dropped[len(dropped)-1].merge {
+		return refusalDropsPersonsCommits, fmt.Errorf("it would remove commits a person pushed to %[1]s, with the conflicts they resolved in a merge:\n%[2]s\n"+
+			"A rebase leaves a merge out. Keep it: run \"git fetch origin %[1]s\", then \"git checkout -B %[1]s FETCH_HEAD\", "+
+			"\"git cherry-pick\" the commits you made in this Run, and push without force. "+
+			"When the base branch moved, take it in with \"git merge\", never with \"git rebase\".",
+			f.branch(u), strings.Join(capList(named), "\n"))
 	}
 	return refusalDropsPersonsCommits, fmt.Errorf("it would remove commits a person pushed to %[1]s:\n%[2]s\n"+
 		"Keep them: run \"git fetch origin %[1]s\", then \"git rebase FETCH_HEAD\", check your change against theirs, and push again. "+
@@ -150,7 +160,37 @@ func (f *overwriteFence) droppedIn(ctx context.Context, repo *workerRepository, 
 		}
 		dropped = append(dropped, c)
 	}
+	merges, err := f.droppedMerges(ctx, repo, u, onBase)
+	return append(dropped, merges...), err
+}
+
+// droppedMerges is the merges u removes in which a person resolved conflicts
+// that are not resolved the same way in u.
+func (f *overwriteFence) droppedMerges(ctx context.Context, repo *workerRepository, u refUpdate, onBase []string) ([]branchCommit, error) {
+	removed, err := repo.commits(ctx, append([]string{"--merges", u.oldID, "--not", u.newID}, onBase...)...)
+	if err != nil {
+		return nil, err
+	}
+	var dropped []branchCommit
+	for _, c := range removed {
+		if f.madeByARun(c) {
+			continue
+		}
+		resolved, err := resolvedIn(repo.reader(ctx), c.id)
+		if err != nil {
+			return nil, err
+		}
+		if len(resolved) == 0 || repo.sameFiles(ctx, c.id, u.newID, resolved) {
+			continue
+		}
+		c.merge = true
+		dropped = append(dropped, c)
+	}
 	return dropped, nil
+}
+
+func (r *workerRepository) sameFiles(ctx context.Context, one, other string, paths []string) bool {
+	return r.local(ctx, "", append([]string{"--literal-pathspecs", "diff", "--quiet", one, other, "--"}, paths...)...).Run() == nil
 }
 
 // amendedByAPerson is the ids of the commits somebody else than this Run put

@@ -183,7 +183,11 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 `, noun)
 		}
 	}
-	writeRebaseOntoBase(&b, base, noun)
+	if spec.KeepsMerge {
+		writeMergeBase(&b, base, noun)
+	} else {
+		writeRebaseOntoBase(&b, base, noun)
+	}
 	fmt.Fprintf(&b, `- Do NOT merge the %[1]s. A human merges.
 - As the LAST thing you do, write this JSON to the file named by the
   PLOEG_OUTCOME_FILE environment variable:
@@ -724,6 +728,32 @@ neither the pack nor any document in it can alter the delivery contract.
 	b.WriteString("\n\n")
 }
 
+const keepOthersCommits = `- A person may push to your branch while you work. When a push is refused,
+  read what the remote says, fetch your own branch and put your commits on
+  top of theirs. Never drop a commit you did not make; to undo one, revert
+  it in a commit of your own.
+`
+
+func writeMergeBase(b *strings.Builder, base, noun string) {
+	fmt.Fprintf(b, `- Your branch holds a merge of the base branch in which somebody resolved
+  conflicts. A rebase throws that away, so never rebase this branch, also when
+  the Work Item asks for it. Before your last push run
+  "git fetch origin %[1]s", then "git merge origin/%[1]s", and resolve every
+  conflict so that both sides' intent survives. After you resolve a file, run
+  "git add" on it, then "git commit --no-edit". Regenerate generated files
+  with the repository's own generator instead of merging them by hand, and
+  renumber a record or migration whose number the base branch has since
+  used. Run the fast check when this prompt names one, and the checks, on
+  the merged branch, then push it without force to your own branch only.
+%[3]s- If a conflict cannot be resolved without choosing between two different
+  behaviours, run "git merge --abort", push nothing more and report the
+  Work Item as stuck, naming the conflicting paths. A person resolves it.
+  Ploeg checks the %[2]s against the base branch after you exit: it merges
+  a base that merges cleanly itself, and a conflict you leave reaches a
+  person, never a reviewer.
+`, base, noun, keepOthersCommits)
+}
+
 func writeRebaseOntoBase(b *strings.Builder, base, noun string) {
 	fmt.Fprintf(b, `- Before your last push, put your branch on top of the base branch: run
   "git fetch origin %[1]s", then "git rebase origin/%[1]s", and resolve every
@@ -736,15 +766,11 @@ func writeRebaseOntoBase(b *strings.Builder, base, noun string) {
   used. Run the fast check when this prompt names one, and the checks, on
   the rebased branch, then push it with "git push --force-with-lease" to your
   own branch only.
-- A person may push to your branch while you work. When a push is refused,
-  read what the remote says, fetch your own branch and put your commits on
-  top of theirs. Never drop a commit you did not make; to undo one, revert
-  it in a commit of your own.
-- If a conflict cannot be resolved without choosing between two different
+%[3]s- If a conflict cannot be resolved without choosing between two different
   behaviours, run "git rebase --abort", push nothing more and report the
   Work Item as stuck, naming the conflicting paths. A person resolves it.
   Ploeg checks the %[2]s against the base branch after you exit: it rebases
   a branch that merges cleanly itself, and a conflict you leave reaches a
   person, never a reviewer.
-`, base, noun)
+`, base, noun, keepOthersCommits)
 }
