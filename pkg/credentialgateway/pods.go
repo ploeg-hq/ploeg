@@ -49,6 +49,7 @@ func (c *podCache) at(ctx context.Context, ip string, fresh bool) ([]kubeauth.Po
 	if err != nil {
 		return nil, err
 	}
+	pods = notFinished(pods)
 	c.mu.Lock()
 	for k, v := range c.entries {
 		if now.After(v.until) {
@@ -58,6 +59,18 @@ func (c *podCache) at(ctx context.Context, ip string, fresh bool) ([]kubeauth.Po
 	c.entries[ip] = cachedPods{pods: pods, until: now.Add(podCacheFor)}
 	c.mu.Unlock()
 	return pods, nil
+}
+
+// notFinished leaves out the pods whose containers all ended. Kubernetes keeps
+// their address in their status and gives the same address to a new pod.
+func notFinished(pods []kubeauth.Pod) []kubeauth.Pod {
+	left := make([]kubeauth.Pod, 0, len(pods))
+	for _, p := range pods {
+		if p.Phase != "Succeeded" && p.Phase != "Failed" {
+			left = append(left, p)
+		}
+	}
+	return left
 }
 
 func (c *podCache) runningAt(ctx context.Context, ip string) (kubeauth.Pod, bool) {
