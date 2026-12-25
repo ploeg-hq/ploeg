@@ -216,6 +216,29 @@ func TestARequestForChangesWhoseWebhookNeverCameIsReadBack(t *testing.T) {
 	}
 }
 
+func TestALateWebhookForARequestThatWasReadBackIsTheSameRequest(t *testing.T) {
+	g := newGitLabReview(t, "agent/vik-773")
+	item := awaitingReviewItem(t, "773")
+	g.deliverOpened()
+	g.requests = append(g.requests, time.Now())
+	g.server.HearRequestsForChanges(context.Background(), "gitlab", "webgrip/ploeg", g.branch, 7, "1111aaaa")
+	if !g.reworks(item) {
+		t.Fatal("the request was not read back from the forge")
+	}
+
+	g.deliver("unreviewed")
+
+	if pending, err := testStore.PendingReviews(context.Background(), item); err != nil || pending != 0 {
+		t.Fatalf("the late webhook asks for another rework of the same request: %d pending, %v", pending, err)
+	}
+	g.handBack(item)
+	g.requests = append(g.requests, time.Now())
+	g.deliver("unreviewed")
+	if !g.reworks(item) {
+		t.Fatal("the next request for changes was taken for the first one")
+	}
+}
+
 func TestAReviewerIsToldWhenTheirRequestForChangesStartsNobody(t *testing.T) {
 	for name, tc := range map[string]struct {
 		arrange func(t *testing.T, item int64)

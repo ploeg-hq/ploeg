@@ -221,6 +221,9 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 		return
 	}
 	s.takeInRequestedChanges(ctx, providerName, owner.WorkItemID, ev)
+	if ev.ReviewID == "" {
+		ev.ReviewID = s.requestIDOnForge(ctx, providerName, ev)
+	}
 	action, err := s.Store.RecordChangesRequested(ctx, store.ChangesRequested{
 		WorkItemID: owner.WorkItemID, Provider: providerName, Repo: ev.Repo, PR: ev.PR,
 		Reviewer: ev.Actor, Body: ev.Body, HeadSHA: ev.PullRequest.HeadSHA, ReviewID: ev.ReviewID, MaxReworks: policy.ReworkCap(),
@@ -255,6 +258,29 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 			s.Log.Error("shift open failed; sweeper will repair", "work_item", owner.WorkItemID, "err", err)
 		}
 	}
+}
+
+// requestIDOnForge is the forge's own id for the request for changes a webhook
+// reported without one. The same request read back from the forge carries that
+// id, so whichever of the two comes second is known as the same request. Empty
+// when the forge has no such id or does not answer.
+func (s *Server) requestIDOnForge(ctx context.Context, providerName string, ev provider.ForgeEvent) string {
+	reader, can := s.Forges[providerName].(provider.ChangesRequestReader)
+	if !can {
+		return ""
+	}
+	requests, err := reader.OpenRequestsForChanges(ctx, ev.Repo, ev.PR)
+	if err != nil {
+		s.Log.Warn("request for changes not found on the forge; it may be counted twice", "provider", providerName,
+			"repo", ev.Repo, "pr", ev.PR, "reviewer", ev.Actor, "err", err)
+		return ""
+	}
+	for _, request := range requests {
+		if strings.EqualFold(request.Reviewer, ev.Actor) {
+			return request.ID
+		}
+	}
+	return ""
 }
 
 // assignAnew is how a person starts work again that Ploeg is still assigned to:
