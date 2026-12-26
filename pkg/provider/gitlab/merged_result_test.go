@@ -46,6 +46,7 @@ func mergedResultProject(t *testing.T, answers map[string]string) *Provider {
 
 func TestCommitStatus_AMergedResultsPipelineCountsForTheHead(t *testing.T) {
 	const greenResult = `[{"id":11,"name":"test","status":"success","pipeline_id":90}]`
+	const unstartedPush = `[{"id":89,"status":"failed","source":"push"}]`
 	for name, tc := range map[string]struct {
 		answers map[string]string
 		state   provider.CommitState
@@ -60,6 +61,15 @@ func TestCommitStatus_AMergedResultsPipelineCountsForTheHead(t *testing.T) {
 		"a pipeline that never started": {map[string]string{
 			"/repository/commits/result/statuses": `[]`,
 			"/pipelines?sha=result":               `[{"id":90,"sha":"result","status":"failed","source":"merge_request_event"}]`}, provider.CommitFailure, 1},
+		"green after the push started none": {map[string]string{"/pipelines?sha=head": unstartedPush,
+			"/repository/commits/result/statuses": greenResult}, provider.CommitSuccess, 1},
+		"red after the push started none": {map[string]string{"/pipelines?sha=head": unstartedPush}, provider.CommitFailure, 2},
+		"still running after the push started none": {map[string]string{"/pipelines?sha=head": unstartedPush,
+			"/repository/commits/result/statuses": `[{"id":11,"name":"test","status":"running","pipeline_id":90}]`}, provider.CommitPending, 1},
+		"green after the push started none, with a review bot": {map[string]string{
+			"/repository/commits/head/statuses":   `[{"id":1,"name":"review-bot","status":"success","pipeline_id":80}]`,
+			"/pipelines?sha=head":                 `[{"id":81,"status":"failed","source":"push"},{"id":80,"status":"success","source":"external"}]`,
+			"/repository/commits/result/statuses": greenResult}, provider.CommitSuccess, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
 			status, ok, err := mergedResultProject(t, tc.answers).CommitStatus(context.Background(), "g/p", "head")
@@ -70,6 +80,17 @@ func TestCommitStatus_AMergedResultsPipelineCountsForTheHead(t *testing.T) {
 				t.Errorf("status = %+v, want %s on head with %d checks", status, tc.state, tc.checks)
 			}
 		})
+	}
+}
+
+func TestCommitStatus_APushAndAMergedResultThatBothStartedNothingStayNeverStarted(t *testing.T) {
+	status, ok, err := mergedResultProject(t, map[string]string{
+		"/pipelines?sha=head":                 `[{"id":89,"status":"failed","source":"push"}]`,
+		"/repository/commits/result/statuses": `[]`,
+		"/pipelines?sha=result":               `[{"id":90,"status":"failed","source":"merge_request_event"}]`,
+	}).CommitStatus(context.Background(), "g/p", "head")
+	if err != nil || !ok || status.State != provider.CommitFailure || len(status.Checks) != 1 || !status.Checks[0].NeverStarted {
+		t.Errorf("status = %+v, %v, %v; want one pipeline that never started", status, ok, err)
 	}
 }
 
