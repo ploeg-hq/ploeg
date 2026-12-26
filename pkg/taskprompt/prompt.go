@@ -173,6 +173,13 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
   Push your commits to %[2]s to update it. Do NOT open a second %[3]s.
 `, priorPR, spec.Branch, noun)
 		b.WriteString(updateChangeRequestInstruction(spec.Repo, path.Base(priorPR), ref))
+		// An earlier round can have left the table or the link out.
+		b.WriteString(`- When the description lacks one of the parts below, add it now, also when
+  the rest of the text is still right. Leave a title that is still right as
+  it is.
+`)
+		b.WriteString(followLinkInstruction(spec.WorkItemURL, ref))
+		fmt.Fprintf(&b, proofContract, noun)
 		b.WriteString(readReviewCommentsInstruction(spec.Repo, path.Base(priorPR)))
 	} else {
 		b.WriteString(openChangeRequestInstruction(spec.Repo, base, ref))
@@ -575,8 +582,9 @@ func updateChangeRequestInstruction(repo harness.RepoRef, number, ref string) st
   Describe the whole change under "Problem" and "Solution", not only what
   this Run did. Keep its "Done when" table in step: one row for each
   acceptance criterion, with its proof. Keep the link to follow the
-  work and "%[3]s" in it, and what a person added. Keep "Draft:" or "WIP:" in front
-  of the title: only a person takes that off.
+  work and "%[3]s" in it, and what a person added. When the title already
+  starts with "Draft:" or "WIP:", leave that there: only a person takes it
+  off. Never add it yourself: nobody can merge a draft.
 `
 	switch repo.Dialect() {
 	case harness.ForgeGitLab:

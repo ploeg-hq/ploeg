@@ -137,7 +137,7 @@ func TestComposePrompt_AReworkingWriterKeepsTheTextAPersonMergesOnTrue(t *testin
 			[]string{"title and the description of that pull request", "PATCH\n", "/api/v1/repos/webgrip/ploeg/pulls/7 with title and body"}},
 	} {
 		task := ComposePrompt(c.spec, true, c.pr, true)
-		for _, want := range append(c.want, "because the request\n  changed", "in it, and what a person added", `Keep "Draft:"`) {
+		for _, want := range append(c.want, "because the request\n  changed", "in it, and what a person added", "starts with \"Draft:\" or \"WIP:\", leave that there", "Never add it yourself") {
 			if !strings.Contains(task, want) {
 				t.Errorf("rework prompt for %s missing %q:\n%s", c.pr, want, task)
 			}
