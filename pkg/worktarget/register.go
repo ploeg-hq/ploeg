@@ -332,10 +332,41 @@ func storeRefusal(err error) *Error {
 	return refuse(503, "store_unavailable", "The runtime targets could not be written.")
 }
 
-// Replace changes an active target's branch or label after probing its
-// grant and repository id again; connection, repository and key cannot
+// Change names what a replacement changes; nil leaves a field as it is.
+type Change struct {
+	Connection *string
+	Branch     *string
+	Label      *string
+}
+
+// admitsMove refuses a connection a target cannot move to: one the
+// installation does not let grant targets, one of another forge, or one that
+// mints no Run's credential.
+func (s *Service) admitsMove(ctx context.Context, current store.WorkTarget, connection string) *Error {
+	if !s.Config.AcceptsConnection(connection) {
+		return refuse(422, "registration_not_accepted", "targetRegistration.connections does not let connection "+connection+" grant runtime targets.")
+	}
+	_, _, _, info, e := s.connectionGrants(ctx, connection)
+	if e != nil {
+		return e
+	}
+	if info.Instance != current.Forge {
+		return refuse(422, "not_granted", "Connection "+connection+" is of another forge than the target.")
+	}
+	if !s.Minting[info.Kind] && !info.CanMint {
+		return refuse(422, "capability_missing", "Connection "+connection+" cannot mint a Run's credential (ADR-0192), so a target cannot move to it.")
+	}
+	return nil
+}
+
+// Replace changes an active target's connection, branch or label after
+// probing its grant and repository id again; repository and key cannot
 // change, and a shadowed or invalid target is refused (ADR-0193 section 3).
-func (s *Service) Replace(ctx context.Context, audit store.WorkTargetAudit, key string, revision int64, branch, label *string) (store.WorkTarget, *Error) {
+// Moving to another connection of the same forge keeps the key, so the
+// tracker bindings and Work Items that name it stay. The new connection's
+// webhook is registered before the move is stored and the old one's is
+// deleted after it, so no delivery is missed.
+func (s *Service) Replace(ctx context.Context, audit store.WorkTargetAudit, key string, revision int64, change Change) (store.WorkTarget, *Error) {
 	if e := s.Accepting(); e != nil {
 		return store.WorkTarget{}, e
 	}
@@ -353,17 +384,27 @@ func (s *Service) Replace(ctx context.Context, audit store.WorkTargetAudit, key 
 		e.Current = &current
 		return store.WorkTarget{}, e
 	}
-	next := store.WorkTargetReplacement{Tenant: s.tenant(), Key: current.Key, Revision: revision, Branch: current.Branch, Label: current.Label, Readiness: current.Readiness}
-	if branch != nil {
-		next.Branch = *branch
+	next := store.WorkTargetReplacement{Tenant: s.tenant(), Key: current.Key, Revision: revision, Connection: current.Connection, Branch: current.Branch, Label: current.Label, Readiness: current.Readiness}
+	if change.Branch != nil {
+		next.Branch = *change.Branch
 	}
-	if label != nil {
-		next.Label = *label
+	if change.Label != nil {
+		next.Label = *change.Label
+	}
+	moves := change.Connection != nil && *change.Connection != current.Connection
+	if moves {
+		next.Connection = *change.Connection
 	}
 	if len(next.Label) > MaxLabel {
 		return store.WorkTarget{}, refuse(422, "probe_failed", "A label is at most 200 characters.")
 	}
-	grants, inst, cred, e := s.grantsOf(ctx, current.Connection)
+	if moves {
+		if e := s.admitsMove(ctx, current, next.Connection); e != nil {
+			s.refused(ctx, audit, current, e)
+			return store.WorkTarget{}, e
+		}
+	}
+	grants, inst, cred, e := s.grantsOf(ctx, next.Connection)
 	if e != nil {
 		s.refused(ctx, audit, current, e)
 		return store.WorkTarget{}, e
@@ -385,9 +426,23 @@ func (s *Service) Replace(ctx context.Context, audit store.WorkTargetAudit, key 
 		return store.WorkTarget{}, e
 	}
 	next.Readiness = readiness
+	moved := current
+	moved.Connection = next.Connection
+	if moves {
+		if e := s.ensureHook(ctx, moved); e != nil {
+			s.refused(ctx, audit, current, e)
+			return store.WorkTarget{}, e
+		}
+	}
 	out, err := s.Store.ReplaceWorkTarget(ctx, next, audit)
 	if e := storeRefusal(err); e != nil {
+		if moves {
+			s.removeHook(context.WithoutCancel(ctx), moved)
+		}
 		return store.WorkTarget{}, e
+	}
+	if moves {
+		s.removeHook(context.WithoutCancel(ctx), current)
 	}
 	if err := s.Rebuild(ctx); err != nil {
 		s.log().Warn("runtime targets not rebuilt after a replacement; the poll retries", "err", err)

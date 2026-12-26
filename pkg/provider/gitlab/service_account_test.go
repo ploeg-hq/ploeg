@@ -39,18 +39,20 @@ type fakeHook struct {
 // members, personal access tokens and project hooks APIs, with one Owner
 // token on the top-level group acme.
 type serviceAccountGitLab struct {
-	t            *testing.T
-	mu           sync.Mutex
-	srv          *httptest.Server
-	groups       map[string]int64
-	accounts     map[int64]string
-	members      map[string]int
-	tokens       map[string]*fakeToken
-	hooks        map[string][]*fakeHook
-	nextID       int64
-	failTokens   bool
-	refuseCreate bool
-	version      string
+	t                 *testing.T
+	mu                sync.Mutex
+	srv               *httptest.Server
+	groups            map[string]int64
+	accounts          map[int64]string
+	members           map[string]int
+	tokens            map[string]*fakeToken
+	hooks             map[string][]*fakeHook
+	nextID            int64
+	failTokens        bool
+	refuseCreate      bool
+	version           string
+	ofProject         map[int64]bool
+	noProjectAccounts bool
 }
 
 const ownerToken = "owner-pat-1"
@@ -62,7 +64,7 @@ func fakeKey(fill string) string {
 func newServiceAccountGitLab(t *testing.T) *serviceAccountGitLab {
 	f := &serviceAccountGitLab{t: t, groups: map[string]int64{"acme": 10, "acme/team": 11}, accounts: map[int64]string{},
 		members: map[string]int{}, tokens: map[string]*fakeToken{ownerToken: {id: 1, user: 1, scopes: []string{"api"}}},
-		hooks: map[string][]*fakeHook{}, nextID: 100, version: "19.2.0-ee"}
+		hooks: map[string][]*fakeHook{}, nextID: 100, ofProject: map[int64]bool{}, version: "19.2.0-ee"}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -122,6 +124,14 @@ func (f *serviceAccountGitLab) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		answer(200, map[string]any{"id": id, "full_path": name})
+	case len(parts) == 2 && parts[0] == "projects" && r.Method == "GET":
+		if parts[1] != "acme%2Fteam%2Fapp" {
+			answer(404, map[string]string{"message": "404 Project Not Found"})
+			return
+		}
+		answer(200, map[string]any{"id": 500, "path_with_namespace": "acme/team/app"})
+	case len(parts) == 3 && parts[0] == "projects" && parts[2] == "service_accounts":
+		f.serveProjectAccounts(tok.user, r.Method, body, answer)
 	case len(parts) == 3 && parts[0] == "groups" && parts[2] == "service_accounts":
 		if tok.user != 1 || parts[1] != "10" {
 			answer(403, map[string]string{"message": "403 Forbidden"})
@@ -142,7 +152,7 @@ func (f *serviceAccountGitLab) serve(w http.ResponseWriter, r *http.Request) {
 		f.nextID++
 		f.accounts[f.nextID] = body["username"].(string)
 		answer(201, map[string]any{"id": f.nextID, "username": body["username"], "name": body["name"]})
-	case len(parts) == 4 && parts[0] == "groups" && parts[2] == "service_accounts" && r.Method == "DELETE":
+	case len(parts) == 4 && parts[2] == "service_accounts" && r.Method == "DELETE":
 		id, _ := strconv.ParseInt(parts[3], 10, 64)
 		delete(f.accounts, id)
 		for k := range f.members {
@@ -173,7 +183,7 @@ func (f *serviceAccountGitLab) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		answer(204, nil)
-	case len(parts) == 3 && parts[0] == "groups" && parts[2] == "members" && r.Method == "POST":
+	case len(parts) == 3 && parts[2] == "members" && r.Method == "POST":
 		key := parts[1] + "/" + fmt.Sprint(body["user_id"])
 		if _, ok := f.members[key]; ok {
 			answer(409, map[string]string{"message": "Member already exists"})
@@ -181,7 +191,7 @@ func (f *serviceAccountGitLab) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		f.members[key] = int(body["access_level"].(float64))
 		answer(201, map[string]any{"id": body["user_id"]})
-	case len(parts) == 4 && parts[0] == "groups" && parts[2] == "members":
+	case len(parts) == 4 && parts[2] == "members":
 		key := parts[1] + "/" + parts[3]
 		switch r.Method {
 		case "GET":
@@ -202,6 +212,27 @@ func (f *serviceAccountGitLab) serve(w http.ResponseWriter, r *http.Request) {
 		f.serveHooks(parts, r.Method, body, answer)
 	default:
 		answer(404, map[string]string{"message": "404 Not Found " + r.Method + " " + path})
+	}
+}
+
+func (f *serviceAccountGitLab) serveProjectAccounts(user int64, method string, body map[string]any, answer func(int, any)) {
+	switch {
+	case f.noProjectAccounts:
+		answer(404, map[string]string{"error": "404 Not Found"})
+	case user != 1:
+		answer(403, map[string]string{"message": "403 Forbidden"})
+	case method == "GET":
+		out := []map[string]any{}
+		for id, name := range f.accounts {
+			if f.ofProject[id] {
+				out = append(out, map[string]any{"id": id, "username": name})
+			}
+		}
+		answer(200, out)
+	default:
+		f.nextID++
+		f.accounts[f.nextID], f.ofProject[f.nextID] = body["username"].(string), true
+		answer(201, map[string]any{"id": f.nextID, "username": body["username"]})
 	}
 }
 
@@ -276,6 +307,50 @@ func TestABootstrapMakesAServiceAccountInTheTopGroupAMaintainerOfTheGroupWithIts
 	}
 	if f.tokens[ownerToken].revoked {
 		t.Fatal("the bootstrap revoked the Owner's token itself; the caller revokes it last")
+	}
+}
+
+func bootstrapProject(f *serviceAccountGitLab, project string) (provider.ServiceAccountGrant, error) {
+	return Connector{}.BootstrapServiceAccount(context.Background(), f.inst(), provider.ServiceAccountRequest{OwnerToken: ownerToken,
+		Project: project, Username: "ploeg-acme-team-app-0a1b2c3d", Name: "Ploeg app", ExpiresAt: time.Date(2027, 11, 18, 0, 0, 0, 0, time.UTC)})
+}
+
+func TestAProjectsServiceAccountBelongsToThatProjectAlone(t *testing.T) {
+	f := newServiceAccountGitLab(t)
+	first, err := bootstrapProject(f, "acme/team/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !first.CreatedUser || !first.AddedMember || first.ProjectID != "500" || first.Group != "acme/team" || first.TopGroup != "acme" || first.GroupID != "" {
+		t.Fatalf("grant = %+v", first)
+	}
+	if len(f.members) != 1 || f.members["500/"+first.Account.ID] != 40 {
+		t.Fatalf("members = %v, want Maintainer of project 500 and nothing else", f.members)
+	}
+	if tok := f.tokens[first.Token]; tok == nil || strings.Join(tok.scopes, ",") != "api,self_rotate" {
+		t.Fatalf("token = %+v", tok)
+	}
+	second, err := bootstrapProject(f, "acme/team/app")
+	if err != nil || second.CreatedUser || second.Account.ID != first.Account.ID {
+		t.Fatalf("second = %+v, %v; it must reuse the project's account", second, err)
+	}
+	if err := (Connector{}).UndoServiceAccount(context.Background(), f.inst(), ownerToken, first); err != nil || len(f.accounts) != 0 || len(f.members) != 0 {
+		t.Fatalf("undo = %v, left accounts %v members %v", err, f.accounts, f.members)
+	}
+}
+
+func TestAProjectBootstrapSaysWhatGitLabLacks(t *testing.T) {
+	f := newServiceAccountGitLab(t)
+	if _, err := bootstrapProject(f, "acme/team/missing"); !errors.Is(err, provider.ErrServiceAccountRefused) || !strings.Contains(err.Error(), "acme/team/missing") {
+		t.Fatalf("missing project = %v", err)
+	}
+	f.noProjectAccounts = true
+	if _, err := bootstrapProject(f, "acme/team/app"); !errors.Is(err, provider.ErrServiceAccountRefused) || !strings.Contains(err.Error(), "18.11") {
+		t.Fatalf("an older GitLab = %v", err)
+	}
+	f.noProjectAccounts, f.failTokens = false, true
+	if _, err := bootstrapProject(f, "acme/team/app"); err == nil || len(f.accounts) != 0 || len(f.members) != 0 {
+		t.Fatalf("a failed token = %v, left accounts %v members %v", err, f.accounts, f.members)
 	}
 }
 

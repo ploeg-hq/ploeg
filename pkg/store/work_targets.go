@@ -293,18 +293,19 @@ func (s *Store) CreateWorkTarget(ctx context.Context, in NewWorkTarget, audit Wo
 	return out, created, err
 }
 
-// WorkTargetReplacement is a probed replacement of a target's branch and
-// label.
+// WorkTargetReplacement is a probed replacement of a target's connection,
+// branch and label.
 type WorkTargetReplacement struct {
-	Tenant    string
-	Key       string
-	Revision  int64
-	Branch    string
-	Label     string
-	Readiness TargetReadiness
+	Tenant     string
+	Key        string
+	Revision   int64
+	Connection string
+	Branch     string
+	Label      string
+	Readiness  TargetReadiness
 }
 
-// ReplaceWorkTarget replaces a live target's branch and label when its
+// ReplaceWorkTarget replaces a live target's connection, branch and label when its
 // revision is still r.Revision, else a *WorkTargetStaleError. A target that
 // is not live is ErrOperatorNotFound.
 func (s *Store) ReplaceWorkTarget(ctx context.Context, r WorkTargetReplacement, audit WorkTargetAudit) (WorkTarget, error) {
@@ -329,13 +330,13 @@ func (s *Store) ReplaceWorkTarget(ctx context.Context, r WorkTargetReplacement, 
 			return &WorkTargetStaleError{Current: current}
 		}
 		out, err = scanWorkTarget(tx.QueryRow(ctx, `UPDATE work_targets SET branch = $2, label = $3, readiness = $4,
-			updated_by = $5, updated_at = now(), revision = nextval('work_target_revisions')
-			WHERE id = $1 RETURNING `+workTargetColumns, current.ID, r.Branch, r.Label, readiness, audit.actor()))
+			updated_by = $5, connection = $6, updated_at = now(), revision = nextval('work_target_revisions')
+			WHERE id = $1 RETURNING `+workTargetColumns, current.ID, r.Branch, r.Label, readiness, audit.actor(), r.Connection))
 		if err != nil {
 			return err
 		}
 		return auditWorkTarget(ctx, tx, AuditWorkTargetUpdated, out, audit, map[string]any{
-			"oldRevision": current.Revision, "newRevision": out.Revision, "oldBranch": current.Branch})
+			"oldRevision": current.Revision, "newRevision": out.Revision, "oldBranch": current.Branch, "oldConnection": current.Connection})
 	})
 	return out, err
 }

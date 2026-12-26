@@ -161,6 +161,51 @@ func TestAGitLabServiceAccountRegistersATargetWithItsWebhookAndMintsByProjectID(
 	}
 }
 
+func TestAGitLabTargetMovesToAnotherConnectionWithItsWebhookAndKey(t *testing.T) {
+	rig := newTargetRig(t, nil, AttributionProven)
+	gl := rig.withGitLab(t)
+	rig.conns.infos["gl-app"] = worktarget.ConnectionInfo{ID: "gl-app", Kind: "gitlab", Instance: "gitlab-main", State: "active", Runtime: true, CanMint: true}
+	rig.conns.creds["gl-app"] = rig.conns.creds["gl-team"]
+	target := rig.register(t, `{"connection":"gl-team","repository":"acme/team/app","key":"team-app","label":"App"}`)
+	revision := func(of map[string]any) string { return `"` + itoa(int64(of["revision"].(float64))) + `"` }
+	hookURLs := func() string {
+		urls := []string{}
+		for _, h := range gl.hooks {
+			urls = append(urls, h["url"].(string))
+		}
+		return strings.Join(urls, " ")
+	}
+	for body, want := range map[string]string{
+		`{"connection":"gl-person"}`:          "capability_missing",
+		`{"connection":"gh-acme"}`:            "not_granted",
+		`{"connection":"https://gl.example"}`: "invalid_request",
+	} {
+		if code, out := rig.call("PUT", targetsPath+"/team-app", rig.me(), body, "If-Match", revision(target)); code < 400 || errCode(out) != want {
+			t.Fatalf("%s = %d %v, want %s", body, code, out, want)
+		}
+	}
+	if hookURLs() != "https://ploeg.example/webhooks/forge/gitlab?connection=gl-team" {
+		t.Fatalf("a refused move left hooks %s", hookURLs())
+	}
+	code, out := rig.call("PUT", targetsPath+"/team-app", rig.me(), `{"connection":"gl-app"}`, "If-Match", revision(target))
+	if code != 200 {
+		t.Fatalf("move = %d %v", code, out)
+	}
+	moved := out["target"].(map[string]any)
+	if moved["connection"] != "gl-app" || moved["key"] != "team-app" || moved["label"] != "App" || moved["repositoryId"] != "500" || moved["state"] != "active" {
+		t.Fatalf("moved = %v", moved)
+	}
+	if hookURLs() != "https://ploeg.example/webhooks/forge/gitlab?connection=gl-app" {
+		t.Fatalf("hooks after the move = %s", hookURLs())
+	}
+	if _, ok := rig.svc.ActiveRuntimeTargets()["team-app"]; !ok {
+		t.Fatal("the moved target left the registry")
+	}
+	if n := rig.rows(t, `SELECT count(*) FROM audit_log WHERE action = 'work_target.updated' AND detail->>'oldConnection' = 'gl-team'`); n != 1 {
+		t.Fatalf("audited %d moves, want 1", n)
+	}
+}
+
 func TestAGitLabTargetIsRefusedForAPersonsConnectionADeveloperOrNoWebhookBase(t *testing.T) {
 	rig := newTargetRig(t, nil, AttributionProven)
 	gl := rig.withGitLab(t)

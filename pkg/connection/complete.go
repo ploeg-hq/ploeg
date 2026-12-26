@@ -46,10 +46,18 @@ func validComplete(req CompleteRequest) *Error {
 	if req.Group != "" && (req.Token == "" || !groupPattern.MatchString(req.Group) || strings.Contains(req.Group, "..")) {
 		return refuse(400, "invalid_request", "group comes with token and is a group's full path, such as acme/team.")
 	}
+	if req.Project != "" && (req.Token == "" || req.Group != "" || len(req.Project) > MaxProject || !projectPattern.MatchString(req.Project) || strings.Contains(req.Project, "..")) {
+		return refuse(400, "invalid_request", "project comes with token, instead of group, and is a project's full path, such as acme/team/app.")
+	}
 	return nil
 }
 
 var groupPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+){0,20}$`)
+
+var projectPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+){1,20}$`)
+
+// MaxProject is the longest project path a completion takes.
+const MaxProject = 512
 
 func unknownFlow() *Error {
 	return refuse(404, "unknown_flow", "No flow of this consumer and person has that state.")
@@ -100,12 +108,12 @@ func (s *Service) complete(ctx context.Context, caller Caller, flow store.Connec
 			return Completed{}, refuse(400, "invalid_request", "This flow completes with installationId and setupAction only.")
 		}
 	case MethodToken:
-		if req.Token == "" || req.Group != "" {
+		if req.Token == "" || req.Group != "" || req.Project != "" {
 			return Completed{}, refuse(400, "invalid_request", "This flow completes with token only.")
 		}
 	case MethodGitLabServiceAccount:
-		if req.Token == "" || req.Group == "" {
-			return Completed{}, refuse(400, "invalid_request", "This flow completes with token and group: a group Owner's short-lived token with api scope and the full path of the group Ploeg may work in.")
+		if req.Token == "" || (req.Group == "") == (req.Project == "") {
+			return Completed{}, refuse(400, "invalid_request", "This flow completes with token and either group or project: a short-lived token with api scope of an Owner of the group or a Maintainer of the project, and the full path of what Ploeg may work in.")
 		}
 	}
 	if e := s.Accepting(); e != nil {
@@ -130,7 +138,7 @@ func (s *Service) complete(ctx context.Context, caller Caller, flow store.Connec
 	case MethodToken:
 		out, e = s.finishCredential(ctx, caller, flow, start, credential{values: map[string]string{"access_token": req.Token}, token: req.Token})
 	case MethodGitLabServiceAccount:
-		out, e = s.completeServiceAccount(ctx, caller, flow, start, req.Token, req.Group)
+		out, e = s.completeServiceAccount(ctx, caller, flow, start, req)
 	case MethodGitHubAppManifest:
 		out, e = s.completeManifest(ctx, caller, flow, start, req.Code)
 	case MethodGitHubAppInstallation:

@@ -109,7 +109,15 @@ func (f *fakeGroupGitLab) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		answer(200, map[string]any{"id": id, "full_path": full})
-	case len(parts) == 3 && parts[1] == "10" && parts[2] == "service_accounts":
+	case r.Method == "GET" && len(parts) == 2 && parts[0] == "projects":
+		full := strings.ReplaceAll(parts[1], "%2F", "/")
+		id, ok := map[string]int64{"acme/team/app": 500, "acme/team/site": 501}[full]
+		if !ok {
+			answer(404, map[string]string{"message": "404 Project Not Found"})
+			return
+		}
+		answer(200, map[string]any{"id": id, "path_with_namespace": full})
+	case len(parts) == 3 && (parts[1] == "10" || parts[0] == "projects") && parts[2] == "service_accounts":
 		if r.Method == "GET" {
 			out := []map[string]any{}
 			for id, name := range f.accounts {
@@ -301,6 +309,35 @@ func TestAServiceAccountBootstrapThatFailsUndoesItsAccountAndStoresNothing(t *te
 	rig.assertNoSecrets(glOwnerToken)
 }
 
+func TestAGitLabProjectGetsItsOwnAccountAndConnection(t *testing.T) {
+	rig := newConnRig(t)
+	gl := rig.gitlabServiceAccounts(t)
+	gl.failSelfDrop = true
+	usernames, connections := map[string]bool{}, map[string]bool{}
+	for _, project := range []string{"acme/team/app", "acme/team/site"} {
+		state := rig.startServiceAccount(t, "")
+		code, out := rig.call("POST", "/api/v1/operator/connection-flows/complete", rig.me(), map[string]any{"state": state, "token": glOwnerToken, "project": project})
+		if code != 201 {
+			t.Fatalf("complete %s = %d %v", project, code, out)
+		}
+		conn, sa := out["connection"].(map[string]any), out["serviceAccount"].(map[string]any)
+		if conn["canMint"] != true || sa["project"] != project || sa["group"] != "acme/team" || sa["topGroup"] != "acme" {
+			t.Fatalf("connection = %v, serviceAccount = %v", conn, sa)
+		}
+		usernames[sa["username"].(string)], connections[conn["id"].(string)] = true, true
+		validateOperatorSchema(t, rig.bodies[len(rig.bodies)-1])
+	}
+	if len(usernames) != 2 || len(connections) != 2 || len(gl.members) != 2 {
+		t.Fatalf("accounts %v, connections %v, members %v; each project has its own", usernames, connections, gl.members)
+	}
+	for member := range gl.members {
+		if !strings.HasPrefix(member, "500/") && !strings.HasPrefix(member, "501/") {
+			t.Fatalf("members = %v; no account may reach the group", gl.members)
+		}
+	}
+	rig.assertNoSecrets(glOwnerToken)
+}
+
 func TestAnOwnerTokenThatCannotBeRevokedIsAWarningAndAnAuditRow(t *testing.T) {
 	rig := newConnRig(t)
 	gl := rig.gitlabServiceAccounts(t)
@@ -326,7 +363,10 @@ func TestAServiceAccountFlowRefusesAMissingGroupOrAnotherMethodsBody(t *testing.
 	rig.gitlabServiceAccounts(t)
 	state := rig.startServiceAccount(t, "Team")
 	for _, body := range []map[string]any{{"state": state, "token": glOwnerToken}, {"state": state, "code": "x", "group": "acme/team"},
-		{"state": state, "token": glOwnerToken, "group": "https://gitlab.example.com/acme"}} {
+		{"state": state, "token": glOwnerToken, "group": "https://gitlab.example.com/acme"},
+		{"state": state, "token": glOwnerToken, "group": "acme/team", "project": "acme/team/app"},
+		{"state": state, "token": glOwnerToken, "project": "app"},
+		{"state": state, "code": "x", "project": "acme/team/app"}} {
 		if code, out := rig.call("POST", "/api/v1/operator/connection-flows/complete", rig.me(), body); code != 400 {
 			t.Fatalf("%v = %d %v", body, code, out)
 		}
