@@ -285,7 +285,7 @@ components:
       - agent-runner image
     license: PSF-2.0 AND MIT AND GPL-2.0-or-later AND GPL-3.0-or-later AND LGPL-2.1-or-later AND BSD-3-Clause AND Apache-2.0 AND Unicode-3.0 AND NOASSERTION
     disposition: container-guidance
-    note: ops/docker/agent-runner/Dockerfile installs bash, ca-certificates-bundle, git, nodejs-24 and python-3.12 with apk from the repository the pinned wolfi-base configures, a standard package manager as guidance (B)(1)(B) asks, among them CPython 3.12 (PSF-2.0), Node.js 24 (MIT, with ICU under Unicode-3.0 and OpenSSL under Apache-2.0), git (GPL-2.0-or-later) and bash (GPL-3.0-or-later). Each package keeps its SPDX SBOM under /var/lib/db/sbom and its record in /usr/lib/apk/db/installed; the BuildKit SBOM attached to each release is the authoritative package list. Not read package by package yet.
+    note: ops/docker/agent-runner/Dockerfile installs bash, ca-certificates-bundle, git, nodejs-24, python-3.12 and ripgrep with apk from the repository the pinned wolfi-base configures, a standard package manager as guidance (B)(1)(B) asks, among them CPython 3.12 (PSF-2.0), Node.js 24 (MIT, with ICU under Unicode-3.0 and OpenSSL under Apache-2.0), git (GPL-2.0-or-later), bash (GPL-3.0-or-later) and ripgrep (MIT OR Unlicense). Each package keeps its SPDX SBOM under /var/lib/db/sbom and its record in /usr/lib/apk/db/installed; the BuildKit SBOM attached to each release is the authoritative package list. Not read package by package yet.
   - name: Agent harnesses and tools in agent-runner
     kind: bundled applications
     refs:

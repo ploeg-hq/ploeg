@@ -15,6 +15,7 @@ Each release publishes `ghcr.io/ploeg-hq/agent-runner:<version>` for `linux/amd6
 | Python, PyYAML | 3.12, 6.0.3 | Wolfi `python-3.12`, uv |
 | Node.js | 26 | Wolfi `nodejs-26` |
 | git, bash, curl | Wolfi | apk; a Run opens its pull request over the forge's HTTP API |
+| ripgrep (`rg`) | Wolfi | apk; OpenCode's `grep` and `glob` tools run it |
 | uv | 0.13.9 | `ghcr.io/astral-sh/uv` |
 
 Every version above was the newest stable release on 2026-11-18.
@@ -53,6 +54,7 @@ The Dockerfile fails rather than publish an image that would fail a Run:
 - OpenHands sends a model its earlier reasoning only when the model is on a fixed list, and SDK 1.21.0 lists no Qwen. Qwen 3.6 and later keep reasoning across tool calls (`preserve_thinking`), so without it the model reads empty thoughts and works out the same things again. The build adds `qwen3.6`, `qwen3.7` and `qwen3.8` to the list, as [OpenHands pull request 5435](https://github.com/OpenHands/software-agent-sdk/pull/5435) does, and fails if the list moves, if Qwen 3.8's reasoning is not serialized, or if an older Qwen's is. Drop the step when the pinned release carries it.
 - `openhands --version` takes minutes to import at a worker's CPU limit, so the build writes it to `/etc/openhands-version` and the entrypoint reads that.
 - The image Qwen Code was proven in had no `node-pty`, because its prebuilds crash on musl. The build still removes them, so Qwen Code runs its shell without a PTY as before, and fails if either still resolves. `qwen` and `opencode` must report their pinned versions, and `goose` its pinned release.
+- OpenCode's `grep` and `glob` tools run `rg` from `PATH`. Without it OpenCode downloads ripgrep from GitHub, which a Run cannot reach, and both tools answer "ripgrep execution failed". The build searches and lists files through OpenCode with no network, so an image where that breaks is not published.
 - `litellm-key mint` must fail when nothing is configured, so it can never hand an agent an empty key.
 
 ## Keeping it current
