@@ -69,6 +69,10 @@ type Server struct {
 	// after ScopeTeams. Nil = no runtime bindings.
 	TrackerBindings *TrackerBindings
 
+	// WorkItemLink is where a person follows a Work Item, for its commits and
+	// its pull request, or "" when they may not name it. Nil links none.
+	WorkItemLink func(context.Context, work.WorkItem) string
+
 	later laterReads
 	// WorkTargets serves and guards the runtime Work Targets of ADR-0193.
 	// Nil registers none, and the claim and mint treat every target as

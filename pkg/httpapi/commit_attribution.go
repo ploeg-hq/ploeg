@@ -9,8 +9,8 @@ import (
 
 // claimAttribution is who a claimed Run's commits name (ADR-0206): the
 // account its forge credential pushes as, read from the forge, and the
-// person it acts for with the Run's id, read from ploegd's own records.
-// What ploegd cannot read is left out and logged.
+// person it acts for with the Run's id, read from ploegd's own records. It also
+// carries where a person follows the Work Item. What ploegd cannot read is left out and logged.
 func (s *Server) claimAttribution(ctx context.Context, team, runToken string, forge ClaimForge, item work.WorkItem) *work.Attribution {
 	a := &work.Attribution{}
 	if forge.Committer != nil {
@@ -31,7 +31,10 @@ func (s *Server) claimAttribution(ctx context.Context, team, runToken string, fo
 		a.Run = strconv.FormatInt(f.ID, 10)
 		a.Person, a.PersonProof, _ = s.runPerson(f)
 	}
-	if a.Committer == nil && a.Person == "" && a.Run == "" {
+	if s.WorkItemLink != nil {
+		a.WorkItemURL = s.WorkItemLink(ctx, item)
+	}
+	if a.WorkItemURL == "" && a.Committer == nil && a.Person == "" && a.Run == "" {
 		return nil
 	}
 	return a

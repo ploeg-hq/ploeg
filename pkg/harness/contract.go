@@ -28,6 +28,9 @@ type TaskSpec struct {
 	// Agent-Trace-Id (ADR-0206): the Run, the Work Item and the person the
 	// Run acts for, each line "Key: value".
 	Trailers []string `json:"trailers,omitempty"`
+	// WorkItemURL is where a person follows the Work Item in this deployment.
+	// Empty for a repository that is not known to be private.
+	WorkItemURL string `json:"workItemUrl,omitempty"`
 	// Briefing carries earlier Rounds' findings into this one (ADR-0011).
 	// Ploeg reads them from the Shift and injects them; the agent never calls
 	// a forge or a Ploeg API to fetch them (R6).

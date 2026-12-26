@@ -125,7 +125,7 @@
         },
         "attribution": {
           "type": "object",
-          "description": "Who the Run's commits name (ADR-0206). committer is the account the Run's forge credential pushes as, read by ploegd from the forge; absent when ploegd could not read it, and the worker then commits as ploeg-agent <agent@ploeg.invalid>. person and personProof are the transaction token's sub and subjectProof (ADR-0156); run is its txn. The worker writes them as the Ploeg-Run, Work-Item and Ploeg-Acts-For trailers. Absent from an older Ploeg.",
+          "description": "Who the Run's commits name (ADR-0206). committer is the account the Run's forge credential pushes as, read by ploegd from the forge; absent when ploegd could not read it, and the worker then commits as ploeg-agent <agent@ploeg.invalid>. person and personProof are the transaction token's sub and subjectProof (ADR-0156); run is its txn. workItemUrl is where a person follows the Work Item in this deployment, absent for a repository the forge does not call private. The worker writes them as the Ploeg-Run, Work-Item, Ploeg-Work-Item and Ploeg-Acts-For trailers. Absent from an older Ploeg.",
           "properties": {
             "committer": {
               "type": "object",
@@ -138,7 +138,8 @@
             },
             "person": { "type": "string" },
             "personProof": { "enum": ["proven", "asserted", "sponsor"] },
-            "run": { "type": "string" }
+            "run": { "type": "string" },
+            "workItemUrl": { "type": "string", "format": "uri" }
           },
           "additionalProperties": false
         },

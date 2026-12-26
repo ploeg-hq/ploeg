@@ -531,7 +531,8 @@ env:
   PLOEG_USAGE_REPORT: "true"
   # One Work Item, for example https://console.example/items/{id}. Also the
   # link in the comment ploegd posts on the tracker task when a Shift opens;
-  # unset, no such comment is posted.
+  # unset, no such comment is posted. In a repository the forge calls private,
+  # commits and the pull request carry it too.
   PLOEG_REPORT_WORK_ITEM_URL: ""
   # A dashboard filtered to the Shift's Team, for example .../d/loop?var-team={team}
   PLOEG_REPORT_TEAM_DASHBOARD_URL: ""

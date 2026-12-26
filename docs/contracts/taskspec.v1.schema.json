@@ -36,8 +36,9 @@
     "trailers": {
       "type": "array",
       "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9-]*: [^\\n]+$" },
-      "description": "Attribution trailers every commit ends with after Agent-Trace-Id (ADR-0206): Ploeg-Run, Work-Item and Ploeg-Acts-For. Absent = none."
+      "description": "Attribution trailers every commit ends with after Agent-Trace-Id (ADR-0206): Ploeg-Run, Work-Item, Ploeg-Work-Item and Ploeg-Acts-For. Absent = none."
     },
+    "workItemUrl": { "type": "string", "format": "uri", "description": "Where a person follows the Work Item in this deployment, from PLOEG_REPORT_WORK_ITEM_URL. The writer puts it in the pull request. Absent for a repository the forge does not call private." },
     "briefing": { "$ref": "#/$defs/briefing" },
     "reviewFindings": { "$ref": "#/$defs/reviewFindings" },
     "questions": { "$ref": "#/$defs/briefedQuestions" },

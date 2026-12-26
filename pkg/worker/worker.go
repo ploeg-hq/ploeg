@@ -521,13 +521,14 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	}
 
 	spec := harness.TaskSpec{
-		WorkItem: item,
-		Role:     claimed.Role,
-		Repo:     ref,
-		Branch:   branch,
-		TraceID:  trace,
-		Trailers: trailers,
-		Briefing: withHandback(withHandback(claimed.Briefing, handedBack), writerInstructions),
+		WorkItem:    item,
+		Role:        claimed.Role,
+		Repo:        ref,
+		Branch:      branch,
+		TraceID:     trace,
+		Trailers:    trailers,
+		WorkItemURL: followedAt(claimed.Attribution),
+		Briefing:    withHandback(withHandback(claimed.Briefing, handedBack), writerInstructions),
 
 		KeepsMerge:     keepsMerge,
 		StartsAnew:     landed != "",
