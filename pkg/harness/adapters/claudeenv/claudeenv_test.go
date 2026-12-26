@@ -247,3 +247,12 @@ func TestRun_ReportsThePromptStartBoundOnlyByTheRunsDeadline(t *testing.T) {
 		t.Fatalf("prompt starts = %+v, want one bound by the hour deadline and no idle limit", seen)
 	}
 }
+
+func TestSessionContractAsksForTheDescriptionTheRunnerOpensWith(t *testing.T) {
+	got := SessionContract(harness.TaskSpec{Branch: "agent/vik-7"}, "main")
+	for _, want := range []string{`"description"`, "its table and every line", "only when it opens the pull request"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the session contract does not say %q:\n%s", want, got)
+		}
+	}
+}

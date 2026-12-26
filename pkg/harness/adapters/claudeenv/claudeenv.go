@@ -144,9 +144,13 @@ or update a pull request, or write that file:
   trailers above. Do not push, and do not open or update a pull request.
 - After you finish, the runner pushes your commits to %[1]s and, if none is
   open, opens the pull request with base %[2]s, titled with the Work Item's
-  title, with your problem and solution as its description.
+  title and the description you give it below.
 - End with a final message that is only the JSON you would have written to
   PLOEG_OUTCOME_FILE, and nothing else.
+- When you committed work, add one field to that JSON, "description": the
+  whole pull request description the rules above ask for, as markdown, with
+  its Problem and Solution sections, its table and every line they tell you to
+  put in it. The runner uses it only when it opens the pull request.
 `, spec.Branch, base)
 }
 
