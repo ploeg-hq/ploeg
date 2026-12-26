@@ -154,6 +154,11 @@ func (s *Server) handleClaudeForgeCredential(w http.ResponseWriter, r *http.Requ
 		s.runError(w, err)
 		return
 	}
+	if s.CredentialGateways.gates(run.Team) {
+		s.Log.Warn("push credential refused for a session of a gateway Team: only the credential gateway attaches it", "team", run.Team, "environment", claims.EnvironmentID)
+		http.Error(w, "credential_gateway_mode: this Team's push credentials are attached by its credential gateway and never handed to the runner", http.StatusForbidden)
+		return
+	}
 	if s.ForgeCreds == nil || run.Owner == "" || run.Repo == "" || run.Branch == "" {
 		http.Error(w, "per-run push credentials are not available for this run", http.StatusConflict)
 		return

@@ -38,14 +38,18 @@ type RunControlState struct {
 	// Model is the model resolved for the Run (ADR-0103); empty when it
 	// stores none.
 	Model string
+	// Carrier is who starts the Run: "" for a worker, CarrierClient or
+	// CarrierRoutine.
+	Carrier string
 }
 
 func (s *Store) RunControl(ctx context.Context, token string) (RunControlState, error) {
 	var r RunControlState
 	err := s.pool.QueryRow(ctx, `SELECT r.id, r.team, r.role, r.state,
-		COALESCE(r.expires_at, l.expires_at, r.finished_at, r.started_at), COALESCE(r.model_selected, '')
+		COALESCE(r.expires_at, l.expires_at, r.finished_at, r.started_at), COALESCE(r.model_selected, ''),
+		COALESCE(r.carrier, '')
 		FROM agent_runs r LEFT JOIN leases l USING (run_token) WHERE r.run_token = $1`, token).
-		Scan(&r.ID, &r.Team, &r.Role, &r.State, &r.Deadline, &r.Model)
+		Scan(&r.ID, &r.Team, &r.Role, &r.State, &r.Deadline, &r.Model, &r.Carrier)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrUnknownRun
 	}

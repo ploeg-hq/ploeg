@@ -127,8 +127,8 @@ func (s *Server) clientClaimable(w http.ResponseWriter, r *http.Request, p Opera
 		operatorError(w, 409, "credential_gateway_required", "Routine Runs execute in the claude-runner, which may hold no credential: this Work Item's Team is bound to no credential gateway, so its Run keeps waiting (ADR-0197).")
 		return item, ClaimForge{}, false
 	}
-	if gated && !throughGateway {
-		operatorError(w, 409, "credential_gateway_team", "This Work Item's Team runs behind a credential gateway, so its Runs are claimed only through the gateway and never by a client, which would carry the Run's credentials outside it (ADR-0197).")
+	if gated && !throughGateway && s.ClaudeSessions == nil {
+		operatorError(w, 409, "credential_gateway_team", "This Work Item's Team runs behind a credential gateway, and this installation accepts no Claude sessions (PLOEG_CLAUDE_ENVIRONMENTS), so nothing outside the gateway may carry its Run (ADR-0197).")
 		return item, ClaimForge{}, false
 	}
 	if item.PreparesRepository() {

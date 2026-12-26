@@ -296,10 +296,11 @@ func gatewayRunFrom(ctx context.Context) bool {
 
 // pinGatewayRunRoute admits a worker-control call for a Run behind a
 // credential gateway only from that Run's gateway, naming the pod the Run
-// is pinned to. It reports whether the Run is a gateway Run.
-func (s *Server) pinGatewayRunRoute(w http.ResponseWriter, r *http.Request, runToken, worker string, run store.RunControlState) (bool, bool) {
+// is pinned to. It reports whether the Run is a gateway Run. The one call it
+// admits from elsewhere is a person's client naming the session it dispatched.
+func (s *Server) pinGatewayRunRoute(w http.ResponseWriter, r *http.Request, runToken, route, worker string, run store.RunControlState) (bool, bool) {
 	g := s.CredentialGateways
-	if g == nil {
+	if g == nil || clientRecordsItsSession(r.Method, route, worker, run) {
 		return false, true
 	}
 	refusePin := func(why string) (bool, bool) {
@@ -332,6 +333,15 @@ func (s *Server) pinGatewayRunRoute(w http.ResponseWriter, r *http.Request, runT
 		return refusePin("another worker than the pinned pod")
 	}
 	return true, true
+}
+
+// clientRecordsItsSession reports whether the call is the one a client may
+// make for a Run behind a credential gateway: recording the session it
+// dispatched. The answer carries no credential, and the session's own forge
+// access still goes through the gateway.
+func clientRecordsItsSession(method, route, worker string, run store.RunControlState) bool {
+	return run.Carrier == store.CarrierClient && strings.HasPrefix(worker, clientWorkerPrefix) &&
+		method == http.MethodPost && route == "claude-session"
 }
 
 var gatewayRefusedRunRoutes = map[string]bool{"llm/credential": true, "forge-credential": true, "identity": true}

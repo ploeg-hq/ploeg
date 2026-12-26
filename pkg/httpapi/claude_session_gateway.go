@@ -55,13 +55,14 @@ func (s *Server) handleGatewaySessionGrant(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "routine state unavailable", http.StatusServiceUnavailable)
 		return
 	case !routine:
-		http.Error(w, gatewaycontract.RefusedSessionNone+": no routine fire recorded this session", http.StatusNotFound)
-		return
+		if !s.clientSessionAdmitted(w, r, claims) {
+			return
+		}
 	}
 	run, err := s.Store.WriterForClaudeSession(r.Context(), claims.EnvironmentID, claims.SessionID)
 	switch {
 	case errors.Is(err, store.ErrNotAWriter):
-		http.Error(w, gatewaycontract.RefusedSession+": a reading routine Run has no forge route through the gateway", http.StatusForbidden)
+		http.Error(w, gatewaycontract.RefusedSession+": a reading Run has no forge route through the gateway", http.StatusForbidden)
 		return
 	case errors.Is(err, store.ErrUnknownRun):
 		http.Error(w, "the session's Run has settled", http.StatusGone)
@@ -94,6 +95,25 @@ func (s *Server) handleGatewaySessionGrant(w http.ResponseWriter, r *http.Reques
 	grant.Deadline = control.Deadline
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, grant)
+}
+
+// clientSessionAdmitted answers the request itself and returns false unless a
+// person's client recorded this session on the Run it carries (ADR-0112) and
+// a person, not a service, created the session.
+func (s *Server) clientSessionAdmitted(w http.ResponseWriter, r *http.Request, claims claudesession.Claims) bool {
+	client, err := s.Store.ClientCarriesClaudeSession(r.Context(), claims.EnvironmentID, claims.SessionID)
+	switch {
+	case err != nil:
+		http.Error(w, "session state unavailable", http.StatusServiceUnavailable)
+	case !client:
+		http.Error(w, gatewaycontract.RefusedSessionNone+": neither a routine fire nor a person's client recorded this session", http.StatusNotFound)
+	case !strings.HasPrefix(claims.Creator, "user:"):
+		s.Log.Warn("credential gateway session refused: its creator is not a person", "environment", claims.EnvironmentID)
+		http.Error(w, gatewaycontract.RefusedSession+": session_creator_mismatch", http.StatusForbidden)
+	default:
+		return true
+	}
+	return false
 }
 
 var errSessionPinnedElsewhere = errors.New(gatewaycontract.RefusedPin + ": this session's Run is pinned to another runner pod")
@@ -160,7 +180,7 @@ func (s *Server) pinSessionGrant(ctx context.Context, run store.ClaudeSessionRun
 		return store.GatewayGrant{}, errSessionPinnedElsewhere
 	}
 	if inserted {
-		s.Log.Info("routine session pinned to its runner pod", "team", run.Team, "role", run.Role, "run", prefix12(run.RunToken),
+		s.Log.Info("claude session pinned to its runner pod", "team", run.Team, "role", run.Role, "run", prefix12(run.RunToken),
 			"namespace", pin.Namespace, "pod", pin.PodName)
 	}
 	return stored, nil

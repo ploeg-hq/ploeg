@@ -144,3 +144,7 @@ Issues and GitHub stay qualified as they are; Forgejo stays tested in CI.
   blockers; the tracker and forge pair left open, decided the same day (below).
 * 2026-11-27: owner decision: the supported pair is ClickUp and GitLab, the
   tools the design partner works in; qualifying them live comes first.
+* 2026-12-26: owner decision: one exception to the freeze, client-carried Runs
+  behind the credential gateway
+  ([0197](0197-no-credential-enters-a-run-pod-and-a-credential-gateway-outside-it-attaches-each-one-a-run-uses.md)).
+  The rest of the freeze stands.
