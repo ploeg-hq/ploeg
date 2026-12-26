@@ -5,7 +5,8 @@
 #
 # The runner's own clone is anonymous, so it cannot reach a private
 # repository. This hook exchanges the session token for the Run's credential,
-# clones the Run's repository at the session's ref into the checkout path, and
+# clones the Run's repository into the checkout path, at the session's ref when
+# the session names that repository and at the Run's base branch otherwise, and
 # leaves no credential in the checkout: the token reaches git only through
 # GIT_ASKPASS, and the origin it records is the plain HTTPS remote.
 #
@@ -22,6 +23,16 @@ log() { printf 'ploeg checkout: %s\n' "$*" >&2; }
 : "${CLAUDE_RUNNER_CHECKOUT_PATH:?no checkout path}"
 attempts="${PLOEG_CHECKOUT_ATTEMPTS:-24}"
 wait_seconds="${PLOEG_CHECKOUT_WAIT_SECONDS:-5}"
+
+ref_for() {
+  local base="$1" repository="$2" named="${CLAUDE_RUNNER_REPO_URL:-}"
+  named="${named%/}"
+  case "/${named%.git}" in
+    *[/:]"$repository") printf '%s\n' "${CLAUDE_RUNNER_REPO_REF:-$base}" ;;
+    *) log "the session names ${named:-no repository}; cloning the Run's $repository at $base"; printf '%s\n' "$base" ;;
+  esac
+}
+
 clean=$(mktemp -d)
 trap 'rm -rf "$clean"' EXIT
 printf 'Authorization: Bearer %s\n' "$CLAUDE_CODE_SESSION_ACCESS_TOKEN" >"$clean/session-auth"
@@ -41,7 +52,7 @@ if [ "${PLOEG_CREDENTIAL_GATEWAY:-}" = on ]; then
   repository=$(jq -re '.repository' "$clean/response") || exit 1
   base=$(jq -re '.baseBranch' "$clean/response") || exit 1
   remote="${PLOEG_URL%/}/$repository.git"
-  ref="${CLAUDE_RUNNER_REPO_REF:-$base}"
+  ref=$(ref_for "$base" "$repository")
   n="${GIT_CONFIG_COUNT:-0}"
   export GIT_CONFIG_COUNT=$((n + 1)) "GIT_CONFIG_KEY_$n=http.extraHeader" "GIT_CONFIG_VALUE_$n=Authorization: Bearer $CLAUDE_CODE_SESSION_ACCESS_TOKEN"
   GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_ALLOW_PROTOCOL=http:https \
@@ -76,9 +87,8 @@ case "$1" in Username*) printf '%s\n' "$PLOEG_PUSH_USER" ;; *) printf '%s\n' "$P
 ASKPASS
 chmod 700 "$clean/askpass"
 
-ref="${CLAUDE_RUNNER_REPO_REF:-$base}"
-[ "${CLAUDE_RUNNER_REPO_URL%.git}" = "${remote%.git}" ] ||
-  log "the session names ${CLAUDE_RUNNER_REPO_URL:-no repository}; cloning the Run's $remote"
+repository="${remote#https://*/}"
+ref=$(ref_for "$base" "${repository%.git}")
 
 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_ALLOW_PROTOCOL=https GIT_ASKPASS="$clean/askpass" \
   git -c credential.helper= clone -q --branch "$ref" "$remote" "$CLAUDE_RUNNER_CHECKOUT_PATH" ||
