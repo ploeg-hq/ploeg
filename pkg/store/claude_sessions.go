@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -34,6 +35,9 @@ type ClaudeSessionReport struct {
 	PushedCommit string
 	PullRequest  string
 	FinalMessage string
+	// Usage is the harness.Usage JSON the runner counted, nil when it
+	// counted none.
+	Usage json.RawMessage
 }
 
 // ClaudeSessionState is the worker's view of its dispatched session.
@@ -183,9 +187,9 @@ func (s *Store) ReportClaudeSession(ctx context.Context, environmentID, sessionI
 	}
 	_, err = s.pool.Exec(ctx, `
 		UPDATE claude_sessions
-		SET reported_at = now(), exit_reason = $3, pushed_commit = $4, pull_request = $5, final_message = $6
+		SET reported_at = now(), exit_reason = $3, pushed_commit = $4, pull_request = $5, final_message = $6, usage = $7
 		WHERE environment_id = $1 AND session_id = $2 AND reported_at IS NULL`,
-		environmentID, sessionID, r.ExitReason, r.PushedCommit, r.PullRequest, r.FinalMessage)
+		environmentID, sessionID, r.ExitReason, r.PushedCommit, r.PullRequest, r.FinalMessage, r.Usage)
 	return err
 }
 
@@ -195,11 +199,11 @@ func (s *Store) ClaudeSessionFor(ctx context.Context, runToken string) (ClaudeSe
 	var st ClaudeSessionState
 	err := s.pool.QueryRow(ctx, `
 		SELECT c.environment_id, c.session_id, c.base_branch, c.title, c.reference,
-		       c.reported_at, c.exit_reason, c.pushed_commit, c.pull_request, c.final_message
+		       c.reported_at, c.exit_reason, c.pushed_commit, c.pull_request, c.final_message, c.usage
 		FROM claude_sessions c JOIN agent_runs a ON a.id = c.run_id
 		WHERE a.run_token = $1 AND a.state = 'running'`, runToken).Scan(
 		&st.EnvironmentID, &st.SessionID, &st.BaseBranch, &st.Title, &st.Reference,
-		&st.ReportedAt, &st.ExitReason, &st.PushedCommit, &st.PullRequest, &st.FinalMessage)
+		&st.ReportedAt, &st.ExitReason, &st.PushedCommit, &st.PullRequest, &st.FinalMessage, &st.Usage)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ClaudeSessionState{}, ErrUnknownRun
 	}

@@ -1,9 +1,44 @@
 #!/bin/sh
 # Claude Code Stop hook for runners serving Ploeg (ADR-0084). It keeps the
-# last turn's final message in the checkout's git directory, where the
-# runner's post-session hook reads it and reports it to Ploeg as the Run's
-# outcome. It never fails the turn.
+# last turn's final message and the session's usage so far in the checkout's
+# git directory, where the runner's post-session hook reads them and reports
+# them to Ploeg as the Run's outcome and usage. It never fails the turn.
+#
+# The transcript repeats a message's usage on every line of that message, so
+# usage counts each message once. Subagents write transcripts of their own.
 dir=${CLAUDE_PROJECT_DIR:-$PWD}
 gitdir=$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) || exit 0
-jq -r '.last_assistant_message // empty' > "$gitdir/ploeg-final-message" 2>/dev/null
+input=$(cat)
+printf '%s' "$input" | jq -r '.last_assistant_message // empty' > "$gitdir/ploeg-final-message" 2>/dev/null
+
+transcript=$(printf '%s' "$input" | jq -r '.transcript_path // empty' 2>/dev/null)
+[ -f "$transcript" ] || exit 0
+set -- "$transcript"
+for subagent in "${transcript%.jsonl}"/subagents/*.jsonl; do
+  [ -f "$subagent" ] && set -- "$@" "$subagent"
+done
+jq -cnR '
+  def kind: {Read: "read", Edit: "edit", Write: "edit", NotebookEdit: "edit", Bash: "execute",
+    Grep: "search", Glob: "search", WebFetch: "fetch", WebSearch: "fetch"}[.] // "other";
+  def tokens: {
+    inputTokens: (map(.usage.input_tokens // 0) | add),
+    outputTokens: (map(.usage.output_tokens // 0) | add),
+    cacheReadInputTokens: (map(.usage.cache_read_input_tokens // 0) | add),
+    cacheCreationInputTokens: (map(.usage.cache_creation_input_tokens // 0) | add)
+  };
+  reduce (inputs | fromjson? | select(.type? == "assistant") | .message | select(.id? and .usage? and .model != "<synthetic>")) as $m
+    ({messages: {}, tools: {}};
+      .messages[$m.id] = {model: $m.model, usage: $m.usage}
+      | reduce ($m.content[]? | select(.type? == "tool_use")) as $t (.; .tools[$t.id] = ($t.name | kind)))
+  | [.messages[]] as $messages | [.tools[]] as $tools
+  | select($messages | length > 0)
+  | ($messages | tokens) + {
+      turns: ($messages | length),
+      toolCalls: ($tools | length),
+      toolCallsByKind: ($tools | group_by(.) | map({key: .[0], value: length}) | from_entries),
+      modelUsage: ($messages | group_by(.model) | map({key: .[0].model, value: tokens}) | from_entries)
+    }
+' "$@" > "$gitdir/ploeg-usage.new" 2>/dev/null &&
+  [ -s "$gitdir/ploeg-usage.new" ] && mv "$gitdir/ploeg-usage.new" "$gitdir/ploeg-usage"
+rm -f "$gitdir/ploeg-usage.new"
 exit 0
