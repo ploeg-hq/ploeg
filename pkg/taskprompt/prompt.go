@@ -225,8 +225,10 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
   2. A line "### For developers", then at most five short bullets: in the
      problem the technical cause, in the solution the files you changed and
      how a reviewer can see it works.
-     Each bullet is one sentence. Names of every file, function and test are
-     in the diff; leave them out.
+     Each bullet is one sentence. One bullet of the solution names the code
+     that makes the difference and its file, each between backticks and as
+     they stand in the diff: `+"`v-if` in `OrderHeader.vue`"+` hides the empty row.
+     Names of other files, functions and tests are in the diff; leave them out.
 
   Write both fields once, in the language of the Work Item.
 
@@ -507,8 +509,9 @@ const proofContract = `- After those two sections, add a "Done when" section wit
   language of the Work Item, and the title of the %[1]s too, unless the
   repository's own instructions say otherwise. Leave out a label with nothing
   to say.
-  - "Proof" gives the exact name of the test that checks the row, or the same
-    measurement before and after. For a mistake you corrected, name a test that
+  - "Proof" gives the exact name of the test that checks the row, between
+    backticks, or the same measurement before and after in plain words, without
+    backticks. For a mistake you corrected, name a test that
     failed before your change. When nothing checks it, write "Not proven:" and
     why. Never call a criterion met without proof.
   - "Where to see it" says how a person gets there and what they find, in this
@@ -516,8 +519,10 @@ const proofContract = `- After those two sections, add a "Done when" section wit
     as "Planner", /orders, click "New order", fill "Amount" with "3",
     choose "Blue" in "Colour", "Order saved"
     Leave out what is not needed. The role comes first and is the same in every
-    row. The page is a path or its name in the menu. The quoted texts to find
-    come last, in the order the page shows them from top to bottom. For text
+    row. The page is a path or its name in the menu. When the same button stands
+    in several rows of a list, say in which: click "Remove" at "Order 12".
+    The quoted texts to find come last, in the order the page shows them from
+    top to bottom. For text
     that must be gone, write: no "Order saved". Choose text that was not there
     before your change. Claim nothing without quotes, because only quoted text
     is checked. Write "-" when no page shows the change.
