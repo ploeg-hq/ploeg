@@ -2,9 +2,9 @@
   "name": "agent-runner-openspec",
   "private": true,
   "dependencies": {
-    "@fission-ai/openspec": "2.4.1"
+    "@fission-ai/openspec": "2.4.2"
   },
   "overrides": {
-    "skills": "1.11.0"
+    "skills": "1.12.2"
   }
 }
