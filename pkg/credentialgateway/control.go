@@ -31,14 +31,14 @@ var gatewayHeaders = []string{gatewaycontract.AuthorizationHeader, gatewaycontra
 // capability.
 func (g *Gateway) ControlHandler() http.Handler {
 	target, _ := url.Parse(g.ploegd.base)
-	proxy := &httputil.ReverseProxy{
+	proxy := worker.FullDuplex(&httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(target)
 			r.Out.URL.Path, r.Out.URL.RawPath = r.In.URL.Path, r.In.URL.RawPath
 			r.Out.Host = target.Host
 		},
 		FlushInterval: -1,
-	}
+	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for _, h := range gatewayHeaders {
 			r.Header.Del(h)

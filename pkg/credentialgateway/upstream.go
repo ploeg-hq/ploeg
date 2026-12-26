@@ -93,7 +93,7 @@ func (f forgeUpstream) fence(run Run) (http.Handler, error) {
 }
 
 type modelUpstream struct {
-	proxy *httputil.ReverseProxy
+	proxy http.Handler
 }
 
 type modelKeyContext struct{}
@@ -103,7 +103,7 @@ func newModelUpstream(raw string) (modelUpstream, error) {
 	if err != nil || target.Host == "" || (target.Scheme != "http" && target.Scheme != "https") {
 		return modelUpstream{}, fmt.Errorf("credential gateway: model gateway URL %q is not absolute", raw)
 	}
-	return modelUpstream{proxy: &httputil.ReverseProxy{
+	return modelUpstream{proxy: worker.FullDuplex(&httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme = target.Scheme
 			r.Out.URL.Host = target.Host
@@ -112,7 +112,7 @@ func newModelUpstream(raw string) (modelUpstream, error) {
 			worker.AttachModelKey(r.Out.Header, key)
 		},
 		FlushInterval: -1,
-	}}, nil
+	})}, nil
 }
 
 func (modelUpstream) Family() string { return FamilyModel }

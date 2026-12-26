@@ -62,7 +62,7 @@ func startLLMProxy(upstream, key, placeholder string, activity *harness.Activity
 	}
 	root := gatewayRoot(target.Path)
 	lastCall := newLastModelCall()
-	proxy := &httputil.ReverseProxy{
+	proxy := FullDuplex(&httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme = target.Scheme
 			r.Out.URL.Host = target.Host
@@ -92,8 +92,8 @@ func startLLMProxy(upstream, key, placeholder string, activity *harness.Activity
 			w.WriteHeader(http.StatusBadGateway)
 		},
 		FlushInterval: -1,
-	}
-	var handler http.Handler = proxy
+	})
+	handler := proxy
 	if placeholder != "" {
 		refusals := refusalLog{
 			proxy:   modelProxyName,

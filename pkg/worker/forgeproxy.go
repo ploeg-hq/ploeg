@@ -111,7 +111,7 @@ func fencedForgeHandler(repo harness.RepoRef, target *url.URL, tokens forgeToken
 	leaks leakScope, refusals refusalLog, presented forgePresentation) http.Handler {
 	ownPullRequest := newOwnPullRequestFence(repo, fence, tokens)
 	publicGitHubAPI := repo.Dialect() == harness.ForgeGitHub && strings.EqualFold(target.Host, "github.com")
-	proxy := &httputil.ReverseProxy{
+	proxy := FullDuplex(&httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			kind := scope.kind(r.In)
 			host := target.Host
@@ -131,7 +131,7 @@ func fencedForgeHandler(repo harness.RepoRef, target *url.URL, tokens forgeToken
 			return nil
 		},
 		FlushInterval: -1,
-	}
+	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		kind, outOfScope := scope.classify(r)
 		if kind == forgeOutOfScope {

@@ -13,6 +13,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/claudesession"
 	"github.com/ploeg-hq/ploeg/pkg/gatewaycontract"
 	"github.com/ploeg-hq/ploeg/pkg/harness"
+	"github.com/ploeg-hq/ploeg/pkg/worker"
 )
 
 const (
@@ -43,13 +44,13 @@ func (g *Gateway) SessionHandler() http.Handler {
 		return nil
 	}
 	target, _ := url.Parse(g.ploegd.base)
-	report := &httputil.ReverseProxy{
+	report := worker.FullDuplex(&httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(target)
 			r.Out.URL.Path, r.Out.URL.RawPath = r.In.URL.Path, r.In.URL.RawPath
 			r.Out.Host = target.Host
 		},
-	}
+	})
 	forge := forgeUpstream{g: g}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := g.cfg.Now()
