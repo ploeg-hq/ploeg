@@ -66,11 +66,16 @@ Add a /healthz route.
     measurement before and after. For a mistake you corrected, name a test that
     failed before your change. When nothing checks it, write "Not proven:" and
     why. Never call a criterion met without proof.
-  - "Where to see it" gives the page, by its path or its name in the menu, and
-    in double quotes the exact text a person finds there: /cart shows "Total".
-    For text that must be gone, write: no "Total". Claim nothing there without
-    quotes, because only quoted text is checked. Write "-" when no page shows
-    the change.
+  - "Where to see it" says how a person gets there and what they find, in this
+    order, with every name exactly as the screen shows it:
+    as "Planner", /orders, click "New order", fill "Amount" with "3",
+    choose "Blue" in "Colour", "Order saved"
+    Leave out what is not needed. The role comes first and is the same in every
+    row. The page is a path or its name in the menu. The quoted texts to find
+    come last, in the order the page shows them from top to bottom. For text
+    that must be gone, write: no "Order saved". Choose text that was not there
+    before your change. Claim nothing without quotes, because only quoted text
+    is checked. Write "-" when no page shows the change.
 - When a criterion is about what a page does and the repository has browser
   tests, write one browser test for each such criterion. Use data you made up
   that nobody can take for a real person or company.
