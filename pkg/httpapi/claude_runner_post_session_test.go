@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/ploeg-hq/ploeg/pkg/harness"
 )
 
 func TestPostSessionOpensAGitLabMergeRequestThroughTheGateway(t *testing.T) {
@@ -44,13 +46,20 @@ func TestPostSessionOpensAGitLabMergeRequestThroughTheGateway(t *testing.T) {
 	gitIn(t, workspace, "add", ".")
 	gitIn(t, workspace, "commit", "-q", "-m", "change")
 
+	if err := os.WriteFile(filepath.Join(workspace, ".git", "ploeg-usage"), []byte(`{"inputTokens":12,"outputTokens":34}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	const session = "sk-ant-cc-post-session-token-0123456789"
 	var (
 		mu      sync.Mutex
 		created map[string]any
 		listed  string
-		report  map[string]string
-		auths   []string
+		report  struct {
+			ExitReason, PushedCommit, PullRequest string
+			Usage                                 *harness.Usage
+		}
+		auths []string
 	)
 	git := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + projects, "GIT_HTTP_EXPORT_ALL=1"}}
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -104,8 +113,11 @@ func TestPostSessionOpensAGitLabMergeRequestThroughTheGateway(t *testing.T) {
 	if created["source_branch"] != "agent/vik-7" || created["target_branch"] != "main" || created["title"] != "Add a health check" || created["description"] != "VIK-7" {
 		t.Fatalf("merge request created as %v: %s", created, out)
 	}
-	if report["pullRequest"] != "https://gitlab.example/group/sub/fixture/-/merge_requests/3" || report["exitReason"] != "completed" || report["pushedCommit"] == "" {
+	if report.PullRequest != "https://gitlab.example/group/sub/fixture/-/merge_requests/3" || report.ExitReason != "completed" || report.PushedCommit == "" {
 		t.Fatalf("report = %v", report)
+	}
+	if report.Usage == nil || report.Usage.InputTokens != 12 || report.Usage.OutputTokens != 34 {
+		t.Fatalf("reported usage = %+v", report.Usage)
 	}
 	for _, auth := range auths {
 		if auth != "" && auth != "Bearer "+session {

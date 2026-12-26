@@ -362,6 +362,8 @@ func (r remoteSession) State(ctx context.Context) (harness.RemoteSessionState, e
 		PushedCommit string     `json:"pushedCommit"`
 		PullRequest  string     `json:"pullRequest"`
 		FinalMessage string     `json:"finalMessage"`
+
+		Usage *harness.Usage `json:"usage"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
 		return harness.RemoteSessionState{}, err
@@ -369,6 +371,7 @@ func (r remoteSession) State(ctx context.Context) (harness.RemoteSessionState, e
 	return harness.RemoteSessionState{
 		Reported: body.ReportedAt != nil, ExitReason: body.ExitReason,
 		PushedCommit: body.PushedCommit, PullRequest: body.PullRequest, FinalMessage: body.FinalMessage,
+		Usage: body.Usage,
 	}, nil
 }
 

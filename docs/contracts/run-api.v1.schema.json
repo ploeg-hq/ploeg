@@ -527,7 +527,8 @@
         "exitReason": { "type": "string", "minLength": 1, "maxLength": 512, "description": "The runner's CLAUDE_RUNNER_EXIT_REASON: completed, failed or interrupted." },
         "pushedCommit": { "type": "string", "maxLength": 512 },
         "pullRequest": { "type": "string", "maxLength": 512 },
-        "finalMessage": { "type": "string", "maxLength": 65536, "description": "Claude's final message; it carries the Run's outcome JSON." }
+        "finalMessage": { "type": "string", "maxLength": 65536, "description": "Claude's final message; it carries the Run's outcome JSON." },
+        "usage": { "type": "object", "description": "What the session used, in the shape of outcomereport.v1 usage, counted by the runner's Stop hook from Claude Code's own transcript, subagents included. Ploeg keeps the token, turn and tool-call figures for the Run and drops any cost, because the person's Claude plan pays. Usage Ploeg cannot read, over 16 KiB or with a negative figure is left out and never refuses the report." }
       },
       "required": ["exitReason"],
       "additionalProperties": false
@@ -542,7 +543,8 @@
         "exitReason": { "type": "string" },
         "pushedCommit": { "type": "string" },
         "pullRequest": { "type": "string" },
-        "finalMessage": { "type": "string" }
+        "finalMessage": { "type": "string" },
+        "usage": { "type": "object", "description": "The usage the runner reported, in the shape of outcomereport.v1 usage; absent when it counted none." }
       },
       "required": ["environmentId", "sessionId"],
       "additionalProperties": false
