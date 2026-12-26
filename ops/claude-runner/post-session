@@ -78,11 +78,7 @@ ASKPASS
     jq -r --arg b "$branch" '[.[] | select(.head.ref == $b)][0].html_url // empty') || pull_request=""
   if [ -z "$pull_request" ]; then
     local body
-    body=$(jq -rn --arg m "$final_message" --arg ref "$reference" '
-      (first($m | capture("(?s)(?<j>\\{.*\\})").j | fromjson?) // null) as $o |
-      if ($o | type) == "object" and ($o.problem // "") != "" then
-        "## Problem\n\n\($o.problem)\n\n## Solution\n\n\($o.solution // "")\n\n\($ref)"
-      else $ref end')
+    body=$(description "$reference")
     pull_request=$(jq -n --arg head "$branch" --arg base "$base" --arg title "$title" --arg body "$body" \
       '{head: $head, base: $base, title: $title, body: $body}' |
       curl -fsS --max-time 20 -X POST -H @"$clean/forge-auth" -H 'Content-Type: application/json' \
@@ -126,10 +122,16 @@ deliver_through_gateway() {
   esac
 }
 
+# description is the pull request description the session wrote, or its problem
+# and solution when it wrote none. It always names the Work Item.
 description() {
   jq -rn --arg m "$final_message" --arg ref "$1" '
+    def text: if type == "string" then . else "" end;
     (first($m | capture("(?s)(?<j>\\{.*\\})").j | fromjson?) // null) as $o |
-    if ($o | type) == "object" and ($o.problem // "") != "" then
+    if ($o | type) != "object" then $ref
+    elif ($o.description | text | test("\\S")) then
+      if $o.description | contains($ref) then $o.description else "\($o.description)\n\n\($ref)" end
+    elif ($o.problem // "") != "" then
       "## Problem\n\n\($o.problem)\n\n## Solution\n\n\($o.solution // "")\n\n\($ref)"
     else $ref end'
 }

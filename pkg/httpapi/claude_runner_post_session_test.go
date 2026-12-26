@@ -44,6 +44,11 @@ func TestPostSessionOpensAGitLabMergeRequestThroughTheGateway(t *testing.T) {
 	gitIn(t, workspace, "add", ".")
 	gitIn(t, workspace, "commit", "-q", "-m", "change")
 
+	final := `{"problem":"No check.","solution":"One check.","description":"| Done when | Proof |\n\nVIK-7"}`
+	if err := os.WriteFile(filepath.Join(workspace, ".git", "ploeg-final-message"), []byte(final), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	const session = "sk-ant-cc-post-session-token-0123456789"
 	var (
 		mu      sync.Mutex
@@ -101,7 +106,7 @@ func TestPostSessionOpensAGitLabMergeRequestThroughTheGateway(t *testing.T) {
 	if listed != "opened agent/vik-7" {
 		t.Fatalf("open merge requests were looked up with %q", listed)
 	}
-	if created["source_branch"] != "agent/vik-7" || created["target_branch"] != "main" || created["title"] != "Add a health check" || created["description"] != "VIK-7" {
+	if created["source_branch"] != "agent/vik-7" || created["target_branch"] != "main" || created["title"] != "Add a health check" || created["description"] != "| Done when | Proof |\n\nVIK-7" {
 		t.Fatalf("merge request created as %v: %s", created, out)
 	}
 	if report["pullRequest"] != "https://gitlab.example/group/sub/fixture/-/merge_requests/3" || report["exitReason"] != "completed" || report["pushedCommit"] == "" {
@@ -111,5 +116,47 @@ func TestPostSessionOpensAGitLabMergeRequestThroughTheGateway(t *testing.T) {
 		if auth != "" && auth != "Bearer "+session {
 			t.Fatalf("the gateway saw a credential other than the session token: %q", auth)
 		}
+	}
+}
+
+func TestPostSessionDescribesThePullRequestAsTheSessionWroteIt(t *testing.T) {
+	for _, tool := range []string{"bash", "jq"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not available", tool)
+		}
+	}
+	script, err := os.ReadFile(filepath.Join(repoRoot(t), "ops/claude-runner/post-session"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, ok := strings.Cut(string(script), "\ndescription() {\n")
+	body, _, closed := strings.Cut(rest, "\n}\n")
+	if !ok || !closed {
+		t.Fatal("post-session has no description function")
+	}
+	fallback := "## Problem\n\nNo check.\n\n## Solution\n\nOne check.\n\nVIK-7"
+	for name, tc := range map[string]struct{ message, want string }{
+		"its own description": {
+			`{"problem":"No check.","solution":"One check.","description":"## Problem\n\nNo check.\n\n| Done when | Proof |\n\nRefs VIK-7"}`,
+			"## Problem\n\nNo check.\n\n| Done when | Proof |\n\nRefs VIK-7"},
+		"a description without the Work Item": {
+			"```json\n{\"description\":\"| Done when | Proof |\"}\n```", "| Done when | Proof |\n\nVIK-7"},
+		"no description":       {`{"problem":"No check.","solution":"One check."}`, fallback},
+		"an empty description": {`{"problem":"No check.","solution":"One check.","description":" "}`, fallback},
+		"a mistyped description": {
+			`{"problem":"No check.","solution":"One check.","description":{"text":"x"}}`, fallback},
+		"no JSON": {"I am done.", "VIK-7"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cmd := exec.Command("bash", "-c", "description() {\n"+body+"\n}\ndescription VIK-7")
+			cmd.Env = append(os.Environ(), "final_message="+tc.message)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("description failed: %v: %s", err, out)
+			}
+			if got := strings.TrimRight(string(out), "\n"); got != tc.want {
+				t.Fatalf("description = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
