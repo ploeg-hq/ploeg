@@ -1,8 +1,9 @@
 #!/bin/sh
 # Claude Code Stop hook for runners serving Ploeg (ADR-0084). It keeps the
-# last turn's final message and the session's usage so far in the checkout's
-# git directory, where the runner's post-session hook reads them and reports
-# them to Ploeg as the Run's outcome and usage. It never fails the turn.
+# last turn's final message and the session's usage and steps so far in the
+# checkout's git directory, where the runner's post-session hook reads them
+# and reports them to Ploeg as the Run's outcome, usage and transcript. It
+# never fails the turn.
 #
 # The transcript repeats a message's usage on every line of that message, so
 # usage counts each message once. Subagents write transcripts of their own.
@@ -41,4 +42,7 @@ jq -cnR '
 ' "$@" > "$gitdir/ploeg-usage.new" 2>/dev/null &&
   [ -s "$gitdir/ploeg-usage.new" ] && mv "$gitdir/ploeg-usage.new" "$gitdir/ploeg-usage"
 rm -f "$gitdir/ploeg-usage.new"
+jq -cnR -f "$(dirname "$0")/transcript.jq" "$transcript" > "$gitdir/ploeg-transcript.new" 2>/dev/null &&
+  mv "$gitdir/ploeg-transcript.new" "$gitdir/ploeg-transcript"
+rm -f "$gitdir/ploeg-transcript.new"
 exit 0

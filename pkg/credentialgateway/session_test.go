@@ -67,7 +67,7 @@ func newSessionFixture(t *testing.T) *sessionFixture {
 	}))
 	t.Cleanup(forge.Close)
 	ploegd := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == sessionReportPath {
+		if r.URL.Path == sessionReportPath || r.URL.Path == sessionStepsPath {
 			f.reports.add(r)
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -343,6 +343,19 @@ func TestARoutineSessionWritesOnlyItsOwnRunBranchsMergeRequestOnGitLab(t *testin
 	}
 	if last := f.forge.last(); last == nil || last.Header.Get("PRIVATE-TOKEN") != realForgeToken && last.Header.Get("Authorization") != "Bearer "+realForgeToken {
 		t.Fatalf("the forge saw %v, want the minted credential", last)
+	}
+}
+
+func TestASessionsStepsReachPloegdAndLeaveItsRunOpen(t *testing.T) {
+	f := newSessionFixture(t)
+	if got := do(t, http.MethodPost, f.url+sessionStepsPath, strings.NewReader(`{"entries":[]}`), bearer(routineToken)); got.StatusCode != http.StatusNoContent {
+		t.Fatalf("steps = %d", got.StatusCode)
+	}
+	if last := f.reports.last(); last == nil || last.URL.Path != sessionStepsPath || last.Header.Get("Authorization") != "Bearer "+routineToken {
+		t.Fatalf("ploegd saw %v, want the steps with the session token alone", last)
+	}
+	if got := do(t, http.MethodGet, f.url+"/api/v1/repos/acme/widgets/pulls", nil, bearer(routineToken)); got.StatusCode != http.StatusOK {
+		t.Fatalf("after its steps the session's forge access = %d, want it kept until the report", got.StatusCode)
 	}
 }
 

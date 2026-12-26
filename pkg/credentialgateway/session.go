@@ -20,6 +20,7 @@ const (
 	sessionAnnotation = "ploeg.webgrip.dev/claude-session"
 	sessionRunPath    = "/api/v1/claude-sessions/run"
 	sessionReportPath = "/api/v1/claude-sessions/report"
+	sessionStepsPath  = "/api/v1/claude-sessions/transcript"
 )
 
 // SessionRun is what a routine session's runner hooks learn about their
@@ -44,7 +45,7 @@ func (g *Gateway) SessionHandler() http.Handler {
 		return nil
 	}
 	target, _ := url.Parse(g.ploegd.base)
-	report := worker.FullDuplex(&httputil.ReverseProxy{
+	ploegd := worker.FullDuplex(&httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.SetURL(target)
 			r.Out.URL.Path, r.Out.URL.RawPath = r.In.URL.Path, r.In.URL.RawPath
@@ -76,8 +77,9 @@ func (g *Gateway) SessionHandler() http.Handler {
 			return
 		}
 		reporting := r.URL.Path == sessionReportPath && r.Method == http.MethodPost
+		toPloegd := reporting || r.URL.Path == sessionStepsPath && r.Method == http.MethodPost
 		family, credential := FamilyForge, "forge_token"
-		if reporting {
+		if toPloegd {
 			family, credential = FamilyPloegd, "session_token"
 		}
 		grant, err := g.grants.session(r.Context(), token, ip, pod.UID, pod.Name, pod.Annotations[sessionAnnotation])
@@ -108,9 +110,11 @@ func (g *Gateway) SessionHandler() http.Handler {
 			refuse(rec, http.StatusTooManyRequests, gatewaycontract.RefusedRateLimit, "credential gateway: this Run's "+family+" limit is reached: "+reason)
 			return
 		}
-		if reporting {
-			rec.beforeSuccess = func() { g.settle(grant.Run) }
-			report.ServeHTTP(rec, r)
+		if toPloegd {
+			if reporting {
+				rec.beforeSuccess = func() { g.settle(grant.Run) }
+			}
+			ploegd.ServeHTTP(rec, r)
 			return
 		}
 		if r.URL.Path == sessionRunPath && r.Method == http.MethodGet {

@@ -193,6 +193,19 @@ func (s *Store) ReportClaudeSession(ctx context.Context, environmentID, sessionI
 	return err
 }
 
+// RunningRunOfClaudeSession returns the token of the running Run a session
+// was recorded for, or ErrUnknownRun.
+func (s *Store) RunningRunOfClaudeSession(ctx context.Context, environmentID, sessionID string) (string, error) {
+	var token string
+	err := s.pool.QueryRow(ctx, `
+		SELECT a.run_token FROM claude_sessions c JOIN agent_runs a ON a.id = c.run_id
+		WHERE c.environment_id = $1 AND c.session_id = $2 AND a.state = 'running'`, environmentID, sessionID).Scan(&token)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrUnknownRun
+	}
+	return token, err
+}
+
 // ClaudeSessionFor returns the session a running Run recorded and whatever
 // its runner reported so far.
 func (s *Store) ClaudeSessionFor(ctx context.Context, runToken string) (ClaudeSessionState, error) {
