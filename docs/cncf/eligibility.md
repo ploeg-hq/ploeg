@@ -27,7 +27,7 @@ History from before the repository existed is not counted. The maintainer decide
 
 ## Maintainers
 
-Ploeg has one maintainer ([MAINTAINERS.md](../../MAINTAINERS.md)). The maintainer decided on 2026-10-25 that a single maintainer is an explicit application blocker. Ploeg files only once a second maintainer is active: listed in the roster with their consent, and doing sustained review and operational work as the [charter](charter.md) describes. Recruiting and adding that person is the work of [issue #7](https://github.com/ploeg-hq/ploeg/issues/7). Since 2026-11-27 the blocker is narrower: the application waits until a maintainer from a second organisation exists, and that maintainer is sought through an organisation that depends on Ploeg, the design partner of [ADR-0210](../adrs/0210-scope-is-frozen-until-an-outside-design-partner-runs-real-tickets.md), not through open calls alone.
+Ploeg has one maintainer ([MAINTAINERS.md](../../MAINTAINERS.md)). The maintainer decided on 2026-10-25 that a single maintainer is an explicit application blocker. Ploeg files only once a second maintainer is active: listed in the roster with their consent, and doing sustained review and operational work as the [charter](charter.md) describes. Recruiting and adding that person is the work of [issue #7](https://github.com/ploeg-hq/ploeg/issues/7). Since 2026-11-27 the blocker is narrower: the application waits until a maintainer from a second organisation exists, and that maintainer is sought through an organisation that depends on Ploeg, not through open calls alone.
 
 CNCF's pages differ on how many maintainers a Sandbox project needs. Ploeg carries that difference as this blocker: it waits for a second active maintainer whichever page applies.
 
