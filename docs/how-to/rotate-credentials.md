@@ -114,6 +114,8 @@ A worker presents its bootstrap token to prove its team and Role. `ploegd` check
 2. Replace the value of the worker key `<team>--<role>` with the new token. Sync. New pods start with it.
 3. When every Run that started before step 2 has finished, remove the old entry from `registry.json`. Sync and restart `ploegd` again.
 
+A Run that already works never presents its bootstrap token again, so replacing tokens does not stop it. That also holds when every token changes at once, as some secret generators do when you add a Team. Between the restart of `ploegd` and that of the credential gateway, or of a worker pod that read the old value, claims get `401`. No Run is claimed then, and the next worker pod tries again.
+
 Verify: no rejected worker requests since the last restart, and the next Run for that team and Role reaches `running`:
 
 ```sql

@@ -66,10 +66,16 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	log.Info("ploeg-credential-gateway starting", "version", version, "namespace", cfg.Namespace, "bootstraps", len(cfg.Bootstraps))
-	return serve(ctx, log, g, listeners)
+	return serve(ctx, log, g, listeners, drainFor)
 }
 
-func serve(ctx context.Context, log *slog.Logger, g *credentialgateway.Gateway, listeners []listener) error {
+// drainFor is how long a stopping gateway lets the requests it already carries
+// finish. A model may take ten minutes over one answer, and an agent loses
+// that answer when its connection closes. The chart's
+// terminationGracePeriodSeconds must leave room for it.
+const drainFor = 15 * time.Minute
+
+func serve(ctx context.Context, log *slog.Logger, g *credentialgateway.Gateway, listeners []listener, drain time.Duration) error {
 	var wg sync.WaitGroup
 	errs := make(chan error, len(listeners))
 	servers := make([]*http.Server, 0, len(listeners))
@@ -85,8 +91,10 @@ func serve(ctx context.Context, log *slog.Logger, g *credentialgateway.Gateway, 
 		}()
 	}
 	auditDone := make(chan struct{})
+	auditCtx, stopAudit := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopAudit()
 	go func() {
-		g.RunAudit(ctx)
+		g.RunAudit(auditCtx)
 		close(auditDone)
 	}()
 	var failed error
@@ -94,15 +102,24 @@ func serve(ctx context.Context, log *slog.Logger, g *credentialgateway.Gateway, 
 	case <-ctx.Done():
 	case failed = <-errs:
 	}
-	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+	if failed != nil {
+		drain = 20 * time.Second
+	}
+	log.Info("ploeg-credential-gateway stopping; finishing the requests it carries", "within", drain.String())
+	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), drain)
 	defer cancel()
 	for _, srv := range servers {
-		_ = srv.Shutdown(shutdown)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := srv.Shutdown(shutdown); err != nil {
+				log.Warn("ploeg-credential-gateway stops with requests unfinished", "addr", srv.Addr, "err", err)
+			}
+		}()
 	}
 	wg.Wait()
-	if failed == nil {
-		<-auditDone
-	}
+	stopAudit()
+	<-auditDone
 	log.Info("ploeg-credential-gateway stopped")
 	return failed
 }

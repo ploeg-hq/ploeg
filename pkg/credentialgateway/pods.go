@@ -73,13 +73,15 @@ func notFinished(pods []kubeauth.Pod) []kubeauth.Pod {
 	return left
 }
 
-func (c *podCache) runningAt(ctx context.Context, ip string) (kubeauth.Pod, bool) {
+// runningAt fails when Kubernetes gives no answer, which says nothing about
+// the pod: a worker that hears its pin is refused stops its Run.
+func (c *podCache) runningAt(ctx context.Context, ip string) (kubeauth.Pod, bool, error) {
 	pods, err := c.at(ctx, ip, false)
 	if err != nil || len(pods) != 1 {
-		return kubeauth.Pod{}, false
+		return kubeauth.Pod{}, false, err
 	}
 	p := pods[0]
-	return p, p.UID != "" && p.IP == ip && p.Phase == "Running" && !p.Deleting
+	return p, p.UID != "" && p.IP == ip && p.Phase == "Running" && !p.Deleting, nil
 }
 
 var runPodOwners = map[string]bool{"Job": true, "Sandbox": true}
@@ -115,11 +117,11 @@ func runPodAt(pods []kubeauth.Pod, ip string) (kubeauth.Pod, bool) {
 	return p, p.IP == ip && p.Phase == "Running" && !p.Deleting && runPodOwners[p.OwnerKind]
 }
 
-func (c *podCache) runner(ctx context.Context, ip string) (kubeauth.Pod, bool) {
+func (c *podCache) runner(ctx context.Context, ip string) (kubeauth.Pod, bool, error) {
 	pods, err := c.at(ctx, ip, false)
 	if err != nil || len(pods) != 1 {
-		return kubeauth.Pod{}, false
+		return kubeauth.Pod{}, false, err
 	}
 	p := pods[0]
-	return p, p.UID != "" && p.IP == ip && p.Phase == "Running" && !p.Deleting && p.OwnerKind == "Job"
+	return p, p.UID != "" && p.IP == ip && p.Phase == "Running" && !p.Deleting && p.OwnerKind == "Job", nil
 }
