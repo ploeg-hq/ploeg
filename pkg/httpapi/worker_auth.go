@@ -255,7 +255,7 @@ func (s *Server) WorkerHandler(next http.Handler) http.Handler {
 				return
 			}
 		}
-		gateway, admitted := s.pinGatewayRunRoute(w, r, parts[0], worker, run)
+		gateway, admitted := s.pinGatewayRunRoute(w, r, parts[0], strings.Join(parts[1:], "/"), worker, run)
 		if !admitted {
 			return
 		}

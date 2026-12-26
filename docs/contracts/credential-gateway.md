@@ -51,14 +51,14 @@ The grant carries the Run, Work Item, Team, Role, whether it writes, its branch,
 
 ## Session grants
 
-`POST /api/v1/credential-gateway/session-grants`, authenticated as a gateway, with `{"sessionToken": "<CLAUDE_CODE_SESSION_ACCESS_TOKEN>", "sourceIp": "...", "sourceUid": "...", "podName": "...", "sessionAnnotation": "<the pod's ploeg.webgrip.dev/claude-session>"}` for a claude-runner session pod (ADR-0197 section 7). ploegd verifies the session token, refuses it with `403` before it pins or records anything when the pod's session annotation names another session (so a pod holding a stolen token cannot pin a Run first) against Anthropic's JWKS as it does for a runner's hooks, checks its creator against the routine fire that started the session and the creator pin, and serves the grant of the session's writing Run only to the gateway bound to the Run's Team. The first answer pins the grant to the asking runner pod (namespace, name, UID and address), records a `credential_gateway.session_pinned` audit row with the person the Run acts for as `sub` and `team:<team>/role:<role>` as actor and `act.sub`, and mints the Run's forge credential, which ploegd renews like any grant's.
+`POST /api/v1/credential-gateway/session-grants`, authenticated as a gateway, with `{"sessionToken": "<CLAUDE_CODE_SESSION_ACCESS_TOKEN>", "sourceIp": "...", "sourceUid": "...", "podName": "...", "sessionAnnotation": "<the pod's ploeg.webgrip.dev/claude-session>"}` for a claude-runner session pod (ADR-0197 section 7). ploegd verifies the session token, refuses it with `403` before it pins or records anything when the pod's session annotation names another session (so a pod holding a stolen token cannot pin a Run first) against Anthropic's JWKS as it does for a runner's hooks, checks its creator against the routine fire that started the session and the creator pin, or, for a session the person's own client recorded on the Run it carries (ADR-0112), that a person created it, and serves the grant of the session's writing Run only to the gateway bound to the Run's Team. The first answer pins the grant to the asking runner pod (namespace, name, UID and address), records a `credential_gateway.session_pinned` audit row with the person the Run acts for as `sub` and `team:<team>/role:<role>` as actor and `act.sub`, and mints the Run's forge credential, which ploegd renews like any grant's.
 
 | Answer | When |
 | --- | --- |
-| `200` and the grant | the token verifies, a routine fire recorded the session, the creator matches, the Run writes and runs, the asking gateway serves its Team, and the pod is the pinned one |
+| `200` and the grant | the token verifies, a routine fire or the person's client recorded the session, the creator matches, the Run writes and runs, the asking gateway serves its Team, and the pod is the pinned one |
 | `401` | the gateway token does not verify |
 | `403` | another creator, a reading Run, another gateway, or another pod than the pinned one |
-| `404` `session_unknown` | no routine fire recorded the session (yet) |
+| `404` `session_unknown` | neither a routine fire nor a person's client recorded the session (yet) |
 | `410` | the session's Run has settled |
 
 The grant has no model key and adds `claudeSession`, `title` and `reference`.

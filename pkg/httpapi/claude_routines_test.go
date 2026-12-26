@@ -466,24 +466,14 @@ func TestARoutineRunIsStoredWithItsOwnCarrierAndItsSessionIsNeverHandedAPushCred
 	}
 }
 
-func TestARoutineFiresForATeamBoundToACredentialGatewayAndTheClientClaimStillDoesNot(t *testing.T) {
+func TestARoutineFiresForATeamBoundToACredentialGateway(t *testing.T) {
 	rig := newRoutineRig(t)
 	rig.register()
 	if _, gated := rig.server.CredentialGateways.bindingForTeam("bronze"); !gated {
 		t.Fatal("the rig binds bronze to no gateway, so this proves nothing")
 	}
-	id := rig.work("2151")
-	if code, out := rig.fire(id); code != 200 {
+	if code, out := rig.fire(rig.work("2151")); code != 200 {
 		t.Fatalf("fire for a Team a gateway binds = %d %v, want the routine fired", code, out)
-	}
-	rig.server.OperatorConfig.TeamHarnesses = clientCarriedHarnesses()
-	client := clientCarriedWork(t, rig.server, "2152", "ryan", rig.issuer.personID())
-	r := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/operator/work-items/%d/claim", client), nil)
-	r.Header.Set("Authorization", "Bearer "+rig.person())
-	w := httptest.NewRecorder()
-	rig.handler.ServeHTTP(w, r)
-	if w.Code != 409 || !strings.Contains(w.Body.String(), "credential_gateway_team") {
-		t.Fatalf("client claim for a gated Team = %d %s, want 409 credential_gateway_team", w.Code, w.Body)
 	}
 }
 

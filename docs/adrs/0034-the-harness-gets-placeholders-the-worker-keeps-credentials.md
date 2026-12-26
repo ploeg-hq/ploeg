@@ -240,3 +240,8 @@ Any one of these reopens this record:
   ([record](../research/2026-10-04-isolation-qualification.md#2026-12-25-claude-code)),
   and a Team ran on it in a cluster under P1, also through the credential
   gateway. The status and the decision above are unchanged.
+* 2026-12-26 — A client may now claim a gateway Team's Run (owner decision,
+  [ADR-0197](0197-no-credential-enters-a-run-pod-and-a-credential-gateway-outside-it-attaches-each-one-a-run-uses.md)).
+  It receives no forge credential, and its session pushes through the
+  gateway. This replaces the refusal recorded on 2026-11-18, which stays only
+  where ploegd accepts no Claude sessions.

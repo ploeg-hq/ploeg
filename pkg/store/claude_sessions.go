@@ -133,6 +133,17 @@ func (s *Store) WriterForClaudeSession(ctx context.Context, environmentID, sessi
 	return r, nil
 }
 
+// ClientCarriesClaudeSession reports whether a session was recorded for a Run
+// its person's own client carries (ADR-0112).
+func (s *Store) ClientCarriesClaudeSession(ctx context.Context, environmentID, sessionID string) (bool, error) {
+	var client bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM claude_sessions c JOIN agent_runs r ON r.id = c.run_id
+		WHERE c.environment_id = $1 AND c.session_id = $2 AND r.carrier = $3)`,
+		environmentID, sessionID, CarrierClient).Scan(&client)
+	return client, err
+}
+
 // SwapForgeToken records a newly minted push credential on the Run's live
 // Lease and returns the id it replaced, which the caller revokes. Like
 // RecordForgeToken it refuses a Run that lost its Lease.
