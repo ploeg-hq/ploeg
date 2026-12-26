@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -307,8 +308,15 @@ func (s *Server) settleFromRunner(ctx context.Context, environmentID, sessionID 
 	}
 	report := runnerOutcome(run, harness.RemoteSessionState{Reported: state.ReportedAt != nil, ExitReason: state.ExitReason,
 		PushedCommit: state.PushedCommit, PullRequest: state.PullRequest, FinalMessage: state.FinalMessage})
+	report.Usage = nil
+	if len(state.Usage) > 0 {
+		if err := json.Unmarshal(state.Usage, &report.Usage); err != nil {
+			s.Log.Warn("reading the session's usage failed; the run records none", "run", prefix12(run.RunToken), "err", err)
+			report.Usage = nil
+		}
+	}
 	if err := validateOutcomeReport(report); err != nil {
-		report = harness.OutcomeReport{Outcome: work.OutcomeStuck, Summary: "the session's final message carried an outcome Ploeg refuses",
+		report = harness.OutcomeReport{Usage: report.Usage, Outcome: work.OutcomeStuck, Summary: "the session's final message carried an outcome Ploeg refuses",
 			StuckReason: err.Error(), Links: report.Links}
 	}
 	if err := s.applyOutcome(ctx, run.RunToken, report); err != nil {
