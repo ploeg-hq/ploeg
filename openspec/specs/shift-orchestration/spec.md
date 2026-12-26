@@ -85,6 +85,11 @@ which is what distinguishes it from a `stuck` Outcome, where a human is needed
 and no retry fixes it (R4). The attempt counts SHALL be derived from the Runs
 in the Round, not held in a counter.
 
+A writing Run that reached its time limit without changing anything SHALL NOT
+be retried: the worker SHALL report it `stuck` with failure reason `timeout`
+(ADR-0211). When the worker cannot tell whether the Run changed anything, the
+Run SHALL stay `failed`.
+
 A writing Run's failure costs the work. Advancing over it means every later
 Round reasons about a branch that was never written.
 
@@ -103,6 +108,22 @@ Round reasons about a branch that was never written.
 - **WHEN** the orchestrator evaluates the Shift
 - **THEN** the Shift closes at `needs_human`
 - **AND** the close reason names the repeated failure rather than plan exhaustion
+
+#### Scenario: The writer runs out of time without a change
+
+- **GIVEN** a writing Run that a time limit stopped, whose branch on the forge
+  did not move and whose checkout holds no new commit and no changed file
+- **WHEN** the worker reports its Outcome
+- **THEN** the Outcome is `stuck` with failure reason `timeout`, and its reason
+  carries the agent's last words
+- **AND** the Shift closes at `needs_human` without another writing Run
+
+#### Scenario: The writer runs out of time with work in progress
+
+- **GIVEN** a writing Run that a time limit stopped after it pushed, committed
+  or edited something
+- **WHEN** the orchestrator evaluates the Shift
+- **THEN** the Round re-opens with that writing Role under `MaxRunAttempts`
 
 #### Scenario: The writer's pod keeps being killed
 

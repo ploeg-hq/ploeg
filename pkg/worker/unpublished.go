@@ -203,6 +203,39 @@ func guardUnpublishedWork(ctx context.Context, report harness.OutcomeReport, c d
 			" and branch "+c.branch+" on the forge did not move. "+changes.describe())
 }
 
+// parkUnchangedTimeout hands a writing Run that used up its time without
+// changing anything to a person instead of starting it again: the next Run
+// gets the same task and stops at the same point (ADR-0211). A Run of which
+// Ploeg cannot tell what it changed keeps its retry.
+func parkUnchangedTimeout(ctx context.Context, report harness.OutcomeReport, c deliveryCheck, saidLast string) harness.OutcomeReport {
+	if !c.writes || report.Outcome != work.OutcomeFailed || report.FailureReason != string(work.FailureTimeout) {
+		return report
+	}
+	if c.prErr != nil || c.baseline.branch.err != nil {
+		return report
+	}
+	repo, err := openWorkerRepository(ctx, c.dir, c.cloneURL, c.token)
+	if err != nil {
+		return report
+	}
+	defer repo.remove()
+	head := repo.branchHead(ctx, c.branch)
+	if head.err != nil || head.commit != c.baseline.branch.commit {
+		return report
+	}
+	if changes, err := repo.inspect(ctx, c.baseline.start, head.commit); err != nil || changes.any() {
+		return report
+	}
+	report.Outcome = work.OutcomeStuck
+	report.Summary = "the agent ran out of time without changing a file"
+	report.StuckReason = "the agent used all its time without changing a file, and a new attempt would start from the same point. " +
+		"Add to the task what it was missing"
+	if saidLast != "" {
+		report.StuckReason += ". Where it stopped: " + saidLast
+	}
+	return report
+}
+
 // guardEmptyPullRequest keeps a pull request without a change from reaching a
 // person as work to review. GitHub refuses one; GitLab and Forgejo open it.
 func guardEmptyPullRequest(ctx context.Context, report harness.OutcomeReport, c deliveryCheck) harness.OutcomeReport {

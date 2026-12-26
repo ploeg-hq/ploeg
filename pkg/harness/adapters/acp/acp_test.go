@@ -75,8 +75,10 @@ func TestRun_HungAgentTimesOutRetryable(t *testing.T) {
 	if rep.Outcome != work.OutcomeFailed {
 		t.Errorf("outcome = %q, want failed", rep.Outcome)
 	}
-	if rep.FailureReason != string(work.FailureInfraNode) && rep.FailureReason != string(work.FailureAgentError) {
-		t.Errorf("failureReason = %q, want an infra/agent classification", rep.FailureReason)
+	switch work.FailureReason(rep.FailureReason) {
+	case work.FailureInfraNode, work.FailureAgentError, work.FailureTimeout:
+	default:
+		t.Errorf("failureReason = %q, want an infra/agent/timeout classification", rep.FailureReason)
 	}
 }
 
@@ -84,10 +86,11 @@ func TestRun_HungAgentNamesTheWatchdogThatStoppedIt(t *testing.T) {
 	tests := []struct {
 		name        string
 		idle, wall  time.Duration
+		wantFailure work.FailureReason
 		wantSummary string
 	}{
-		{"idle watchdog", time.Second, time.Minute, "acp idle watchdog stopped the agent: no protocol activity for 1s"},
-		{"prompt wall", time.Minute, time.Second, "acp prompt wall stopped the agent: the turn ran past 1s"},
+		{"idle watchdog", time.Second, time.Minute, work.FailureAgentError, "acp idle watchdog stopped the agent: no protocol activity for 1s"},
+		{"prompt wall", time.Minute, time.Second, work.FailureTimeout, "acp prompt wall stopped the agent: the turn ran past 1s"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -102,8 +105,8 @@ func TestRun_HungAgentNamesTheWatchdogThatStoppedIt(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			rep, _ := a.Run(ctx, testSpec(), testEnv(t))
-			if rep.FailureReason != string(work.FailureAgentError) {
-				t.Errorf("failureReason = %q, want agent_error", rep.FailureReason)
+			if rep.FailureReason != string(tc.wantFailure) {
+				t.Errorf("failureReason = %q, want %q", rep.FailureReason, tc.wantFailure)
 			}
 			if rep.Summary != tc.wantSummary {
 				t.Errorf("summary = %q, want %q", rep.Summary, tc.wantSummary)

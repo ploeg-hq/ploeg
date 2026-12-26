@@ -171,7 +171,7 @@ func TestBuild_StopReasonMatrix(t *testing.T) {
 			state:       feed(t, editDone),
 			res:         result{phase: phasePrompt, watchdog: &watchdogFire{kind: watchdogPromptWall, limit: 45 * time.Minute}},
 			wantOutcome: work.OutcomeFailed,
-			wantFailure: work.FailureAgentError,
+			wantFailure: work.FailureTimeout,
 			reasonHas:   "prompt ran past",
 		},
 		{

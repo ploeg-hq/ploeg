@@ -224,6 +224,11 @@ Go/SQL agreement the split rests on.
   a Run that failed with `credential_leak` is never retried under either
   budget; its Shift closes `credential_leak` at `needs_human`. Every other
   failure reason is retried as this record decided.
+* 2026-12-26 — refined by
+  [ADR-0211](0211-a-writing-run-that-runs-out-of-time-without-a-change-waits-for-a-person.md):
+  a writing Run that reached its time limit without changing anything ends
+  `stuck`, so it waits for a person and is not retried. A time limit that
+  goes off while the model is down counts as `infra_llm`.
 * Evidence: the 2026-08-13 investigation of Shift 73 / work item 98 — three
   runs reclaimed `lease_lost`, LiteLLM spend ledger showing completed model
   calls right up to each kill, and container memory peaking at 458Mi against a
