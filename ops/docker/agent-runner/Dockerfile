@@ -50,7 +50,7 @@ ENV PYTHONUNBUFFERED=1 \
 RUN printf 'https://packages.wolfi.dev/os\n' > /etc/apk/repositories \
  && sed -i 's/[<>=~].*//' /etc/apk/world \
  && apk upgrade --no-cache \
- && apk add --no-cache bash ca-certificates-bundle curl git nodejs-26 python-3.12 \
+ && apk add --no-cache bash ca-certificates-bundle curl git nodejs-26 python-3.12 ripgrep \
  && install -d /usr/local/bin \
  && ln -sf /usr/bin/python3.12 /usr/local/bin/python3 \
  && python3 --version && node --version | grep "^v26\." && curl --version
@@ -103,6 +103,11 @@ COPY --from=node /opt/opencode /opt/opencode
 RUN ln -s /opt/opencode/node_modules/.bin/opencode /usr/local/bin/opencode \
  && test "$(opencode --version)" = "$(node -p 'require("/opt/opencode/package.json").dependencies["opencode-ai"]')" \
  && opencode acp --help >/dev/null
+RUN --network=none export HOME="$(mktemp -d)" OPENCODE_DISABLE_MODELS_FETCH=true \
+ && mkdir "${HOME}/repository" && cd "${HOME}/repository" && git init -q && echo needle > file.txt \
+ && opencode debug rg search needle | grep -q '"needle"' \
+ && opencode debug rg files --glob '*.txt' | grep -q 'file\.txt' \
+ && cd / && rm -rf "${HOME}"
 
 RUN --mount=type=bind,from=goose-archives,target=/tmp/goose \
     tar -xzf "/tmp/goose/${TARGETARCH}.tar.gz" -C /usr/local/bin ./goose \
