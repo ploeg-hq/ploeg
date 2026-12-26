@@ -13,7 +13,8 @@ func TestAWriterProvesEachAcceptanceCriterionInThePullRequest(t *testing.T) {
 	spec := limitedSpec(harness.RunLimits{})
 	opening := Compose(spec, true, "", false)
 	for _, want := range []string{proofTable, `write "Not proven:"`, `starts with "Proof:" or "Bewijs:"`, "under 120 words",
-		"exact name of the test", `as "Planner", /orders, click "New order", fill "Amount" with "3"`, `choose "Blue" in "Colour"`, "only quoted text\n    is checked", "Not changed:", "Made up:"} {
+		"exact name of the test", `as "Planner", /orders, click "New order", fill "Amount" with "3"`, `choose "Blue" in "Colour"`, "only quoted text\n    is checked", "Not changed:", "Made up:",
+		`click "Remove" at "Order 12"`, "between\n    backticks", "`v-if` in `OrderHeader.vue`"} {
 		if !strings.Contains(opening, want) {
 			t.Errorf("the delivery contract lacks %q:\n%s", want, opening)
 		}
