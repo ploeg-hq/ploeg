@@ -265,8 +265,7 @@ Any one of these reopens this record:
   never holds forge or model credentials.
 * A platform ships per-ticket budgets checked before dispatch, across agent
   vendors.
-* 2027-05-27 arrives and no outside design partner runs real tickets on Ploeg
-  ([0210](0210-scope-is-frozen-until-an-outside-design-partner-runs-real-tickets.md)).
+* 2027-05-27 arrives and no outside design partner runs real tickets on Ploeg.
 
 ## More Information
 
