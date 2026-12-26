@@ -446,7 +446,8 @@ func changesCount(raw *string) *int {
 // not count against the combined state, as in GitLab's own pipeline status. A
 // commit whose newest pipeline failed without making a job is red, also when
 // every check that reported from outside GitLab CI passed. The head of a merge
-// request that no pipeline ran on takes the checks of its merged result. A failed
+// request that no pipeline ran on takes the checks of its merged result, and so
+// does one whose own pipeline made no job once the merged result ran one. A failed
 // job names its page, is marked when GitLab's own side ended it, and gives way to
 // the failed jobs of the child pipeline it started. A page or a job that cannot be
 // read fails the whole read.
@@ -458,7 +459,7 @@ func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider
 		return provider.CommitStatus{}, false, errors.New("gitlab: commit status needs a sha")
 	}
 	head, err := p.readCommit(ctx, repo, sha)
-	if err != nil || !head.withoutPipeline {
+	if err != nil || !head.withoutPipeline && !head.unstarted {
 		return head.status, head.known, err
 	}
 	result, err := p.mergedResult(ctx, repo, sha)
@@ -472,14 +473,16 @@ func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider
 	if err != nil {
 		return provider.CommitStatus{}, false, err
 	}
-	if !tested.known {
+	if !tested.known || head.unstarted && tested.unstarted {
 		return head.status, head.known, nil
 	}
-	state := tested.status.State
-	if head.known && state == provider.CommitSuccess {
+	state, checks := tested.status.State, head.status.Checks
+	if head.unstarted {
+		checks = slices.DeleteFunc(checks, func(check provider.CommitCheck) bool { return check.NeverStarted })
+	} else if head.known && state == provider.CommitSuccess {
 		state = head.status.State
 	}
-	return provider.CommitStatus{SHA: sha, State: state, Checks: append(head.status.Checks, tested.status.Checks...)}, true, nil
+	return provider.CommitStatus{SHA: sha, State: state, Checks: append(checks, tested.status.Checks...)}, true, nil
 }
 
 // commitReading is what one commit itself says about its checks.
@@ -489,6 +492,9 @@ type commitReading struct {
 	// withoutPipeline is true when GitLab CI ran no pipeline on the commit
 	// and nothing else decided against it.
 	withoutPipeline bool
+	// unstarted is true when the newest pipeline of the commit failed without
+	// making a job, and every other check that reported on it passed.
+	unstarted bool
 }
 
 func (p *Provider) readCommit(ctx context.Context, repo, sha string) (commitReading, error) {
@@ -525,7 +531,8 @@ func (p *Provider) readCommit(ctx context.Context, repo, sha string) (commitRead
 		return commitReading{}, err
 	}
 	withoutPipeline := given && !slices.ContainsFunc(pipelines, fromGitLabCI) && !ranAJob(pipelines, statuses)
-	if unstarted, found := unstartedPipeline(pipelines, statuses); found {
+	unstarted, neverStarted := unstartedPipeline(pipelines, statuses)
+	if neverStarted {
 		out.Checks = append(out.Checks, unstarted)
 		combined, known = provider.CommitFailure, true
 	}
@@ -533,7 +540,7 @@ func (p *Provider) readCommit(ctx context.Context, repo, sha string) (commitRead
 		return commitReading{withoutPipeline: withoutPipeline}, nil
 	}
 	out.State = combined
-	return commitReading{status: out, known: true, withoutPipeline: withoutPipeline}, nil
+	return commitReading{status: out, known: true, withoutPipeline: withoutPipeline, unstarted: neverStarted}, nil
 }
 
 const commitStatusMaxPages = 50
