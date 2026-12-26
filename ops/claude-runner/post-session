@@ -4,7 +4,8 @@
 #
 # It exchanges the session token for the Run's push credential, pushes the
 # session's commits to the Run's Shift branch, opens the pull request if none
-# is open, and reports the session's end and Claude's final message to Ploeg.
+# is open, and reports the session's end, its steps, Claude's final message
+# and the session's usage to Ploeg.
 # The checkout's git config is writable by the session, so the push happens
 # from a clean temporary repository: no credential helper, insteadOf or
 # pushurl the session wrote ever sees the token.
@@ -22,11 +23,32 @@ workspace="${CLAUDE_RUNNER_WORKSPACE_PATHS%%:*}"
 exit_reason="${CLAUDE_RUNNER_EXIT_REASON:-unknown}"
 clean=$(mktemp -d)
 trap 'rm -rf "$clean"' EXIT
-pushed="" pull_request="" final_message=""
+pushed="" pull_request="" final_message="" usage=null steps=""
+
+read_usage() {
+  [ -f "$1" ] && head -c 16384 "$1" | jq -ces 'select(length == 1 and (.[0] | type) == "object") | .[0]' 2>/dev/null || printf 'null'
+}
+
+# send_steps never holds up the report: it stops at the first refusal and
+# after 30 seconds. Ploeg refuses every batch when it keeps no transcripts.
+send_steps() {
+  [ -s "$steps" ] || return
+  local give_up=$((SECONDS + 30)) from=1 batch
+  while [ "$SECONDS" -lt "$give_up" ] && [ "$from" -le 5000 ]; do
+    batch=$(sed -n "${from},$((from + 49))p" "$steps" | jq -cs '{entries: .}') || return
+    [ "$batch" != '{"entries":[]}' ] || return
+    printf '%s' "$batch" | curl -fsS --max-time 10 --retry 2 -o /dev/null -X POST -H @"$clean/session-auth" \
+      -H 'Content-Type: application/json' --data-binary @- "${PLOEG_URL%/}/api/v1/claude-sessions/transcript" ||
+      { log "could not send the session's steps to ploeg"; return; }
+    from=$((from + 50))
+  done
+}
 
 report() {
   jq -n --arg exitReason "$exit_reason" --arg pushedCommit "$pushed" --arg pullRequest "$pull_request" \
-    --arg finalMessage "$final_message" '{exitReason: $exitReason, pushedCommit: $pushedCommit, pullRequest: $pullRequest, finalMessage: $finalMessage}' |
+    --arg finalMessage "$final_message" --argjson usage "$usage" \
+    '{exitReason: $exitReason, pushedCommit: $pushedCommit, pullRequest: $pullRequest, finalMessage: $finalMessage}
+      + if $usage then {usage: $usage} else {} end' |
     curl -fsS --max-time 20 -X POST -H @"$clean/session-auth" -H 'Content-Type: application/json' \
       --data-binary @- "${PLOEG_URL%/}/api/v1/claude-sessions/report" >/dev/null ||
     log "could not report the session to ploeg"
@@ -39,6 +61,8 @@ deliver() {
   local gitdir head response remote branch base title reference api
   gitdir=$(g rev-parse --absolute-git-dir) || return
   [ -f "$gitdir/ploeg-final-message" ] && final_message=$(head -c 65536 "$gitdir/ploeg-final-message")
+  usage=$(read_usage "$gitdir/ploeg-usage")
+  steps="$gitdir/ploeg-transcript"
   head=$(g rev-parse --verify -q HEAD) || { log "no commit; nothing to push"; return; }
 
   response=$(curl -fsS --max-time 20 -X POST -H @"$clean/session-auth" \
@@ -97,6 +121,8 @@ deliver_through_gateway() {
   local gitdir head response repository branch base title reference dialect remote api
   gitdir=$(g rev-parse --absolute-git-dir) || return
   [ -f "$gitdir/ploeg-final-message" ] && final_message=$(head -c 65536 "$gitdir/ploeg-final-message")
+  usage=$(read_usage "$gitdir/ploeg-usage")
+  steps="$gitdir/ploeg-transcript"
   head=$(g rev-parse --verify -q HEAD) || { log "no commit; nothing to push"; return; }
 
   response=$(curl -fsS --max-time 20 -H @"$clean/session-auth" "${PLOEG_URL%/}/api/v1/claude-sessions/run") ||
@@ -164,4 +190,5 @@ if [ "${PLOEG_CREDENTIAL_GATEWAY:-}" = on ]; then
 else
   deliver
 fi
+send_steps
 report

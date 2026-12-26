@@ -504,7 +504,7 @@ Run API routes:
 - **`GET /api/v1/run-identity/jwks`** — Run identity public keys, including retired keys — `opt-in config` — [pkg/httpapi/run_identity.go](../../pkg/httpapi/run_identity.go)
 - **`GET /.well-known/jwks.json`** — transaction token public keys — `opt-in config` — [pkg/httpapi/transaction_token.go](../../pkg/httpapi/transaction_token.go)
 - **`GET /api/v1/queue/{team}`** — Team Queue snapshot on the worker-auth path — `shipped` — [pkg/httpapi/server.go](../../pkg/httpapi/server.go)
-- **`POST /api/v1/claude-sessions/forge-credential`, `POST /api/v1/claude-sessions/report`** — the Claude runner's hooks — `opt-in config` — [pkg/httpapi/claude_session.go](../../pkg/httpapi/claude_session.go)
+- **`POST /api/v1/claude-sessions/forge-credential`, `POST /api/v1/claude-sessions/report`, `POST /api/v1/claude-sessions/transcript`** — the Claude runner's hooks — `opt-in config` — [pkg/httpapi/claude_session.go](../../pkg/httpapi/claude_session.go)
 
 Executor:
 - **ploeg-worker** (the reference worker process) — main container of an Executor-spawned Job: claims one Run, drives the configured Harness, reports, exits 0 on an empty claim; Leases, not the Job, own retries — `shipped` — [cmd/ploeg-worker/main.go](../../cmd/ploeg-worker/main.go), [docs/contracts/executor.md](../../docs/contracts/executor.md)
