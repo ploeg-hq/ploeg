@@ -40,7 +40,7 @@ func TestFindingsCommentQuotesWhatTheAgentWrote(t *testing.T) {
 		assertInert(t, what, findingsComment(report))
 	}
 	comment := findingsComment(store.RunReport{Role: "reviewer", Round: 1, Findings: "one\n\n```go\n@todo\n```\ntwo"})
-	if !strings.Contains(comment, "\n\n> one\n> \n> ```go\n> @todo\n> ```\n> two\n\n<sub>") {
+	if !strings.Contains(comment, "\n\n> one\n> \n> ```go\n> @todo\n> ```\n> two\n\n</details>\n\n<sub>") {
 		t.Errorf("the findings are not one quote:\n%s", comment)
 	}
 }

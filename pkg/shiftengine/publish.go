@@ -494,8 +494,10 @@ func findingsMarker(runID int64) string {
 
 // findingsComment renders one Role's findings for the pull request thread.
 // Attribution first: a human scanning the thread needs to know which
-// specialist said what before they read the prose. What the agent wrote is
-// quoted and cannot mention, link behind words or embed (F-37).
+// specialist said what before they read the prose. A person decides on the
+// verdict, one line and the names of the open findings; the prose behind them
+// is folded. What the agent wrote is quoted and cannot mention, link behind
+// words or embed (F-37).
 func findingsComment(r store.RunReport) string {
 	var b strings.Builder
 	b.WriteString(findingsMarker(r.RunID) + "\n\n")
@@ -503,20 +505,45 @@ func findingsComment(r store.RunReport) string {
 	if r.Summary != "" && !accountSaysItAll(r) {
 		fmt.Fprintf(&b, "_%s_\n\n", untrusted.MarkdownLine(r.Summary))
 	}
+	writeFindingNames(&b, r.FindingItems)
+
+	var folded strings.Builder
 	if account := updateAccount(r); account != "" {
-		b.WriteString("What the agent says it changed:\n\n" + untrusted.MarkdownQuote(account) + "\n\n")
+		folded.WriteString("What the agent says it changed:\n\n" + untrusted.MarkdownQuote(account) + "\n\n")
 	}
 	if findings := harness.WithoutBaseCurrent(r.Findings); findings != "" {
-		b.WriteString(untrusted.MarkdownQuote(findings))
+		folded.WriteString(untrusted.MarkdownQuote(findings))
 	}
-	writeFindingItems(&b, r.FindingItems)
-	writeFindingAnswers(&b, r.FindingAnswers)
+	writeFindingItems(&folded, r.FindingItems)
+	writeFindingAnswers(&folded, r.FindingAnswers)
+	if text := strings.TrimSpace(folded.String()); text != "" {
+		what := "The whole review"
+		if r.Writes {
+			what = "What the agent did"
+		}
+		b.WriteString("<details>\n<summary>" + what + "</summary>\n\n" + text + "\n\n</details>\n\n")
+	}
 	if r.Writes {
-		b.WriteString("\n\n<sub>Posted by Ploeg for the writing Run that pushed this branch.</sub>")
+		b.WriteString("<sub>Posted by Ploeg for the writing Run that pushed this branch.</sub>")
 	} else {
-		b.WriteString("\n\n<sub>Posted by Ploeg on behalf of the reviewing agent" + whatItRead(r) + ". It could not push to this branch.</sub>")
+		b.WriteString("<sub>Posted by Ploeg on behalf of the reviewing agent" + whatItRead(r) + ". It could not push to this branch.</sub>")
 	}
 	return b.String()
+}
+
+// writeFindingNames lists what a reviewer found, one line each. The folded
+// review holds the explanation and the place.
+func writeFindingNames(b *strings.Builder, items []harness.ReviewFinding) {
+	for _, f := range items {
+		b.WriteString("- ")
+		if f.Severity != "" {
+			fmt.Fprintf(b, "%s: ", strings.ReplaceAll(f.Severity, "_", " "))
+		}
+		b.WriteString(untrusted.MarkdownLine(f.Title) + "\n")
+	}
+	if len(items) > 0 {
+		b.WriteString("\n")
+	}
 }
 
 // saidOfTheChange ends a comment's heading with a reviewer's Verdict, so a

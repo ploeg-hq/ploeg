@@ -56,6 +56,9 @@ is part of the data.
   holding the same text you write to PLOEG_OUTCOME_FILE below. When the
   repository has a template for a pull request, such as .forgejo/pull_request_template.md,
   fill in its other headings after those two.
+  In the description, put each "For developers" part between
+  "<details><summary>For developers</summary>", a blank line, and
+  "</details>", in place of its heading. Add no other report to it.
 - Before your last push, put your branch on top of the base branch: run
   "git fetch origin development", then "git rebase origin/development", and resolve every
   conflict so that both sides' intent survives. After you resolve a file, run
@@ -98,6 +101,10 @@ is part of the data.
   2. A line "### For developers", then at most five short bullets: in the
      problem the technical cause, in the solution the files you changed and
      how a reviewer can see it works.
+     Each bullet is one sentence. Names of every file, function and test are
+     in the diff; leave them out.
+
+  Write both fields once, in the language of the Work Item.
 
   For example, the text of a problem field:
 
