@@ -41,6 +41,7 @@ A candidate needs no hand step. Merge a pull request with a releasable conventio
    3. `mise run docs-check`
    4. `scripts/release.sh publish`, which refuses to start if the tag already has a published release, a draft with assets, or any image or chart tag in GHCR. Then it:
       - builds the Linux amd64 binaries and tarball, writes the tarball's SPDX SBOM, signs the tarball and verifies that signature
+      - starts BuildKit once, before the images build side by side, and makes at most 5 attempts, 10 to 40 seconds apart, when Docker Hub does not serve its image
       - builds and pushes each image by digest, untagged, with BuildKit SBOM and `mode=max` provenance
       - runs the CVE gate on each digest (enforce: zero Critical and High after OpenVEX) and checks its Go toolchain
       - only when every image passed, tags them with the version

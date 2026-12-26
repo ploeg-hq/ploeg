@@ -77,6 +77,16 @@ buildkit_image=moby/buildkit:buildx-stable-1@sha256:806a47f64ca083ba5729962932a9
 # renovate: image
 sbom_generator=docker/buildkit-syft-scanner:stable-1@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
 docker buildx create --name ploeg-release --driver docker-container --driver-opt "image=$buildkit_image" --use
+boot_builder() {
+  local attempt attempts=5
+  for ((attempt = 1; ; attempt++)); do
+    if docker buildx inspect --bootstrap ploeg-release; then return 0; fi
+    ((attempt < attempts)) || { echo "BuildKit did not start in $attempts attempts; no image was built" >&2; return 1; }
+    echo "Attempt $attempt: BuildKit did not start, trying again" >&2
+    sleep "$((attempt * ${BUILDER_WAIT_SECONDS:-10}))"
+  done
+}
+boot_builder
 build_image() {
   local name=$1
   docker buildx build --file "${dockerfiles[$name]}" --platform "${platforms[$name]}" \
