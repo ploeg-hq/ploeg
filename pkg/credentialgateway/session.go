@@ -64,7 +64,11 @@ func (g *Gateway) SessionHandler() http.Handler {
 			g.audit.anonymous(FamilyForge, r, rec.status, ip)
 			return
 		}
-		pod, ok := g.sessions.runner(r.Context(), ip)
+		pod, ok, err := g.sessions.runner(r.Context(), ip)
+		if err != nil {
+			g.refuseUnidentified(rec, r, FamilyForge, ip, err)
+			return
+		}
 		if !ok {
 			refuse(rec, http.StatusForbidden, gatewaycontract.RefusedPin, "credential gateway: the source address is not one running claude-runner session pod of this namespace")
 			g.audit.anonymous(FamilyForge, r, rec.status, ip)

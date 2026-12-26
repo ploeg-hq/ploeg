@@ -83,10 +83,12 @@ Before any upstream is reached, the gateway resolves the source address to exact
 | `run_settled` | 403 |
 | `pinned_to_another_pod` | 403 |
 | `rate_limited` | 429 |
-| `credential_gateway_unavailable` | 503: ploegd cannot be reached or answers an error. Nothing is forwarded. |
+| `credential_gateway_unavailable` | 503: ploegd or the Kubernetes API cannot be reached or answers an error. Nothing is forwarded. A worker keeps its Run and asks again; a `403` on a renewal makes it stop. |
 | a forge fence's reason (`outside_repository`, `push_to_other_branch`, …) | 403, or 200 for a push whose client asked for `report-status` and `side-band-64k`: git shows nothing of an HTTP error's body, so the refusal is git's own report with every ref `ng` |
 
 An upstream's own answer, `429` included, passes through unchanged.
+
+A gateway that is told to stop takes no new requests and finishes the ones it carries for up to 15 minutes, because a model may take ten minutes over one answer ([main.go](../../cmd/ploeg-credential-gateway/main.go)). The chart gives its pod that time. An upgrade or a new bootstrap Secret therefore does not cut off an answer: the other replica takes the Run's next request.
 
 ## Pluggable upstreams
 

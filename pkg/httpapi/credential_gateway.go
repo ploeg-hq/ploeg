@@ -119,9 +119,16 @@ func (g *CredentialGateways) gates(team string) bool {
 }
 
 func (g *CredentialGateways) authenticate(r *http.Request) (GatewayBinding, bool) {
+	binding, ok, err := g.review(r)
+	return binding, ok && err == nil
+}
+
+// review is authenticate that tells a token Kubernetes rejected from a
+// Kubernetes that gave no answer.
+func (g *CredentialGateways) review(r *http.Request) (GatewayBinding, bool, error) {
 	token, ok := strings.CutPrefix(r.Header.Get(gatewaycontract.AuthorizationHeader), "Bearer ")
 	if !ok || token == "" || len(token) > 16<<10 {
-		return GatewayBinding{}, false
+		return GatewayBinding{}, false, nil
 	}
 	sum := sha256.Sum256([]byte(token))
 	now := g.now()
@@ -129,15 +136,18 @@ func (g *CredentialGateways) authenticate(r *http.Request) (GatewayBinding, bool
 	cached, hit := g.reviewed[sum]
 	g.mu.Unlock()
 	if hit && now.Before(cached.until) {
-		return cached.binding, true
+		return cached.binding, true, nil
 	}
 	reviewed, err := g.reviewer.Review(r.Context(), token, gatewaycontract.Audience)
+	if errors.Is(err, kubeauth.ErrTokenRejected) {
+		return GatewayBinding{}, false, nil
+	}
 	if err != nil {
-		return GatewayBinding{}, false
+		return GatewayBinding{}, false, err
 	}
 	namespace, account, ok := reviewed.ServiceAccount()
 	if !ok {
-		return GatewayBinding{}, false
+		return GatewayBinding{}, false, nil
 	}
 	for _, b := range g.bindings {
 		if b.Namespace == namespace && b.ServiceAccount == account {
@@ -149,10 +159,10 @@ func (g *CredentialGateways) authenticate(r *http.Request) (GatewayBinding, bool
 			}
 			g.reviewed[sum] = reviewedGateway{binding: b, until: now.Add(gatewayReviewTTL)}
 			g.mu.Unlock()
-			return b, true
+			return b, true, nil
 		}
 	}
-	return GatewayBinding{}, false
+	return GatewayBinding{}, false, nil
 }
 
 func (g *CredentialGateways) claimingPod(r *http.Request, binding GatewayBinding, team string) (gatewaycontract.Pin, bool) {
@@ -320,7 +330,12 @@ func (s *Server) pinGatewayRunRoute(w http.ResponseWriter, r *http.Request, runT
 		http.Error(w, "credential gateway state unavailable", http.StatusServiceUnavailable)
 		return true, false
 	}
-	binding, ok := g.authenticate(r)
+	binding, ok, err := g.review(r)
+	if err != nil {
+		s.Log.Error("Kubernetes did not say who a credential gateway's token belongs to", "run", prefix12(runToken), "err", err)
+		http.Error(w, "credential gateway review unavailable", http.StatusServiceUnavailable)
+		return true, false
+	}
 	if !ok || binding.Namespace != stored.Pin.Namespace || !slices.Contains(binding.Teams, run.Team) {
 		return refusePin("not the Run's gateway")
 	}
