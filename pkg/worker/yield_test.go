@@ -111,10 +111,10 @@ func TestYieldedWorkIsCommittedAsTheForgeAccountAndNamesThePerson(t *testing.T) 
 	}{
 		"forge account": {
 			attribution: &work.Attribution{Committer: &work.GitIdentity{Name: "ploeg-fixture[bot]", Email: "41898282+ploeg-fixture[bot]@users.noreply.github.com"},
-				Person: "oidc-0123456789abcdef0123456789abcdef", PersonProof: "proven", Run: "42"},
+				Person: "oidc-0123456789abcdef0123456789abcdef", PersonProof: "proven", Run: "42", WorkItemURL: "https://console.example/items/7"},
 			want: "ploeg-fixture[bot] <41898282+ploeg-fixture[bot]@users.noreply.github.com>",
 			trailers: []string{"Ploeg-Run: 42", "Work-Item: VIK-7 https://tracker.example/tasks/7",
-				"Ploeg-Acts-For: oidc-0123456789abcdef0123456789abcdef (proven)"},
+				"Ploeg-Work-Item: https://console.example/items/7", "Ploeg-Acts-For: oidc-0123456789abcdef0123456789abcdef (proven)"},
 		},
 		"fallback": {want: "ploeg-agent <agent@ploeg.invalid>", trailers: []string{"Work-Item: VIK-7 https://tracker.example/tasks/7"}},
 	} {

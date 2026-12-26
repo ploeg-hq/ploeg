@@ -602,6 +602,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 	log.Info("fast checks loaded", "repositories", len(srv.FastChecks))
 	if engine != nil {
 		engine.OutcomeNotes = srv.Notes != nil
+		srv.WorkItemLink = engine.PrivateWorkItemLink
 		srv.Engine = engine
 	}
 	var reviews *shiftengine.ReviewWatch

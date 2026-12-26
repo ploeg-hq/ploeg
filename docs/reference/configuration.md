@@ -178,7 +178,7 @@ The generator follows each binary's imports inside the module and records every 
 | `PLOEG_REPORT_RUN_DASHBOARD_URL` | ploegd |  | Link template for the usage of the Run behind the report; `{run}` is its escaped gateway alias. Unset omits the link. | [main.go](../../cmd/ploegd/main.go) |
 | `PLOEG_REPORT_SPEND_DASHBOARD_URL` | ploegd |  | Link to spend across Runs. Unset omits the link. | [main.go](../../cmd/ploegd/main.go) |
 | `PLOEG_REPORT_TEAM_DASHBOARD_URL` | ploegd |  | Link template for a dashboard filtered to the Shift's Team; `{team}` is the escaped Team. Unset omits the link. | [main.go](../../cmd/ploegd/main.go) |
-| `PLOEG_REPORT_WORK_ITEM_URL` | ploegd |  | Link template for one Work Item; `{id}` is the Work Item id. The link appears in the usage report and in the comment ploegd posts on the tracker task when a Shift opens. Unset omits the link and posts no such comment. | [main.go](../../cmd/ploegd/main.go) |
+| `PLOEG_REPORT_WORK_ITEM_URL` | ploegd |  | Link template for one Work Item; `{id}` is the Work Item id. The link appears in the usage report and in the comment ploegd posts on the tracker task when a Shift opens. In a repository the forge calls private it also stands at the top of the usage report, in the pull request and in every commit. Unset omits the link and posts no such comment. | [main.go](../../cmd/ploegd/main.go) |
 | `PLOEG_REPO_KNOWLEDGE_DIR` | ploeg-worker |  |  | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_REVIEW_RECONCILE_INTERVAL` | ploegd | `10m` | How often ploegd asks the forge about each awaiting_review pull request. Each check claims its pull request for nine tenths of the interval, so with several replicas one of them reads it per interval. `0` turns the reconcile off. | [main.go](../../cmd/ploegd/main.go) |
 | `PLOEG_ROLE` | ploeg-worker |  |  | [main.go](../../cmd/ploeg-worker/main.go), [sandbox.go](../../cmd/ploeg-worker/sandbox.go) |
@@ -343,7 +343,7 @@ Keys come from [values.yaml](../../ops/helm/ploeg/values.yaml) and [values.schem
 | `env.PLOEG_REPORT_RUN_DASHBOARD_URL` |  | `""` | The usage of the Run behind the report, for example .../d/runs?var-run={run} | values.yaml |
 | `env.PLOEG_REPORT_SPEND_DASHBOARD_URL` |  | `""` | Spend across Runs. | values.yaml |
 | `env.PLOEG_REPORT_TEAM_DASHBOARD_URL` |  | `""` | A dashboard filtered to the Shift's Team, for example .../d/loop?var-team={team} | values.yaml |
-| `env.PLOEG_REPORT_WORK_ITEM_URL` |  | `""` | One Work Item, for example https://console.example/items/{id}. Also the link in the comment ploegd posts on the tracker task when a Shift opens; unset, no such comment is posted. | values.yaml |
+| `env.PLOEG_REPORT_WORK_ITEM_URL` |  | `""` | One Work Item, for example https://console.example/items/{id}. Also the link in the comment ploegd posts on the tracker task when a Shift opens; unset, no such comment is posted. In a repository the forge calls private, commits and the pull request carry it too. | values.yaml |
 | `env.PLOEG_START_CI` |  | `false` | Whether Ploeg starts, with its own account, a GitLab pipeline that never started because the account that pushed may not read a file the CI configuration includes. That pipeline runs an agent's code with what Ploeg's account may read, so it is off by default. | values.yaml |
 | `env.PLOEG_SWEEP_INTERVAL` |  | `15s` |  | values.yaml |
 | `env.PLOEG_TEAM_MAP` |  | `""` | Legacy assignee roster, replaced by `teams.<name>.assignees` in the `PLOEG_CONFIG` file. | values.yaml |

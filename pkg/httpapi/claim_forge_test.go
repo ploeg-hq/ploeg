@@ -404,3 +404,18 @@ func TestForgeDirectoryListsEveryURLOfItsForgesOnce(t *testing.T) {
 		t.Errorf("no directory lists %v", got)
 	}
 }
+
+func TestClaim_CarriesWhereAPersonFollowsTheWorkItem(t *testing.T) {
+	reset(t)
+	shiftOn(t, "1902", "github", store.Role{Name: "builder", Writes: true, Cap: 1})
+	server := &Server{Store: testStore, LeaseTTL: time.Minute, Log: slog.New(slog.DiscardHandler), ForgeCreds: &askedBroker{},
+		ClaimForges: twoForges(), WorkerSecurity: &WorkerSecurity{AllowLegacy: true},
+		WorkItemLink: func(_ context.Context, item work.WorkItem) string { return "https://console.example/items/" + item.ID }}
+	code, resp := postClaim(t, server.Handler(), `{"team":"bronze","role":"builder","harness":"openhands","forgeTokenIsolation":"proxy","llmKeyIsolation":"proxy"}`)
+	if code != http.StatusOK || resp.Attribution == nil {
+		t.Fatalf("claim returned %d with attribution %+v", code, resp.Attribution)
+	}
+	if want := "https://console.example/items/" + resp.WorkItem.ID; resp.Attribution.WorkItemURL != want {
+		t.Errorf("work item link = %q, want %q", resp.Attribution.WorkItemURL, want)
+	}
+}
