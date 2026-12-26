@@ -288,8 +288,7 @@ func (g ciGate) reRunOnce(ctx context.Context, shiftID int64, fp provider.ForgeP
 // refusal is not a verdict on the change: a person can still start it.
 func (g ciGate) startNeverStarted(ctx context.Context, shiftID int64, fp provider.ForgeProvider, repo string, pr int, reading ciReading) bool {
 	starter, can := fp.(provider.CIStarter)
-	somethingElse := func(e excusedCheck) bool { return !e.check.NeverStarted }
-	if !g.startsCI || !can || pr <= 0 || len(reading.excused) == 0 || slices.ContainsFunc(reading.excused, somethingElse) {
+	if !g.startsCI || !can || pr <= 0 || !onlyNeverStarted(reading.excused) {
 		return false
 	}
 	if err := starter.StartCI(ctx, repo, pr); err != nil {
@@ -299,6 +298,11 @@ func (g ciGate) startNeverStarted(ctx context.Context, shiftID int64, fp provide
 	}
 	g.log.Info("forge CI gate: started CI that never started", "shift", shiftID, "repo", repo, "pr", pr, "head", reading.headSHA)
 	return true
+}
+
+func onlyNeverStarted(excused []excusedCheck) bool {
+	somethingElse := func(e excusedCheck) bool { return !e.check.NeverStarted }
+	return len(excused) > 0 && !slices.ContainsFunc(excused, somethingElse)
 }
 
 // awaitReRunInForge starts the wait for someone to run CI that was cancelled,
@@ -471,6 +475,63 @@ func (e *Engine) forgeCIFixRound(ctx context.Context, si store.ShiftInfo, tp pla
 	return nil
 }
 
+// startCIDuringReview starts CI that never started as soon as the review of a
+// commit opens, when the deployment lets Ploeg start CI. A reviewer that cannot
+// run the tests otherwise sends the work back round after round for faults that
+// CI names in minutes. Whether a worker claimed the review makes no difference:
+// CI and the review read the same commit. The gate reads the outcome, so CI
+// that cannot be read now is left to it.
+func (e *Engine) startCIDuringReview(ctx context.Context, si store.ShiftInfo, tp plan.TeamPlan) error {
+	if !e.StartsCI || si.Origin == work.OriginPullRequest || !reviewsTheWriting(si.Round, tp) {
+		return nil
+	}
+	inherited, err := e.Store.InheritedDelivery(ctx, si.ID)
+	if err != nil {
+		return err
+	}
+	reports, err := e.Store.RoundReports(ctx, si.ID)
+	if err != nil {
+		return err
+	}
+	g, found, err := e.gatedPullRequest(ctx, si, append(inherited, reports...))
+	if err != nil || !found {
+		return err
+	}
+	if _, can := g.forge.(provider.CIStarter); !can {
+		return nil
+	}
+	reading, err := readForgeCI(ctx, g.forge, g.repo, g.pr)
+	if err != nil || reading.verdict != ciNotWritersToFix || !onlyNeverStarted(reading.excused) {
+		e.Log.Debug("forge CI gate: no CI to start during the review", "shift", si.ID, "head", reading.headSHA, "err", err)
+		return nil
+	}
+	_, err = ciGate{store: e.Store, log: e.Log, startsCI: e.StartsCI}.reRunOnce(ctx, si.ID, g.forge, g.repo, g.pr, reading, e.CIWaits.timeout(g.target))
+	return err
+}
+
+// addRedCIToRequestedChanges hands the writer of a fix round that a review asked
+// for the checks that fail on the same commit too, so that one round repairs
+// both. CI that a person's commit broke stays theirs.
+func (e *Engine) addRedCIToRequestedChanges(ctx context.Context, si store.ShiftInfo, next plan.Round, reports []store.RunReport) error {
+	if !slices.ContainsFunc(next.Roles, func(r plan.Role) bool { return r.Writes }) {
+		return nil
+	}
+	g, found, err := e.gatedPullRequest(ctx, si, reports)
+	if err != nil || !found {
+		return err
+	}
+	reading, err := readForgeCI(ctx, g.forge, g.repo, g.pr)
+	if err != nil || reading.verdict != ciWritersToFix {
+		e.Log.Debug("forge CI gate: the fix round names no failing check", "shift", si.ID, "head", reading.headSHA, "err", err)
+		return nil
+	}
+	if aPersons, err := aPersonsChange(ctx, e.Store, g.forge, g.repo, si.Branch, g.pr, reading.headSHA); err != nil || aPersons {
+		e.Log.Debug("forge CI gate: the failing CI may be a person's", "shift", si.ID, "head", reading.headSHA, "err", err)
+		return nil
+	}
+	return e.Store.RecordCIFixRound(ctx, si.ID, reading.headSHA, si.Round+1, ciFailures(reading.failing))
+}
+
 // fixRedCIBeforeReview opens the fix round for a failing forge CI while the
 // review still waits for a worker. The writer has to change that commit anyway,
 // so a review of it is paid for and thrown away. A review that a worker claimed
@@ -593,9 +654,11 @@ func reviewsTheWriting(round int, tp plan.TeamPlan) bool {
 // the item follows its pull request like any other CI-parked one (ADR-0189).
 // When the repair came before the review, the message says that nobody
 // reviewed the change.
+// A round that a review asked for is not one of these: its writer answers the
+// reviewer, and CI only came along.
 func (e *Engine) closeForCILeftUnfixed(ctx context.Context, si store.ShiftInfo, reports []store.RunReport) (bool, error) {
 	writer, found := unchangingWriter(reports, si.Round)
-	if !found {
+	if !found || requestsChanges(reports, si.Round-1) {
 		return false, nil
 	}
 	failing, err := e.Store.CIFixBriefing(ctx, si.ID, si.Round)

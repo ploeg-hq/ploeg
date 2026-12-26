@@ -326,6 +326,9 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 		if err := e.withdrawRepairOfPassedCI(ctx, si, tp); err != nil {
 			return err
 		}
+		if err := e.startCIDuringReview(ctx, si, tp); err != nil {
+			return err
+		}
 		return e.fixRedCIBeforeReview(ctx, si, tp)
 	}
 
@@ -465,6 +468,9 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 			return e.close(ctx, si, reason, message, synthesized, reports)
 		}
 		next = loopRound
+		if err := e.addRedCIToRequestedChanges(ctx, si, next, reports); err != nil {
+			return err
+		}
 	}
 	round, err := e.Store.OpenRound(ctx, si.ID, si.Round, e.storeRoles(si.Team, next))
 	if err != nil {

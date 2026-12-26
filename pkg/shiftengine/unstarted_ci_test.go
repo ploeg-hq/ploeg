@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
@@ -158,5 +159,58 @@ func TestPloegLeavesCIAloneUnlessAllowedAndUnchanged(t *testing.T) {
 	}
 	if _, forge, _ := unstartedCIWithAStarter(t, true, nil, "src/cart.js", ".gitlab-ci.yml"); forge.starts != 0 {
 		t.Errorf("started CI %d times for a change to the CI configuration", forge.starts)
+	}
+}
+
+func reviewOfUnstartedCI(t *testing.T, refusal error) (*Engine, *startingCIForge, int64) {
+	t.Helper()
+	forge := &startingCIForge{unstartedCIForge: &unstartedCIForge{ciForge: newCIForge()}, err: refusal}
+	forge.paths.Paths = []provider.ChangedPath{{Path: "src/cart.js", Status: provider.PathModified}}
+	e, _, id := ciEngine(t, 2, forge)
+	e.StartsCI = true
+	forge.setCI(ciBase, provider.CommitCheck{Context: "test", State: provider.CommitSuccess})
+	forge.setCI(ciHead, neverStartedPipeline(time.Now().Add(-time.Minute)))
+	runWriterRound(t, e, id, "bronze", "builder", work.OutcomePROpened, passedOn(realCommit))
+	return e, forge, id
+}
+
+func TestPloegStartsCIWhileTheReviewRuns(t *testing.T) {
+	ctx := context.Background()
+	e, forge, id := reviewOfUnstartedCI(t, nil)
+	e.EvaluateAll(ctx)
+	e.EvaluateAll(ctx)
+	if readers := pendingRuns(t, liveShiftID(t, id), "reviewer"); forge.starts != 1 || readers != 1 {
+		t.Fatalf("started CI %d times with %d reviews open, want one start beside the review", forge.starts, readers)
+	}
+}
+
+func TestARefusedStartDuringTheReviewAsksAPersonOnce(t *testing.T) {
+	ctx := context.Background()
+	e, forge, _ := reviewOfUnstartedCI(t, errors.New("HTTP 403"))
+	e.EvaluateAll(ctx)
+	e.EvaluateAll(ctx)
+	if asks := forge.commentsMatching("Ploeg: CI on this pull request's head"); forge.starts != 1 || len(asks) != 1 {
+		t.Errorf("started %d times and asked %q, want one refused start and one question", forge.starts, asks)
+	}
+}
+
+func TestAFixRoundTheReviewAsksForNamesTheRedCIToo(t *testing.T) {
+	ctx := context.Background()
+	forge := newCIForge()
+	e, _, id := ciEngine(t, 2, forge)
+	runWriterRound(t, e, id, "bronze", "builder", work.OutcomePROpened, passedOn(realCommit))
+	forge.setCI(ciHead, provider.CommitCheck{Context: "ci/test", State: provider.CommitFailure})
+	runRound(t, e, id, "reviewer", work.OutcomeNoChangeNeeded, harness.VerdictRequestChanges)
+
+	shift := liveShiftID(t, id)
+	briefing, err := testStore.CIFixBriefing(ctx, shift, liveRound(t, id))
+	if err != nil || len(briefing) != 1 || briefing[0].Context != "ci/test" || pendingRuns(t, shift, "builder") != 1 {
+		t.Fatalf("fix round briefing = %+v, %v; want the writer to read ci/test", briefing, err)
+	}
+
+	forge.setCI(ciHead, provider.CommitCheck{Context: "ci/test", State: provider.CommitSuccess})
+	e.EvaluateAll(ctx)
+	if pendingRuns(t, shift, "builder") != 1 {
+		t.Error("the round the review asked for was withdrawn because CI passed")
 	}
 }
