@@ -71,7 +71,11 @@ func (g *Gateway) serveRunRoute(w http.ResponseWriter, r *http.Request, ip strin
 		g.audit.anonymous(FamilyPloegd, r, rec.status, ip)
 		return
 	}
-	pod, running := g.pods.runningAt(r.Context(), ip)
+	pod, running, err := g.pods.runningAt(r.Context(), ip)
+	if err != nil {
+		g.refuseUnidentified(rec, r, FamilyPloegd, ip, err)
+		return
+	}
 	if !running {
 		refuse(rec, http.StatusForbidden, gatewaycontract.RefusedPin, "this Run's capability is pinned to the pod that claimed it")
 		g.audit.anonymous(FamilyPloegd, r, rec.status, ip)

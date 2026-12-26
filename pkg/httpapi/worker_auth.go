@@ -236,8 +236,13 @@ func (s *Server) WorkerHandler(next http.Handler) http.Handler {
 			return
 		}
 		run, err := s.Store.RunControl(r.Context(), parts[0])
-		if err != nil {
+		if errors.Is(err, store.ErrUnknownRun) {
 			s.rejectWorker(w, r, refusedUnknownRun)
+			return
+		}
+		if err != nil {
+			s.Log.Error("worker request not answered: the Run could not be read", "err", err)
+			http.Error(w, "run state unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		ctx := r.Context()

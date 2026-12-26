@@ -158,6 +158,12 @@ func refuse(w http.ResponseWriter, status int, reason, message string) {
 	http.Error(w, message, status)
 }
 
+func (g *Gateway) refuseUnidentified(w *recorder, r *http.Request, family, ip string, err error) {
+	g.cfg.Log.Error("credential gateway cannot ask Kubernetes which pod is calling", "source_ip", ip, "err", err)
+	refuse(w, http.StatusServiceUnavailable, gatewaycontract.RefusedUnavailable, "credential gateway: unavailable")
+	g.audit.anonymous(family, r, w.status, ip)
+}
+
 func (g *Gateway) serveUpstream(u Upstream) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := g.cfg.Now()
@@ -173,7 +179,11 @@ func (g *Gateway) serveUpstream(u Upstream) http.Handler {
 			g.audit.anonymous(u.Family(), r, rec.status, ip)
 			return
 		}
-		pod, running := g.pods.runningAt(r.Context(), ip)
+		pod, running, err := g.pods.runningAt(r.Context(), ip)
+		if err != nil {
+			g.refuseUnidentified(rec, r, u.Family(), ip, err)
+			return
+		}
 		if !running {
 			refuse(rec, http.StatusForbidden, gatewaycontract.RefusedPin, "this Run's capability is pinned to the pod that claimed it")
 			g.audit.anonymous(u.Family(), r, rec.status, ip)
