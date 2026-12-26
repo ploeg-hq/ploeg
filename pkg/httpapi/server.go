@@ -389,6 +389,7 @@ func (s *Server) routes() *http.ServeMux {
 	s.registerRunTools(mux)
 	mux.HandleFunc("POST /api/v1/claude-sessions/forge-credential", s.handleClaudeForgeCredential)
 	mux.HandleFunc("POST /api/v1/claude-sessions/report", s.handleClaudeSessionReport)
+	mux.HandleFunc("POST /api/v1/claude-sessions/transcript", s.handleClaudeSessionTranscript)
 	mux.HandleFunc("GET /api/v1/queue/{team}", s.handleQueue)
 	mux.HandleFunc("/api/v1/deploys", s.handleDeploy)
 	mux.Handle(operatorPrefix, s.operatorHandler())

@@ -38,6 +38,37 @@ func (s *Server) handleRunTranscript(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	s.appendTranscript(w, r, r.PathValue("token"))
+}
+
+// handleClaudeSessionTranscript stores a batch of the transcript of the Run a
+// session was dispatched for. The runner's post-session hook sends it with
+// the session's own token before it reports the session's end.
+func (s *Server) handleClaudeSessionTranscript(w http.ResponseWriter, r *http.Request) {
+	if s.ClaudeSessions == nil || s.DisableRunTranscripts {
+		http.NotFound(w, r)
+		return
+	}
+	claims, ok := s.verifyClaudeSession(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := s.routineSessionCreator(w, r, claims); !ok {
+		return
+	}
+	token, err := s.Store.RunningRunOfClaudeSession(r.Context(), claims.EnvironmentID, claims.SessionID)
+	if errors.Is(err, store.ErrUnknownRun) {
+		http.Error(w, "no running run recorded this session", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		s.runError(w, err)
+		return
+	}
+	s.appendTranscript(w, r, token)
+}
+
+func (s *Server) appendTranscript(w http.ResponseWriter, r *http.Request, token string) {
 	var req transcriptRequest
 	if err := decodeBounded(w, r, maxTranscriptRequestBytes, &req); err != nil {
 		if refuseOversizedBody(w, err) {
@@ -50,7 +81,6 @@ func (s *Server) handleRunTranscript(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	token := r.PathValue("token")
 	redact := transcript.NewRedactor(token, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 	now := time.Now().UTC()
 	for i, e := range req.Entries {

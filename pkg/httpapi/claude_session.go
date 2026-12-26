@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/ploeg-hq/ploeg/pkg/claudesession"
 	"github.com/ploeg-hq/ploeg/pkg/forgebroker"
+	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
@@ -46,6 +48,9 @@ type claudeSessionReportRequest struct {
 	PushedCommit string `json:"pushedCommit,omitempty"`
 	PullRequest  string `json:"pullRequest,omitempty"`
 	FinalMessage string `json:"finalMessage,omitempty"`
+	// Usage is decoded apart from the report, so a figure Ploeg cannot read
+	// never costs the Run its outcome.
+	Usage json.RawMessage `json:"usage,omitempty"`
 }
 
 type claudeSessionStateResponse struct {
@@ -56,11 +61,15 @@ type claudeSessionStateResponse struct {
 	PushedCommit  string     `json:"pushedCommit,omitempty"`
 	PullRequest   string     `json:"pullRequest,omitempty"`
 	FinalMessage  string     `json:"finalMessage,omitempty"`
+
+	Usage json.RawMessage `json:"usage,omitempty"`
 }
 
 const (
 	maxSessionTextBytes  = 512
 	maxFinalMessageBytes = 64 << 10
+	maxSessionUsageBytes = 16 << 10
+	maxSessionUsageNames = 32
 )
 
 type claudeForgeCredentialResponse struct {
@@ -264,7 +273,7 @@ func (s *Server) handleClaudeSessionReport(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var req claudeSessionReportRequest
-	err := decodeBounded(w, r, maxFinalMessageBytes+8<<10, &req)
+	err := decodeBounded(w, r, maxFinalMessageBytes+maxSessionUsageBytes+8<<10, &req)
 	if refuseOversizedBody(w, err) {
 		return
 	}
@@ -279,6 +288,7 @@ func (s *Server) handleClaudeSessionReport(w http.ResponseWriter, r *http.Reques
 	}
 	err = s.Store.ReportClaudeSession(r.Context(), claims.EnvironmentID, claims.SessionID, store.ClaudeSessionReport{
 		ExitReason: req.ExitReason, PushedCommit: req.PushedCommit, PullRequest: req.PullRequest, FinalMessage: req.FinalMessage,
+		Usage: sessionUsage(req.Usage),
 	})
 	if err != nil {
 		if errors.Is(err, store.ErrUnknownRun) {
@@ -290,6 +300,47 @@ func (s *Server) handleClaudeSessionReport(w http.ResponseWriter, r *http.Reques
 	}
 	s.settleFromRunner(r.Context(), claims.EnvironmentID, claims.SessionID)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// sessionUsage returns the token and activity figures of a runner's usage
+// report, or nil when it carries none Ploeg can keep. It drops cost: the
+// person's own Claude plan pays, so no amount was billed to the Run.
+func sessionUsage(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 || len(raw) > maxSessionUsageBytes {
+		return nil
+	}
+	var u *harness.Usage
+	if err := json.Unmarshal(raw, &u); err != nil || u == nil {
+		return nil
+	}
+	if len(u.ModelUsage) > maxSessionUsageNames || len(u.ToolCallsByKind) > maxSessionUsageNames {
+		return nil
+	}
+	kept := harness.Usage{InputTokens: u.InputTokens, OutputTokens: u.OutputTokens,
+		CacheReadInputTokens: u.CacheReadInputTokens, CacheCreationInputTokens: u.CacheCreationInputTokens,
+		Turns: u.Turns, ToolCalls: u.ToolCalls, ToolCallsByKind: u.ToolCallsByKind}
+	counts := []*int64{&u.InputTokens, &u.OutputTokens, u.CacheReadInputTokens, u.CacheCreationInputTokens, u.Turns, u.ToolCalls}
+	for _, n := range u.ToolCallsByKind {
+		counts = append(counts, &n)
+	}
+	for model, m := range u.ModelUsage {
+		if kept.ModelUsage == nil {
+			kept.ModelUsage = map[string]harness.ModelUsage{}
+		}
+		m.CostUSD, m.ContextWindowTokens = nil, nil
+		kept.ModelUsage[model] = m
+		counts = append(counts, m.InputTokens, m.OutputTokens, m.CacheReadInputTokens, m.CacheCreationInputTokens)
+	}
+	for _, n := range counts {
+		if n != nil && *n < 0 {
+			return nil
+		}
+	}
+	out, err := json.Marshal(kept)
+	if err != nil {
+		return nil
+	}
+	return out
 }
 
 // handleClaudeSessionState gives the worker its session and the runner's
@@ -307,5 +358,6 @@ func (s *Server) handleClaudeSessionState(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, claudeSessionStateResponse{
 		EnvironmentID: st.EnvironmentID, SessionID: st.SessionID, ReportedAt: st.ReportedAt,
 		ExitReason: st.ExitReason, PushedCommit: st.PushedCommit, PullRequest: st.PullRequest, FinalMessage: st.FinalMessage,
+		Usage: st.Usage,
 	})
 }

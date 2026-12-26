@@ -188,6 +188,8 @@ type RemoteSessionState struct {
 	PushedCommit string
 	PullRequest  string
 	FinalMessage string
+	// Usage is what the runner counted, nil when it counted none.
+	Usage *Usage
 }
 
 // ErrIdle is returned by RunCommand when its idle watchdog ended a harness.

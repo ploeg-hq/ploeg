@@ -106,6 +106,7 @@ func (a *Adapter) Run(ctx context.Context, spec harness.TaskSpec, env harness.Ru
 	if err != nil && env.Log != nil {
 		env.Log.Warn("the session's final message carried no outcome", "err", err)
 	}
+	report.Usage = state.Usage
 	if !Finished(state) {
 		return report, fmt.Errorf("the session ended %s without a final message", state.ExitReason)
 	}
