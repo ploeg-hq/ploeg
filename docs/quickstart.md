@@ -59,7 +59,7 @@ export KUBECONFIG="${TMPDIR:-/tmp}/ploeg-quickstart.kubeconfig"
 Releases are listed on the [releases page](https://github.com/ploeg-hq/ploeg/releases). The commands below pin the release this guide was tested with, a release candidate. Do not use `0.1.0`, the only stable release so far: it predates release signing, and its chart sets a default node selector that no kind node matches, so `ploegd` never starts.
 
 ```sh
-export PLOEG_VERSION=0.2.0-rc.249
+export PLOEG_VERSION=0.2.0-rc.250
 ```
 
 Every release signs its image and its chart with [cosign](https://docs.sigstore.dev/) keyless signing. There is no signing key to trust. Instead, cosign checks that the signature was made by Ploeg's release workflow on GitHub and that it is recorded in the public transparency log. The identity rule comes from [CI and infrastructure](ops/ci-and-infra.md#credentials-and-signing).
