@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -111,7 +112,7 @@ func (f *fakeGroupGitLab) serve(w http.ResponseWriter, r *http.Request) {
 		answer(200, map[string]any{"id": id, "full_path": full})
 	case r.Method == "GET" && len(parts) == 2 && parts[0] == "projects":
 		full := strings.ReplaceAll(parts[1], "%2F", "/")
-		id, ok := map[string]int64{"acme/team/app": 500, "acme/team/site": 501}[full]
+		id, ok := map[string]int64{"acme/team/app": 500, "acme/team/site": 501, "acme/ci": 600}[full]
 		if !ok {
 			answer(404, map[string]string{"message": "404 Project Not Found"})
 			return
@@ -335,6 +336,42 @@ func TestAGitLabProjectGetsItsOwnAccountAndConnection(t *testing.T) {
 			t.Fatalf("members = %v; no account may reach the group", gl.members)
 		}
 	}
+	rig.assertNoSecrets(glOwnerToken)
+}
+
+func TestAGitLabProjectsAccountMayReadWhatItsCIUses(t *testing.T) {
+	rig := newConnRig(t)
+	gl := rig.gitlabServiceAccounts(t)
+	complete := func(body map[string]any) (int, map[string]any) {
+		body["state"], body["token"] = rig.startServiceAccount(t, ""), glOwnerToken
+		return rig.call("POST", "/api/v1/operator/connection-flows/complete", rig.me(), body)
+	}
+	for _, refused := range []map[string]any{
+		{"group": "acme/team", "reads": []string{"acme/ci"}},
+		{"project": "acme/team/app", "reads": []string{"../ci"}},
+		{"project": "acme/team/app", "reads": slices.Repeat([]string{"acme/ci"}, 51)},
+	} {
+		if code, out := complete(refused); code != 400 {
+			t.Fatalf("%v = %d %v, want 400", refused, code, out)
+		}
+	}
+	code, out := complete(map[string]any{"project": "acme/team/app", "reads": []string{"acme/ci"}})
+	if code != 201 {
+		t.Fatalf("complete = %d %v", code, out)
+	}
+	sa := out["serviceAccount"].(map[string]any)
+	if reads, _ := sa["reads"].([]any); len(reads) != 1 || reads[0] != "acme/ci" || sa["project"] != "acme/team/app" {
+		t.Fatalf("serviceAccount = %v", sa)
+	}
+	for member, level := range gl.members {
+		if want := map[string]int{"500": 40, "600": 20}[strings.Split(member, "/")[0]]; level != want {
+			t.Fatalf("members = %v, want Maintainer of the project and Reporter of acme/ci", gl.members)
+		}
+	}
+	if len(gl.members) != 2 {
+		t.Fatalf("members = %v, want two", gl.members)
+	}
+	validateOperatorSchema(t, rig.bodies[len(rig.bodies)-1])
 	rig.assertNoSecrets(glOwnerToken)
 }
 

@@ -216,7 +216,12 @@ type ServiceAccountRequest struct {
 	Group      string
 	// Project, instead of Group, is the full path of the one project the
 	// account belongs to and may reach.
-	Project        string
+	Project string
+	// Reads, with Project, are full paths of other projects the account may
+	// read as a Reporter, because the project's CI uses their files. The
+	// account then belongs to the top-level group and is a member of these
+	// projects alone.
+	Reads          []string
 	Username       string
 	FormerUsername string
 	Name           string
@@ -235,11 +240,22 @@ type ServiceAccountGrant struct {
 	TopGroupID string
 	Group      string
 	GroupID    string
-	// ProjectID is set for an account that belongs to one project; Group is
-	// then the namespace that project is in.
+	// ProjectID is set for an account that works in one project; Group is
+	// then the namespace that project is in. TopGroupID is empty when the
+	// account also belongs to that project.
 	ProjectID     string
+	Reads         []ServiceAccountRead
 	CreatedUser   bool
 	AddedMember   bool
+	PreviousLevel int
+}
+
+// ServiceAccountRead is another project a bootstrap let the account read.
+// Added says this bootstrap made or raised the membership, from PreviousLevel.
+type ServiceAccountRead struct {
+	Project       string
+	ProjectID     string
+	Added         bool
 	PreviousLevel int
 }
 

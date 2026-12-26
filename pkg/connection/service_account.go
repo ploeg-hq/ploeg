@@ -84,19 +84,33 @@ func accountName(base string) string {
 // projectAccountUsername derives the username of a project's own service
 // account from the project's path. It always ends in a hash of that path,
 // because usernames are one namespace across a GitLab and acme/web-app and
-// acme/web/app would otherwise ask for the same one.
-func projectAccountUsername(start StartRequest, project string) string {
+// acme/web/app would otherwise ask for the same one. An account that also
+// reads other projects belongs to the top-level group, so it has a name of its
+// own beside the one that belongs to the project.
+func projectAccountUsername(start StartRequest, project string, reads bool) string {
 	project = strings.ToLower(strings.Trim(project, "/"))
 	name := accountName(project)
 	if start.ID != "" {
 		name = accountName(start.ID)
 	}
-	sum := sha256.Sum256([]byte(project))
+	hashed := project
+	if reads {
+		hashed += "\nreads"
+	}
+	sum := sha256.Sum256([]byte(hashed))
 	suffix := "-" + hex.EncodeToString(sum[:4])
 	if longest := serviceAccountNameMax - len(suffix); len(name) > longest {
 		name = strings.Trim(name[:longest], "-")
 	}
 	return "ploeg-" + name + suffix
+}
+
+func readPaths(reads []provider.ServiceAccountRead) []string {
+	var paths []string
+	for _, read := range reads {
+		paths = append(paths, read.Project)
+	}
+	return paths
 }
 
 // ownServiceAccount is the username of the service account the connection id
@@ -130,7 +144,7 @@ func (s *Service) completeServiceAccount(ctx context.Context, caller Caller, flo
 	ownerToken, group, project := req.Token, req.Group, req.Project
 	username, former := serviceAccountUsername(start, group)
 	if project != "" {
-		username, former = projectAccountUsername(start, project), ""
+		username, former = projectAccountUsername(start, project, len(req.Reads) > 0), ""
 	}
 	if own := s.ownServiceAccount(ctx, start.Connection); own != "" {
 		username, former = own, ""
@@ -140,7 +154,7 @@ func (s *Service) completeServiceAccount(ctx context.Context, caller Caller, flo
 		name = "Ploeg " + username
 	}
 	out, e := func() (Completed, *Error) {
-		grant, err := conn.ServiceAccounts.BootstrapServiceAccount(ctx, inst, provider.ServiceAccountRequest{OwnerToken: ownerToken, Group: group, Project: project,
+		grant, err := conn.ServiceAccounts.BootstrapServiceAccount(ctx, inst, provider.ServiceAccountRequest{OwnerToken: ownerToken, Group: group, Project: project, Reads: req.Reads,
 			Username: username, FormerUsername: former, Name: name, ExpiresAt: expires})
 		switch {
 		case errors.Is(err, provider.ErrVendorUnavailable):
@@ -167,13 +181,14 @@ func (s *Service) completeServiceAccount(ctx context.Context, caller Caller, flo
 		if e != nil {
 			return Completed{}, e
 		}
-		done.ServiceAccount = &ServiceAccount{Username: grant.Account.Login, Group: grant.Group, TopGroup: grant.TopGroup, Project: project, Created: grant.CreatedUser, TokenExpiresAt: at}
+		done.ServiceAccount = &ServiceAccount{Username: grant.Account.Login, Group: grant.Group, TopGroup: grant.TopGroup, Project: project, Reads: readPaths(grant.Reads), Created: grant.CreatedUser, TokenExpiresAt: at}
 		return done, nil
 	}()
 	if err := conn.ServiceAccounts.RevokeOwnToken(context.WithoutCancel(ctx), inst, ownerToken); err != nil {
 		detail := map[string]any{"flow": flow.ID, "kind": start.Kind, "instance": start.Instance, "method": flow.Method, "group": group}
 		if project != "" {
 			detail["project"] = project
+			detail["reads"] = req.Reads
 		}
 		if out.Connection != nil {
 			detail["connection"] = out.Connection.ID

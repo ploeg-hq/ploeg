@@ -18,6 +18,11 @@ import (
 // project access token and manage a project's webhooks.
 const maintainerAccess = 40
 
+// reporterAccess is GitLab's Reporter role: the least that reads a private
+// project's files, which a pipeline's user needs for every project its
+// configuration includes.
+const reporterAccess = 20
+
 // ServiceAccountScopes are the scopes of a service account's token: api to
 // mint project access tokens and manage webhooks, self_rotate to rotate
 // itself without an Owner.
@@ -81,7 +86,7 @@ func (Connector) projectAt(ctx context.Context, api, token, path string) (gitlab
 // ownerPath is the API path of the group or project a service account
 // belongs to, and memberPath of the one it is a member of.
 func ownerPath(api string, grant provider.ServiceAccountGrant) string {
-	if grant.ProjectID != "" {
+	if grant.TopGroupID == "" {
 		return api + "/projects/" + grant.ProjectID
 	}
 	return api + "/groups/" + grant.TopGroupID
@@ -95,7 +100,9 @@ func memberPath(api string, grant provider.ServiceAccountGrant) string {
 }
 
 // home finds where the service account of req belongs and what it reaches:
-// one project, or a group with the account in its top-level group.
+// one project, or a group with the account in its top-level group. An account
+// that also reads other projects belongs to the top-level group, because
+// GitLab lets a project's own account into no other project.
 func (c Connector) home(ctx context.Context, api string, req provider.ServiceAccountRequest) (provider.ServiceAccountGrant, error) {
 	grant := provider.ServiceAccountGrant{}
 	if req.Project != "" {
@@ -106,6 +113,21 @@ func (c Connector) home(ctx context.Context, api string, req provider.ServiceAcc
 		grant.ProjectID = strconv.FormatInt(project.ID, 10)
 		grant.Group = path.Dir(project.FullPath)
 		grant.TopGroup, _, _ = strings.Cut(project.FullPath, "/")
+		if len(req.Reads) == 0 {
+			return grant, nil
+		}
+		top, err := c.group(ctx, api, req.OwnerToken, grant.TopGroup)
+		if err != nil {
+			return grant, err
+		}
+		grant.TopGroupID = strconv.FormatInt(top.ID, 10)
+		for _, name := range req.Reads {
+			read, err := c.projectAt(ctx, api, req.OwnerToken, strings.Trim(name, "/"))
+			if err != nil {
+				return grant, err
+			}
+			grant.Reads = append(grant.Reads, provider.ServiceAccountRead{Project: read.FullPath, ProjectID: strconv.FormatInt(read.ID, 10)})
+		}
 		return grant, nil
 	}
 	group, err := c.group(ctx, api, req.OwnerToken, strings.Trim(req.Group, "/"))
@@ -128,22 +150,23 @@ func (c Connector) home(ctx context.Context, api string, req provider.ServiceAcc
 // For req.Group it reuses or creates the account in the top-level group and
 // makes it a Maintainer of req.Group. For req.Project it reuses or creates an
 // account that belongs to that project, which GitLab lets into no other
-// project, and makes it a Maintainer there. Then it creates the account's
-// token with ServiceAccountScopes. A failure part-way undoes what this call
-// made.
+// project, and makes it a Maintainer there. With req.Reads that account
+// belongs to the top-level group instead and is also a Reporter of those
+// projects. Then it creates the account's token with ServiceAccountScopes. A
+// failure part-way undoes what this call made.
 func (c Connector) BootstrapServiceAccount(ctx context.Context, inst provider.ConnectionInstance, req provider.ServiceAccountRequest) (provider.ServiceAccountGrant, error) {
 	api := apiRoot(inst)
 	grant, err := c.home(ctx, api, req)
 	if err != nil {
 		return grant, err
 	}
-	ofProject := grant.ProjectID != ""
+	ofProject := grant.TopGroupID == ""
 	accounts := ownerPath(api, grant) + "/service_accounts"
 	user, found, err := findServiceAccount(ctx, accounts, req.OwnerToken, req.Username, ofProject)
 	if err != nil {
 		return grant, err
 	}
-	if !found && !ofProject && req.FormerUsername != "" {
+	if !found && grant.GroupID != "" && req.FormerUsername != "" {
 		if user, found, err = findMember(ctx, api, accounts, req.OwnerToken, req.FormerUsername, grant.GroupID); err != nil {
 			return grant, err
 		}
@@ -173,6 +196,9 @@ func (c Connector) BootstrapServiceAccount(ctx context.Context, inst provider.Co
 		return provider.ServiceAccountGrant{}, cause
 	}
 	if err := c.ensureMaintainer(ctx, api, req.OwnerToken, &grant); err != nil {
+		return undo(err)
+	}
+	if err := c.ensureReads(ctx, api, req.OwnerToken, &grant); err != nil {
 		return undo(err)
 	}
 	tok, err := createServiceAccountToken(ctx, accounts+"/"+grant.Account.ID+"/personal_access_tokens", req.OwnerToken, req.ExpiresAt)
@@ -228,37 +254,60 @@ func findMember(ctx context.Context, api, accounts, token, username, groupID str
 }
 
 func (Connector) ensureMaintainer(ctx context.Context, api, token string, grant *provider.ServiceAccountGrant) error {
-	members := memberPath(api, *grant) + "/members"
 	reach := grant.Group
 	if grant.ProjectID != "" {
 		reach = "its project"
 	}
-	err := rest(ctx, http.MethodPost, members, token, map[string]any{"user_id": grant.Account.ID, "access_level": maintainerAccess}, nil)
-	switch statusOf(err) {
-	case 0:
-		if err != nil {
+	var err error
+	grant.AddedMember, grant.PreviousLevel, err = ensureMember(ctx, memberPath(api, *grant), token, grant.Account.ID, reach, maintainerAccess, "Maintainer")
+	return err
+}
+
+func (Connector) ensureReads(ctx context.Context, api, token string, grant *provider.ServiceAccountGrant) error {
+	for i := range grant.Reads {
+		read := &grant.Reads[i]
+		var err error
+		if read.Added, read.PreviousLevel, err = ensureMember(ctx, api+"/projects/"+read.ProjectID, token, grant.Account.ID, read.Project, reporterAccess, "Reporter"); err != nil {
 			return err
 		}
-		grant.AddedMember = true
-		return nil
+	}
+	return nil
+}
+
+// ensureMember makes account a member of the group or project at home with at
+// least level. changed says it added or raised the membership, and previous
+// is the level it had, 0 for none.
+func ensureMember(ctx context.Context, home, token, account, reach string, level int, role string) (changed bool, previous int, err error) {
+	members := home + "/members"
+	err = rest(ctx, http.MethodPost, members, token, map[string]any{"user_id": account, "access_level": level}, nil)
+	switch statusOf(err) {
+	case 0:
+		return err == nil, 0, err
 	case http.StatusConflict:
 	default:
-		return refused("add the service account to "+reach, err.Error())
+		return false, 0, refused("add the service account to "+reach, err.Error())
 	}
 	var member struct {
 		AccessLevel int `json:"access_level"`
 	}
-	if err := rest(ctx, http.MethodGet, members+"/"+grant.Account.ID, token, nil, &member); err != nil {
-		return err
+	if err := rest(ctx, http.MethodGet, members+"/"+account, token, nil, &member); err != nil {
+		return false, 0, err
 	}
-	if member.AccessLevel >= maintainerAccess {
-		return nil
+	if member.AccessLevel >= level {
+		return false, member.AccessLevel, nil
 	}
-	if err := rest(ctx, http.MethodPut, members+"/"+grant.Account.ID, token, map[string]any{"access_level": maintainerAccess}, nil); err != nil {
-		return refused("raise the service account to Maintainer on "+reach, err.Error())
+	if err := rest(ctx, http.MethodPut, members+"/"+account, token, map[string]any{"access_level": level}, nil); err != nil {
+		return false, member.AccessLevel, refused("raise the service account to "+role+" on "+reach, err.Error())
 	}
-	grant.AddedMember, grant.PreviousLevel = true, member.AccessLevel
-	return nil
+	return true, member.AccessLevel, nil
+}
+
+func undoMember(ctx context.Context, home, token, account string, previous int) error {
+	member := home + "/members/" + account
+	if previous == 0 {
+		return rest(ctx, http.MethodDelete, member, token, nil, nil)
+	}
+	return rest(ctx, http.MethodPut, member, token, map[string]any{"access_level": previous}, nil)
 }
 
 func createServiceAccountToken(ctx context.Context, tokens, ownerToken string, expires time.Time) (gitlabToken, error) {
@@ -292,7 +341,7 @@ func parseDate(raw string, fallback time.Time) time.Time {
 }
 
 // UndoServiceAccount removes what a bootstrap made: the token it created,
-// the account when it created it, and otherwise the membership it added or
+// the account when it created it, and otherwise the memberships it added or
 // raised. A step GitLab reports gone is done.
 func (Connector) UndoServiceAccount(ctx context.Context, inst provider.ConnectionInstance, ownerToken string, grant provider.ServiceAccountGrant) error {
 	api := apiRoot(inst)
@@ -310,14 +359,17 @@ func (Connector) UndoServiceAccount(ctx context.Context, inst provider.Connectio
 	if grant.TokenID != "" {
 		errs = append(errs, gone(rest(ctx, http.MethodDelete, account+"/personal_access_tokens/"+grant.TokenID, ownerToken, nil, nil)))
 	}
-	switch {
-	case grant.CreatedUser:
+	if grant.CreatedUser {
 		errs = append(errs, gone(rest(ctx, http.MethodDelete, account+"?hard_delete=true", ownerToken, nil, nil)))
-	case grant.AddedMember && grant.PreviousLevel == 0:
-		errs = append(errs, gone(rest(ctx, http.MethodDelete, memberPath(api, grant)+"/members/"+grant.Account.ID, ownerToken, nil, nil)))
-	case grant.AddedMember:
-		errs = append(errs, gone(rest(ctx, http.MethodPut, memberPath(api, grant)+"/members/"+grant.Account.ID, ownerToken,
-			map[string]any{"access_level": grant.PreviousLevel}, nil)))
+		return errors.Join(errs...)
+	}
+	if grant.AddedMember {
+		errs = append(errs, gone(undoMember(ctx, memberPath(api, grant), ownerToken, grant.Account.ID, grant.PreviousLevel)))
+	}
+	for _, read := range grant.Reads {
+		if read.Added {
+			errs = append(errs, gone(undoMember(ctx, api+"/projects/"+read.ProjectID, ownerToken, grant.Account.ID, read.PreviousLevel)))
+		}
 	}
 	return errors.Join(errs...)
 }

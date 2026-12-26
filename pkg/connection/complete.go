@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -46,7 +48,10 @@ func validComplete(req CompleteRequest) *Error {
 	if req.Group != "" && (req.Token == "" || !groupPattern.MatchString(req.Group) || strings.Contains(req.Group, "..")) {
 		return refuse(400, "invalid_request", "group comes with token and is a group's full path, such as acme/team.")
 	}
-	if req.Project != "" && (req.Token == "" || req.Group != "" || len(req.Project) > MaxProject || !projectPattern.MatchString(req.Project) || strings.Contains(req.Project, "..")) {
+	if len(req.Reads) > 0 && (req.Project == "" || len(req.Reads) > MaxReads || slices.ContainsFunc(req.Reads, notAProject)) {
+		return refuse(400, "invalid_request", fmt.Sprintf("reads comes with project and is at most %d full paths of other projects.", MaxReads))
+	}
+	if req.Project != "" && (req.Token == "" || req.Group != "" || notAProject(req.Project)) {
 		return refuse(400, "invalid_request", "project comes with token, instead of group, and is a project's full path, such as acme/team/app.")
 	}
 	return nil
@@ -58,6 +63,13 @@ var projectPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+){1,20
 
 // MaxProject is the longest project path a completion takes.
 const MaxProject = 512
+
+// MaxReads is the most other projects one account may read.
+const MaxReads = 50
+
+func notAProject(path string) bool {
+	return len(path) > MaxProject || !projectPattern.MatchString(path) || strings.Contains(path, "..")
+}
 
 func unknownFlow() *Error {
 	return refuse(404, "unknown_flow", "No flow of this consumer and person has that state.")
