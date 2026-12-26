@@ -13,6 +13,10 @@ type Attribution struct {
 	PersonProof string `json:"personProof,omitempty"`
 	// Run is the Run's id, the transaction token's txn.
 	Run string `json:"run,omitempty"`
+	// WorkItemURL is where the deployment lets a person follow the Work Item.
+	// Empty for a repository that is not known to be private: everybody who
+	// reads a public one would see the address.
+	WorkItemURL string `json:"workItemUrl,omitempty"`
 }
 
 // GitIdentity is a git author or committer.

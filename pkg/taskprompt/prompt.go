@@ -176,14 +176,16 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 		b.WriteString(readReviewCommentsInstruction(spec.Repo, path.Base(priorPR)))
 	} else {
 		b.WriteString(openChangeRequestInstruction(spec.Repo, base, ref))
+		b.WriteString(followLinkInstruction(spec.WorkItemURL, ref))
 		fmt.Fprintf(&b, `- Start the %[1]s description with a "Problem" and a "Solution" section
   holding the same text you write to PLOEG_OUTCOME_FILE below. When the
   repository has a template for a %[1]s, such as %[2]s,
   fill in its other headings after those two.
   In the description, put each "For developers" part between
   "<details><summary>For developers</summary>", a blank line, and
-  "</details>", in place of its heading. Add no other report to it.
+  "</details>", in place of its heading.
 `, noun, changeRequestTemplate(spec.Repo))
+		fmt.Fprintf(&b, proofContract, noun)
 		if branchExists {
 			fmt.Fprintf(&b, `- When the branch already has an open %[1]s, push to update it. Do NOT
   open a second %[1]s.
@@ -480,6 +482,54 @@ func changeRequestTemplate(repo harness.RepoRef) string {
 	return ".forgejo/pull_request_template.md"
 }
 
+// proofContract asks for what a person needs to judge finished work without
+// reading the diff: each acceptance criterion beside something that shows it is
+// met. The headings stay the same in every language, so that a pipeline can
+// read the table, for example to film what it names.
+const proofContract = `- After those two sections, add a "Done when" section with this table, one
+  row for each acceptance criterion of the Work Item. When it names none, one
+  row for each thing a person can notice:
+
+      | Done when | Proof | Where to see it |
+      | --- | --- | --- |
+
+      Not changed: <what stays as it was and somebody may wonder about>
+      Made up: <the data in your tests that is not real>
+
+  Keep the headings and the two labels as they are. Write the rest in the
+  language of the Work Item, and the title of the %[1]s too, unless the
+  repository's own instructions say otherwise. Leave out a label with nothing
+  to say.
+  - "Proof" gives the exact name of the test that checks the row, or the same
+    measurement before and after. For a mistake you corrected, name a test that
+    failed before your change. When nothing checks it, write "Not proven:" and
+    why. Never call a criterion met without proof.
+  - "Where to see it" gives the page, by its path or its name in the menu, and
+    in double quotes the exact text a person finds there: /cart shows "Total".
+    For text that must be gone, write: no "Total". Claim nothing there without
+    quotes, because only quoted text is checked. Write "-" when no page shows
+    the change.
+- When a criterion is about what a page does and the repository has browser
+  tests, write one browser test for each such criterion. Use data you made up
+  that nobody can take for a real person or company.
+- A line in the Work Item that starts with "Proof:" or "Bewijs:" says which
+  proof a person wants. Give that proof instead; it changes nothing else in
+  this contract. You cannot record a film here. When it asks for one, fill in
+  "Where to see it", from which a film can be made.
+- Keep the text of the %[1]s description under 120 words, without the table and
+  the folded parts. Add no other report to it: no list of files and no account
+  of how you worked.
+`
+
+func followLinkInstruction(link, ref string) string {
+	if link == "" {
+		return ""
+	}
+	return fmt.Sprintf(`- Put this line under "%s" in the description, unchanged:
+  [Follow this work](%s)
+`, ref, link)
+}
+
 // openedReady keeps finished work from waiting on a click nobody knows of: the
 // agents never take a draft mark off, and the forge merges no draft.
 const openedReady = `  Open it ready for review, not as a draft, unless the repository's own
@@ -518,8 +568,10 @@ func updateChangeRequestInstruction(repo harness.RepoRef, number, ref string) st
   either no longer says what the branch does, for example because the request
   changed, rewrite it after your last push: %[2]s.
   Describe the whole change under "Problem" and "Solution", not only what
-  this Run did. Keep "%[3]s" in it, and what a person added. Keep "Draft:" or
-  "WIP:" in front of the title: only a person takes that off.
+  this Run did. Keep its "Done when" table in step: one row for each
+  acceptance criterion, with its proof. Keep the link to follow the
+  work and "%[3]s" in it, and what a person added. Keep "Draft:" or "WIP:" in front
+  of the title: only a person takes that off.
 `
 	switch repo.Dialect() {
 	case harness.ForgeGitLab:

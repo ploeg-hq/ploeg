@@ -57,7 +57,7 @@ func (id commitIdentity) environ() []string {
 
 // attributionTrailers are the trailers a Run's commits end with after
 // Agent-Trace-Id (ADR-0206): the Run's id, the Work Item with its tracker
-// link, and the person the Run acts for with how Ploeg knows them.
+// link, where a person follows it in this deployment, and the person the Run acts for with how Ploeg knows them.
 func attributionTrailers(a *work.Attribution, item work.WorkItem) []string {
 	var out []string
 	if a != nil && oneLine(a.Run) != "" {
@@ -68,6 +68,11 @@ func attributionTrailers(a *work.Attribution, item work.WorkItem) []string {
 		workItem += " " + link
 	}
 	out = append(out, "Work-Item: "+workItem)
+	if a != nil {
+		if link := untrusted.WebLink(a.WorkItemURL); link != "" {
+			out = append(out, "Ploeg-Work-Item: "+link)
+		}
+	}
 	if a != nil && oneLine(a.Person) != "" {
 		person := oneLine(a.Person)
 		if proof := oneLine(a.PersonProof); proof != "" {
@@ -80,4 +85,11 @@ func attributionTrailers(a *work.Attribution, item work.WorkItem) []string {
 
 func oneLine(s string) string {
 	return strings.TrimSpace(strings.NewReplacer("\r", " ", "\n", " ").Replace(s))
+}
+
+func followedAt(a *work.Attribution) string {
+	if a == nil {
+		return ""
+	}
+	return untrusted.WebLink(a.WorkItemURL)
 }

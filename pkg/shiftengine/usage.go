@@ -54,6 +54,9 @@ type usageReportInput struct {
 	// Task is the tracker's task this pull request was made for, as a link;
 	// "" when there is none a person can open.
 	Task string
+	// Follow is the link that follows this Work Item, shown at the top; "" in
+	// a repository that is not private.
+	Follow string
 }
 
 // Evidence is the writing Run's verification as stored; the zero value means
@@ -219,6 +222,9 @@ func usageReport(in usageReportInput) string {
 	if in.Task != "" {
 		b.WriteString("Made for the task " + in.Task + ".\n\n")
 	}
+	if in.Follow != "" {
+		fmt.Fprintf(&b, "**[Follow this work](%s)**: the Runs, what they did and what they cost.\n\n", in.Follow)
+	}
 	b.WriteString(unwantedSection(in.Checks.Unwanted))
 	b.WriteString(weakenedSection(in.Checks.Weakened))
 	b.WriteString(forgeChecksSection(in.Checks))
@@ -275,7 +281,11 @@ func spendSection(in usageReportInput) string {
 	if in.TraceID != "" {
 		fmt.Fprintf(&b, "- Trace alias: `%s`\n", in.TraceID)
 	}
-	if links := linksSection(in.Links, u, in.TraceID); links != "" {
+	links := in.Links
+	if in.Follow != "" {
+		links.WorkItem = ""
+	}
+	if links := linksSection(links, u, in.TraceID); links != "" {
 		b.WriteString("\n" + links)
 	}
 	b.WriteString("\n</details>\n")

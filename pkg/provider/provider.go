@@ -298,6 +298,24 @@ func ReadCommitStatus(ctx context.Context, fp ForgeProvider, repo, sha string) (
 	return reader.CommitStatus(ctx, repo, sha)
 }
 
+// VisibilityReader is implemented by a ForgeProvider that can say whether
+// only people with access can read a repository.
+type VisibilityReader interface {
+	// RepositoryIsPrivate reports whether the forge asks for an account with
+	// access before it shows repo, "owner/name".
+	RepositoryIsPrivate(ctx context.Context, repo string) (bool, error)
+}
+
+// RepositoryIsPrivate asks fp whether repo is private. A forge that cannot
+// tell answers false: what is written there may be read by anyone.
+func RepositoryIsPrivate(ctx context.Context, fp ForgeProvider, repo string) (bool, error) {
+	reader, can := fp.(VisibilityReader)
+	if !can || repo == "" {
+		return false, nil
+	}
+	return reader.RepositoryIsPrivate(ctx, repo)
+}
+
 // CIReRunner is implemented by a ForgeProvider that can ask the forge to run
 // a commit's failed or cancelled CI again (ADR-0119).
 type CIReRunner interface {
