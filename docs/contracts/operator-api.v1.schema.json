@@ -9967,6 +9967,14 @@
           ],
           "minLength": 1
         },
+        "harness": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "The Harness key the Runs of this binding's Work Items ask for (ADR-0098), as in the Teams read; null leaves each Role its default, as a static route always does."
+        },
         "state": {
           "enum": [
             "active",
@@ -10219,6 +10227,11 @@
             }
           }
         },
+        "harness": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}(/[a-z0-9][a-z0-9._-]{0,63})?$",
+          "description": "The Harness every Run of the Work Items this binding admits should use, by its key in the Teams read, under the rule of an operator admission (ADR-0098): at least one Role of the Team's plan must admit it, else 422 harness_not_allowed or harness_unqualified. Each Role that admits it uses it, the others their default. A Work Item keeps the Harness it was admitted with until it is assigned again. Absent = each Role's default."
+        },
         "label": {
           "type": "string",
           "maxLength": 200
@@ -10226,7 +10239,7 @@
       }
     },
     "trackerBindingReplaceRequest": {
-      "description": "PUT /api/v1/operator/teams/{team}/tracker-bindings/{id} with If-Match: \"<revision>\". Replaces default, allow, statuses and label as a whole and probes again; the key fields cannot change (remove and create instead). No If-Match is 428 if_match_required; a stale revision is 412 stale_revision with the current binding.",
+      "description": "PUT /api/v1/operator/teams/{team}/tracker-bindings/{id} with If-Match: \"<revision>\". Replaces default, allow, statuses, label and harness as a whole and probes again; the key fields cannot change (remove and create instead). No If-Match is 428 if_match_required; a stale revision is 412 stale_revision with the current binding.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -10267,6 +10280,11 @@
               "maxLength": 200
             }
           }
+        },
+        "harness": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}(/[a-z0-9][a-z0-9._-]{0,63})?$",
+          "description": "The Harness every Run of the Work Items this binding admits should use, by its key in the Teams read, under the rule of an operator admission (ADR-0098): at least one Role of the Team's plan must admit it, else 422 harness_not_allowed or harness_unqualified. Each Role that admits it uses it, the others their default. A Work Item keeps the Harness it was admitted with until it is assigned again. Absent = each Role's default."
         },
         "label": {
           "type": "string",

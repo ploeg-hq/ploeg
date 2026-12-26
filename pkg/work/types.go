@@ -280,6 +280,9 @@ type WorkItem struct {
 	// RouteHint is the tracker label that selected the Target among the
 	// registered targets (ADR-0038). Empty when a board's default decided.
 	RouteHint string `json:"routeHint,omitempty"`
+	// Harness is the Harness key the board that routed this item asks for,
+	// stored as the item's requested Harness. Empty is each Role's default.
+	Harness string `json:"-"`
 	// Labels are the tracker item's label titles, read from the authoritative
 	// item at ingest for routing and never stored.
 	Labels []string `json:"-"`

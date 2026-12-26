@@ -56,6 +56,8 @@ type Route struct {
 	// Key is the registry key of the target; empty when the board routes to
 	// a repository of its own.
 	Key string
+	// Harness is the matched rule's Harness key; empty is each Role's default.
+	Harness string
 }
 
 // Refusal codes name why routing refused an item. They are stable: the
@@ -103,6 +105,9 @@ type Rule struct {
 	Target  work.Target
 	Default string
 	Allow   []string
+	// Harness is the Harness key the rule's work asks for; empty leaves each
+	// Role its default.
+	Harness string
 	// Tracker is the tracker kind whose configuration declared the rule;
 	// empty when the source does not say.
 	Tracker string
@@ -266,7 +271,7 @@ func (m *MapResolver) Route(req Request) (Route, bool, error) {
 		if !matched {
 			return Route{}, false, nil
 		}
-		return Route{Target: rule.Target, Rule: rule.ID()}, true, nil
+		return Route{Target: rule.Target, Rule: rule.ID(), Harness: rule.Harness}, true, nil
 	}
 	if matched && rule.selectsByLabel() && !req.LabelsRead {
 		return Route{}, false, refuse(RefusalLabelsUnread, m.allowed(rule, matched), "its labels could not be read from the tracker, and board rule %q routes by label", rule.ID())
@@ -283,9 +288,9 @@ func (m *MapResolver) Route(req Request) (Route, bool, error) {
 	}
 	switch {
 	case rule.Default != "":
-		return Route{Target: m.targets[rule.Default], Rule: rule.ID(), Key: rule.Default}, true, nil
+		return Route{Target: m.targets[rule.Default], Rule: rule.ID(), Key: rule.Default, Harness: rule.Harness}, true, nil
 	case rule.Target.Resolved():
-		return Route{Target: rule.Target, Rule: rule.ID()}, true, nil
+		return Route{Target: rule.Target, Rule: rule.ID(), Harness: rule.Harness}, true, nil
 	default:
 		allowed := m.allowed(rule, matched)
 		return Route{}, false, refuse(RefusalLabelMissing, allowed, "board rule %q requires a repository label and the item has none; add one of: %s", rule.ID(), labelList(allowed))
@@ -304,7 +309,7 @@ func (m *MapResolver) routeByHint(rule Rule, matched bool, hint string) (Route, 
 		allowed := m.allowed(rule, matched)
 		return Route{}, false, refuse(RefusalLabelNotAllowed, allowed, "label %q selects target %q, which board rule %q does not allow; allowed: %s", hint, key, rule.ID(), labelList(allowed))
 	}
-	return Route{Target: m.targets[key], Rule: rule.ID(), Hint: hint, Key: key}, true, nil
+	return Route{Target: m.targets[key], Rule: rule.ID(), Hint: hint, Key: key, Harness: rule.Harness}, true, nil
 }
 
 func (m *MapResolver) allows(rule Rule, key string) bool {

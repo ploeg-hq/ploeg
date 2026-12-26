@@ -17,8 +17,10 @@ import (
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/config"
+	"github.com/ploeg-hq/ploeg/pkg/plan"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/provider/clickup"
+	"github.com/ploeg-hq/ploeg/pkg/shiftengine"
 	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/target"
 	"github.com/ploeg-hq/ploeg/pkg/trackerbinding"
@@ -851,5 +853,84 @@ func TestABindingKeepsRoutingWhileItsRepositoryIsOnlyCutOff(t *testing.T) {
 				t.Errorf("routed %v to %q, pinned %v, connected %v, want all %v", routed, route.Key, pinned, connected, c.routes)
 			}
 		})
+	}
+}
+
+func newHarnessBindingFixture(t *testing.T) *bindingFixture {
+	t.Helper()
+	f := newBindingFixture(t, nil, true, false)
+	plans, err := plan.Parse(`{"silver": {"pool": 50, "rounds": [
+		{"roles": [{"name": "builder", "writes": true, "cap": 3}]},
+		{"roles": [{"name": "reviewer", "writes": false, "cap": 1}]}
+	]}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	harnesses, err := ParseTeamHarnesses(strings.Replace(selectionHarnesses, `"bronze"`, `"silver"`, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.server.OperatorConfig.TeamHarnesses = harnesses
+	f.server.Engine = &shiftengine.Engine{Store: testStore, Plans: plans, Selections: f.server.selections(), Log: slog.New(slog.DiscardHandler)}
+	return f
+}
+
+func TestTrackerBindingChoosesTheHarnessOfTheWorkItAdmits(t *testing.T) {
+	f := newHarnessBindingFixture(t)
+	w := f.do(t, "POST", bindingsPath, `{"connection":"clickup","scope":{"id":"901"},"default":"app","harness":"acp/opencode"}`)
+	if w.Code != 201 {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	validateOperatorSchema(t, w.Body.Bytes())
+	created := bindingBody(t, w)["binding"].(map[string]any)
+	if created["harness"] != "acp/opencode" {
+		t.Fatalf("created binding = %v", created)
+	}
+	tracker := &pauseTracker{}
+	f.assign(t, tracker, "T1")
+	ctx := context.Background()
+	requested := func(externalID string) string {
+		t.Helper()
+		var harness string
+		if err := testPool.QueryRow(ctx, `SELECT COALESCE(harness_requested, '') FROM work_items WHERE external_id = $1`, externalID).Scan(&harness); err != nil {
+			t.Fatal(err)
+		}
+		return harness
+	}
+	if got := requested("T1"); got != "acp/opencode" {
+		t.Fatalf("T1 asks for %q, want the binding's Harness", got)
+	}
+	var id int64
+	if err := testPool.QueryRow(ctx, `SELECT id FROM work_items WHERE external_id = 'T1'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if harness, _ := pendingBuilder(t, id); harness != "acp/opencode" {
+		t.Fatalf("the builder's Run stores %q, want acp/opencode", harness)
+	}
+
+	path := bindingsPath + "/" + created["id"].(string)
+	w = f.do(t, "PUT", path, `{"default":"app"}`, "If-Match", `"`+created["revision"].(string)+`"`)
+	if w.Code != 200 || bindingBody(t, w)["binding"].(map[string]any)["harness"] != nil {
+		t.Fatalf("replace without a Harness: %d %s", w.Code, w.Body)
+	}
+	validateOperatorSchema(t, w.Body.Bytes())
+	f.assign(t, tracker, "T2")
+	if got := requested("T2"); got != "" {
+		t.Fatalf("T2 asks for %q, want each Role's default", got)
+	}
+}
+
+func TestTrackerBindingRefusesAHarnessItsTeamDoesNotAdmit(t *testing.T) {
+	f := newHarnessBindingFixture(t)
+	for harness, code := range map[string]string{"acp/goose": "harness_not_allowed", "acp/qwen-code": "harness_unqualified"} {
+		for _, query := range []string{"", "?dryRun=true"} {
+			w := f.do(t, "POST", bindingsPath+query, `{"connection":"clickup","scope":{"id":"901"},"default":"app","harness":"`+harness+`"}`)
+			if w.Code != 422 || bindingErrorCode(t, w) != code {
+				t.Errorf("%s%s: %d %s, want 422 %s", harness, query, w.Code, w.Body, code)
+			}
+		}
+	}
+	if n := countRows(t, `SELECT count(*) FROM tracker_bindings`); n != 0 {
+		t.Fatalf("%d bindings stored after refusals", n)
 	}
 }
