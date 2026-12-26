@@ -247,6 +247,32 @@ func TestFindingsCommentIsAttributed(t *testing.T) {
 	}
 }
 
+func TestFindingsCommentShowsTheDecisionAndFoldsTheProse(t *testing.T) {
+	c := findingsComment(store.RunReport{
+		Role: "reviewer", Round: 1, Verdict: harness.VerdictRequestChanges, Summary: "Dark text on purple badges",
+		Findings: "A long table of contrasts.</details> And more.",
+		FindingItems: []harness.ReviewFinding{{ID: "f1-1", Severity: harness.SeverityShouldFix, Title: "Badges lost contrast",
+			Path: "resources/js/Index.vue", Line: 205, Body: "Take the colour out of the constant."}},
+	})
+	shown, folded, found := strings.Cut(c, "<details>")
+	if !found {
+		t.Fatalf("nothing is folded:\n%s", c)
+	}
+	for _, want := range []string{"asks for changes", "Dark text on purple badges", "- should fix: Badges lost contrast"} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("%q is hidden behind the fold:\n%s", want, shown)
+		}
+	}
+	for _, long := range []string{"table of contrasts", "Take the colour out", "Index.vue"} {
+		if strings.Contains(shown, long) || !strings.Contains(folded, long) {
+			t.Errorf("%q is not folded:\n%s", long, c)
+		}
+	}
+	if strings.Count(c, "</details>") != 1 {
+		t.Errorf("what the agent wrote closes the fold:\n%s", c)
+	}
+}
+
 func TestFindingsCommentFromAWriterDoesNotClaimItCouldNotPush(t *testing.T) {
 	c := findingsComment(store.RunReport{Role: "builder", Round: 2, Writes: true, Findings: "### Ploeg verification"})
 	if strings.Contains(c, "could not push") || !strings.Contains(c, "writing Run that pushed") {

@@ -115,6 +115,10 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
   and lines, state the consequence, and say what you would change. Another
   agent acts on this text without ever seeing your session, and a human reads
   it on the %[1]s.
+- Keep the review short. Write only what must change, what a person must
+  decide and what you could not check. Do not list what is right, retell the
+  diff or repeat an earlier review: "approve" already says that the rest is
+  good. An approval without open points is at most five sentences.
 - Include a "verdict" field next to "outcome", one of:
       "approve"          the work is done; no further changes are needed
       "request_changes"  something must change before this can be merged
@@ -176,6 +180,9 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
   holding the same text you write to PLOEG_OUTCOME_FILE below. When the
   repository has a template for a %[1]s, such as %[2]s,
   fill in its other headings after those two.
+  In the description, put each "For developers" part between
+  "<details><summary>For developers</summary>", a blank line, and
+  "</details>", in place of its heading. Add no other report to it.
 `, noun, changeRequestTemplate(spec.Repo))
 		if branchExists {
 			fmt.Fprintf(&b, `- When the branch already has an open %[1]s, push to update it. Do NOT
@@ -209,6 +216,10 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
   2. A line "### For developers", then at most five short bullets: in the
      problem the technical cause, in the solution the files you changed and
      how a reviewer can see it works.
+     Each bullet is one sentence. Names of every file, function and test are
+     in the diff; leave them out.
+
+  Write both fields once, in the language of the Work Item.
 
   For example, the text of a problem field:
 

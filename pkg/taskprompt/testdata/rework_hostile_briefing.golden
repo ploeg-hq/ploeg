@@ -124,6 +124,10 @@ Rename the handler.
   2. A line "### For developers", then at most five short bullets: in the
      problem the technical cause, in the solution the files you changed and
      how a reviewer can see it works.
+     Each bullet is one sentence. Names of every file, function and test are
+     in the diff; leave them out.
+
+  Write both fields once, in the language of the Work Item.
 
   For example, the text of a problem field:
 
