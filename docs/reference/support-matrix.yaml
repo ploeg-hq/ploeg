@@ -695,9 +695,9 @@ rows:
           contains: ["scripts/quickstart.sh run", "pinned", "newest", "checkout-chart"]
       - source:
           path: docs/quickstart.md
-          contains: ["cosign verify \"$artifact:$PLOEG_VERSION\"", "export PLOEG_VERSION=0.2.0-rc.241"]
+          contains: ["cosign verify \"$artifact:$PLOEG_VERSION\"", "export PLOEG_VERSION=0.2.0-rc.244"]
     limits: >-
-      Every command on the page, nightly and on chart changes, against the release the page pins, `0.2.0-rc.241`, the newest
+      Every command on the page, nightly and on chart changes, against the release the page pins, `0.2.0-rc.244`, the newest
       one and this checkout's chart. kind, kindnet, the `exec` harness and a mock model: reproducible from public artifacts,
       but not P1. For v0.2.0, G7 also needs an outsider to complete it (#12).
 
