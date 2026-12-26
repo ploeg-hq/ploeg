@@ -93,6 +93,10 @@ type Engine struct {
 	// request's head, per route (ADR-0119). A route without an entry waits
 	// DefaultCIWaitTimeout.
 	CIWaits CIWaits
+	// StartsCI lets Ploeg start CI that never started with its own account on
+	// the forge. That CI runs code an agent wrote with what that account may
+	// read, so it is off unless the deployment turns it on.
+	StartsCI bool
 	// Selections resolves the Harness and model each Role's Runs store
 	// (ADR-0098, ADR-0103). Nil stores neither.
 	Selections RoleSelections

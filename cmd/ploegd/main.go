@@ -364,6 +364,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 			Uniform:            uniform,
 			UsageReport:        usageReport,
 			CIWaits:            ciWaits(cfg),
+			StartsCI:           startsCIFromEnv(),
 			ReworkCaps:         reworkCaps(cfg),
 			SentBackByReview:   sentBackByReview(cfg),
 			TrackerDoneOnMerge: trackerDoneOnMerge,
@@ -614,6 +615,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 			MarkTrackerDone: trackerDoneOnMerge,
 			OutcomeNotes:    srv.Notes != nil,
 			CIWaits:         ciWaits(cfg),
+			StartsCI:        startsCIFromEnv(),
 			ClaimFor:        reviewClaim(reviewEvery),
 			Log:             log,
 		}
@@ -847,6 +849,12 @@ func reworkCaps(cfg *config.File) store.ReworkCaps {
 func sentBackByReview(cfg *config.File) func(team string) bool {
 	policies := cfg.ForgeFollowUps()
 	return func(team string) bool { return policies[team].ReworkOnChangesRequested }
+}
+
+// startsCIFromEnv reads PLOEG_START_CI. Off unless it is "true": the CI that
+// Ploeg starts runs an agent's code with what Ploeg's account may read.
+func startsCIFromEnv() bool {
+	return envOr("PLOEG_START_CI", "false") == "true"
 }
 
 func ciWaits(cfg *config.File) shiftengine.CIWaits {

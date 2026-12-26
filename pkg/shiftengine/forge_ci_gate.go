@@ -198,6 +198,9 @@ type ciStep struct {
 type ciGate struct {
 	store *store.Store
 	log   *slog.Logger
+	// startsCI lets the gate start CI that never started with Ploeg's own
+	// account on the forge.
+	startsCI bool
 }
 
 func (g ciGate) decide(ctx context.Context, shiftID int64, fp provider.ForgeProvider, repo string, pr int, reading ciReading,
@@ -241,6 +244,12 @@ func (g ciGate) reRunOnce(ctx context.Context, shiftID int64, fp provider.ForgeP
 		awaited = checksToRunAgain(reading.excused)
 	}
 	if wait.ReRunAt == nil {
+		if g.startNeverStarted(ctx, shiftID, fp, repo, pr, reading) {
+			if _, err := g.store.MarkCIReRun(ctx, shiftID, reading.headSHA); err != nil {
+				return ciStep{}, err
+			}
+			return ciStep{kind: ciHold, reading: reading}, nil
+		}
 		err := provider.ReRunCI(ctx, fp, repo, reading.headSHA)
 		switch {
 		case err == nil:
@@ -270,6 +279,26 @@ func (g ciGate) reRunOnce(ctx context.Context, shiftID int64, fp provider.ForgeP
 	}
 	return notPassed(reading, fmt.Sprintf("the forge cannot re-run CI and nobody re-ran %s in the forge within %s",
 		strings.Join(quoted(checkNames(awaited)), ", "), timeout)), nil
+}
+
+// startNeverStarted starts the pull request's CI with Ploeg's own account when
+// all that is wrong is that it never started, which happens when the account
+// that pushed may not read a file the CI configuration includes. The caller
+// has established that the pull request does not change that configuration. A
+// refusal is not a verdict on the change: a person can still start it.
+func (g ciGate) startNeverStarted(ctx context.Context, shiftID int64, fp provider.ForgeProvider, repo string, pr int, reading ciReading) bool {
+	starter, can := fp.(provider.CIStarter)
+	somethingElse := func(e excusedCheck) bool { return !e.check.NeverStarted }
+	if !g.startsCI || !can || pr <= 0 || len(reading.excused) == 0 || slices.ContainsFunc(reading.excused, somethingElse) {
+		return false
+	}
+	if err := starter.StartCI(ctx, repo, pr); err != nil {
+		g.log.Warn("forge CI gate: could not start CI that never started; asking a person", "shift", shiftID, "repo", repo, "pr", pr,
+			"head", reading.headSHA, "err", err)
+		return false
+	}
+	g.log.Info("forge CI gate: started CI that never started", "shift", shiftID, "repo", repo, "pr", pr, "head", reading.headSHA)
+	return true
 }
 
 // awaitReRunInForge starts the wait for someone to run CI that was cancelled,
@@ -392,7 +421,7 @@ func (e *Engine) gateOnForgeCI(ctx context.Context, si store.ShiftInfo, tp plan.
 	}
 	fp, repo, pr := gated.forge, gated.repo, gated.pr
 	reading, readErr := readForgeCI(ctx, fp, repo, pr)
-	step, err := ciGate{store: e.Store, log: e.Log}.decide(ctx, si.ID, fp, repo, pr, reading, readErr, e.CIWaits.timeout(gated.target))
+	step, err := ciGate{store: e.Store, log: e.Log, startsCI: e.StartsCI}.decide(ctx, si.ID, fp, repo, pr, reading, readErr, e.CIWaits.timeout(gated.target))
 	if err != nil {
 		return false, err
 	}

@@ -101,3 +101,62 @@ func TestCIThatNeverStartedWaitsWhileTheChangeIsUnreadable(t *testing.T) {
 		t.Errorf("pending fix rounds = %d, shift closed = %v, want the shift held", n, shiftClosed(t, id))
 	}
 }
+
+type startingCIForge struct {
+	*unstartedCIForge
+	starts int
+	err    error
+}
+
+func (f *startingCIForge) StartCI(context.Context, string, int) error {
+	f.starts++
+	return f.err
+}
+
+func unstartedCIWithAStarter(t *testing.T, allowed bool, refusal error, changed ...string) (*Engine, *startingCIForge, int64) {
+	t.Helper()
+	forge := &startingCIForge{unstartedCIForge: &unstartedCIForge{ciForge: newCIForge()}, err: refusal}
+	for _, path := range changed {
+		forge.paths.Paths = append(forge.paths.Paths, provider.ChangedPath{Path: path, Status: provider.PathModified})
+	}
+	e, _, id := ciEngine(t, 2, forge)
+	e.StartsCI = allowed
+	forge.setCI(ciBase, provider.CommitCheck{Context: "test", State: provider.CommitSuccess})
+	forge.setCI(ciHead, neverStartedPipeline(time.Now().Add(-time.Minute)))
+	writeAndApprove(t, e, id, work.OutcomePROpened)
+	return e, forge, id
+}
+
+func TestPloegStartsCIThatNeverStartedOnce(t *testing.T) {
+	ctx := context.Background()
+	e, forge, id := unstartedCIWithAStarter(t, true, nil, "src/cart.js")
+	if err := e.EvaluateItem(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if asks := forge.commentsMatching("Ploeg: CI on this pull request's head"); forge.starts != 1 || len(asks) != 0 {
+		t.Fatalf("started %d times and asked a person %q, want one start and no question", forge.starts, asks)
+	}
+	forge.setCI(ciHead, provider.CommitCheck{Context: "test", State: provider.CommitSuccess, UpdatedAt: time.Now()})
+	if err := e.EvaluateItem(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if got := itemState(t, id); got != "awaiting_review" {
+		t.Errorf("item state = %q after the CI Ploeg started passed, want awaiting_review", got)
+	}
+}
+
+func TestAPersonIsAskedWhenPloegCannotStartCI(t *testing.T) {
+	_, forge, _ := unstartedCIWithAStarter(t, true, errors.New("HTTP 403"), "src/cart.js")
+	if asks := forge.commentsMatching("Ploeg: CI on this pull request's head"); forge.starts != 1 || len(asks) != 1 {
+		t.Errorf("started %d times and asked %q, want one refused start and one question", forge.starts, asks)
+	}
+}
+
+func TestPloegLeavesCIAloneUnlessAllowedAndUnchanged(t *testing.T) {
+	if _, forge, _ := unstartedCIWithAStarter(t, false, nil, "src/cart.js"); forge.starts != 0 {
+		t.Errorf("started CI %d times while the deployment did not allow it", forge.starts)
+	}
+	if _, forge, _ := unstartedCIWithAStarter(t, true, nil, "src/cart.js", ".gitlab-ci.yml"); forge.starts != 0 {
+		t.Errorf("started CI %d times for a change to the CI configuration", forge.starts)
+	}
+}

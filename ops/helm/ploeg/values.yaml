@@ -522,6 +522,11 @@ env:
   PLOEG_TEAM_MAP: ""
   PLOEG_LEASE_TTL: 5m
   PLOEG_SWEEP_INTERVAL: 15s
+  # Whether Ploeg starts, with its own account, a GitLab pipeline that never
+  # started because the account that pushed may not read a file the CI
+  # configuration includes. That pipeline runs an agent's code with what
+  # Ploeg's account may read, so it is off by default.
+  PLOEG_START_CI: "false"
   # The usage and evidence report Ploeg posts on every agent pull request
   # (PLOEG_USAGE_REPORT). Default on; "false" is the kill switch. The four
   # link templates are where its "Where to dig deeper" links point; Ploeg
