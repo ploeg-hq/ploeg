@@ -529,6 +529,11 @@ env:
   # An unset template omits its link, and none set omits the section while
   # the report still renders.
   PLOEG_USAGE_REPORT: "true"
+  # Whether Ploeg starts, with its own account, a GitLab pipeline that never
+  # started because the account that pushed may not read a file the CI
+  # configuration includes. That pipeline runs an agent's code with what
+  # Ploeg's account may read, so it is off by default.
+  PLOEG_START_CI: "false"
   # One Work Item, for example https://console.example/items/{id}. Also the
   # link in the comment ploegd posts on the tracker task when a Shift opens;
   # unset, no such comment is posted.

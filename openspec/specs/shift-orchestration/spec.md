@@ -367,7 +367,8 @@ that cannot re-run CI, Ploeg SHALL instead wait up to the route's
 close `ci_not_passed` when nobody re-ran it in time (ADR-0189). CI that the
 forge failed before it ran anything SHALL count as a failing check; when the
 pull request does not change the CI configuration, it SHALL be treated as a
-cancelled check. A Work Item in
+cancelled check, and a deployment MAY let Ploeg start that CI once for each
+head before it asks a person. A Work Item in
 `awaiting_review` whose head CI stops being `success` SHALL leave
 `awaiting_review` after the same wait and re-run. A Work Item parked in
 `needs_human` with `ci_not_passed` or `ci_not_finished` SHALL reach `done` when

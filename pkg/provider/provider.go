@@ -321,6 +321,14 @@ func ReRunCI(ctx context.Context, fp ForgeProvider, repo, sha string) error {
 	return runner.ReRunCI(ctx, repo, sha)
 }
 
+// CIStarter is implemented by a ForgeProvider that can start the CI of a pull
+// request that never started.
+type CIStarter interface {
+	// StartCI starts the CI of pull request pr in repo with Ploeg's own
+	// account. It returns an error when no job came of it.
+	StartCI(ctx context.Context, repo string, pr int) error
+}
+
 // WriteAccessReader is implemented by a ForgeProvider that can read whether
 // a login may write to a repository: push to it, or more. A request for
 // changes from such a login may send work back (F-36).

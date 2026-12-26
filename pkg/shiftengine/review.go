@@ -38,6 +38,8 @@ type ReviewWatch struct {
 	// CIWaits is how long an item whose head CI went back to pending may
 	// stay in awaiting_review, per route, as Engine.CIWaits (ADR-0119).
 	CIWaits CIWaits
+	// StartsCI is Engine.StartsCI for an item in review.
+	StartsCI bool
 	// Conflicts is told once each time an item's pull request becomes
 	// conflicted, so the Team that owns it can rebase it (ADR-0146). Nil
 	// records the merge state and nothing else.
@@ -241,7 +243,7 @@ func (w *ReviewWatch) gateOnForgeCI(ctx context.Context, t reviewTarget, facts p
 			"work_item", t.item.WorkItemID, "repo", t.repo, "pr", t.pr, "err", err)
 		return
 	}
-	step, err := ciGate{store: w.Store, log: w.log()}.decide(ctx, t.item.ShiftID, t.forge, t.repo, t.pr, reading, nil, w.CIWaits.timeout(*t.item.Target))
+	step, err := ciGate{store: w.Store, log: w.log(), startsCI: w.StartsCI}.decide(ctx, t.item.ShiftID, t.forge, t.repo, t.pr, reading, nil, w.CIWaits.timeout(*t.item.Target))
 	if err != nil {
 		w.log().Error("review reconcile: forge CI gate failed", "work_item", t.item.WorkItemID, "err", err)
 		return

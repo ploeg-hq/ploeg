@@ -261,6 +261,8 @@ spec:
               value: ""
             - name: PLOEG_REPORT_WORK_ITEM_URL
               value: ""
+            - name: PLOEG_START_CI
+              value: "false"
             - name: PLOEG_SWEEP_INTERVAL
               value: "15s"
             - name: PLOEG_TEAM_MAP
