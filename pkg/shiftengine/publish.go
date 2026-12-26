@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ploeg-hq/ploeg/pkg/forgefacts"
 	"github.com/ploeg-hq/ploeg/pkg/harness"
@@ -502,12 +503,16 @@ func findingsComment(r store.RunReport) string {
 	var b strings.Builder
 	b.WriteString(findingsMarker(r.RunID) + "\n\n")
 	fmt.Fprintf(&b, "### %s — round %d%s\n\n", r.Role, r.Round, saidOfTheChange(r))
+	var folded strings.Builder
 	if r.Summary != "" && !accountSaysItAll(r) {
-		fmt.Fprintf(&b, "_%s_\n\n", untrusted.MarkdownLine(r.Summary))
+		to := &b
+		if utf8.RuneCountInString(r.Summary) > maxShownSummary {
+			to = &folded
+		}
+		fmt.Fprintf(to, "_%s_\n\n", untrusted.MarkdownLine(r.Summary))
 	}
 	writeFindingNames(&b, r.FindingItems)
 
-	var folded strings.Builder
 	if account := updateAccount(r); account != "" {
 		folded.WriteString("What the agent says it changed:\n\n" + untrusted.MarkdownQuote(account) + "\n\n")
 	}
@@ -530,6 +535,10 @@ func findingsComment(r store.RunReport) string {
 	}
 	return b.String()
 }
+
+// maxShownSummary is how long an agent's summary may be to stand above the fold.
+// An agent that writes no summary of its own leaves its last words there.
+const maxShownSummary = 180
 
 // writeFindingNames lists what a reviewer found, one line each. The folded
 // review holds the explanation and the place.

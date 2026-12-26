@@ -273,6 +273,18 @@ func TestFindingsCommentShowsTheDecisionAndFoldsTheProse(t *testing.T) {
 	}
 }
 
+func TestFindingsCommentFoldsALongSummary(t *testing.T) {
+	long := "Delivered the review. " + strings.Repeat("Before finishing I read the board once more. ", 6)
+	c := findingsComment(store.RunReport{Role: "reviewer", Round: 3, Verdict: harness.VerdictApprove, Summary: long})
+	shown, folded, _ := strings.Cut(c, "<details>")
+	if strings.Contains(shown, "Before finishing") || !strings.Contains(folded, "Before finishing") {
+		t.Errorf("a long summary stands above the fold:\n%s", c)
+	}
+	if !strings.Contains(shown, "approved") {
+		t.Errorf("the decision is hidden:\n%s", c)
+	}
+}
+
 func TestFindingsCommentFromAWriterDoesNotClaimItCouldNotPush(t *testing.T) {
 	c := findingsComment(store.RunReport{Role: "builder", Round: 2, Writes: true, Findings: "### Ploeg verification"})
 	if strings.Contains(c, "could not push") || !strings.Contains(c, "writing Run that pushed") {
