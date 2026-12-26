@@ -390,7 +390,7 @@ func (r *Registry) install(rev int64, live []store.TrackerBinding) {
 			continue
 		}
 		r.addCutOffTargets(table.Targets, b)
-		table.Rules = append(table.Rules, target.Rule{Scope: b.ScopeID, Team: b.Team, Default: b.Default, Allow: slices.Clone(b.Allow),
+		table.Rules = append(table.Rules, target.Rule{Scope: b.ScopeID, Team: b.Team, Default: b.Default, Allow: slices.Clone(b.Allow), Harness: b.Harness,
 			Origin: fmt.Sprintf("tracker_bindings[%d]", b.ID)})
 		routedTeams[b.ScopeID] = append(routedTeams[b.ScopeID], b.Team)
 		if m := statusMap(b.Statuses); len(m) > 0 {

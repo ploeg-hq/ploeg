@@ -35,19 +35,24 @@ func (s *Server) runtimeHarness(teamKey, role string) (string, bool) {
 
 func (s *Server) admissionSelection(w http.ResponseWriter, in store.AdmitOperatorWorkItem) bool {
 	roles, _ := s.Engine.PlanRoles(in.Team)
-	if in.Harness != "" {
-		if harness, runtime := s.runtimeHarnesses(in.Team, roles); runtime {
-			if !slices.Contains(harness, in.Harness) {
-				operatorError(w, 422, "harness_not_allowed", "Harness "+in.Harness+" is not the Harness of any Role of runtime Team "+in.Team+". Allowed: "+strings.Join(harness, ", ")+".")
-				return false
-			}
-			return in.Model == "" || s.admitsModel(w, in.Team, roles, in.Model)
-		}
-	}
-	if in.Harness != "" && !s.admitsHarness(w, in.Team, roles, in.Harness) {
+	if in.Harness != "" && !s.admitsTeamHarness(w, in.Team, roles, in.Harness) {
 		return false
 	}
 	return in.Model == "" || s.admitsModel(w, in.Team, roles, in.Model)
+}
+
+// admitsTeamHarness reports whether a Role of the Team, declared or runtime,
+// admits the Harness key, and answers the refusal itself.
+func (s *Server) admitsTeamHarness(w http.ResponseWriter, team string, roles []string, key string) bool {
+	allowed, runtime := s.runtimeHarnesses(team, roles)
+	if !runtime {
+		return s.admitsHarness(w, team, roles, key)
+	}
+	if !slices.Contains(allowed, key) {
+		operatorError(w, 422, "harness_not_allowed", "Harness "+key+" is not the Harness of any Role of runtime Team "+team+". Allowed: "+strings.Join(allowed, ", ")+".")
+		return false
+	}
+	return true
 }
 
 func (s *Server) runtimeHarnesses(team string, roles []string) ([]string, bool) {

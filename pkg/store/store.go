@@ -213,8 +213,8 @@ func (s *Store) IngestAssigned(ctx context.Context, item work.WorkItem) (int64, 
 	err = tx.QueryRow(ctx, `
 		INSERT INTO work_items (provider, external_id, revision, team, state, origin, priority, title, description, url,
 			external_scope, target_forge, target_owner, target_repo, target_base_branch, route_rule, route_hint,
-			tracker_created_at, estimate_seconds)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+			tracker_created_at, estimate_seconds, harness_requested)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 		ON CONFLICT (provider, external_id) DO UPDATE SET
 			revision = EXCLUDED.revision,
 			tracker_created_at = COALESCE(EXCLUDED.tracker_created_at, work_items.tracker_created_at),
@@ -234,13 +234,14 @@ func (s *Store) IngestAssigned(ctx context.Context, item work.WorkItem) (int64, 
 			target_base_branch = CASE WHEN work_items.operator_owned OR work_items.state = 'active' THEN work_items.target_base_branch ELSE EXCLUDED.target_base_branch END,
 			route_rule         = CASE WHEN work_items.operator_owned OR work_items.state = 'active' THEN work_items.route_rule         ELSE EXCLUDED.route_rule         END,
 			route_hint         = CASE WHEN work_items.operator_owned OR work_items.state = 'active' THEN work_items.route_hint         ELSE EXCLUDED.route_hint         END,
+			harness_requested  = CASE WHEN work_items.operator_owned OR work_items.state = 'active' THEN work_items.harness_requested  ELSE EXCLUDED.harness_requested  END,
 			next_eligible_at  = CASE WHEN work_items.operator_owned THEN work_items.next_eligible_at ELSE NULL END,
 			updated_at = now()
 		RETURNING id, state`,
 		item.Provider, item.ExternalID, item.Revision, item.Team,
 		string(work.StateQueued), string(work.OriginAssignment), item.Priority, item.Title, item.Description, item.URL,
 		item.ExternalScope, t.Forge, t.Owner, t.Repo, t.BaseBranch, item.RouteRule, item.RouteHint,
-		trackerCreated(item), trackerEstimate(item)).Scan(&id, &state)
+		trackerCreated(item), trackerEstimate(item), nullable(item.Harness)).Scan(&id, &state)
 	if err != nil {
 		return 0, "", err
 	}
@@ -259,6 +260,9 @@ func (s *Store) IngestAssigned(ctx context.Context, item work.WorkItem) (int64, 
 	}
 	if item.RouteHint != "" {
 		detail["route_hint"] = item.RouteHint
+	}
+	if item.Harness != "" {
+		detail["harness"] = item.Harness
 	}
 	if err := audit(ctx, tx, "webhook:"+item.Provider, action, &id, detail); err != nil {
 		return 0, "", err
