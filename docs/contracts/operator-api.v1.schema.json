@@ -9375,6 +9375,16 @@
           "maxLength": 512,
           "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+){1,20}$",
           "description": "With token and instead of group, for a gitlab_service_account flow only: the full path of the one GitLab project the service account may reach as a Maintainer (ADR-0203). The account belongs to that project, so GitLab lets it into no other. token is then of a Maintainer or Owner of the project."
+        },
+        "reads": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+){1,20}$"
+          },
+          "description": "With project only: the full paths of other GitLab projects whose files the project's CI uses, which the service account may read as a Reporter so it can start that CI. The account then belongs to the project's top-level group, is a member of these projects and nothing else, and token is of an Owner of that group."
         }
       }
     },
@@ -9458,7 +9468,14 @@
             },
             "project": {
               "type": "string",
-              "description": "The full path of the project the service account belongs to, when the flow completed with project. group is then the project's namespace."
+              "description": "The full path of the project the service account works in, when the flow completed with project. group is then the project's namespace."
+            },
+            "reads": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The other projects the service account may read, when the flow completed with reads."
             },
             "created": {
               "type": "boolean",

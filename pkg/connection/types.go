@@ -154,6 +154,7 @@ type ServiceAccount struct {
 	Group          string    `json:"group"`
 	TopGroup       string    `json:"topGroup"`
 	Project        string    `json:"project,omitempty"`
+	Reads          []string  `json:"reads,omitempty"`
 	Created        bool      `json:"created"`
 	TokenExpiresAt time.Time `json:"tokenExpiresAt"`
 }
@@ -206,6 +207,9 @@ type CompleteRequest struct {
 	// Project, instead of Group, is the full path of the one GitLab project
 	// a gitlab_service_account connection may reach.
 	Project string `json:"project,omitempty"`
+	// Reads, with Project, are the full paths of other GitLab projects whose
+	// files the project's CI uses, which the account may only read.
+	Reads []string `json:"reads,omitempty"`
 }
 
 // PatchRequest is the body of PATCH on a connection.

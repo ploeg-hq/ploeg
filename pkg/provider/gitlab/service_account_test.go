@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -125,11 +126,13 @@ func (f *serviceAccountGitLab) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		answer(200, map[string]any{"id": id, "full_path": name})
 	case len(parts) == 2 && parts[0] == "projects" && r.Method == "GET":
-		if parts[1] != "acme%2Fteam%2Fapp" {
+		name := strings.ReplaceAll(parts[1], "%2F", "/")
+		id, ok := map[string]int64{"acme/team/app": 500, "acme/ci": 600, "acme/tools": 601}[name]
+		if !ok {
 			answer(404, map[string]string{"message": "404 Project Not Found"})
 			return
 		}
-		answer(200, map[string]any{"id": 500, "path_with_namespace": "acme/team/app"})
+		answer(200, map[string]any{"id": id, "path_with_namespace": name})
 	case len(parts) == 3 && parts[0] == "projects" && parts[2] == "service_accounts":
 		f.serveProjectAccounts(tok.user, r.Method, body, answer)
 	case len(parts) == 3 && parts[0] == "groups" && parts[2] == "service_accounts":
@@ -336,6 +339,45 @@ func TestAProjectsServiceAccountBelongsToThatProjectAlone(t *testing.T) {
 	}
 	if err := (Connector{}).UndoServiceAccount(context.Background(), f.inst(), ownerToken, first); err != nil || len(f.accounts) != 0 || len(f.members) != 0 {
 		t.Fatalf("undo = %v, left accounts %v members %v", err, f.accounts, f.members)
+	}
+}
+
+func bootstrapReading(f *serviceAccountGitLab, reads ...string) (provider.ServiceAccountGrant, error) {
+	return Connector{}.BootstrapServiceAccount(context.Background(), f.inst(), provider.ServiceAccountRequest{OwnerToken: ownerToken,
+		Project: "acme/team/app", Reads: reads, Username: "ploeg-acme-team-app-0a1b2c3d", Name: "Ploeg app", ExpiresAt: time.Date(2027, 11, 18, 0, 0, 0, 0, time.UTC)})
+}
+
+func TestAnAccountThatReadsWhatTheProjectsCIUsesIsAMaintainerOfTheProjectAlone(t *testing.T) {
+	f := newServiceAccountGitLab(t)
+	grant, err := bootstrapReading(f, "acme/ci", "acme/tools")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := grant.Account.ID
+	want := map[string]int{"500/" + id: 40, "600/" + id: 20, "601/" + id: 20}
+	if !maps.Equal(f.members, want) || len(f.ofProject) != 0 || grant.TopGroupID != "10" || grant.ProjectID != "500" {
+		t.Fatalf("members = %v, want %v; grant = %+v", f.members, want, grant)
+	}
+	f.members["601/"+id], f.members["600/"+id] = 10, 30
+	again, err := bootstrapReading(f, "acme/ci", "acme/tools")
+	if err != nil || again.Account.ID != id || f.members["601/"+id] != 20 || f.members["600/"+id] != 30 {
+		t.Fatalf("again = %+v, %v, members %v; a Guest is raised and a Developer kept", again, err, f.members)
+	}
+}
+
+func TestAFailedBootstrapTakesBackWhatTheAccountCouldRead(t *testing.T) {
+	f := newServiceAccountGitLab(t)
+	if _, err := bootstrapReading(f, "acme/ci", "acme/missing"); !errors.Is(err, provider.ErrServiceAccountRefused) || !strings.Contains(err.Error(), "acme/missing") || len(f.accounts) != 0 {
+		t.Fatalf("a project nobody can see = %v, accounts %v", err, f.accounts)
+	}
+	f.accounts[77] = "ploeg-acme-team-app-0a1b2c3d"
+	f.members["500/77"], f.members["601/77"] = 40, 10
+	f.failTokens = true
+	if _, err := bootstrapReading(f, "acme/ci", "acme/tools"); err == nil {
+		t.Fatal("the bootstrap must fail")
+	}
+	if want := map[string]int{"500/77": 40, "601/77": 10}; !maps.Equal(f.members, want) {
+		t.Fatalf("members = %v, want %v as before", f.members, want)
 	}
 }
 
