@@ -550,7 +550,7 @@
       "additionalProperties": false
     },
     "transcriptRequest": {
-      "description": "Body of POST /api/v1/runs/{token}/transcript (ADR-0090): a batch of the Run's transcript, at most 1 MiB. Entries are stored by seq, so a resent batch is ignored entry by entry. Accepted only while the Run is running. HTTP 200 with transcriptAppendResponse; 400 = a malformed batch; 413 = a batch over 1 MiB; 404 = the Run is not running or the deployment records no transcripts (PLOEG_RUN_TRANSCRIPTS=off), after which the worker stops sending.",
+      "description": "Body of POST /api/v1/runs/{token}/transcript and, authenticated like the session report, of POST /api/v1/claude-sessions/transcript, which a runner's post-session hook sends before its report (ADR-0090): a batch of the Run's transcript, at most 1 MiB. Entries are stored by seq, so a resent batch is ignored entry by entry. Accepted only while the Run is running. HTTP 200 with transcriptAppendResponse; 400 = a malformed batch; 413 = a batch over 1 MiB; 404 = the Run is not running or the deployment records no transcripts (PLOEG_RUN_TRANSCRIPTS=off), after which the worker stops sending.",
       "type": "object",
       "properties": {
         "entries": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "$ref": "#/$defs/transcriptEntry" } }
@@ -587,7 +587,7 @@
       "additionalProperties": false
     },
     "transcriptAppendResponse": {
-      "description": "HTTP 200 body of POST /api/v1/runs/{token}/transcript.",
+      "description": "HTTP 200 body of POST /api/v1/runs/{token}/transcript and POST /api/v1/claude-sessions/transcript.",
       "type": "object",
       "properties": {
         "accepted": { "type": "integer", "minimum": 0, "description": "Entries stored now; an entry stored before is not counted." },

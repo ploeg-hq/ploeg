@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cgi"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -50,6 +52,14 @@ func TestPostSessionOpensAGitLabMergeRequestThroughTheGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var stepLines strings.Builder
+	for i := range 120 {
+		fmt.Fprintf(&stepLines, "{\"seq\":%d,\"kind\":\"message\",\"text\":\"step\"}\n", i+1)
+	}
+	if err := os.WriteFile(filepath.Join(workspace, ".git", "ploeg-transcript"), []byte(stepLines.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
 	const session = "sk-ant-cc-post-session-token-0123456789"
 	var (
 		mu      sync.Mutex
@@ -59,7 +69,8 @@ func TestPostSessionOpensAGitLabMergeRequestThroughTheGateway(t *testing.T) {
 			ExitReason, PushedCommit, PullRequest string
 			Usage                                 *harness.Usage
 		}
-		auths []string
+		auths   []string
+		batches []int
 	)
 	git := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + projects, "GIT_HTTP_EXPORT_ALL=1"}}
 	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -70,6 +81,13 @@ func TestPostSessionOpensAGitLabMergeRequestThroughTheGateway(t *testing.T) {
 		switch {
 		case r.URL.Path == "/api/v1/claude-sessions/run":
 			_, _ = io.WriteString(w, `{"repository":"group/sub/fixture","branch":"agent/vik-7","baseBranch":"main","title":"Add a health check","reference":"VIK-7","dialect":"gitlab"}`)
+		case r.URL.Path == "/api/v1/claude-sessions/transcript":
+			var batch transcriptRequest
+			_ = json.NewDecoder(r.Body).Decode(&batch)
+			mu.Lock()
+			batches = append(batches, len(batch.Entries))
+			mu.Unlock()
+			_, _ = io.WriteString(w, `{"accepted":1,"truncated":false}`)
 		case r.URL.Path == "/api/v1/claude-sessions/report":
 			mu.Lock()
 			_ = json.NewDecoder(r.Body).Decode(&report)
@@ -118,6 +136,9 @@ func TestPostSessionOpensAGitLabMergeRequestThroughTheGateway(t *testing.T) {
 	}
 	if report.Usage == nil || report.Usage.InputTokens != 12 || report.Usage.OutputTokens != 34 {
 		t.Fatalf("reported usage = %+v", report.Usage)
+	}
+	if !slices.Equal(batches, []int{50, 50, 20}) {
+		t.Fatalf("steps were sent in batches of %v, want 50, 50 and 20: %s", batches, out)
 	}
 	for _, auth := range auths {
 		if auth != "" && auth != "Bearer "+session {
