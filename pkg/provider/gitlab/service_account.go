@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,11 @@ const ServiceAccountTokenName = "ploeg-connection"
 type gitlabGroup struct {
 	ID       int64  `json:"id"`
 	FullPath string `json:"full_path"`
+}
+
+type gitlabProject struct {
+	ID       int64  `json:"id"`
+	FullPath string `json:"path_with_namespace"`
 }
 
 type gitlabUser struct {
@@ -62,13 +68,46 @@ func (Connector) group(ctx context.Context, api, token, path string) (gitlabGrou
 	return g, err
 }
 
-// BootstrapServiceAccount makes a group service account Ploeg acts as
-// (ADR-0203): it reuses or creates the account in the top-level group of
-// req.Group, makes it a Maintainer of req.Group, and creates its token with
-// ServiceAccountScopes. A failure part-way undoes what this call made.
-func (c Connector) BootstrapServiceAccount(ctx context.Context, inst provider.ConnectionInstance, req provider.ServiceAccountRequest) (provider.ServiceAccountGrant, error) {
-	api := apiRoot(inst)
+func (Connector) projectAt(ctx context.Context, api, token, path string) (gitlabProject, error) {
+	var p gitlabProject
+	err := rest(ctx, http.MethodGet, api+"/projects/"+url.PathEscape(path), token, nil, &p)
+	switch statusOf(err) {
+	case http.StatusNotFound, http.StatusForbidden:
+		return p, refused("read project "+path, "the project does not exist or the token cannot see it")
+	}
+	return p, err
+}
+
+// ownerPath is the API path of the group or project a service account
+// belongs to, and memberPath of the one it is a member of.
+func ownerPath(api string, grant provider.ServiceAccountGrant) string {
+	if grant.ProjectID != "" {
+		return api + "/projects/" + grant.ProjectID
+	}
+	return api + "/groups/" + grant.TopGroupID
+}
+
+func memberPath(api string, grant provider.ServiceAccountGrant) string {
+	if grant.ProjectID != "" {
+		return api + "/projects/" + grant.ProjectID
+	}
+	return api + "/groups/" + grant.GroupID
+}
+
+// home finds where the service account of req belongs and what it reaches:
+// one project, or a group with the account in its top-level group.
+func (c Connector) home(ctx context.Context, api string, req provider.ServiceAccountRequest) (provider.ServiceAccountGrant, error) {
 	grant := provider.ServiceAccountGrant{}
+	if req.Project != "" {
+		project, err := c.projectAt(ctx, api, req.OwnerToken, strings.Trim(req.Project, "/"))
+		if err != nil {
+			return grant, err
+		}
+		grant.ProjectID = strconv.FormatInt(project.ID, 10)
+		grant.Group = path.Dir(project.FullPath)
+		grant.TopGroup, _, _ = strings.Cut(project.FullPath, "/")
+		return grant, nil
+	}
 	group, err := c.group(ctx, api, req.OwnerToken, strings.Trim(req.Group, "/"))
 	if err != nil {
 		return grant, err
@@ -82,12 +121,29 @@ func (c Connector) BootstrapServiceAccount(ctx context.Context, inst provider.Co
 	}
 	grant.Group, grant.GroupID = group.FullPath, strconv.FormatInt(group.ID, 10)
 	grant.TopGroup, grant.TopGroupID = topGroup.FullPath, strconv.FormatInt(topGroup.ID, 10)
-	accounts := api + "/groups/" + grant.TopGroupID + "/service_accounts"
-	user, found, err := findServiceAccount(ctx, accounts, req.OwnerToken, req.Username)
+	return grant, nil
+}
+
+// BootstrapServiceAccount makes a service account Ploeg acts as (ADR-0203).
+// For req.Group it reuses or creates the account in the top-level group and
+// makes it a Maintainer of req.Group. For req.Project it reuses or creates an
+// account that belongs to that project, which GitLab lets into no other
+// project, and makes it a Maintainer there. Then it creates the account's
+// token with ServiceAccountScopes. A failure part-way undoes what this call
+// made.
+func (c Connector) BootstrapServiceAccount(ctx context.Context, inst provider.ConnectionInstance, req provider.ServiceAccountRequest) (provider.ServiceAccountGrant, error) {
+	api := apiRoot(inst)
+	grant, err := c.home(ctx, api, req)
 	if err != nil {
 		return grant, err
 	}
-	if !found && req.FormerUsername != "" {
+	ofProject := grant.ProjectID != ""
+	accounts := ownerPath(api, grant) + "/service_accounts"
+	user, found, err := findServiceAccount(ctx, accounts, req.OwnerToken, req.Username, ofProject)
+	if err != nil {
+		return grant, err
+	}
+	if !found && !ofProject && req.FormerUsername != "" {
 		if user, found, err = findMember(ctx, api, accounts, req.OwnerToken, req.FormerUsername, grant.GroupID); err != nil {
 			return grant, err
 		}
@@ -100,7 +156,10 @@ func (c Connector) BootstrapServiceAccount(ctx context.Context, inst provider.Co
 				return grant, err
 			}
 		case http.StatusForbidden:
-			return grant, refused("create service account", "the token's person is not an Owner of "+topGroup.FullPath+", or the group's plan has no service accounts")
+			if ofProject {
+				return grant, refused("create service account", "the token's person is not a Maintainer of "+req.Project+", or its plan has no service accounts")
+			}
+			return grant, refused("create service account", "the token's person is not an Owner of "+grant.TopGroup+", or the group's plan has no service accounts")
 		default:
 			return grant, refused("create service account", err.Error())
 		}
@@ -125,7 +184,7 @@ func (c Connector) BootstrapServiceAccount(ctx context.Context, inst provider.Co
 	return grant, nil
 }
 
-func findServiceAccount(ctx context.Context, accounts, token, username string) (gitlabUser, bool, error) {
+func findServiceAccount(ctx context.Context, accounts, token, username string, ofProject bool) (gitlabUser, bool, error) {
 	for page := 1; page <= 50; page++ {
 		var batch []gitlabUser
 		err := rest(ctx, http.MethodGet, accounts+"?per_page=100&order_by=username&sort=asc&page="+strconv.Itoa(page), token, nil, &batch)
@@ -135,6 +194,9 @@ func findServiceAccount(ctx context.Context, accounts, token, username string) (
 				return gitlabUser{}, false, err
 			}
 		case http.StatusForbidden, http.StatusNotFound:
+			if ofProject {
+				return gitlabUser{}, false, refused("list service accounts", "the token's person is not a Maintainer of the project, or this GitLab is older than 18.11 and has no service accounts of a project")
+			}
 			return gitlabUser{}, false, refused("list service accounts", "the token's person is not an Owner of the top-level group, or the group's plan has no service accounts")
 		default:
 			return gitlabUser{}, false, err
@@ -154,7 +216,7 @@ func findServiceAccount(ctx context.Context, accounts, token, username string) (
 // findMember finds the service account username only when it is a direct
 // member of the group groupID.
 func findMember(ctx context.Context, api, accounts, token, username, groupID string) (gitlabUser, bool, error) {
-	user, found, err := findServiceAccount(ctx, accounts, token, username)
+	user, found, err := findServiceAccount(ctx, accounts, token, username, false)
 	if err != nil || !found {
 		return gitlabUser{}, false, err
 	}
@@ -166,7 +228,11 @@ func findMember(ctx context.Context, api, accounts, token, username, groupID str
 }
 
 func (Connector) ensureMaintainer(ctx context.Context, api, token string, grant *provider.ServiceAccountGrant) error {
-	members := api + "/groups/" + grant.GroupID + "/members"
+	members := memberPath(api, *grant) + "/members"
+	reach := grant.Group
+	if grant.ProjectID != "" {
+		reach = "its project"
+	}
 	err := rest(ctx, http.MethodPost, members, token, map[string]any{"user_id": grant.Account.ID, "access_level": maintainerAccess}, nil)
 	switch statusOf(err) {
 	case 0:
@@ -177,7 +243,7 @@ func (Connector) ensureMaintainer(ctx context.Context, api, token string, grant 
 		return nil
 	case http.StatusConflict:
 	default:
-		return refused("add the service account to "+grant.Group, err.Error())
+		return refused("add the service account to "+reach, err.Error())
 	}
 	var member struct {
 		AccessLevel int `json:"access_level"`
@@ -189,7 +255,7 @@ func (Connector) ensureMaintainer(ctx context.Context, api, token string, grant 
 		return nil
 	}
 	if err := rest(ctx, http.MethodPut, members+"/"+grant.Account.ID, token, map[string]any{"access_level": maintainerAccess}, nil); err != nil {
-		return refused("raise the service account to Maintainer on "+grant.Group, err.Error())
+		return refused("raise the service account to Maintainer on "+reach, err.Error())
 	}
 	grant.AddedMember, grant.PreviousLevel = true, member.AccessLevel
 	return nil
@@ -233,7 +299,7 @@ func (Connector) UndoServiceAccount(ctx context.Context, inst provider.Connectio
 	if grant.Account.ID == "" {
 		return nil
 	}
-	account := api + "/groups/" + grant.TopGroupID + "/service_accounts/" + grant.Account.ID
+	account := ownerPath(api, grant) + "/service_accounts/" + grant.Account.ID
 	var errs []error
 	gone := func(err error) error {
 		if statusOf(err) == http.StatusNotFound {
@@ -248,9 +314,9 @@ func (Connector) UndoServiceAccount(ctx context.Context, inst provider.Connectio
 	case grant.CreatedUser:
 		errs = append(errs, gone(rest(ctx, http.MethodDelete, account+"?hard_delete=true", ownerToken, nil, nil)))
 	case grant.AddedMember && grant.PreviousLevel == 0:
-		errs = append(errs, gone(rest(ctx, http.MethodDelete, api+"/groups/"+grant.GroupID+"/members/"+grant.Account.ID, ownerToken, nil, nil)))
+		errs = append(errs, gone(rest(ctx, http.MethodDelete, memberPath(api, grant)+"/members/"+grant.Account.ID, ownerToken, nil, nil)))
 	case grant.AddedMember:
-		errs = append(errs, gone(rest(ctx, http.MethodPut, api+"/groups/"+grant.GroupID+"/members/"+grant.Account.ID, ownerToken,
+		errs = append(errs, gone(rest(ctx, http.MethodPut, memberPath(api, grant)+"/members/"+grant.Account.ID, ownerToken,
 			map[string]any{"access_level": grant.PreviousLevel}, nil)))
 	}
 	return errors.Join(errs...)

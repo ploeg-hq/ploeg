@@ -9369,6 +9369,12 @@
           "maxLength": 255,
           "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+){0,20}$",
           "description": "With token, for a gitlab_service_account flow only: the full path of the GitLab group (a subgroup is allowed) whose projects the service account may reach as a Maintainer (ADR-0203). token is then a short-lived personal access token with api scope of an Owner of the group's top-level group; Ploeg revokes it before it answers."
+        },
+        "project": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+){1,20}$",
+          "description": "With token and instead of group, for a gitlab_service_account flow only: the full path of the one GitLab project the service account may reach as a Maintainer (ADR-0203). The account belongs to that project, so GitLab lets it into no other. token is then of a Maintainer or Owner of the project."
         }
       }
     },
@@ -9450,9 +9456,13 @@
             "topGroup": {
               "type": "string"
             },
+            "project": {
+              "type": "string",
+              "description": "The full path of the project the service account belongs to, when the flow completed with project. group is then the project's namespace."
+            },
             "created": {
               "type": "boolean",
-              "description": "False when an existing service account of that username in the top-level group was reused."
+              "description": "False when an existing service account of that username in the top-level group or the project was reused."
             },
             "tokenExpiresAt": {
               "type": "string",
@@ -10712,10 +10722,15 @@
       }
     },
     "workTargetReplaceRequest": {
-      "description": "The body of PUT /api/v1/operator/targets/{key}, sent with If-Match: \"<revision>\". Only branch and label change; connection, repository and key are removed and registered again instead.",
+      "description": "The body of PUT /api/v1/operator/targets/{key}, sent with If-Match: \"<revision>\". Connection, branch and label change; repository and key are removed and registered again instead.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "connection": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Another live forge connection of the same forge that can mint a Run's credential and was granted the repository. The key, its tracker bindings and its Work Items stay."
+        },
         "branch": {
           "type": "string",
           "maxLength": 255

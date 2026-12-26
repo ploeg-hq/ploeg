@@ -53,6 +53,20 @@ func serviceAccountUsername(start StartRequest, group string) (username, former 
 	if base == "" {
 		base = group
 	}
+	name := accountName(base)
+	if len(name) > serviceAccountNameMax {
+		sum := sha256.Sum256([]byte(name + "\n" + strings.ToLower(strings.Trim(group, "/"))))
+		suffix := "-" + hex.EncodeToString(sum[:4])
+		return "ploeg-" + strings.Trim(name[:serviceAccountNameMax-len(suffix)], "-") + suffix,
+			"ploeg-" + strings.Trim(name[:serviceAccountNameMax], "-")
+	}
+	if name == "" {
+		name = "connection"
+	}
+	return "ploeg-" + name, ""
+}
+
+func accountName(base string) string {
 	var b strings.Builder
 	dash := false
 	for _, r := range strings.ToLower(base) {
@@ -64,17 +78,25 @@ func serviceAccountUsername(start StartRequest, group string) (username, former 
 			dash = true
 		}
 	}
-	name := strings.Trim(b.String(), "-")
-	if len(name) > serviceAccountNameMax {
-		sum := sha256.Sum256([]byte(name + "\n" + strings.ToLower(strings.Trim(group, "/"))))
-		suffix := "-" + hex.EncodeToString(sum[:4])
-		return "ploeg-" + strings.Trim(name[:serviceAccountNameMax-len(suffix)], "-") + suffix,
-			"ploeg-" + strings.Trim(name[:serviceAccountNameMax], "-")
+	return strings.Trim(b.String(), "-")
+}
+
+// projectAccountUsername derives the username of a project's own service
+// account from the project's path. It always ends in a hash of that path,
+// because usernames are one namespace across a GitLab and acme/web-app and
+// acme/web/app would otherwise ask for the same one.
+func projectAccountUsername(start StartRequest, project string) string {
+	project = strings.ToLower(strings.Trim(project, "/"))
+	name := accountName(project)
+	if start.ID != "" {
+		name = accountName(start.ID)
 	}
-	if name == "" {
-		name = "connection"
+	sum := sha256.Sum256([]byte(project))
+	suffix := "-" + hex.EncodeToString(sum[:4])
+	if longest := serviceAccountNameMax - len(suffix); len(name) > longest {
+		name = strings.Trim(name[:longest], "-")
 	}
-	return "ploeg-" + name, ""
+	return "ploeg-" + name + suffix
 }
 
 // ownServiceAccount is the username of the service account the connection id
@@ -92,19 +114,24 @@ func (s *Service) ownServiceAccount(ctx context.Context, id string) string {
 	return account.Login
 }
 
-// completeServiceAccount turns a group Owner's short-lived token into a
-// GitLab group service account with its own token (ADR-0203). The Owner's
+// completeServiceAccount turns the short-lived token of a group Owner or a
+// project Maintainer into a GitLab service account of that group or project
+// with its own token (ADR-0203). The Owner's
 // token is used only for the bootstrap and revoked with itself at the end,
 // whether the connection was made or not; a failure to revoke it is a
 // warning in the answer and an audit row, never silent.
-func (s *Service) completeServiceAccount(ctx context.Context, caller Caller, flow store.ConnectionFlow, start StartRequest, ownerToken, group string) (Completed, *Error) {
+func (s *Service) completeServiceAccount(ctx context.Context, caller Caller, flow store.ConnectionFlow, start StartRequest, req CompleteRequest) (Completed, *Error) {
 	inst := s.Instances[start.Instance]
 	conn := s.Connectors[start.Kind]
 	if conn.ServiceAccounts == nil {
 		return Completed{}, refuse(422, "capability_missing", "This kind cannot bootstrap a service account (ServiceAccountBootstrapper).")
 	}
 	expires := s.now().UTC().AddDate(0, 0, s.Config.serviceAccountDays(start.Instance))
+	ownerToken, group, project := req.Token, req.Group, req.Project
 	username, former := serviceAccountUsername(start, group)
+	if project != "" {
+		username, former = projectAccountUsername(start, project), ""
+	}
 	if own := s.ownServiceAccount(ctx, start.Connection); own != "" {
 		username, former = own, ""
 	}
@@ -113,7 +140,7 @@ func (s *Service) completeServiceAccount(ctx context.Context, caller Caller, flo
 		name = "Ploeg " + username
 	}
 	out, e := func() (Completed, *Error) {
-		grant, err := conn.ServiceAccounts.BootstrapServiceAccount(ctx, inst, provider.ServiceAccountRequest{OwnerToken: ownerToken, Group: group,
+		grant, err := conn.ServiceAccounts.BootstrapServiceAccount(ctx, inst, provider.ServiceAccountRequest{OwnerToken: ownerToken, Group: group, Project: project,
 			Username: username, FormerUsername: former, Name: name, ExpiresAt: expires})
 		switch {
 		case errors.Is(err, provider.ErrVendorUnavailable):
@@ -140,11 +167,14 @@ func (s *Service) completeServiceAccount(ctx context.Context, caller Caller, flo
 		if e != nil {
 			return Completed{}, e
 		}
-		done.ServiceAccount = &ServiceAccount{Username: grant.Account.Login, Group: grant.Group, TopGroup: grant.TopGroup, Created: grant.CreatedUser, TokenExpiresAt: at}
+		done.ServiceAccount = &ServiceAccount{Username: grant.Account.Login, Group: grant.Group, TopGroup: grant.TopGroup, Project: project, Created: grant.CreatedUser, TokenExpiresAt: at}
 		return done, nil
 	}()
 	if err := conn.ServiceAccounts.RevokeOwnToken(context.WithoutCancel(ctx), inst, ownerToken); err != nil {
 		detail := map[string]any{"flow": flow.ID, "kind": start.Kind, "instance": start.Instance, "method": flow.Method, "group": group}
+		if project != "" {
+			detail["project"] = project
+		}
 		if out.Connection != nil {
 			detail["connection"] = out.Connection.ID
 		}

@@ -216,8 +216,9 @@ type registerTargetRequest struct {
 }
 
 type replaceTargetRequest struct {
-	Branch *string `json:"branch,omitempty"`
-	Label  *string `json:"label,omitempty"`
+	Connection *string `json:"connection,omitempty"`
+	Branch     *string `json:"branch,omitempty"`
+	Label      *string `json:"label,omitempty"`
 }
 
 func decodeTarget(w http.ResponseWriter, r *http.Request, out any) bool {
@@ -347,11 +348,15 @@ func (s *Server) handleReplaceTarget(w http.ResponseWriter, r *http.Request) {
 	if !decodeTarget(w, r, &req) {
 		return
 	}
+	if req.Connection != nil && !operatorName.MatchString(*req.Connection) {
+		operatorError(w, 400, "invalid_request", "connection is a forge connection id.")
+		return
+	}
 	if req.Branch != nil && !worktarget.ValidBranch(*req.Branch) || req.Label != nil && worktarget.LooksLikeSecret(*req.Label) {
 		operatorError(w, 400, "invalid_request", "branch is a branch name and label is free text without a URL or credential.")
 		return
 	}
-	t, e := s.targetService().Replace(r.Context(), audit, key, revision, req.Branch, req.Label)
+	t, e := s.targetService().Replace(r.Context(), audit, key, revision, worktarget.Change{Connection: req.Connection, Branch: req.Branch, Label: req.Label})
 	if e != nil {
 		targetError(w, e)
 		return

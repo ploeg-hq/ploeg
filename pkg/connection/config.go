@@ -109,8 +109,10 @@ var (
 	methods     = []string{MethodOAuth, MethodGitHubAppManifest, MethodGitHubAppInstallation, MethodToken, MethodGitLabServiceAccount}
 )
 
-// DefaultMax is the default limit on live runtime connections per Tenant.
-const DefaultMax = 20
+// DefaultMax is the default limit on live runtime connections per Tenant. A
+// GitLab project with its own service account is one connection, so it equals
+// the default of targetRegistration.max.
+const DefaultMax = 100
 
 // Resolve validates c and returns its instances with their client secrets
 // read through lookup.

@@ -212,8 +212,11 @@ type RepositoryGrantProber interface {
 // the account: an account by that name is reused only when it is already a
 // member of Group, because another group's account can carry the same name.
 type ServiceAccountRequest struct {
-	OwnerToken     string
-	Group          string
+	OwnerToken string
+	Group      string
+	// Project, instead of Group, is the full path of the one project the
+	// account belongs to and may reach.
+	Project        string
 	Username       string
 	FormerUsername string
 	Name           string
@@ -224,14 +227,17 @@ type ServiceAccountRequest struct {
 // service account's own token. The Created and Added flags say what the
 // bootstrap made, so an undo removes only that.
 type ServiceAccountGrant struct {
-	Account       ConnectionAccount
-	Token         string
-	TokenID       string
-	ExpiresAt     time.Time
-	TopGroup      string
-	TopGroupID    string
-	Group         string
-	GroupID       string
+	Account    ConnectionAccount
+	Token      string
+	TokenID    string
+	ExpiresAt  time.Time
+	TopGroup   string
+	TopGroupID string
+	Group      string
+	GroupID    string
+	// ProjectID is set for an account that belongs to one project; Group is
+	// then the namespace that project is in.
+	ProjectID     string
 	CreatedUser   bool
 	AddedMember   bool
 	PreviousLevel int
