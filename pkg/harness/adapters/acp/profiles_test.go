@@ -495,7 +495,12 @@ func TestProfile_GooseWritesNoConfigWhenTheRepositoryShipsNoPlugins(t *testing.T
 // generated config's raw bytes and its parsed form.
 func opencodeDocument(t *testing.T, override string, mode PermissionMode) ([]byte, map[string]any) {
 	t.Helper()
-	p, err := Lookup("opencode", ProfileOverrides{ConfigJSON: override})
+	return opencodeDocumentWith(t, ProfileOverrides{ConfigJSON: override}, mode)
+}
+
+func opencodeDocumentWith(t *testing.T, o ProfileOverrides, mode PermissionMode) ([]byte, map[string]any) {
+	t.Helper()
+	p, err := Lookup("opencode", o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -602,7 +607,7 @@ func TestProfile_OpenCodePermissionModeReachesThePolicy(t *testing.T) {
 		return d.OptionID == "once" || d.OptionID == "always"
 	}
 	for _, mode := range []PermissionMode{PermissionAllowAll, PermissionReadOnly, PermissionDenyAll} {
-		raw, _ := opencodeDocument(t, "", mode)
+		raw, _ := opencodeDocumentWith(t, ProfileOverrides{WebFetch: true}, mode)
 		rules := opencodeRulesIn(t, raw)
 		for _, tool := range tools {
 			got := runs(mode, rules, tool.permission, tool.kind)
@@ -619,8 +624,8 @@ func TestProfile_OpenCodePermissionModeReachesThePolicy(t *testing.T) {
 
 func TestProfile_OpenCodeLeavesItsDefaultsUnderAllowAlways(t *testing.T) {
 	raw, cfg := opencodeDocument(t, "", PermissionAllowAll)
-	if rules := opencodeRulesIn(t, raw); !slices.Equal(rules, []opencodeRule{{"websearch", "deny"}}) {
-		t.Errorf("an allow_always Run changes more than opencode's web search, which asks a service outside the gateway:\n%s", raw)
+	if rules := opencodeRulesIn(t, raw); !slices.Equal(rules, []opencodeRule{{"webfetch", "deny"}, {"websearch", "deny"}}) {
+		t.Errorf("an allow_always Run changes more than opencode's two web tools:\n%s", raw)
 	}
 	if _, ok := cfg["experimental"]; ok {
 		t.Errorf("an allow_always Run changed opencode's experimental settings:\n%s", raw)
@@ -635,7 +640,7 @@ func TestProfile_OpenCodeRefusesEveryMutationItselfOnAReadOnlyRun(t *testing.T) 
 	}
 	for permission, want := range map[string]string{
 		"read": "allow", "grep": "allow", "glob": "allow", "skill": "allow",
-		"webfetch": "ask", "external_directory": "ask",
+		"webfetch": "deny", "external_directory": "ask",
 		"edit": "deny", "bash": "deny", "task": "deny", "websearch": "deny",
 	} {
 		if got := opencodeAction(rules, permission); got != want {
@@ -723,5 +728,41 @@ done`)
 				t.Errorf("after the Run %s = %q (%v), want the shipped bytes", openhands.RepositoryHooksPath, after, err)
 			}
 		})
+	}
+}
+
+func TestProfile_TheWebToolIsOfferedOnlyWhereTheWorkersReachTheWeb(t *testing.T) {
+	for _, mode := range []PermissionMode{PermissionAllowAll, PermissionReadOnly} {
+		for webFetch, want := range map[bool]bool{false: true, true: false} {
+			raw, _ := opencodeDocumentWith(t, ProfileOverrides{WebFetch: webFetch}, mode)
+			if denied := opencodeAction(append([]opencodeRule{{"*", "allow"}}, opencodeRulesIn(t, raw)...), "webfetch") == "deny"; denied != want {
+				t.Errorf("opencode under %s with web fetch %v: denied %v, want %v\n%s", mode, webFetch, denied, want, raw)
+			}
+			doc, err := qwenCodeSettingsDoc(harness.LLMEnv{Model: "m"}, mode, webFetch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if denied := strings.Contains(doc, `"WebFetch"`); denied != want {
+				t.Errorf("qwen-code under %s with web fetch %v: denied %v, want %v\n%s", mode, webFetch, denied, want, doc)
+			}
+		}
+	}
+}
+
+func TestProfile_QwenCodeAsksTheModelNothingAfterTheWork(t *testing.T) {
+	raw, err := qwenCodeSettingsDoc(harness.LLMEnv{Model: "m"}, PermissionAllowAll, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Memory map[string]bool `json:"memory"`
+	}
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, setting := range []string{"enableManagedAutoMemory", "enableManagedAutoDream"} {
+		if on, set := doc.Memory[setting]; on || !set {
+			t.Errorf("%s is not switched off, so qwen-code pays a model call for memories that end with the Run", setting)
+		}
 	}
 }

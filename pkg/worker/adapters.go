@@ -33,6 +33,10 @@ type HarnessConfig struct {
 	// of earlier steps (PLOEG_AGENT_SERVER_EARLIER_REASONING, ADR-0211):
 	// send (default) | drop.
 	EarlierReasoning string
+	// WebFetch keeps an agent's own tool for reading a web page
+	// (PLOEG_HARNESS_WEB_FETCH). Without a route to the web each call only
+	// waits for its timeout, so it is off unless a Team's workers have one.
+	WebFetch bool
 	// ClaudeEnvironment configures claude-environment (ADR-0084).
 	ClaudeEnvironment ClaudeEnvironmentConfig
 }
@@ -151,7 +155,7 @@ func NewAdapter(hc HarnessConfig) (harness.Adapter, error) {
 		if err := claudecode.ValidateRules(hc.ClaudePermissions); err != nil {
 			return nil, err
 		}
-		return harness.RunCommand(&claudecode.Adapter{Bin: hc.Entrypoint, PermissionMode: hc.PermissionMode, Rules: hc.ClaudePermissions}), nil
+		return harness.RunCommand(&claudecode.Adapter{Bin: hc.Entrypoint, PermissionMode: hc.PermissionMode, Rules: hc.ClaudePermissions, WebFetch: hc.WebFetch}), nil
 	case claudeenv.Name:
 		c := hc.ClaudeEnvironment
 		if !strings.HasPrefix(c.EnvironmentID, "ccpool_") {
@@ -175,6 +179,7 @@ func NewAdapter(hc HarnessConfig) (harness.Adapter, error) {
 			Entrypoint: hc.Entrypoint,
 			Argv:       hc.ACP.Argv,
 			ConfigJSON: hc.ACP.ConfigJSON,
+			WebFetch:   hc.WebFetch,
 		}, acp.Options{
 			PermissionMode: mode,
 			PromptTimeout:  hc.ACP.PromptTimeout,

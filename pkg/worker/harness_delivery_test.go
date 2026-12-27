@@ -822,6 +822,11 @@ func TestHarnessDelivery_TheModelGetsTheRepositorysSkillsAndRules(t *testing.T) 
 			if !strings.Contains(received, offeredSkill) {
 				t.Error("the agent never offered the model the repository's skills")
 			}
+			for _, tool := range []string{"webfetch", "web_fetch", "WebFetch"} {
+				if strings.Contains(received, `"name":"`+tool+`"`) {
+					t.Errorf("the agent offers the model %s, and a worker has no route to the web", tool)
+				}
+			}
 			switch {
 			case LoadsPathRules(deliveryHarness(profile, scriptedModelLimits)):
 				if !strings.Contains(received, ruleForPHP) {

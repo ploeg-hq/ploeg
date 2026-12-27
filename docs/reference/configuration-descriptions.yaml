@@ -144,6 +144,7 @@ env:
   PLOEG_BASE_BRANCH: Fallback branch the worker clones, branches from and targets. Unset means the repository default branch.
   PLOEG_TARGET_SOURCE: "`env` ignores the claim's target and uses the fallback repository. A worker of a multi-forge release holds no forge of its own, so the chart refuses `env` there (ADR-0192)."
   PLOEG_HARNESS: "Harness adapter: `openhands`, `openhands-agent-server`, `exec`, `claude-code` or `acp` (chart `executor.harness.name`)."
+  PLOEG_HARNESS_WEB_FETCH: "`true` leaves `opencode`, `qwen-code` and `claude-code` their own tool for reading a web page (chart `executor.harness.webFetch`). Off by default: without a route to the web each call only waits for its timeout. A Claude Code allow rule that names `WebFetch` keeps the tool too, and an `acp.configJson` override decides for itself."
   PLOEG_HARNESS_ENTRYPOINT: Harness binary override (chart `executor.harness.entrypoint`). Empty means the adapter default.
   PLOEG_HARNESS_ARGS: "`exec` harness only: JSON argv template with `{taskspec}` and `{taskfile}` (chart `executor.harness.args`)."
   PLOEG_OUTCOME_FILE: "`exec` harness only: OutcomeReport JSON path override (chart `executor.harness.outcomeFile`)."
