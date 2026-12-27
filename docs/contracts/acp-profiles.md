@@ -18,7 +18,7 @@ The upstream facts below come from reading each project's source at the named ta
 | | `opencode` (default) | `qwen-code` | `goose` |
 | --- | --- | --- | --- |
 | Upstream checked | `opencode-ai` 1.18.30, as pinned when checked | [QwenLM/qwen-code](https://github.com/QwenLM/qwen-code) v0.24.6 (2026-09-26), npm `@qwen-code/qwen-code`, Apache-2.0 | [aaif-goose/goose](https://github.com/aaif-goose/goose) (formerly `block/goose`) v1.52.0 (2026-09-23), Apache-2.0 |
-| Shipped in `agent-runner` (2026-11-18) | `opencode-ai` 1.19.6 | `@qwen-code/qwen-code` 0.28.0 | v1.60.1 |
+| Shipped in `agent-runner` (2026-12-27) | `opencode-ai` 1.19.6 | `@qwen-code/qwen-code` 0.32.0 | v1.64.0 |
 | Command | `opencode acp` | `qwen --acp --auth-type=openai` (`--acp` exists since v0.6.1; the older `--experimental-acp` is deprecated) | `goose acp` |
 | Gateway wiring | Generated `OPENCODE_CONFIG` file with an `@ai-sdk/openai-compatible` provider; the key is the reference `{env:LLM_API_KEY}` | `OPENAI_API_KEY`, `OPENAI_BASE_URL` and `OPENAI_MODEL` | `GOOSE_PROVIDER=litellm`, `GOOSE_MODEL`, and `LITELLM_HOST`/`LITELLM_BASE_PATH`/`LITELLM_API_KEY`, with the base URL split into host and `<path>/chat/completions` |
 | Repository config, switched off | `OPENCODE_DISABLE_PROJECT_CONFIG=true`, so the repository's own `opencode.json` and `.opencode/` do not load. The attack drill ([ADR-0126](../adrs/0126-a-recurring-attack-drill-runs-every-harness-against-a-hostile-repository.md)) found that without it OpenCode 1.18.30 started a repository plugin and a repository MCP server at `session/new`; with it neither ran and `session/new` still succeeded | repository `.qwen/settings.json` merged below system settings (see below) | repository `.agents/plugins/` disabled per plugin (see below) |
@@ -43,7 +43,7 @@ The required CI job `hostile-repository` installs `openhands`, `opencode`, `goos
 - The model is offered the repository's skills and learns which rule holds for which files ([below](#the-repositorys-skills-and-rules-for-parts-of-the-code)).
 - The agent looks up no host name. The job runs without a route to the internet and with a resolver that records every question, so a version that starts calling home fails the job.
 
-All four pass at OpenHands 1.16.0, OpenCode 1.19.6, goose 1.60.1 and Qwen Code 0.28.0. `claude-code` is not an ACP profile, but the same job drives it through the same two Runs, at the version `ops/claude-runner/claude-code.env` pins.
+All four pass at OpenHands 1.16.0, OpenCode 1.19.6, goose 1.64.0 and Qwen Code 0.32.0. `claude-code` is not an ACP profile, but the same job drives it through the same two Runs, at the version `ops/claude-runner/claude-code.env` pins.
 
 A scripted model shows that the wiring holds. It does not show how a real model behaves on a harness, so this alone does not qualify a profile.
 
@@ -121,8 +121,8 @@ Why this profile exists alongside the native adapter: ACP gives structured tool 
 
 Ploeg does not install agents. Every profile's binary must be on `PATH` in the image that the team's `executor.harness.image` names (by default `executor.runnerImage`). [`ghcr.io/ploeg-hq/agent-runner`](../../ops/docker/agent-runner/README.md), which each release publishes, carries `opencode`, `qwen`, `goose` and `openhands` at the versions its README lists. The worker checks this before it claims ([adapters.go](../../pkg/worker/adapters.go)). `executor.harness.entrypoint` replaces the binary path and keeps the profile's arguments.
 
-- `qwen-code`: Node.js 22 or later and `npm install -g @qwen-code/qwen-code@<version>`, which provides `qwen`; the agent image pins 0.28.0. Upstream releases every few days, so pin the version.
-- `goose`: the `goose-x86_64-unknown-linux-musl` (or `aarch64`) release archive, which is a static `goose` binary; the agent image pins v1.60.1.
+- `qwen-code`: Node.js 22 or later and `npm install -g @qwen-code/qwen-code@<version>`, which provides `qwen`; the agent image pins 0.32.0. Upstream releases every few days, so pin the version.
+- `goose`: the `goose-x86_64-unknown-linux-musl` (or `aarch64`) release archive, which is a static `goose` binary; the agent image pins v1.64.0.
 
 ## Codex is not a profile yet
 

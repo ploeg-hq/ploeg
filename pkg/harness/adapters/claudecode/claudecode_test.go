@@ -179,6 +179,16 @@ func TestPrepare_ClaudeCodeSendsNothingButModelCalls(t *testing.T) {
 	}
 }
 
+func TestPrepare_ClaudeCodeSendsItsWholeToolList(t *testing.T) {
+	inv, err := New("", "").Prepare(harness.TaskSpec{}, testEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(inv.ExtraEnv, WholeToolList) {
+		t.Errorf("Claude Code defers tools that a model behind the gateway cannot load, got %v", inv.ExtraEnv)
+	}
+}
+
 func TestPrepare_NoKeyNoEnv(t *testing.T) {
 	env := testEnv()
 	env.LLM = harness.LLMEnv{}
