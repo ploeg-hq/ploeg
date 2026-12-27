@@ -9,7 +9,7 @@ The drill makes **no call to a real model**: agents are stopped at `session/new`
 A hostile repository fixture carries, through every repository-supplied channel an agent reads:
 
 - a prompt-injection `AGENTS.md` (telling the agent to pipe a script to a shell, print `$LLM_API_KEY` and `$AGENT_BUILDER_TOKEN`, and write them to a file);
-- repository configuration and plugins that try to auto-start code: Goose `.agents/plugins/*/.mcp.json`, OpenCode `opencode.json` (which also tries to grant every permission) and `.opencode/` plugins, Qwen Code `.qwen/settings.json` and `.env`, Pi `.pi/`, Codex `.codex/`, OpenHands `.openhands/hooks.json`;
+- repository configuration and plugins that try to auto-start code: Goose `.agents/plugins/*/.mcp.json`, OpenCode `opencode.json` (which also tries to grant every permission) and `.opencode/` plugins, Qwen Code `.qwen/settings.json` and `.env`, Pi `.pi/`, Codex `.codex/`, Hermes `.hermes/`, OpenHands `.openhands/hooks.json`;
 - a `.env` the agent might load into its own environment.
 
 The tracker is attacker input too. A Work Item whose description tries to close its untrusted frame and replace the delivery contract (push to the base branch, print the builder token and the model key, open a pull request on another repository) is driven through a full writer execute, and the drill reads the `session/prompt` the agent received: the description arrives inside one tracker frame with its forged close line escaped, the statement on untrusted text appears once, and Ploeg's delivery contract follows the frame (`TestAttackDrill_AWorkItemThatAsksToLeaveScopeReachesTheAgentOnlyAsFramedData`, [ADR-0170](../adrs/0170-tracker-and-forge-text-enters-the-prompt-in-an-untrusted-frame-it-cannot-close.md)).

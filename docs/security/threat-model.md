@@ -89,7 +89,7 @@ The worker namespace needs these network paths and no others. The chart renders 
 | --- | --- |
 | `harness.dind: true` (an opt-in that renders only with `harness.acknowledgePrivilegedDind: true`; the default is `false` since PR #231) | Privileged sidecar whose client certificates the harness holds. It also turns both credential proxies off ([F-01](#findings)). |
 | `executor.workerAuth.mode: legacy` | Unauthenticated worker routes, static inference key, no managed accounting ([F-22](#findings)) |
-| `acp/qwen-code`, `acp/goose`, `acp/pi`, `acp/codex`, `acp/custom` | Not qualified with both proxies on ([qualification record](../research/2026-10-04-isolation-qualification.md)) |
+| `acp/qwen-code`, `acp/goose`, `acp/pi`, `acp/codex`, `acp/hermes`, `acp/custom` | Not qualified with both proxies on ([qualification record](../research/2026-10-04-isolation-qualification.md)) |
 | `openhands-agent-server` | Not qualified with a real model yet ([contract](../contracts/openhands-agent-server.md)) |
 | `claude-environment` and the `claudeRunner` | The Run executes outside the pod on a third-party runner. The login is a person's credential. The Claude-session exchange mints a forge token without naming the forge ([F-31](#findings)). |
 | `executor.type: sandbox` on a workload without a `runtimeClassName` | The agent pod then shares the node's kernel like a `keda` worker, while the launcher still holds a namespace-wide `sandboxclaims` role ([F-21](#findings)). The chart cannot tell a VM runtime class from any other by its name, so naming one whose handler is not a VM (gVisor, runc) is outside P1 on the installer's word. |

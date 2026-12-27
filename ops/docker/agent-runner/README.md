@@ -12,6 +12,7 @@ Each release publishes `ghcr.io/ploeg-hq/agent-runner:<version>` for `linux/amd6
 | Qwen Code (`qwen`) | 0.32.0 | npm, [tools/qwen-code](tools/qwen-code/package-lock.json) |
 | Pi (`pi`, `pi-acp`) | 1.12.0, 0.0.36 | npm, [tools/pi](tools/pi/package-lock.json); `zod` is overridden to 4.6.7, because pi-acp asks for a 3.x with an open advisory |
 | Codex (`codex-acp`) | 2.18.0, with Codex 0.180.0 | npm, [tools/codex](tools/codex/package-lock.json), without its voice files |
+| Hermes (`ploeg-hermes-acp`) | 1.0.6 | its GitHub tag, checked against a pinned commit, with uv from its own lockfile ([install.sh](tools/hermes/install.sh)), started by [a launcher of Ploeg's](tools/hermes/ploeg_hermes_acp.py) on Python 3.14 |
 | goose (`goose`) | 1.64.0 | the GitHub release's musl archive, checked against a pinned sha256 |
 | moon (`moon`, `moonx`) | 2.6.5 | npm, [tools/moon](tools/moon/package-lock.json) |
 | openspec (`openspec`) | 2.4.1 | npm, [tools/openspec](tools/openspec/package-lock.json); `skills` is overridden to 1.11.0, the first release on `tar` 8 |

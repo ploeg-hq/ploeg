@@ -161,13 +161,13 @@ env:
   PLOEG_TELEMETRY: "JSON `{endpoint, protocol, signals, resourceAttributes, logPrompts, logToolDetails, allowHarnesses}`: the OpenTelemetry collector the harness exports to. claude-code receives the variables (`OTEL_*` plus `CLAUDE_CODE_*`); openhands and acp/openhands receive the standard `OTEL_*` only when `allowHarnesses` lists `openhands`; every other harness gets none. Resource attributes carry `ploeg.team`, `ploeg.role` and `ploeg.run.alias`, and the worker logs at startup what it exports or why it withholds (chart `executor.harness.telemetry`)."
   PLOEG_VERIFY_COMMANDS: "JSON array of shell command lines. The harness gets them as the script `$PLOEG_VERIFY_SCRIPT`; after a writing Run opens or updates a pull request the worker runs them itself and posts the result (chart `executor.harness.verify`)."
   PLOEG_VERIFY_TIMEOUT: "Bounds the worker's own run of `PLOEG_VERIFY_COMMANDS`. Empty means 15m (chart `executor.harness.verifyTimeout`)."
-  PLOEG_ACP_PROFILE: "`acp` harness only: `opencode`, `qwen-code`, `goose`, `pi`, `codex`, `openhands` or `custom` (chart `executor.harness.acp.profile`). See [ACP profiles](../contracts/acp-profiles.md)."
+  PLOEG_ACP_PROFILE: "`acp` harness only: `opencode`, `qwen-code`, `goose`, `pi`, `codex`, `hermes`, `openhands` or `custom` (chart `executor.harness.acp.profile`). See [ACP profiles](../contracts/acp-profiles.md)."
   PLOEG_AGENT_SERVER_EARLIER_REASONING: "`openhands-agent-server` harness only: `send` (default) returns the model's reasoning of earlier steps to it on every call, `drop` leaves it out."
   PLOEG_ACP_ARGV: "`acp` harness only: the whole launch command as a JSON array; required when the profile is `custom`."
   PLOEG_ACP_PERMISSION_MODE: "`acp` harness only: `allow_always` (default), `allow_read_only` or `deny_all`."
   PLOEG_ACP_PROMPT_TIMEOUT: "`acp` harness only: prompt timeout as a Go duration. Empty means the adapter default (45m). The Run's prompt states the earlier of it and `PLOEG_HARNESS_TIMEOUT` (ADR-0133)."
   PLOEG_ACP_IDLE_TIMEOUT: "`acp` harness only: timeout without protocol traffic. Empty means the adapter default (10m). The Run's prompt states it (ADR-0133)."
-  PLOEG_ACP_CONFIG_JSON: "`acp` harness only: replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale. `openhands` takes only `llm.model_canonical_name`; the `goose`, `pi` and `codex` profiles refuse it at startup."
+  PLOEG_ACP_CONFIG_JSON: "`acp` harness only: replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale. `openhands` takes only `llm.model_canonical_name`; the `goose`, `pi`, `codex` and `hermes` profiles refuse it at startup."
   KUBECONFIG: Administrative configuration. The worker refuses to start when it is set.
   PATH: "Passed to the worker's `git` subprocesses. The harness, its verification commands and the `openspec` CLI take `PATH` from the container the harness runs in (ADR-0138)."
   PLOEG_OMNIGRAPH_URL: "Base URL of the Omnigraph server that holds the Tenant's graphs, for example `http://omnigraph.ai.svc.cluster.local:8080` (ADR-0087, ADR-0088, proposed). It needs `PLOEG_OMNIGRAPH_RUN_TOKEN` and at least one of `PLOEG_NOTES_GRAPH` and `PLOEG_KNOWLEDGE_GRAPH`; any other partial setting is a startup error. Unset = no Tenant knowledge."
@@ -267,11 +267,11 @@ helm:
   harness.timeout: Stops a harness that runs longer than this.
   harness.idleTimeout: Stops a harness that is silent for this long.
   harness.acp: "`acp` harness settings."
-  acp.profile: "`opencode`, `qwen-code`, `goose`, `pi`, `codex`, `openhands` or `custom`."
+  acp.profile: "`opencode`, `qwen-code`, `goose`, `pi`, `codex`, `hermes`, `openhands` or `custom`."
   acp.argv: Whole launch command; required when the profile is `custom`.
   acp.permissionMode: "`allow_always` (default), `allow_read_only` or `deny_all`."
   acp.promptTimeout: Go duration. Empty means the adapter default (45m).
   acp.idleTimeout: Go duration without protocol traffic. Empty means the adapter default (10m).
-  acp.configJson: Replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale; `openhands` takes only `llm.model_canonical_name`; `goose`, `pi` and `codex` refuse it.
+  acp.configJson: Replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale; `openhands` takes only `llm.model_canonical_name`; `goose`, `pi`, `codex` and `hermes` refuse it.
   secretRef.name: Kubernetes Secret name.
   secretRef.key: Key within that Secret.

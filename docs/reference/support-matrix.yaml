@@ -441,19 +441,19 @@ rows:
 
   - id: harness-acp-other
     axis: harness
-    item: "`acp/goose`, `acp/qwen-code`, `acp/pi`, `acp/codex`, `acp/custom`"
+    item: "`acp/goose`, `acp/qwen-code`, `acp/pi`, `acp/codex`, `acp/hermes`, `acp/custom`"
     cells: {0.2.0-rc: unsupported, 0.2.0: unsupported}
     evidence:
       - doc:
           path: docs/security/threat-model.md#what-the-profile-excludes
           label: threat model, excluded
-          contains: ["`acp/qwen-code`, `acp/goose`, `acp/pi`, `acp/codex`, `acp/custom`"]
+          contains: ["`acp/qwen-code`, `acp/goose`, `acp/pi`, `acp/codex`, `acp/hermes`, `acp/custom`"]
       - ci:
           workflow: ci.yml
           job: hostile-repository
           contains: ["install-agent-harnesses.sh", '"PLOEG_HARNESS_DELIVERY": "1"', "openhands opencode goose qwen-code"]
           test: {package: pkg/worker, name: TestHarnessDelivery_AWriterOpensItsPullRequestThroughBothProxies}
-    limits: CI runs goose, qwen-code, pi and codex through a writer and a reviewer Run with both proxies on and a scripted model; no Run with a real model has qualified them. Since 2026-11-18 the chart refuses to render them and ploegd refuses their claim (`credential_isolation_required`, ADR-0034).
+    limits: CI runs goose, qwen-code, pi, codex and hermes through a writer and a reviewer Run with both proxies on and a scripted model; no Run with a real model has qualified them. Since 2026-11-18 the chart refuses to render them and ploegd refuses their claim (`credential_isolation_required`, ADR-0034).
 
   - id: harness-openhands-agent-server
     axis: harness

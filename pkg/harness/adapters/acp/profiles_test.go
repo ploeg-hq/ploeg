@@ -850,3 +850,39 @@ func TestProfile_CodexGetsOnlySkillDirectoriesOfTheClone(t *testing.T) {
 		t.Errorf("codex got %v, want only the skill the clone holds itself", entries)
 	}
 }
+
+func TestHermesProfile_GivesTheShellOnlyToARunThatMayDoEverything(t *testing.T) {
+	for mode, want := range map[PermissionMode][]string{
+		PermissionAllowAll: {"file", "terminal", "skills", "todo"},
+		PermissionReadOnly: {"file", "skills", "todo"},
+		PermissionDenyAll:  {"todo"},
+	} {
+		doc := hermesConfig(harness.LLMEnv{Model: "m"}, "/work/repo", mode)
+		if got := doc["platform_toolsets"].(map[string]any)["acp"].([]string); !slices.Equal(got, want) {
+			t.Errorf("%s: toolsets %q, want %q", mode, got, want)
+		}
+	}
+}
+
+func TestHermesProfile_NamesTheKeyWithoutWritingIt(t *testing.T) {
+	scratch := t.TempDir()
+	p, err := Lookup("hermes", ProfileOverrides{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.Prepare(harness.TaskSpec{TraceID: "t1"}, harness.RunEnv{ScratchDir: scratch, RepoDir: "/work/repo", LLM: harness.LLMEnv{Model: "spark", BaseURL: "http://127.0.0.1:1/v1", APIKey: "sk-secret"}}, PermissionAllowAll); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := os.ReadFile(filepath.Join(scratch, "hermes-t1", "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(doc), "sk-secret") {
+		t.Error("the model key is written to config.yaml")
+	}
+	for _, want := range []string{`"${LLM_API_KEY}"`, `"/work/repo/.agents/skills"`, `"memory_enabled": false`, `"tirith_enabled": false`} {
+		if !strings.Contains(string(doc), want) {
+			t.Errorf("config.yaml lacks %s:\n%s", want, doc)
+		}
+	}
+}

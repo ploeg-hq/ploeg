@@ -58,6 +58,7 @@ var deliveryBinaries = map[string]string{
 	"qwen-code":       "qwen",
 	"pi":              "pi-acp",
 	"codex":           "codex-acp",
+	"hermes":          "ploeg-hermes-acp",
 	claudeCodeProfile: claudecode.DefaultBin,
 	agentserver.Name:  agentserver.DefaultBin,
 }
