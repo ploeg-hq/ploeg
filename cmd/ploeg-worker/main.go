@@ -245,6 +245,7 @@ func run(log *slog.Logger) error {
 	}
 	cfg.HarnessVersion = worker.HarnessVersion(hc, lookPath, worker.SpawnedVersionProbe(side.spawner, side.environ, side.scratch(cfg.WorkDir)))
 	cfg.SkillDirs = worker.SkillDirectories(hc)
+	cfg.PathRulesLoaded = worker.LoadsPathRules(hc)
 	cfg.KnowledgeDirs = filepath.SplitList(os.Getenv("PLOEG_KNOWLEDGE_DIRS"))
 	cfg.RepoKnowledgeDir = os.Getenv("PLOEG_REPO_KNOWLEDGE_DIR")
 	cfg.KnowledgeOutbox = os.Getenv("PLOEG_KNOWLEDGE_OUTBOX")

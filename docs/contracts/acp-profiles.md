@@ -40,6 +40,7 @@ The required CI job `hostile-repository` installs `openhands`, `opencode`, `goos
 - A reviewer returns its verdict and findings and never holds `AGENT_BUILDER_TOKEN`.
 - The real model key and forge token appear in no argument, environment variable, file or transcript of the agent, and every model call reaches the gateway with the real key.
 - The model receives the repository's root `AGENTS.md` without the agent being asked to read it.
+- The model is offered the repository's skills and learns which rule holds for which files ([below](#the-repositorys-skills-and-rules-for-parts-of-the-code)).
 - The agent looks up no host name. The job runs without a route to the internet and with a resolver that records every question, so a version that starts calling home fails the job.
 
 All four pass at OpenHands 1.16.0, OpenCode 1.19.6, goose 1.60.1 and Qwen Code 0.28.0. `claude-code` is not an ACP profile, but the same job drives it through the same two Runs, at the version `ops/claude-runner/claude-code.env` pins.
@@ -64,6 +65,15 @@ Switching a repository's configuration off also switched its instructions off in
 - Qwen Code 0.28.0 skips it in an untrusted workspace. The profile copies it into the Run's own `QWEN_HOME`, where Qwen Code reads user-level instructions, and does not follow a link that leaves the repository.
 
 Until 2026-12-24 a Run on either profile worked without the repository's instructions unless the model opened the file itself. The delivery check in CI now fails for any agent that does not hand them to the model.
+
+## The repository's skills and rules for parts of the code
+
+`TestHarnessDelivery_TheModelGetsTheRepositorysSkillsAndRules` gives each agent a repository with one Agent Skill, in `.agents/skills` and `.claude/skills`, and one rule in `.claude/rules` whose `paths:` name the PHP files. It lets the scripted model open a matching file and reads what reached the model:
+
+- Every agent offers the model the skill's name and description. OpenHands 1.16.0 and Qwen Code 0.28.0 read `.agents/skills`, Claude Code 2.1.296 reads `.claude/skills`, OpenCode 1.19.6 and goose 1.60.1 read both. A repository that serves every agent ships both folders.
+- Only Claude Code loads the rule when a matching file is opened. For the other harnesses the worker lists every file in `.claude/rules` in the prompt, with the patterns it holds for, and tells a writer to open the matching ones before a change and a reviewer to review against them ([pathrules.go](../../pkg/worker/pathrules.go)). The list stops at 12 KiB and says how many rules it left out. A reviewer gets the base branch's rules, like its other instruction files.
+
+Being offered a skill or told about a rule does not show that a model opens it.
 
 ## OpenCode and the permission mode
 

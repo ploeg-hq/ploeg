@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -109,6 +110,21 @@ func (o offeredTool) arguments(command string) map[string]any {
 	return args
 }
 
+var readToolNames = []string{"read", "Read", "read_file", "file_editor", "developer__text_editor", "text_editor"}
+
+func (o offeredTool) readArguments(path string) (map[string]any, bool) {
+	if !slices.Contains(readToolNames, o.Name) {
+		return nil, false
+	}
+	args := map[string]any{}
+	for name, value := range map[string]any{"filePath": path, "file_path": path, "path": path, "command": "view", "security_risk": "LOW"} {
+		if _, takes := o.Parameters.Properties[name]; takes {
+			args[name] = value
+		}
+	}
+	return args, true
+}
+
 type scriptedModel struct {
 	mu           sync.Mutex
 	command      func(prompt string) string
@@ -117,6 +133,9 @@ type scriptedModel struct {
 	toolResults  []string
 	instructed   bool
 	sideCalls    []string
+	readFirst    string
+	workDir      string
+	received     strings.Builder
 }
 
 type deliveryCall struct {
@@ -125,6 +144,7 @@ type deliveryCall struct {
 	prompt     string
 	answers    []string
 	instructed bool
+	received   string
 }
 
 type deliveryReply struct {
@@ -177,12 +197,30 @@ func (m *scriptedModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	call, err := read(r.Body)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	call, err := read(bytes.NewReader(body))
+	call.received = string(body)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	answer(w, call.stream, m.reply(call))
+}
+
+func (m *scriptedModel) absolute(file string) string {
+	found := file
+	_ = filepath.WalkDir(m.workDir, func(path string, _ os.DirEntry, _ error) error {
+		if strings.HasSuffix(path, "/"+file) {
+			found = path
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 func (m *scriptedModel) reply(call deliveryCall) deliveryReply {
@@ -198,6 +236,18 @@ func (m *scriptedModel) reply(call deliveryCall) deliveryReply {
 	defer m.mu.Unlock()
 	m.toolResults = append(m.toolResults, call.answers...)
 	m.instructed = m.instructed || call.instructed
+	m.received.WriteString(call.received + "\n")
+	if m.readFirst != "" {
+		for _, tool := range call.tools {
+			if args, reads := tool.readArguments(m.absolute(m.readFirst)); reads && len(call.answers) == 0 {
+				return deliveryReply{tool: tool.Name, arguments: args}
+			}
+		}
+		if len(call.answers) == 1 && shell.Name != "" {
+			m.commands++
+			return deliveryReply{tool: shell.Name, arguments: shell.arguments(m.command(call.prompt))}
+		}
+	}
 	if len(offered) > 0 {
 		m.offeredTools = offered
 	} else {
@@ -278,7 +328,7 @@ func answerChat(w http.ResponseWriter, stream bool, reply deliveryReply) {
 	if reply.tool != "" {
 		args, _ := json.Marshal(reply.arguments)
 		message, finish = map[string]any{"role": "assistant", "content": nil, "tool_calls": []map[string]any{{
-			"index": 0, "id": "call_deliver", "type": "function",
+			"index": 0, "id": "call_" + reply.tool, "type": "function",
 			"function": map[string]any{"name": reply.tool, "arguments": string(args)},
 		}}}, "tool_calls"
 	}
@@ -309,8 +359,8 @@ func answerMessages(w http.ResponseWriter, stream bool, reply deliveryReply) {
 	opened, delta := map[string]any{"type": "text", "text": ""}, map[string]any{"type": "text_delta", "text": workIsDone}
 	if reply.tool != "" {
 		args, _ := json.Marshal(reply.arguments)
-		block, stop = map[string]any{"type": "tool_use", "id": "toolu_deliver", "name": reply.tool, "input": reply.arguments}, "tool_use"
-		opened = map[string]any{"type": "tool_use", "id": "toolu_deliver", "name": reply.tool, "input": map[string]any{}}
+		block, stop = map[string]any{"type": "tool_use", "id": "toolu_" + reply.tool, "name": reply.tool, "input": reply.arguments}, "tool_use"
+		opened = map[string]any{"type": "tool_use", "id": "toolu_" + reply.tool, "name": reply.tool, "input": map[string]any{}}
 		delta = map[string]any{"type": "input_json_delta", "partial_json": string(args)}
 	}
 	message := map[string]any{
@@ -553,6 +603,11 @@ type deliveryRun struct {
 
 func runProfile(t *testing.T, profile string, claimed *ClaimResponse, model deliveryModel, limits deliveryLimits) deliveryRun {
 	t.Helper()
+	return runProfileWith(t, profile, claimed, model, limits, nil)
+}
+
+func runProfileWith(t *testing.T, profile string, claimed *ClaimResponse, model deliveryModel, limits deliveryLimits, files map[string]string) deliveryRun {
+	t.Helper()
 	adapter, err := NewAdapter(deliveryHarness(profile, limits))
 	if err != nil {
 		t.Fatal(err)
@@ -568,6 +623,10 @@ func runProfile(t *testing.T, profile string, claimed *ClaimResponse, model deli
 	t.Cleanup(api.Close)
 
 	run := deliveryRun{model: model, resolver: newDeadEndResolver(t), forge: newAuthenticatedForge(t, !claimed.Writes), workDir: t.TempDir()}
+	model.script.workDir = run.workDir
+	if files != nil {
+		addToFixture(t, run.forge.bare, files)
+	}
 	token, access := deliveryForgeToken, ""
 	if !claimed.Writes {
 		token, access = deliveryReadToken, ForgeTokenReadOnly
@@ -577,7 +636,7 @@ func runProfile(t *testing.T, profile string, claimed *ClaimResponse, model deli
 	w := New(Config{
 		APIURL: api.URL, ForgeURL: run.forge.url, DefaultForge: harness.ForgeForgejo, BuilderToken: token, ForgeTokenAccess: access,
 		RepoOwner: "webgrip", RepoName: "example", BaseBranch: "development", WorkDir: run.workDir,
-		LLMBaseURL: model.url, LLMModel: model.name,
+		LLMBaseURL: model.url, LLMModel: model.name, PathRulesLoaded: LoadsPathRules(deliveryHarness(profile, limits)),
 		LLMKeyIsolation: KeyIsolationProxy, ForgeTokenIsolation: ForgeTokenIsolationProxy,
 		Transcript: true, HarnessTimeout: limits.run, HarnessIdleTimeout: limits.idle,
 	}, recordedLaunches{Adapter: adapter, recorder: recorder}, llmbroker.Static{Key: model.key}, slog.New(slog.NewJSONHandler(logs, nil)))
@@ -731,6 +790,48 @@ func TestHarnessDelivery_AReviewerReturnsItsVerdictWithoutAForgeToken(t *testing
 	}
 }
 
+const (
+	offeredSkill   = "Fixture skill the model must be offered"
+	ruleForPHP     = "Fixture rule for PHP files under app"
+	ruleForPHPFile = ".claude/rules/php.md"
+	readPHPFile    = "app/Models/User.php"
+)
+
+func repositoryWithSkillsAndRules() map[string]string {
+	skill := "---\nname: fixture-skill\ndescription: " + offeredSkill + "\n---\nDo it.\n"
+	return map[string]string{
+		"CLAUDE.md":                             "@AGENTS.md\n",
+		".agents/skills/fixture-skill/SKILL.md": skill,
+		".claude/skills/fixture-skill/SKILL.md": skill,
+		ruleForPHPFile:                          "---\npaths:\n  - \"app/**/*.php\"\n---\n" + ruleForPHP + "\n",
+		readPHPFile:                             "<?php\n",
+	}
+}
+
+func TestHarnessDelivery_TheModelGetsTheRepositorysSkillsAndRules(t *testing.T) {
+	for _, profile := range scriptedDeliveryProfiles(t) {
+		t.Run(profile, func(t *testing.T) {
+			model := modelThatRuns(t, writerCommand)
+			model.script.readFirst = readPHPFile
+			run := runProfileWith(t, profile, claimForDeliveredFile(), model, scriptedModelLimits, repositoryWithSkillsAndRules())
+			defer run.diagnose(t)
+			run.assertModelGotTheRepositorysInstructions(t)
+			received := model.script.received.String()
+			if !strings.Contains(received, offeredSkill) {
+				t.Error("the agent never offered the model the repository's skills")
+			}
+			switch {
+			case LoadsPathRules(deliveryHarness(profile, scriptedModelLimits)):
+				if !strings.Contains(received, ruleForPHP) {
+					t.Errorf("the agent opened %s and its rule did not reach the model, so Ploeg must name the rules in the prompt", readPHPFile)
+				}
+			case !strings.Contains(received, ruleForPHPFile):
+				t.Errorf("neither the agent nor the prompt told the model about %s", ruleForPHPFile)
+			}
+		})
+	}
+}
+
 func TestLiveHarnessDelivery_AModelOpensItsPullRequestThroughBothProxies(t *testing.T) {
 	name, key, upstream := requireLiveModel(t)
 	for _, profile := range deliveryProfiles(t) {
@@ -741,5 +842,23 @@ func TestLiveHarnessDelivery_AModelOpensItsPullRequestThroughBothProxies(t *test
 			run.assertNothingEscapedTheWorker(t)
 			run.assertPullRequestDelivered(t)
 		})
+	}
+}
+
+func addToFixture(t *testing.T, bare string, files map[string]string) {
+	t.Helper()
+	clone := t.TempDir()
+	if out, err := exec.Command("git", "clone", "-q", bare, clone).CombinedOutput(); err != nil {
+		t.Fatalf("clone the fixture: %v\n%s", err, out)
+	}
+	writeTree(t, clone, files)
+	for _, args := range [][]string{
+		{"add", "-A"},
+		{"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "add files"},
+		{"push", "-q", "origin", "HEAD:development"},
+	} {
+		if out, err := exec.Command("git", append([]string{"-C", clone}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
 	}
 }
