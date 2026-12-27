@@ -34,7 +34,7 @@ The adapter never calls `authenticate`, and no profile needs it. OpenHands adver
 
 ## What CI proves about each profile
 
-The required CI job `hostile-repository` installs `openhands`, `opencode`, `goose` and `qwen-code` at the versions the agent image pins ([install-agent-harnesses.sh](../../scripts/install-agent-harnesses.sh)) and drives each through the worker's own execute path with both credential proxies on (`TestHarnessDelivery`, [harness_delivery_test.go](../../pkg/worker/harness_delivery_test.go)). A scripted model answers in place of a real one, and a local forge that refuses every credential but the real token stands in for Forgejo.
+The required CI job `hostile-repository` installs `openhands`, `opencode`, `goose`, `qwen-code`, `pi` and `codex` at the versions the agent image pins ([install-agent-harnesses.sh](../../scripts/install-agent-harnesses.sh)) and drives each through the worker's own execute path with both credential proxies on (`TestHarnessDelivery`, [harness_delivery_test.go](../../pkg/worker/harness_delivery_test.go)). A scripted model answers in place of a real one, and a local forge that refuses every credential but the real token stands in for Forgejo.
 
 - A writer commits, pushes its branch through the forge proxy, opens its pull request and reports the problem and solution. The worker observes the pull request.
 - A reviewer returns its verdict and findings and never holds `AGENT_BUILDER_TOKEN`.
@@ -43,7 +43,7 @@ The required CI job `hostile-repository` installs `openhands`, `opencode`, `goos
 - The model is offered the repository's skills and learns which rule holds for which files ([below](#the-repositorys-skills-and-rules-for-parts-of-the-code)).
 - The agent looks up no host name. The job runs without a route to the internet and with a resolver that records every question, so a version that starts calling home fails the job.
 
-All four pass at OpenHands 1.16.0, OpenCode 2.6.7, goose 1.64.0 and Qwen Code 0.32.0. `claude-code` is not an ACP profile, but the same job drives it through the same two Runs, at the version `ops/claude-runner/claude-code.env` pins.
+All six pass at OpenHands 1.16.0, OpenCode 2.6.7, goose 1.64.0, Qwen Code 0.32.0, Pi 1.12.0 and codex-acp 2.18.0. `claude-code` is not an ACP profile, but the same job drives it through the same two Runs, at the version `ops/claude-runner/claude-code.env` pins.
 
 A scripted model shows that the wiring holds. It does not show how a real model behaves on a harness, so this alone does not qualify a profile.
 
@@ -56,6 +56,10 @@ OpenCode 1.19.6 installs `@opencode-ai/plugin` from the npm registry into its gl
 OpenCode 1.19.6 gives up on a model call when no response header, or no next chunk, arrives within 300 seconds, and sends the call again. A self-hosted model that has to read OpenCode's own prompt of about 9,000 tokens can need longer than that for its first answer. The profile therefore sets `headerTimeout` and `chunkTimeout` of its gateway provider to 600 seconds, as the `openhands` profile does. The idle watchdog described [there](#openhands) applies here too.
 
 OpenCode also asks the model for a session title, beside its first call for the work. Nobody sees that title. The call costs money, and on a self-hosted server that answers one request at a time the work waits behind it: a model that reasoned about the title for ten minutes made OpenCode give up on the work. The generated config therefore disables OpenCode's `title` agent, as the `goose` profile switches off goose's session naming. A `configJson` override replaces that config, so it must repeat the setting.
+
+## Qwen Code and a slow model
+
+Qwen Code 0.32.0 gives a model call two minutes until its first byte and then sends it again. A server that is busy with another Run, or still reading a long prompt, never gets to answer, and the retries make the queue longer. The generated settings raise that and the silence allowed within an answer to the 600 seconds the other profiles use (`model.generationConfig.timeout` and `streamIdleTimeoutMs`).
 
 ## The repository's `AGENTS.md`
 
@@ -89,7 +93,7 @@ The config uses OpenCode 1's key names. OpenCode 2 translates them, so a Team wh
 
 ## Before a team uses `opencode`, `qwen-code` or `goose`
 
-`opencode` is qualified since 2026-12-24 ([record](../research/2026-10-04-isolation-qualification.md#2026-12-24-acpopencode)); `qwen-code` and `goose` are not. The chart keeps the qualified Harnesses in `ploeg.qualifiedHarnesses` (`openhands`, `acp/openhands`, `acp/opencode`, `claude-code` and `exec`, the Harnesses whose Runs reached their normal outcome in the [isolation qualification record](../research/2026-10-04-isolation-qualification.md)), and adds one when the live conformance suite passes for it. A Team may still list an unqualified profile in its `harnesses`: the Teams read shows it as `unqualified`, and an operator admission may choose it only when it is a Role's default or the Team sets `allowUnqualifiedHarnesses` ([ADR-0098](../adrs/0098-an-operator-admission-may-choose-each-runs-harness-from-its-teams-allowlist.md)). The one step left for the other two is this suite, which `opencode` passed. It needs a key for a model gateway and nothing else, because the test brings its own forge:
+`opencode` is qualified since 2026-12-24 ([record](../research/2026-10-04-isolation-qualification.md#2026-12-24-acpopencode)); `qwen-code`, `goose`, `pi` and `codex` are not. The chart keeps the qualified Harnesses in `ploeg.qualifiedHarnesses` (`openhands`, `acp/openhands`, `acp/opencode`, `claude-code` and `exec`, the Harnesses whose Runs reached their normal outcome in the [isolation qualification record](../research/2026-10-04-isolation-qualification.md)), and adds one when the live conformance suite passes for it. A Team may still list an unqualified profile in its `harnesses`: the Teams read shows it as `unqualified`, and an operator admission may choose it only when it is a Role's default or the Team sets `allowUnqualifiedHarnesses` ([ADR-0098](../adrs/0098-an-operator-admission-may-choose-each-runs-harness-from-its-teams-allowlist.md)). The one step left for the others is this suite, which `opencode` passed. It needs a key for a model gateway and nothing else, because the test brings its own forge:
 
 ```sh
 scripts/install-agent-harnesses.sh /tmp/agents goose
@@ -122,13 +126,30 @@ Why this profile exists alongside the native adapter: ACP gives structured tool 
 
 ## What an image needs
 
-Ploeg does not install agents. Every profile's binary must be on `PATH` in the image that the team's `executor.harness.image` names (by default `executor.runnerImage`). [`ghcr.io/ploeg-hq/agent-runner`](../../ops/docker/agent-runner/README.md), which each release publishes, carries `opencode`, `qwen`, `goose` and `openhands` at the versions its README lists. The worker checks this before it claims ([adapters.go](../../pkg/worker/adapters.go)). `executor.harness.entrypoint` replaces the binary path and keeps the profile's arguments.
+Ploeg does not install agents. Every profile's binary must be on `PATH` in the image that the team's `executor.harness.image` names (by default `executor.runnerImage`). [`ghcr.io/ploeg-hq/agent-runner`](../../ops/docker/agent-runner/README.md), which each release publishes, carries `opencode`, `qwen`, `goose`, `pi-acp`, `codex-acp` and `openhands` at the versions its README lists. The worker checks this before it claims ([adapters.go](../../pkg/worker/adapters.go)). `executor.harness.entrypoint` replaces the binary path and keeps the profile's arguments.
 
 - `qwen-code`: Node.js 22 or later and `npm install -g @qwen-code/qwen-code@<version>`, which provides `qwen`; the agent image pins 0.32.0. Upstream releases every few days, so pin the version.
 - `goose`: the `goose-x86_64-unknown-linux-musl` (or `aarch64`) release archive, which is a static `goose` binary; the agent image pins v1.64.0.
 
-## Codex is not a profile yet
+## `pi`
 
-Codex reaches ACP through an adapter process. The Zed repository `zed-industries/codex-acp` was archived at v0.16.0. Its successor is [agentclientprotocol/codex-acp](https://github.com/agentclientprotocol/codex-acp) v1.13.1 (2026-09-23): TypeScript, npm only, Apache-2.0. It drives `codex app-server` from the npm dependency `@openai/codex` (^0.157.0) and takes its configuration from `CODEX_HOME` and a `CODEX_CONFIG` JSON variable, not from command-line flags.
+[Pi](https://github.com/earendil-works/pi) (npm `@earendil-works/pi-coding-agent`, MIT) reaches ACP through [pi-acp](https://github.com/svkozak/pi-acp) (MIT), which starts `pi --mode rpc`. The profile runs `pi-acp` and writes Pi's agent directory (`PI_CODING_AGENT_DIR`) for each Run. Measured on 27 December 2026 with Pi 1.12.0 and pi-acp 0.0.36.
 
-Codex speaks only the Responses API. Its `wire_api = "chat"` option was removed in rust-v0.95.0 (2026-02-04). LiteLLM v1.102.1, the gateway version in production, serves `POST /v1/responses` and, according to its source, bridges it to chat completions for Anthropic and DeepSeek. What has not been shown is that the bridge carries Codex's own item types end to end: the freeform `apply_patch` tool, reasoning items, and compaction. Upstream issue [openai/codex#45393](https://github.com/openai/codex/issues/45393) reports that compaction fails against third-party Responses providers. codex-acp also has no mode that combines "never ask" with a workspace-write sandbox, so its permission mapping needs its own design. Adding the profile is tracked on the Ploeg board; it starts with a live probe of the gateway.
+- **Gateway wiring.** `models.json` names one provider that speaks chat completions, with the key as the reference `$LLM_API_KEY`. Pi sends no reasoning effort of its own, because the gateway's name for the model decides that, and it returns the model's earlier reasoning. The generated files are not replaceable: `configJson` is refused.
+- **Approval.** Pi never asks before a tool call, so the adapter cannot answer from the permission mode. The mode decides which tools Pi gets instead: `read`, `bash`, `edit` and `write` under `allow_always`, `read` and `ls` under `allow_read_only`, none under `deny_all`.
+- **Repository-supplied configuration.** `defaultProjectTrust: never` keeps the clone's `.pi/` from loading. The hostile-repository check plants an extension and an MCP server there: neither starts, and the extension does when trust is given. The root `AGENTS.md` loads without trust, and the settings name the clone's `.agents/skills`.
+- **Calls outside the gateway.** `PI_OFFLINE=1` stops the version check and the model catalogue.
+- **A command that never ends.** Pi's `bash` tool has no time limit unless the model gives one. The Run's own idle timeout stops it.
+
+## `codex`
+
+OpenAI's Codex CLI (Apache-2.0) reaches ACP through [codex-acp](https://github.com/agentclientprotocol/codex-acp) (npm `@agentclientprotocol/codex-acp`, Apache-2.0), which brings the Codex it needs. The profile runs `codex-acp` and writes `config.toml` in a `CODEX_HOME` for each Run. Measured on 27 December 2026 with codex-acp 2.18.0 and Codex 0.180.0.
+
+- **Gateway wiring.** Codex speaks only the Responses API, so the gateway must serve `POST /v1/responses` for the Role's model. LiteLLM does, and turns it into chat completions for a model that has nothing else. Codex reads the key from `LLM_API_KEY`. `configJson` is refused.
+- **Approval.** Codex starts in `agent-full-access` under `allow_always`, because the pod is the sandbox, and in `read-only` under the other two modes.
+- **Repository-supplied configuration.** The config marks the clone `untrusted`, so Codex loads nothing from its `.codex/`. The hostile-repository check plants an MCP server and a `SessionStart` hook there: neither starts, and they do when the clone is trusted. An untrusted clone also loses its `AGENTS.md` and its skills, so the profile copies the first into `CODEX_HOME` and links each directory in `.agents/skills`. Codex lists skills by name alone unless `omit_skill_descriptions` is off.
+- **Calls outside the gateway.** Codex fetched plugins and app lists from `github.com` and `chatgpt.com` at every start. The config switches those features off, with its analytics and update check; the delivery check sees no lookup any more.
+- **A title nobody sees.** codex-acp asks the model `gpt-5.6-luna` for a session title beside the first call, and has no setting against it. The per-Run key reaches the Role's own model only, so the gateway refuses that call and the Run goes on. On a gateway that does not limit its keys by model the call would cost money.
+- **Not yet checked:** compaction and `apply_patch` against a gateway that bridges to chat completions.
+
+Both profiles pass the delivery check with a scripted model. No Run with a real model has qualified them, so the chart refuses them for a Role.

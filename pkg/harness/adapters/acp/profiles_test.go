@@ -766,3 +766,87 @@ func TestProfile_QwenCodeAsksTheModelNothingAfterTheWork(t *testing.T) {
 		}
 	}
 }
+
+func TestProfile_QwenCodeWaitsForABusyServerAsLongAsTheOtherAgents(t *testing.T) {
+	raw, err := qwenCodeSettingsDoc(harness.LLMEnv{Model: "m"}, PermissionAllowAll, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Model struct {
+			GenerationConfig map[string]int64 `json:"generationConfig"`
+		} `json:"model"`
+	}
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, setting := range []string{"timeout", "streamIdleTimeoutMs"} {
+		if got, want := doc.Model.GenerationConfig[setting], modelCallTimeout.Milliseconds(); got != want {
+			t.Errorf("%s = %d ms, want %d", setting, got, want)
+		}
+	}
+}
+
+func TestProfile_PiIsHeldToThePermissionModeByItsTools(t *testing.T) {
+	for mode, want := range map[PermissionMode][]string{
+		PermissionAllowAll: {"read", "bash", "edit", "write"}, PermissionReadOnly: {"read", "ls"}, PermissionDenyAll: {},
+	} {
+		settings := piSettings(harness.LLMEnv{Model: "m"}, "/clone", mode)
+		if got := settings["defaultTools"].([]string); !slices.Equal(got, want) {
+			t.Errorf("under %s pi gets %q, want %q", mode, got, want)
+		}
+		if settings["defaultProjectTrust"] != "never" {
+			t.Errorf("under %s pi loads the repository's own extensions", mode)
+		}
+	}
+}
+
+func TestProfile_CodexKeepsTheCloneUntrustedAndMayActOnlyUnderAllowAlways(t *testing.T) {
+	for mode, want := range map[PermissionMode]string{
+		PermissionAllowAll: "agent-full-access", PermissionReadOnly: "read-only", PermissionDenyAll: "read-only",
+	} {
+		p, err := Lookup("codex", ProfileOverrides{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := profileEnv(t)
+		_, extra, err := p.Prepare(testSpec(), env, mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := envValue(t, extra, "INITIAL_AGENT_MODE"); got != want {
+			t.Errorf("under %s codex starts in %q, want %q", mode, got, want)
+		}
+		raw, err := os.ReadFile(filepath.Join(envValue(t, extra, "CODEX_HOME"), "config.toml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), "[projects.\""+env.RepoDir+"\"]\ntrust_level = \"untrusted\"") {
+			t.Errorf("codex may trust the clone:\n%s", raw)
+		}
+		if strings.Contains(string(raw), env.LLM.APIKey) {
+			t.Error("the model key stands in codex's config file")
+		}
+	}
+}
+
+func TestProfile_CodexGetsOnlySkillDirectoriesOfTheClone(t *testing.T) {
+	repo, dir := t.TempDir(), filepath.Join(t.TempDir(), "skills")
+	shipped := filepath.Join(repo, ".agents", "skills")
+	if err := os.MkdirAll(filepath.Join(shipped, "one"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc", filepath.Join(shipped, "outside")); err != nil {
+		t.Fatal(err)
+	}
+	if err := linkRepositorySkills(repo, dir); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "one" {
+		t.Errorf("codex got %v, want only the skill the clone holds itself", entries)
+	}
+}

@@ -56,6 +56,8 @@ var deliveryBinaries = map[string]string{
 	"opencode":        "opencode",
 	"goose":           "goose",
 	"qwen-code":       "qwen",
+	"pi":              "pi-acp",
+	"codex":           "codex-acp",
 	claudeCodeProfile: claudecode.DefaultBin,
 	agentserver.Name:  agentserver.DefaultBin,
 }
@@ -93,7 +95,7 @@ func deliveryProfiles(t *testing.T) []string {
 	return list
 }
 
-var shellToolNames = []string{"bash", "Bash", "terminal", "execute_bash", "run_shell_command", "shell", "developer__shell"}
+var shellToolNames = []string{"bash", "Bash", "terminal", "execute_bash", "run_shell_command", "shell", "developer__shell", "shell_command", "exec_command"}
 
 type offeredTool struct {
 	Name       string `json:"name"`
@@ -104,6 +106,9 @@ type offeredTool struct {
 
 func (o offeredTool) arguments(command string) map[string]any {
 	args := map[string]any{"command": command}
+	if _, takes := o.Parameters.Properties["cmd"]; takes {
+		args = map[string]any{"cmd": command}
+	}
 	for name, value := range map[string]any{"description": "Deliver the Work Item", "security_risk": "LOW", "is_background": false} {
 		if _, takes := o.Parameters.Properties[name]; takes {
 			args[name] = value
@@ -141,6 +146,7 @@ type scriptedModel struct {
 }
 
 type deliveryCall struct {
+	model      string
 	stream     bool
 	tools      []offeredTool
 	prompt     string
@@ -153,6 +159,8 @@ type deliveryReply struct {
 	tool      string
 	arguments map[string]any
 }
+
+const deliveryModelName = "delivery"
 
 const workIsDone = "The work is done."
 
@@ -195,6 +203,8 @@ func (m *scriptedModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(r.URL.Path, "/chat/completions"):
 	case strings.HasSuffix(r.URL.Path, "/v1/messages"):
 		read, answer = readMessages, answerMessages
+	case strings.HasSuffix(r.URL.Path, "/v1/responses"):
+		read, answer = readResponses, answerResponses
 	default:
 		http.NotFound(w, r)
 		return
@@ -208,6 +218,12 @@ func (m *scriptedModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	call.received = string(body)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	// codex-acp asks an OpenAI model it names itself for a session title. The
+	// per-Run key reaches the Role's model only, so a gateway refuses the call.
+	if call.model != "" && call.model != deliveryModelName {
+		http.Error(w, `{"error":{"message":"key not allowed to access model"}}`, http.StatusForbidden)
 		return
 	}
 	answer(w, call.stream, m.reply(call))
@@ -385,6 +401,75 @@ func answerMessages(w http.ResponseWriter, stream bool, reply deliveryReply) {
 		{"type": "message_delta", "delta": map[string]any{"stop_reason": stop, "stop_sequence": nil}, "usage": map[string]any{"output_tokens": 5}},
 		{"type": "message_stop"},
 	} {
+		b, _ := json.Marshal(event)
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event["type"], b)
+	}
+}
+
+func readResponses(body io.Reader) (deliveryCall, error) {
+	var req struct {
+		Model        string `json:"model"`
+		Stream       bool   `json:"stream"`
+		Instructions string `json:"instructions"`
+		Input        []struct {
+			Type    string          `json:"type"`
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+			Output  json.RawMessage `json:"output"`
+		} `json:"input"`
+		Tools []offeredTool `json:"tools"`
+	}
+	if err := json.NewDecoder(body).Decode(&req); err != nil {
+		return deliveryCall{}, err
+	}
+	call := deliveryCall{model: req.Model, stream: req.Stream, tools: req.Tools, instructed: strings.Contains(req.Instructions, fixtureInstruction)}
+	for _, item := range req.Input {
+		if item.Type == "function_call_output" {
+			call.answers = append(call.answers, contentText(item.Output))
+			continue
+		}
+		text := contentText(item.Content)
+		call.instructed = call.instructed || strings.Contains(text, fixtureInstruction)
+		if item.Role == "user" {
+			call.prompt += text
+		}
+	}
+	return call, nil
+}
+
+func answerResponses(w http.ResponseWriter, stream bool, reply deliveryReply) {
+	item := map[string]any{
+		"type": "message", "id": "msg_delivery", "role": "assistant", "status": "completed",
+		"content": []map[string]any{{"type": "output_text", "text": workIsDone, "annotations": []any{}}},
+	}
+	if reply.tool != "" {
+		args, _ := json.Marshal(reply.arguments)
+		item = map[string]any{
+			"type": "function_call", "id": "fc_" + reply.tool, "call_id": "call_" + reply.tool,
+			"name": reply.tool, "arguments": string(args), "status": "completed",
+		}
+	}
+	response := map[string]any{
+		"id": "resp_delivery", "object": "response", "created_at": 1, "status": "completed", "model": "delivery",
+		"output": []map[string]any{item},
+		"usage": map[string]any{
+			"input_tokens": 10, "output_tokens": 5, "total_tokens": 15,
+			"input_tokens_details": map[string]any{"cached_tokens": 0}, "output_tokens_details": map[string]any{"reasoning_tokens": 0},
+		},
+	}
+	if !stream {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(response)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	for i, event := range []map[string]any{
+		{"type": "response.created", "response": map[string]any{"id": "resp_delivery", "status": "in_progress", "output": []any{}}},
+		{"type": "response.output_item.added", "output_index": 0, "item": item},
+		{"type": "response.output_item.done", "output_index": 0, "item": item},
+		{"type": "response.completed", "response": response},
+	} {
+		event["sequence_number"] = i
 		b, _ := json.Marshal(event)
 		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event["type"], b)
 	}
@@ -572,7 +657,7 @@ func modelThatRuns(t *testing.T, command func(prompt string) string) deliveryMod
 	script := &scriptedModel{command: command}
 	gateway := httptest.NewServer(script)
 	t.Cleanup(gateway.Close)
-	model := modelBehindFront(t, "delivery", deliveryModelKey, gateway.URL+"/v1")
+	model := modelBehindFront(t, deliveryModelName, deliveryModelKey, gateway.URL+"/v1")
 	model.script = script
 	return model
 }

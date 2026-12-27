@@ -2812,6 +2812,8 @@
             "opencode",
             "qwen-code",
             "goose",
+            "pi",
+            "codex",
             "openhands",
             "custom"
           ]

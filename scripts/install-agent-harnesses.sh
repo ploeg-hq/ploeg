@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 <directory> <claude-code|goose|opencode|openhands|openhands-agent-server|qwen-code>..." >&2
+  echo "usage: $0 <directory> <claude-code|codex|goose|opencode|openhands|openhands-agent-server|pi|qwen-code>..." >&2
   exit 2
 }
 [[ $# -ge 2 ]] || usage
@@ -57,6 +57,18 @@ install_qwen_code() {
   "$target/bin/qwen" --version
 }
 
+install_pi() {
+  install_npm_tool pi
+  ln -sf "$target/pi/node_modules/.bin/pi" "$target/pi/node_modules/.bin/pi-acp" "$target/bin/"
+  PI_OFFLINE=1 "$target/bin/pi" --version
+}
+
+install_codex() {
+  install_npm_tool codex
+  ln -sf "$target/codex/node_modules/.bin/codex-acp" "$target/bin/codex-acp"
+  "$target/bin/codex-acp" --version
+}
+
 install_openhands() {
   local version agent_store
   version=$(pinned OPENHANDS_VERSION)
@@ -77,10 +89,12 @@ install_openhands_agent_server() {
 for agent in "$@"; do
   case "$agent" in
     claude-code) install_claude_code ;;
+    codex) install_codex ;;
     goose) install_goose ;;
     opencode) install_opencode ;;
     openhands) install_openhands ;;
     openhands-agent-server) install_openhands_agent_server ;;
+    pi) install_pi ;;
     qwen-code) install_qwen_code ;;
     *) usage ;;
   esac

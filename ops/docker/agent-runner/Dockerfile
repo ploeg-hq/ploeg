@@ -13,12 +13,15 @@ RUN printf 'https://packages.wolfi.dev/os\n' > /etc/apk/repositories \
 COPY ops/docker/agent-runner/tools/moon/package.json ops/docker/agent-runner/tools/moon/package-lock.json /opt/moon/
 COPY ops/docker/agent-runner/tools/openspec/package.json ops/docker/agent-runner/tools/openspec/package-lock.json /opt/openspec/
 COPY ops/docker/agent-runner/tools/qwen-code/package.json ops/docker/agent-runner/tools/qwen-code/package-lock.json /opt/qwen-code/
+COPY ops/docker/agent-runner/tools/pi/package.json ops/docker/agent-runner/tools/pi/package-lock.json /opt/pi/
+COPY ops/docker/agent-runner/tools/codex/package.json ops/docker/agent-runner/tools/codex/package-lock.json /opt/codex/
 COPY ops/docker/agent-runner/tools/opencode/package.json ops/docker/agent-runner/tools/opencode/package-lock.json /opt/opencode/
-RUN for tool in moon openspec qwen-code opencode; do \
+RUN for tool in moon openspec qwen-code opencode pi codex; do \
       npm ci --prefix "/opt/${tool}" --omit=dev --no-audit --no-fund || exit 1; \
     done \
  && (cd /opt/opencode/node_modules/@opencode/cli && node postinstall.mjs) \
- && rm -rf /opt/qwen-code/node_modules/@lydell /opt/qwen-code/node_modules/@qwen-code/qwen-code/node_modules/@lydell
+ && rm -rf /opt/qwen-code/node_modules/@lydell /opt/qwen-code/node_modules/@qwen-code/qwen-code/node_modules/@lydell \
+ && rm -rf /opt/codex/node_modules/@openai/codex-linux-*/vendor/*/codex-resources/voice
 
 FROM scratch AS goose-archives
 ARG GOOSE_VERSION
@@ -111,6 +114,17 @@ RUN ln -s /opt/opencode/node_modules/.bin/opencode /usr/local/bin/opencode \
  && opencode acp --help >/dev/null \
  && rg --version
 
+COPY --from=node /opt/pi /opt/pi
+RUN ln -s /opt/pi/node_modules/.bin/pi /usr/local/bin/pi \
+ && ln -s /opt/pi/node_modules/.bin/pi-acp /usr/local/bin/pi-acp \
+ && test "$(PI_OFFLINE=1 HOME=/tmp pi --version)" = "$(node -p 'require("/opt/pi/package.json").dependencies["@earendil-works/pi-coding-agent"]')" \
+ && rm -rf /tmp/.pi
+
+COPY --from=node /opt/codex /opt/codex
+RUN ln -s /opt/codex/node_modules/.bin/codex-acp /usr/local/bin/codex-acp \
+ && codex-acp --version | grep -F "$(node -p 'require("/opt/codex/package.json").dependencies["@agentclientprotocol/codex-acp"]')" \
+ && /opt/codex/node_modules/.bin/codex --version
+
 RUN --mount=type=bind,from=goose-archives,target=/tmp/goose \
     tar -xzf "/tmp/goose/${TARGETARCH}.tar.gz" -C /usr/local/bin ./goose \
  && chown 0:0 /usr/local/bin/goose \
@@ -128,7 +142,7 @@ RUN if litellm-key mint 2>/dev/null; then echo "litellm-key mint succeeded with 
 WORKDIR /workspace
 
 LABEL org.opencontainers.image.title="agent-runner" \
-      org.opencontainers.image.description="Ploeg agent image: the OpenHands, OpenCode, Qwen Code and goose harnesses with git, moon and openspec" \
+      org.opencontainers.image.description="Ploeg agent image: the OpenHands, OpenCode, Qwen Code, goose, Pi and Codex harnesses with git, moon and openspec" \
       org.opencontainers.image.source="https://github.com/ploeg-hq/ploeg" \
       org.opencontainers.image.url="https://github.com/ploeg-hq/ploeg" \
       org.opencontainers.image.documentation="https://github.com/ploeg-hq/ploeg/blob/development/ops/docker/agent-runner/README.md" \
