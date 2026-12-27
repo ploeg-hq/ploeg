@@ -42,6 +42,11 @@ const (
 	// worker's model proxy without the Run's placeholder, and no feature
 	// flags that change a pinned version from one Run to the next.
 	OwnTrafficOff = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1"
+	// WholeToolList makes Claude Code send every tool it has with each
+	// request. By default it names some tools only and lets the model fetch
+	// their definitions, which depends on an Anthropic API feature that a
+	// gateway serving another model does not have.
+	WholeToolList = "ENABLE_TOOL_SEARCH=false"
 	// UserSettingsOnly is the --setting-sources value of a Run that loads
 	// Team plugins: the clone's .claude/settings.json and
 	// settings.local.json, and with them their hooks, are not read, while
@@ -96,7 +101,7 @@ func (a *Adapter) Prepare(spec harness.TaskSpec, env harness.RunEnv) (harness.In
 		mode = DefaultPermissionMode
 	}
 
-	extraEnv := []string{AdvisorDisabled, OwnTrafficOff}
+	extraEnv := []string{AdvisorDisabled, OwnTrafficOff, WholeToolList}
 	if env.LLM.APIKey != "" {
 		extraEnv = append(extraEnv, "ANTHROPIC_API_KEY="+env.LLM.APIKey)
 	}
