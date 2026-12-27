@@ -1,0 +1,8 @@
+# ADR-0212 (proposed): notes have one home, so naming both is refused.
+notes:
+  enabled: true
+knowledgeGraph:
+  url: http://omnigraph.example.svc.cluster.local:8080
+  notesGraph: acme-notes
+  runTokenSecret:
+    name: ploeg-omnigraph-run

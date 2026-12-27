@@ -6,10 +6,30 @@ import (
 	"os"
 	"time"
 
+	"github.com/ploeg-hq/ploeg/pkg/httpapi"
 	"github.com/ploeg-hq/ploeg/pkg/httpclient"
 	"github.com/ploeg-hq/ploeg/pkg/knowledgegraph"
 	"github.com/ploeg-hq/ploeg/pkg/omnigraph"
+	"github.com/ploeg-hq/ploeg/pkg/store"
 )
+
+// noteHome is where ploegd keeps Work Item Notes: its own database with
+// PLOEG_NOTES=on (ADR-0212), else the Tenant's notes graph when one is named,
+// else nowhere. Naming both is an error, because a Run reads one of them.
+func noteHome(st *store.Store, graph *knowledgegraph.Notes) (httpapi.NoteGraph, error) {
+	own, err := switchEnv("PLOEG_NOTES", false)
+	switch {
+	case err != nil:
+		return nil, err
+	case own && graph != nil:
+		return nil, errors.New("PLOEG_NOTES=on keeps the notes in Ploeg's database: unset PLOEG_NOTES_GRAPH")
+	case own:
+		return store.Notebook{Store: st}, nil
+	case graph != nil:
+		return graph, nil
+	}
+	return nil, nil
+}
 
 // tenantGraphs wires the Tenant's notes graph (ADR-0088, ADR-0122) and
 // reviewed knowledge graph (ADR-0087), with the review actor that writes

@@ -305,7 +305,7 @@ Fix the gateway first; the sweep then clears the backlog itself. When the gatewa
 
 `max(ploeg_work_item_note_oldest_unwritten_seconds) > 86400`. Default: `for: 15m`, warning.
 
-A learning a Run kept has waited more than a day to be written to the Tenant's notes graph (ADR-0088, proposed), so later Runs of its work cannot read it. The Run's outcome is unaffected: the note waits in `work_item_note_outbox`, and ploegd retries it with a growing delay up to an hour. A backlog means ploegd cannot reach Omnigraph, the run actor's token was refused, or the graph lacks the `add_note` stored query. `ploeg_work_item_notes_unwritten` counts the waiting notes.
+A learning a Run kept has waited more than a day to be settled in Ploeg's database (`PLOEG_NOTES=on`) or written to the Tenant's notes graph, so later Runs of its work cannot read it. The Run's outcome is unaffected: the note waits in `work_item_note_outbox`, and ploegd retries it with a growing delay up to an hour. With notes in the database, a backlog means the note is invalid or ploegd's note loop stopped. With a notes graph, it means ploegd cannot reach Omnigraph, the run actor's token was refused, or the graph lacks the `add_note` stored query. `ploeg_work_item_notes_unwritten` counts the waiting notes.
 
 **Check first:** ploegd's logs for `work item note not written`, then the rows:
 
@@ -314,7 +314,7 @@ SELECT note_key, attempts, next_attempt_at, last_error
 FROM work_item_note_outbox WHERE written_at IS NULL ORDER BY created_at;
 ```
 
-`last_error` holds the graph's answer. An HTTP 404 from a stored query means the actor may not invoke it or the bundle does not declare it.
+`last_error` holds the reason or the graph's answer. An HTTP 404 from a stored query means the actor may not invoke it or the bundle does not declare it.
 
 ## PloegHarnessOutsideAllowlist
 

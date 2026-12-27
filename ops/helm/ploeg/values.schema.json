@@ -1051,6 +1051,13 @@
         }
       }
     },
+    "notes": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "description": "Keep Work Item Notes in Ploeg's own database (PLOEG_NOTES, ADR-0212). Not together with knowledgeGraph.notesGraph." }
+      }
+    },
     "knowledgeGraph": {
       "type": "object",
       "additionalProperties": false,

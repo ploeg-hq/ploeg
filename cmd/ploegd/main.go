@@ -463,7 +463,11 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 	if err != nil {
 		return err
 	}
-	notes, concepts, err := tenantGraphs(log)
+	notesGraph, concepts, err := tenantGraphs(log)
+	if err != nil {
+		return err
+	}
+	notes, err := noteHome(st, notesGraph)
 	if err != nil {
 		return err
 	}
@@ -589,9 +593,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 		srv.StopRunCredentials(ctx, "expired Team drain", runTokens, forgeTokenIDs)
 	}
 
-	if notes != nil {
-		srv.Notes = notes
-	}
+	srv.Notes = notes
 	if concepts != nil {
 		srv.Knowledge = concepts
 		if concepts.Review != nil {

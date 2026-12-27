@@ -1,0 +1,4 @@
+# ADR-0212 (proposed): ploegd keeps Work Item Notes in its own database. The
+# golden pins that this needs no graph server, token or egress.
+notes:
+  enabled: true
