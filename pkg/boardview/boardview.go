@@ -31,7 +31,7 @@ const FindingsBudget = 8000
 const ForgeCIBudget = 52 << 10
 
 // ForgeCIRole heads the failing checks of the forge's CI that a fix round's
-// writer repairs.
+// writer repairs, and that the review after it checks the repair against.
 const ForgeCIRole = "forge CI"
 
 // ActiveWorkBudget is the active-work section's budget: the other live

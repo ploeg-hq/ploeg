@@ -81,3 +81,34 @@ func TestAFailedChecksLogAndTheReviewersFindingsBothReachTheWriter(t *testing.T)
 		t.Fatalf("section = %+v", section)
 	}
 }
+
+func TestTheReviewAfterACIFixRoundIsBriefedWithTheChecksItHadToRepair(t *testing.T) {
+	reset(t)
+	ctx := context.Background()
+	shiftID := shiftFixture(t, "843", 10, []store.Role{{Name: "reviewer", Cap: 1}})
+	failing := []store.CIFailure{{Context: "unit", State: "failure", TargetURL: "https://ci.example/unit"}}
+	if err := testStore.RecordCIFixRound(ctx, shiftID, "abc123", 4, failing); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Store: testStore, Log: slog.New(slog.DiscardHandler),
+		Forges: map[string]provider.ForgeProvider{"gitlab": logForge{logs: map[string]string{"unit": "Tests: 4 failed"}}}}
+	target := &work.Target{Forge: "gitlab", Owner: "acme", Repo: "app"}
+	ciBriefing := func(round int, writes bool) string {
+		briefing, _, _ := s.runBriefing(ctx, &store.ClaimedRun{ShiftID: shiftID, Round: round, Writes: writes, Item: work.WorkItem{Target: target}})
+		return accountOf(t, briefing, boardview.ForgeCIRole, 3)
+	}
+
+	review, repair := ciBriefing(5, false), ciBriefing(4, true)
+
+	for _, want := range []string{"Request changes when it does not", "`unit`: failure", "Tests: 4 failed"} {
+		if !strings.Contains(review, want) {
+			t.Errorf("the reviewer's briefing lacks %q:\n%s", want, review)
+		}
+	}
+	if !strings.Contains(repair, "Fix what these checks report") {
+		t.Errorf("the writer's briefing changed:\n%s", repair)
+	}
+	if later := ciBriefing(7, false); later != "" {
+		t.Errorf("a later review is briefed with checks another round repaired:\n%s", later)
+	}
+}
