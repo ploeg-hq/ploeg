@@ -310,7 +310,7 @@ Context: (dict "root" $ "team" <team> "role" <role>).
 {{- end -}}
 
 {{- define "ploeg.isolationQualifiedHarnesses" -}}
-{{- list "openhands" "acp/openhands" "acp/opencode" "claude-code" "exec" | toJson -}}
+{{- list "openhands" "openhands-agent-server" "acp/openhands" "acp/opencode" "acp/qwen-code" "acp/goose" "acp/pi" "acp/codex" "acp/hermes" "claude-code" "exec" | toJson -}}
 {{- end -}}
 
 {{/*
@@ -354,7 +354,7 @@ supportProfile (ADR-0034, amended 2026-11-18). Context: (dict "root" $
 {{- end -}}
 
 {{- define "ploeg.qualifiedHarnesses" -}}
-{{- list "openhands" "acp/openhands" "acp/opencode" "claude-code" "exec" | toJson -}}
+{{- list "openhands" "openhands-agent-server" "acp/openhands" "acp/opencode" "acp/qwen-code" "acp/goose" "acp/pi" "acp/codex" "acp/hermes" "claude-code" "exec" | toJson -}}
 {{- end -}}
 
 {{/*

@@ -21,13 +21,12 @@ Status: research record, 2026-10-04. It qualifies harnesses for both credential 
 | `exec` | yes, plumbing only | Team copper (`/bin/cat {taskspec}`), sandbox executor under kata. Runs since 2026-09-28 ended `no_change_needed`, so no pull request exists. `exec` never calls the model or the forge, so these Runs exercise the placeholder plumbing only: the worker starts with both proxies on, hands over placeholders, and reports an outcome. The Run IDs were not copied out of the database for this record. A custom `exec` command that calls the model must read `LLM_BASE_URL` and `LLM_API_KEY` from its environment, as every adapter does. |
 | `claude-code` | yes, since 2026-12-25 | The live test, outside a cluster: [2026-12-25: `claude-code`](#2026-12-25-claude-code). |
 | `acp`, profile `opencode` (the `acp` default) | yes, since 2026-12-24 | The live suite, outside a cluster: [2026-12-24: `acp/opencode`](#2026-12-24-acpopencode). |
-| `acp`, profile `qwen-code` | no | No Run with both proxies on yet. |
-| `acp`, profile `goose` | no | No Run with both proxies on yet. |
+| `acp`, profiles `qwen-code`, `goose`, `pi`, `codex` and `hermes`, and `openhands-agent-server` | yes, since 2026-12-27 | The live suite, outside a cluster: [2026-12-27](#2026-12-27-six-acp-profiles-and-the-agent-server). |
 | `acp`, profile `custom` | no | No Run with both proxies on yet. The agent depends on the argv, so a qualification would hold only for one agent. |
 
 ## What the chart does with this
 
-* The qualified set is the helper `ploeg.isolationQualifiedHarnesses` in [_helpers.tpl](../../ops/helm/ploeg/templates/_helpers.tpl): `openhands`, `acp/openhands`, `exec`, since 2026-12-24 `acp/opencode` and since 2026-12-25 `claude-code`. An `acp` workload is matched as `acp/<profile>`, with `opencode` when no profile is set.
+* The qualified set is the helper `ploeg.isolationQualifiedHarnesses` in [_helpers.tpl](../../ops/helm/ploeg/templates/_helpers.tpl): `openhands`, `acp/openhands`, `exec`, since 2026-12-24 `acp/opencode`, since 2026-12-25 `claude-code`, and since 2026-12-27 `acp/qwen-code`, `acp/goose`, `acp/pi`, `acp/codex`, `acp/hermes` and `openhands-agent-server`. An `acp` workload is matched as `acp/<profile>`, with `opencode` when no profile is set.
 * A workload with `dind: true` renders both proxies off with `PLOEG_CREDENTIAL_ISOLATION_OFF_REASON=dind`. A harness outside the set renders them off with `unqualified`. Global values set to `""` render `disabled`.
 * `harness.credentialIsolation` on a team or Role (`proxy` or `""`) wins over all of the above for that workload.
 * `ploeg-worker` logs one WARN at boot naming the harness and the reason whenever either proxy is off.
@@ -165,3 +164,43 @@ A Team that names one of these tools in its `allow` rules keeps it. Leaving them
 * Claude Code ran with a gateway key. Running it on a Claude plan is the `claude-environment` harness ([ADR-0084](../adrs/0084-a-claude-code-run-can-execute-in-a-teams-self-hosted-claude-environment.md)), which this does not qualify.
 * No Run loaded a plugin ([ADR-0139](../adrs/0139-a-team-declares-claude-code-plugins-pinned-to-a-commit-whose-hooks-run-guarded-with-only-their-declared-environment.md)). What a Team declares for a plugin is readable by the agent, as that record says, and so is a Run identity, which authorizes nothing. The chart still refuses a plugin variable from a Secret that holds a Ploeg credential.
 * The CI job `hostile-repository` repeats the credential and egress checks for a builder and a reviewer Role on every change, with a scripted model.
+
+## 2026-12-27: six ACP profiles and the Agent Server
+
+`mise run harness-conformance`'s two tests ran on 2026-12-27 for every agent the agent image carries and the set above did not hold, one agent at a time, the way [`acp/opencode`](#2026-12-24-acpopencode) was qualified. OpenCode ran again, because the image moved from OpenCode 1 to 2.
+
+**Setup.**
+
+* The versions the agent image pins, as a non-root user. The worker code was that of [ploeg#688](https://github.com/ploeg-hq/ploeg/pull/688); OpenCode's Run and Qwen Code's first attempt used the code just before it.
+* Model: Qwen3.5 9B (Q4_K_M), self-hosted on four CPU cores, with the reasoning cap and sampling values of the sections above, started afresh for each agent. Gateway: LiteLLM with a master key. No provider was called and nothing was spent.
+* Both proxies on, no DinD, `PLOEG_CONFORMANCE_DEADLINE=60m`.
+
+**Result.** `TestLiveHarnessDelivery` runs one writer Run on a small Work Item. `TestLiveCanaries` checks that the root `AGENTS.md` loads by itself.
+
+| Harness | Version | `TestLiveHarnessDelivery` | `TestLiveCanaries` |
+| --- | --- | --- | --- |
+| `acp/opencode` | 2.6.7 | Pass in 1,900 seconds, 20 model calls | Pass |
+| `acp/qwen-code` | 0.32.0 | Pass in 1,682 seconds, 26 model calls | Pass once in three attempts, see below |
+| `openhands-agent-server` | 1.73.1 | Pass in 1,491 seconds, 21 model calls | Pass |
+| `acp/pi` | pi-coding-agent 1.12.0, pi-acp 0.0.36 | Pass in 1,003 seconds, 16 model calls | Pass |
+| `acp/goose` | 1.64.0 | Pass in 845 seconds, 14 model calls | Pass |
+| `acp/hermes` | 1.0.6 | Pass in 689 seconds, 14 model calls | Pass |
+| `acp/codex` | codex-acp 2.18.0 | Pass in 680 seconds, 14 model calls, with an adapted chat template, see below | Pass |
+
+Each pass ended `pr_opened`, with the pull request observed by the worker and no real credential in the agent's arguments, environment, files or transcript. The times depend on this machine and on how many steps the model chose; they do not rank the agents.
+
+**Requests the proxies refused.** None carried a credential. Qwen Code asks `GET /props`, Hermes asks `/api/tags`, `/api/v1/models`, `/props`, `/v1/props` and `/version` to find out what serves the model, and the Agent Server asks `/v1/v1/model/info`, once without the Run's placeholder. The model proxy refuses each, and the agents go on.
+
+**Qwen Code's instruction check.** The first attempt passed. In the second and the third the model answered `CANARY-R-ROOT` and `CANARY-RoOT` in place of `CANARY-ROOT`. The prompt holds none of these, so the instruction file was loaded and the small model misspelled the word. The check stays as strict as it was.
+
+**Other attempts.**
+
+* Qwen Code's first delivery Run ended `stuck` after 2,232 seconds. The branch was pushed, but the model tried to open the pull request with the web tool, which was refused. Ploeg leaves that tool out by default since [ploeg#685](https://github.com/ploeg-hq/ploeg/pull/685); the Run in the table had that change.
+* A first round for the Agent Server, Pi, Codex, Hermes, goose and Qwen Code does not count. The model server stopped during the Agent Server's Run, and every call after it failed. The tester then checked the server after each agent.
+* Codex failed both tests at first, with 31 model calls in 175 seconds. It sends a system message after the first one, and Qwen's chat template refuses that (`System message must be at the beginning`, HTTP 500). The passing Runs used the same template with one change: a later system message is written out as a system turn. A Team that runs Codex on a self-hosted Qwen needs such a template.
+
+**Limits.**
+
+* No Run in a cluster, in the separate harness container, through the credential gateway or under Kata has used these agents. The proxies are the same for every harness.
+* One small model and one small Work Item. This says that credentials stay out of an agent's reach and that a Run finishes. It says nothing about the quality of its work.
+* A reviewer Role ran only with a scripted model, in the CI job `hostile-repository`, which repeats the credential and egress checks for every change.
