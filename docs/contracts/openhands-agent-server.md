@@ -2,7 +2,7 @@
 
 `openhands-agent-server` runs OpenHands through the [Agent Server](https://github.com/OpenHands/software-agent-sdk) (MIT), the interface OpenHands maintains for orchestrators ([ADR-0211](../adrs/0211-openhands-runs-through-its-agent-server-beside-the-cli.md)). It stands beside the `openhands` Harness and the `openhands` [ACP profile](acp-profiles.md#openhands), which both run the CLI.
 
-It is not qualified yet: the chart refuses it for a Role until the live conformance suite passes on it ([managed workers](../ops/managed-workers.md)).
+It is qualified since 2026-12-27 ([record](../research/2026-10-04-isolation-qualification.md#2026-12-27-six-acp-profiles-and-the-agent-server)), so a Role may use it ([managed workers](../ops/managed-workers.md)).
 
 ## One Run
 

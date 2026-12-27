@@ -32,7 +32,7 @@ func gatewayClaimFrom(ctx context.Context) bool {
 // isolationQualifiedHarnesses are the harnesses qualified to run with both
 // credential proxies on; the chart's ploeg.isolationQualifiedHarnesses is
 // the same list.
-var isolationQualifiedHarnesses = []string{"openhands", "acp/openhands", "acp/opencode", "claude-code", "exec"}
+var isolationQualifiedHarnesses = []string{"openhands", "openhands-agent-server", "acp/openhands", "acp/opencode", "acp/qwen-code", "acp/goose", "acp/pi", "acp/codex", "acp/hermes", "claude-code", "exec"}
 
 func keepsCredentialsFromHarness(mode string) bool {
 	return slices.Contains(credentialModesOutsideHarness, mode)

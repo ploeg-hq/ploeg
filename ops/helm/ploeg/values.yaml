@@ -689,8 +689,9 @@ executor:
   # "proxy" keeps a Run's forge token inside ploeg-worker: git and the forge
   # API reach only the Run's own repository through a loopback proxy that adds
   # the token, and the harness sees a placeholder. Required: every Role runs
-  # with it on, on a qualified harness without DinD (openhands, acp profile
-  # openhands or opencode, claude-code, exec;
+  # with it on, on a qualified harness without DinD (openhands,
+  # openhands-agent-server, claude-code, exec, acp profile openhands, opencode,
+  # qwen-code, goose, pi, codex or hermes;
   # docs/research/2026-10-04-isolation-qualification.md), and the render fails
   # with credential_isolation_required otherwise (ADR-0034, amended
   # 2026-11-18). A team's or Role's harness.credentialIsolation overrides both
