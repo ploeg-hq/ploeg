@@ -46,10 +46,10 @@ The generator follows each binary's imports inside the module and records every 
 | `PATH` | ploeg-credential-gateway |  | Passed to the worker's `git` subprocesses. The harness, its verification commands and the `openspec` CLI take `PATH` from the container the harness runs in (ADR-0138). | [git.go](../../pkg/worker/git.go), [fetch.go](../../pkg/harness/claudeplugins/fetch.go) |
 | `PATH` | ploeg-worker |  | Passed to the worker's `git` subprocesses. The harness, its verification commands and the `openspec` CLI take `PATH` from the container the harness runs in (ADR-0138). | [git.go](../../pkg/worker/git.go), [fetch.go](../../pkg/harness/claudeplugins/fetch.go) |
 | `PLOEG_ACP_ARGV` | ploeg-worker |  | `acp` harness only: the whole launch command as a JSON array; required when the profile is `custom`. | [main.go](../../cmd/ploeg-worker/main.go) |
-| `PLOEG_ACP_CONFIG_JSON` | ploeg-worker |  | `acp` harness only: replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale. `openhands` takes only `llm.model_canonical_name`; the `goose`, `pi` and `codex` profiles refuse it at startup. | [main.go](../../cmd/ploeg-worker/main.go) |
+| `PLOEG_ACP_CONFIG_JSON` | ploeg-worker |  | `acp` harness only: replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale. `openhands` takes only `llm.model_canonical_name`; the `goose`, `pi`, `codex` and `hermes` profiles refuse it at startup. | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_ACP_IDLE_TIMEOUT` | ploeg-worker |  | `acp` harness only: timeout without protocol traffic. Empty means the adapter default (10m). The Run's prompt states it (ADR-0133). | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_ACP_PERMISSION_MODE` | ploeg-worker |  | `acp` harness only: `allow_always` (default), `allow_read_only` or `deny_all`. | [main.go](../../cmd/ploeg-worker/main.go) |
-| `PLOEG_ACP_PROFILE` | ploeg-worker |  | `acp` harness only: `opencode`, `qwen-code`, `goose`, `pi`, `codex`, `openhands` or `custom` (chart `executor.harness.acp.profile`). See [ACP profiles](../contracts/acp-profiles.md). | [main.go](../../cmd/ploeg-worker/main.go), [sandbox.go](../../cmd/ploeg-worker/sandbox.go) |
+| `PLOEG_ACP_PROFILE` | ploeg-worker |  | `acp` harness only: `opencode`, `qwen-code`, `goose`, `pi`, `codex`, `hermes`, `openhands` or `custom` (chart `executor.harness.acp.profile`). See [ACP profiles](../contracts/acp-profiles.md). | [main.go](../../cmd/ploeg-worker/main.go), [sandbox.go](../../cmd/ploeg-worker/sandbox.go) |
 | `PLOEG_ACP_PROMPT_TIMEOUT` | ploeg-worker |  | `acp` harness only: prompt timeout as a Go duration. Empty means the adapter default (45m). The Run's prompt states the earlier of it and `PLOEG_HARNESS_TIMEOUT` (ADR-0133). | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_AGENT_SERVER_EARLIER_REASONING` | ploeg-worker |  | `openhands-agent-server` harness only: `send` (default) returns the model's reasoning of earlier steps to it on every call, `drop` leaves it out. | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_API_URL` | ploeg-credential-gateway |  | ploegd's run API (chart `executor.apiUrl`, default `http://<fullname>:<service.port>`). | [main.go](../../cmd/ploeg-credential-gateway/main.go) |
@@ -422,10 +422,10 @@ Keys come from [values.yaml](../../ops/helm/ploeg/values.yaml) and [values.schem
 | `executor.harness.acknowledgePrivilegedDind` |  | `false` | Required `true` wherever `dind` is `true`, resolved Role, then team, then here. Records that the operator accepts that the harness holds a privileged Docker daemon's client certificates (root on the node) and, with both proxies off, the real per-Run model key and forge token (ADR-0136). | values.yaml |
 | `executor.harness.acp` |  |  | acp harness only. One adapter speaks Zed's Agent CLIENT Protocol (stdio JSON-RPC, wire version 1) to any ACP-capable agent. Unrelated to IBM's former Agent COMMUNICATION Protocol, which merged into A2A — see ADR-0007. | values.yaml |
 | `executor.harness.acp.argv` |  | `[]` | whole launch command; REQUIRED when profile is custom | values.yaml |
-| `executor.harness.acp.configJson` |  | `""` | Replaces the profile's generated agent config (opencode, qwen-code) wholesale, so a wrong provider block is a values edit rather than an agent image rebuild. openhands takes only {"llm": {"model_canonical_name": "<model>"}}, the model behind a gateway alias. goose, pi and codex refuse it. | values.yaml |
+| `executor.harness.acp.configJson` |  | `""` | Replaces the profile's generated agent config (opencode, qwen-code) wholesale, so a wrong provider block is a values edit rather than an agent image rebuild. openhands takes only {"llm": {"model_canonical_name": "<model>"}}, the model behind a gateway alias. goose, pi, codex and hermes refuse it. | values.yaml |
 | `executor.harness.acp.idleTimeout` |  | `""` | Go duration; "" = adapter default (10m) with no protocol traffic | values.yaml |
 | `executor.harness.acp.permissionMode` |  | `""` | allow_always (default) \| allow_read_only \| deny_all | values.yaml |
-| `executor.harness.acp.profile` |  | `opencode` | opencode \| qwen-code \| goose \| pi \| codex \| openhands \| custom (PLOEG_ACP_PROFILE) | values.yaml |
+| `executor.harness.acp.profile` |  | `opencode` | opencode \| qwen-code \| goose \| pi \| codex \| hermes \| openhands \| custom (PLOEG_ACP_PROFILE) | values.yaml |
 | `executor.harness.acp.promptTimeout` |  | `""` | Go duration; "" = adapter default (45m) | values.yaml |
 | `executor.harness.agentServer` |  |  | openhands-agent-server harness only (ADR-0211). | values.yaml |
 | `executor.harness.agentServer.earlierReasoning` |  | `""` | Whether the agent sends the model its reasoning of earlier steps, as every other agent does: send \| drop; "" = send. How hard the model thinks is not set here: the gateway's name for the model decides it. | values.yaml |
@@ -1028,12 +1028,12 @@ claude-environment harness only (ADR-0084): the Team's self-hosted Claude enviro
 
 | Key | Type | Description |
 | --- | --- | --- |
-| `profile` | one of `"opencode"`, `"qwen-code"`, `"goose"`, `"pi"`, `"codex"`, `"openhands"`, `"custom"` | `opencode`, `qwen-code`, `goose`, `pi`, `codex`, `openhands` or `custom`. |
+| `profile` | one of `"opencode"`, `"qwen-code"`, `"goose"`, `"pi"`, `"codex"`, `"hermes"`, `"openhands"`, `"custom"` | `opencode`, `qwen-code`, `goose`, `pi`, `codex`, `hermes`, `openhands` or `custom`. |
 | `argv` | array | Whole launch command; required when the profile is `custom`. |
 | `permissionMode` | one of `""`, `"allow_always"`, `"allow_read_only"`, `"deny_all"` | `allow_always` (default), `allow_read_only` or `deny_all`. |
 | `promptTimeout` | string | Go duration. Empty means the adapter default (45m). |
 | `idleTimeout` | string | Go duration without protocol traffic. Empty means the adapter default (10m). |
-| `configJson` | string | Replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale; `openhands` takes only `llm.model_canonical_name`; `goose`, `pi` and `codex` refuse it. |
+| `configJson` | string | Replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale; `openhands` takes only `llm.model_canonical_name`; `goose`, `pi`, `codex` and `hermes` refuse it. |
 
 ### readTokenSecretRef
 

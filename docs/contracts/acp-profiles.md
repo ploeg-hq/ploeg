@@ -34,7 +34,7 @@ The adapter never calls `authenticate`, and no profile needs it. OpenHands adver
 
 ## What CI proves about each profile
 
-The required CI job `hostile-repository` installs `openhands`, `opencode`, `goose`, `qwen-code`, `pi` and `codex` at the versions the agent image pins ([install-agent-harnesses.sh](../../scripts/install-agent-harnesses.sh)) and drives each through the worker's own execute path with both credential proxies on (`TestHarnessDelivery`, [harness_delivery_test.go](../../pkg/worker/harness_delivery_test.go)). A scripted model answers in place of a real one, and a local forge that refuses every credential but the real token stands in for Forgejo.
+The required CI job `hostile-repository` installs `openhands`, `opencode`, `goose`, `qwen-code`, `pi`, `codex` and `hermes` at the versions the agent image pins ([install-agent-harnesses.sh](../../scripts/install-agent-harnesses.sh)) and drives each through the worker's own execute path with both credential proxies on (`TestHarnessDelivery`, [harness_delivery_test.go](../../pkg/worker/harness_delivery_test.go)). A scripted model answers in place of a real one, and a local forge that refuses every credential but the real token stands in for Forgejo.
 
 - A writer commits, pushes its branch through the forge proxy, opens its pull request and reports the problem and solution. The worker observes the pull request.
 - A reviewer returns its verdict and findings and never holds `AGENT_BUILDER_TOKEN`.
@@ -43,7 +43,7 @@ The required CI job `hostile-repository` installs `openhands`, `opencode`, `goos
 - The model is offered the repository's skills and learns which rule holds for which files ([below](#the-repositorys-skills-and-rules-for-parts-of-the-code)).
 - The agent looks up no host name. The job runs without a route to the internet and with a resolver that records every question, so a version that starts calling home fails the job.
 
-All six pass at OpenHands 1.16.0, OpenCode 2.6.7, goose 1.64.0, Qwen Code 0.32.0, Pi 1.12.0 and codex-acp 2.18.0. `claude-code` is not an ACP profile, but the same job drives it through the same two Runs, at the version `ops/claude-runner/claude-code.env` pins.
+All seven pass at OpenHands 1.16.0, OpenCode 2.6.7, goose 1.64.0, Qwen Code 0.32.0, Pi 1.12.0, codex-acp 2.18.0 and Hermes 1.0.6. `claude-code` is not an ACP profile, but the same job drives it through the same two Runs, at the version `ops/claude-runner/claude-code.env` pins.
 
 A scripted model shows that the wiring holds. It does not show how a real model behaves on a harness, so this alone does not qualify a profile.
 
@@ -93,7 +93,7 @@ The config uses OpenCode 1's key names. OpenCode 2 translates them, so a Team wh
 
 ## Before a team uses `opencode`, `qwen-code` or `goose`
 
-`opencode` is qualified since 2026-12-24 ([record](../research/2026-10-04-isolation-qualification.md#2026-12-24-acpopencode)); `qwen-code`, `goose`, `pi` and `codex` are not. The chart keeps the qualified Harnesses in `ploeg.qualifiedHarnesses` (`openhands`, `acp/openhands`, `acp/opencode`, `claude-code` and `exec`, the Harnesses whose Runs reached their normal outcome in the [isolation qualification record](../research/2026-10-04-isolation-qualification.md)), and adds one when the live conformance suite passes for it. A Team may still list an unqualified profile in its `harnesses`: the Teams read shows it as `unqualified`, and an operator admission may choose it only when it is a Role's default or the Team sets `allowUnqualifiedHarnesses` ([ADR-0098](../adrs/0098-an-operator-admission-may-choose-each-runs-harness-from-its-teams-allowlist.md)). The one step left for the others is this suite, which `opencode` passed. It needs a key for a model gateway and nothing else, because the test brings its own forge:
+`opencode` is qualified since 2026-12-24 ([record](../research/2026-10-04-isolation-qualification.md#2026-12-24-acpopencode)); `qwen-code`, `goose`, `pi`, `codex` and `hermes` are not. The chart keeps the qualified Harnesses in `ploeg.qualifiedHarnesses` (`openhands`, `acp/openhands`, `acp/opencode`, `claude-code` and `exec`, the Harnesses whose Runs reached their normal outcome in the [isolation qualification record](../research/2026-10-04-isolation-qualification.md)), and adds one when the live conformance suite passes for it. A Team may still list an unqualified profile in its `harnesses`: the Teams read shows it as `unqualified`, and an operator admission may choose it only when it is a Role's default or the Team sets `allowUnqualifiedHarnesses` ([ADR-0098](../adrs/0098-an-operator-admission-may-choose-each-runs-harness-from-its-teams-allowlist.md)). The one step left for the others is this suite, which `opencode` passed. It needs a key for a model gateway and nothing else, because the test brings its own forge:
 
 ```sh
 scripts/install-agent-harnesses.sh /tmp/agents goose
@@ -126,7 +126,7 @@ Why this profile exists alongside the native adapter: ACP gives structured tool 
 
 ## What an image needs
 
-Ploeg does not install agents. Every profile's binary must be on `PATH` in the image that the team's `executor.harness.image` names (by default `executor.runnerImage`). [`ghcr.io/ploeg-hq/agent-runner`](../../ops/docker/agent-runner/README.md), which each release publishes, carries `opencode`, `qwen`, `goose`, `pi-acp`, `codex-acp` and `openhands` at the versions its README lists. The worker checks this before it claims ([adapters.go](../../pkg/worker/adapters.go)). `executor.harness.entrypoint` replaces the binary path and keeps the profile's arguments.
+Ploeg does not install agents. Every profile's binary must be on `PATH` in the image that the team's `executor.harness.image` names (by default `executor.runnerImage`). [`ghcr.io/ploeg-hq/agent-runner`](../../ops/docker/agent-runner/README.md), which each release publishes, carries `opencode`, `qwen`, `goose`, `pi-acp`, `codex-acp`, `ploeg-hermes-acp` and `openhands` at the versions its README lists. The worker checks this before it claims ([adapters.go](../../pkg/worker/adapters.go)). `executor.harness.entrypoint` replaces the binary path and keeps the profile's arguments.
 
 - `qwen-code`: Node.js 22 or later and `npm install -g @qwen-code/qwen-code@<version>`, which provides `qwen`; the agent image pins 0.32.0. Upstream releases every few days, so pin the version.
 - `goose`: the `goose-x86_64-unknown-linux-musl` (or `aarch64`) release archive, which is a static `goose` binary; the agent image pins v1.64.0.
@@ -152,4 +152,15 @@ OpenAI's Codex CLI (Apache-2.0) reaches ACP through [codex-acp](https://github.c
 - **A title nobody sees.** codex-acp asks the model `gpt-5.6-luna` for a session title beside the first call, and has no setting against it. The per-Run key reaches the Role's own model only, so the gateway refuses that call and the Run goes on. On a gateway that does not limit its keys by model the call would cost money.
 - **Not yet checked:** compaction and `apply_patch` against a gateway that bridges to chat completions.
 
-Both profiles pass the delivery check with a scripted model. No Run with a real model has qualified them, so the chart refuses them for a Role.
+## `hermes`
+
+[Hermes Agent](https://github.com/NousResearch/hermes-agent) by Nous Research (MIT) speaks ACP itself. The profile runs `ploeg-hermes-acp`, a [launcher in the agent image](../../ops/docker/agent-runner/tools/hermes/ploeg_hermes_acp.py), and writes `config.yaml` in a `HERMES_HOME` for each Run. Measured on 27 December 2026 with Hermes 1.0.6.
+
+- **Installation.** PyPI stopped at 0.19.0 and Hermes refuses to build a wheel, so [install.sh](../../ops/docker/agent-runner/tools/hermes/install.sh) checks out a release's tag, compares its commit with the pinned one and installs it in place from Hermes' own `uv.lock`.
+- **Why a launcher.** `hermes acp` starts a gateway daemon that runs the agent and keeps running after the command ends. The launcher runs the same ACP server with the agent in its own process, so nothing outlives the Run.
+- **Gateway wiring.** One custom provider that speaks chat completions, with the key as the reference `${LLM_API_KEY}`. The context length is fixed at 256,000 tokens, Hermes' own guess for a model it does not know; without a number it asks `openrouter.ai`. Hermes sends effort `medium` with every call unless the model is marked as not taking one, so the config marks it and the gateway's model decides how hard it thinks. Earlier reasoning goes back to the model. `configJson` is refused.
+- **Approval.** Hermes asks before an edit, but before a command only when it looks dangerous. So the mode decides the tools: files, shell, skills and a todo list under `allow_always`, the same without the shell under `allow_read_only`, where the adapter refuses the edits, and the todo list alone under `deny_all`. Its browser, web, sub-agent, memory and code execution tools are off in every mode.
+- **Repository-supplied configuration.** Hermes loads the clone's `.hermes/plugins` only when a variable and its config both say so. The hostile-repository check plants a plugin there: it does not start, and it does when both are set. The root `AGENTS.md` loads, unless the repository has a `.hermes.md`, which Hermes reads instead. The config names the clone's `.agents/skills`.
+- **Calls outside the gateway.** Hermes downloads the command scanner `tirith` from GitHub at the first command and a model catalogue at the start; the config switches both off. It has no switch for the registry at `models.dev`, so the config gives that an address where nothing listens.
+
+All three profiles pass the delivery check with a scripted model. No Run with a real model has qualified them, so the chart refuses them for a Role.

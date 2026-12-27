@@ -53,7 +53,7 @@ ENV PYTHONUNBUFFERED=1 \
 RUN printf 'https://packages.wolfi.dev/os\n' > /etc/apk/repositories \
  && sed -i 's/[<>=~].*//' /etc/apk/world \
  && apk upgrade --no-cache \
- && apk add --no-cache bash ca-certificates-bundle curl git grep nodejs-26 python-3.12 ripgrep \
+ && apk add --no-cache bash ca-certificates-bundle curl git grep nodejs-26 python-3.12 python-3.14-base ripgrep \
  && install -d /usr/local/bin \
  && ln -sf /usr/bin/python3.12 /usr/local/bin/python3 \
  && python3 --version && node --version | grep "^v26\." && curl --version \
@@ -89,6 +89,12 @@ COPY ops/docker/agent-runner/tools/openhands-agent-server /opt/openhands-agent-s
 RUN uv sync --project /opt/openhands-agent-server --frozen --no-dev --compile-bytecode \
  && ln -s /opt/openhands-agent-server/.venv/bin/agent-server /usr/local/bin/agent-server \
  && HOME=/tmp /opt/openhands-agent-server/.venv/bin/python -c "import os, shutil; os.setgid(1000); os.setuid(1000); assert shutil.which('agent-server'), 'agent-server is not executable as uid 1000'; import openhands.agent_server.api, openhands.tools.terminal"
+
+COPY ops/docker/agent-runner/tools/hermes /tmp/hermes
+RUN /tmp/hermes/install.sh /opt/hermes \
+ && ln -s /opt/hermes/bin/ploeg-hermes-acp /usr/local/bin/ploeg-hermes-acp \
+ && HERMES_HOME=/tmp/hermes-home HOME=/tmp /opt/hermes/.venv/bin/python -c "import os, shutil; os.setgid(1000); os.setuid(1000); assert shutil.which('ploeg-hermes-acp'), 'ploeg-hermes-acp is not executable as uid 1000'; import run_agent, acp_adapter.server" \
+ && rm -rf /tmp/hermes /tmp/hermes-home
 
 COPY --from=node /opt/moon /opt/moon
 COPY --from=node /opt/openspec /opt/openspec

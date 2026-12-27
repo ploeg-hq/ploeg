@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 <directory> <claude-code|codex|goose|opencode|openhands|openhands-agent-server|pi|qwen-code>..." >&2
+  echo "usage: $0 <directory> <claude-code|codex|goose|hermes|opencode|openhands|openhands-agent-server|pi|qwen-code>..." >&2
   exit 2
 }
 [[ $# -ge 2 ]] || usage
@@ -86,11 +86,17 @@ install_openhands_agent_server() {
   ln -sf "$target/openhands-agent-server/.venv/bin/agent-server" "$target/bin/agent-server"
 }
 
+install_hermes() {
+  "$image/tools/hermes/install.sh" "$target/hermes"
+  ln -sf "$target/hermes/bin/ploeg-hermes-acp" "$target/bin/ploeg-hermes-acp"
+}
+
 for agent in "$@"; do
   case "$agent" in
     claude-code) install_claude_code ;;
     codex) install_codex ;;
     goose) install_goose ;;
+    hermes) install_hermes ;;
     opencode) install_opencode ;;
     openhands) install_openhands ;;
     openhands-agent-server) install_openhands_agent_server ;;

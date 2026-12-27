@@ -107,6 +107,11 @@ func Lookup(name string, o ProfileOverrides) (Profile, error) {
 			return Profile{}, fmt.Errorf("acp profile \"codex\" writes its own settings and takes no config JSON")
 		}
 		p = codexProfile()
+	case "hermes":
+		if o.ConfigJSON != "" {
+			return Profile{}, fmt.Errorf("acp profile \"hermes\" writes its own settings and takes no config JSON")
+		}
+		p = hermesProfile()
 	case "openhands":
 		named, err := openhandsCanonicalModel(o.ConfigJSON)
 		if err != nil {
@@ -119,7 +124,7 @@ func Lookup(name string, o ProfileOverrides) (Profile, error) {
 		}
 		p = Profile{Name: "custom", Argv: o.Argv, Env: openAICompatEnv}
 	default:
-		return Profile{}, fmt.Errorf("unknown acp profile %q (known: opencode, qwen-code, goose, pi, codex, openhands, custom)", name)
+		return Profile{}, fmt.Errorf("unknown acp profile %q (known: opencode, qwen-code, goose, pi, codex, hermes, openhands, custom)", name)
 	}
 	if len(o.Argv) > 0 {
 		p.Argv = o.Argv
@@ -565,6 +570,74 @@ func piSettings(l harness.LLMEnv, repoDir string, mode PermissionMode) map[strin
 		"quietStartup":        true,
 		"cacheWarming":        "off",
 		"httpIdleTimeoutMs":   modelCallTimeout.Milliseconds(),
+	}
+}
+
+// hermesProfile runs Nous Research's Hermes Agent (MIT) through the launcher in
+// ops/docker/agent-runner/tools/hermes, because `hermes acp` starts a daemon
+// that outlives it.
+func hermesProfile() Profile {
+	return Profile{
+		Name: "hermes",
+		Argv: []string{"ploeg-hermes-acp"},
+		Env:  openAICompatEnv,
+		Configure: func(spec harness.TaskSpec, env harness.RunEnv, mode PermissionMode) ([]string, error) {
+			home := filepath.Join(env.ScratchDir, "hermes-"+safeSuffix(spec.TraceID))
+			if err := os.MkdirAll(home, 0o700); err != nil {
+				return nil, fmt.Errorf("create hermes home: %w", err)
+			}
+			b, err := json.MarshalIndent(hermesConfig(env.LLM, env.RepoDir, mode), "", "  ")
+			if err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(filepath.Join(home, "config.yaml"), b, 0o600); err != nil {
+				return nil, fmt.Errorf("write hermes config: %w", err)
+			}
+			return []string{"HERMES_HOME=" + home}, nil
+		},
+	}
+}
+
+// hermesToolsets leaves the shell out of every mode but allow_always: Hermes
+// asks before an edit, and before a command only when it looks dangerous.
+func hermesToolsets(mode PermissionMode) []string {
+	switch mode {
+	case PermissionAllowAll:
+		return []string{"file", "terminal", "skills", "todo"}
+	case PermissionReadOnly:
+		return []string{"file", "skills", "todo"}
+	default:
+		return []string{"todo"}
+	}
+}
+
+func hermesConfig(l harness.LLMEnv, repoDir string, mode PermissionMode) map[string]any {
+	off := map[string]any{"enabled": false}
+	return map[string]any{
+		"model": map[string]any{
+			"provider": "custom", "default": l.Model,
+			"base_url": l.BaseURL, "api_key": "${LLM_API_KEY}",
+			// Hermes' own guess for a model it does not know. Without a number
+			// it asks openrouter.ai and probes the gateway for a local server.
+			"context_length": 256000,
+		},
+		// The gateway's name for the model decides how hard it thinks. Hermes
+		// sends effort "medium" unless the model is marked as not taking one.
+		"model_overrides":   map[string]any{"custom": map[string]any{l.Model: map[string]any{"supports_reasoning": false}}},
+		"platform_toolsets": map[string]any{"acp": hermesToolsets(mode)},
+		"agent":             map[string]any{"max_turns": 10000},
+		"memory":            map[string]any{"memory_enabled": false, "user_profile_enabled": false, "nudge_interval": 0},
+		"skills": map[string]any{
+			"external_dirs":           []string{filepath.Join(repoDir, ".agents", "skills")},
+			"creation_nudge_interval": 0,
+		},
+		"auxiliary":     map[string]any{"title_generation": off},
+		"approvals":     map[string]any{"mode": "manual"},
+		"security":      map[string]any{"tirith_enabled": false},
+		"curator":       off,
+		"model_catalog": off,
+		// The model registry has a URL and no switch; nothing listens here.
+		"models_dev": map[string]any{"url": "http://127.0.0.1:9/"},
 	}
 }
 
