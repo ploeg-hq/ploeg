@@ -415,7 +415,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	if err != nil {
 		return stuckReport("invalid forge URL", err.Error())
 	}
-	if out, err := runGit(ctx, "", cloneURL, forgeToken, cloneArgs(ref.BaseBranch, cloneURL, cloneDir)...); err != nil {
+	if out, err := w.clone(ctx, ref.BaseBranch, cloneURL, cloneDir, forgeToken); err != nil {
 		return cloneFailedReport(out)
 	}
 	identity := claimedCommitIdentity(claimed, w.Log)

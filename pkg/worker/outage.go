@@ -2,9 +2,11 @@ package worker
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -15,6 +17,34 @@ import (
 var errModelKeyUnavailable = errors.New("ploegd or the model gateway is unavailable")
 
 const maxOutageDetail = 400
+
+// credentialRefusalWaits are the pauses between attempts to clone while the
+// forge refuses the Run's credential. ploegd mints that credential right before
+// the Run, and the clone is its first use: one refusal does not show that the
+// credential is wrong, and it would park the Work Item for a person.
+var credentialRefusalWaits = []time.Duration{5 * time.Second, 15 * time.Second, 40 * time.Second}
+
+func (w *Worker) clone(ctx context.Context, baseBranch, cloneURL, cloneDir, token string) ([]byte, error) {
+	for attempt := 0; ; attempt++ {
+		out, err := runGit(ctx, "", cloneURL, token, cloneArgs(baseBranch, cloneURL, cloneDir)...)
+		if err == nil || !credentialRefused(out) || attempt == len(credentialRefusalWaits) {
+			return out, err
+		}
+		w.Log.Warn("the forge refused the Run's credential; cloning again", "after", credentialRefusalWaits[attempt])
+		select {
+		case <-ctx.Done():
+			return out, err
+		case <-time.After(credentialRefusalWaits[attempt]):
+		}
+	}
+}
+
+// credentialRefused reports whether the forge answered 401. The worker hands git
+// its credential as a header, so git has none of its own to fall back on, asks
+// for a username and finds that prompts are off.
+func credentialRefused(gitOutput []byte) bool {
+	return bytes.Contains(gitOutput, []byte("could not read Username"))
+}
 
 // cloneFailedReport reports a clone that failed before the agent started. A
 // forge that did not answer is infrastructure and is retried (ADR-0021); a

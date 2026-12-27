@@ -150,7 +150,7 @@ A harness that loops on requests its credential proxies refuse shows it in the w
 | `writes_stopped_by_leak` | A forge write after the Run leaked a credential |
 | `harness_finished` | Any forge request after the harness finished, from a verification command or a process the agent left running |
 
-A separate WARN line, `the forge refused the Run's credential behind the proxy`, means the forge answered 401 to the token the worker holds, for example because the Run's push credential was revoked. These lines are only in the worker log; ploegd's audit log does not record them.
+A separate WARN line, `the forge refused the Run's credential behind the proxy`, means the forge answered 401 to the token the worker holds, for example because the Run's push credential was revoked. These lines are only in the worker log; ploegd's audit log does not record them. When the forge refuses the credential while the worker clones, the worker tries again after 5, 15 and 40 seconds, each with a WARN line `the forge refused the Run's credential; cloning again`. After the fourth refusal the Run ends `stuck` with `git clone failed`.
 
 ## 4. Apply the fix for what you found
 
