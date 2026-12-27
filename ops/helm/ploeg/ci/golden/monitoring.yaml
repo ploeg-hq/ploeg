@@ -407,7 +407,7 @@ spec:
             severity: warning
             namespace: default
           annotations:
-            summary: "A Work Item Note has waited over 86400 seconds for the notes graph"
+            summary: "A Work Item Note has waited over 86400 seconds to be kept"
             description: "The oldest unwritten Work Item Note has waited {{ $value | humanizeDuration }}. Later Runs of its work cannot read it until ploegd writes it."
             runbook_url: https://docs.example/ploeg/ops/alerts/#ploegworkitemnotesunwritten
         - alert: PloegSettlementBacklog

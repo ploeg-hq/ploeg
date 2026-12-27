@@ -390,7 +390,7 @@ tests:
               severity: warning
               namespace: ploeg
             exp_annotations:
-              summary: A Work Item Note has waited over 86400 seconds for the notes graph
+              summary: A Work Item Note has waited over 86400 seconds to be kept
               description: The oldest unwritten Work Item Note has waited 1d 0h 16m 0s. Later Runs of its work cannot read it until ploegd writes it.
 
   - name: PloegSettlementBacklog fires per state after an hour of unsettled accounts

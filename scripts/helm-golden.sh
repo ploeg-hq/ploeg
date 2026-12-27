@@ -76,6 +76,7 @@ for case in ":default" \
 	"ops/helm/ploeg/ci/executor-namespace-values.yaml:executor-namespace" \
 	"ops/helm/ploeg/ci/executor-namespace-cronjob-values.yaml:executor-namespace-cronjob" \
 	"ops/helm/ploeg/ci/knowledge-graph-values.yaml:knowledge-graph" \
+	"ops/helm/ploeg/ci/notes-values.yaml:notes" \
 	"ops/helm/ploeg/ci/mcp-values.yaml:mcp" \
 	"ops/helm/ploeg/ci/claude-runner-values.yaml:claude-runner" \
 	"ops/helm/ploeg/ci/name-overrides-values.yaml:name-overrides" \
@@ -103,6 +104,7 @@ if [ "$mode" = "update" ]; then
 fi
 
 for case in "ops/helm/ploeg/ci/reject-reader-without-read-token-values.yaml:readTokenSecret is not set" \
+	"ops/helm/ploeg/ci/reject-notes-in-two-homes-values.yaml:unset knowledgeGraph.notesGraph" \
 	"ops/helm/ploeg/ci/reject-team-executor-type-under-cronjob-values.yaml:executorType is only honoured" \
 	"ops/helm/ploeg/ci/reject-forge-admin-token-values.yaml:adminTokenSecret is not supported" \
 	"ops/helm/ploeg/ci/reject-two-forges-forgejo-without-bot-password-values.yaml:executor.forgejo is active beside another forge (forgejo, github) but sets no botPasswordSecret" \

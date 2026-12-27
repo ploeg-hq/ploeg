@@ -1,6 +1,14 @@
 package notes
 
-import "time"
+import (
+	"errors"
+	"time"
+)
+
+// ErrMoved is a write refused because another note on its subject was stored
+// after the read it was decided on. Nothing was written: read the subject
+// again and decide again.
+var ErrMoved = errors.New("the notes moved past the revision the write was based on")
 
 // Decision is what a new note does to the current notes on its subject.
 type Decision struct {
@@ -11,7 +19,17 @@ type Decision struct {
 	Contradicts []string
 }
 
-// Reconcile decides, from the notes the graph holds on incoming's subject,
+// Decide is what incoming does to the notes on its subject. A retraction
+// replaces exactly the note a person decided against; any other note is
+// reconciled.
+func Decide(incoming Note, existing []Note, briefedAt time.Time) Decision {
+	if incoming.Type == TypeRetraction {
+		return Decision{Supersedes: incoming.Supersedes}
+	}
+	return Reconcile(incoming, existing, briefedAt)
+}
+
+// Reconcile decides, from the notes kept on incoming's subject,
 // whether incoming replaces one of them or disagrees with them. briefedAt
 // is when the writing Run read its notes; zero when its writer read none.
 //

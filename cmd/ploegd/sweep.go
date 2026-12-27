@@ -274,6 +274,7 @@ func deployCheckLoop(ctx context.Context, server *httpapi.Server, every time.Dur
 }
 
 func noteWriteLoop(ctx context.Context, server *httpapi.Server, every time.Duration) {
+	takeOverNotes(ctx, server)
 	server.SweepNoteWrites(ctx)
 	server.SweepConceptPromotions(ctx)
 	t := time.NewTicker(every)
@@ -283,9 +284,28 @@ func noteWriteLoop(ctx context.Context, server *httpapi.Server, every time.Durat
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			takeOverNotes(ctx, server)
 			server.SweepNoteWrites(ctx)
 			server.SweepConceptPromotions(ctx)
 		}
+	}
+}
+
+// takeOverNotes brings notes a notes graph already holds into the notebook.
+// It runs on every pass because an older ploegd may still write to the graph
+// while this one starts.
+func takeOverNotes(ctx context.Context, server *httpapi.Server) {
+	book, ok := server.Notes.(store.Notebook)
+	if !ok {
+		return
+	}
+	settled, skipped, err := book.TakeOver(ctx)
+	if err != nil {
+		server.Log.Error("notes of an earlier notes graph not taken over; the next pass retries", "err", err)
+		return
+	}
+	if settled > 0 {
+		server.Log.Info("took over the notes of an earlier notes graph", "notes", settled, "skipped", skipped)
 	}
 }
 

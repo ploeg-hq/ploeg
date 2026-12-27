@@ -8,6 +8,7 @@ package knowledgegraph
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -92,7 +93,7 @@ func (n *Notes) Has(ctx context.Context, key string) (bool, error) {
 // Write appends note as decided against the graph at basedOn, the commit of
 // the SubjectNotes read the decision came from, and returns the new commit.
 // A note that supersedes another also records the Supersedes edge in the
-// same commit. omnigraph.ErrPreconditionFailed means the graph moved: read
+// same commit. notes.ErrMoved means the graph moved: read
 // the subject again and decide again.
 func (n *Notes) Write(ctx context.Context, note notes.Note, d notes.Decision, basedOn string) (string, error) {
 	note.Supersedes = d.Supersedes
@@ -133,7 +134,11 @@ func (n *Notes) Write(ctx context.Context, note notes.Note, d notes.Decision, ba
 		query = "add_note_superseding"
 		params["supersedes"] = note.Supersedes
 	}
-	return n.Client.MutateIf(ctx, n.Graph, query, params, basedOn)
+	commit, err := n.Client.MutateIf(ctx, n.Graph, query, params, basedOn)
+	if errors.Is(err, omnigraph.ErrPreconditionFailed) {
+		return "", fmt.Errorf("%w: %w", notes.ErrMoved, err)
+	}
+	return commit, err
 }
 
 // PurgeClient removes every note of client from the graph's main branch and

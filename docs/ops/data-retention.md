@@ -36,7 +36,7 @@ Ploeg never stores the gateway key itself (only LiteLLM's hashed id), the forge 
 | Metrics | Prometheus, from `GET /metrics` | Labels name Teams, Roles, outcomes, failure reasons, verdicts, states, Harnesses and sources that configuration or Ploeg's code defines; none carries ticket, agent or person text ([alerts](alerts.md)) | Your Prometheus retention |
 | Harness telemetry | Your OpenTelemetry collector, only when `PLOEG_TELEMETRY` (chart `executor.harness.telemetry`) names one | Prompt text only with `logPrompts: true`, tool arguments only with `logToolDetails: true`; both default to off | Your collector's retention |
 | Gateway spend logs | LiteLLM | Per-request spend, model and key alias; whatever LiteLLM is configured to log | LiteLLM's retention |
-| Knowledge graph notes | Omnigraph, when the knowledge graph is enabled | Notes Runs and people wrote | Omnigraph keeps every version until `omnigraph cleanup` ([ADR-0122](../adrs/0122-every-note-carries-its-provenance-untrusted-text-is-quoted-and-a-wider-level-needs-evidence-or-a-person.md)) |
+| Knowledge graph notes | Omnigraph, when a notes graph is set instead of `PLOEG_NOTES=on` | Notes Runs and people wrote | Omnigraph keeps every version until `omnigraph cleanup` ([ADR-0122](../adrs/0122-every-note-carries-its-provenance-untrusted-text-is-quoted-and-a-wider-level-needs-evidence-or-a-person.md)) |
 | Database backups | Your backup store | A copy of everything above | Your backup retention |
 
 ## Settings that control sensitive content

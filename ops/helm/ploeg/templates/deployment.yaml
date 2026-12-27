@@ -476,6 +476,13 @@ spec:
                   key: {{ .key }}
             {{- end }}
             {{- end }}
+            {{- if (.Values.notes | default dict).enabled }}
+            {{- if (.Values.knowledgeGraph | default dict).notesGraph }}
+            {{- fail "notes.enabled keeps the notes in Ploeg's database: unset knowledgeGraph.notesGraph" }}
+            {{- end }}
+            - name: PLOEG_NOTES
+              value: "on"
+            {{- end }}
             {{- with .Values.knowledgeGraph }}
             {{- if .url }}
             - name: PLOEG_OMNIGRAPH_URL

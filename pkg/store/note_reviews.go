@@ -189,10 +189,14 @@ func acceptRepositoryPromotions(ctx context.Context, tx pgx.Tx, workItemID int64
 // written, disagrees with current notes on its subject. A repeat for the
 // same note changes nothing.
 func (s *Store) FlagContradiction(ctx context.Context, key string, conflicts []string) error {
+	return flagContradiction(ctx, s.pool, key, conflicts)
+}
+
+func flagContradiction(ctx context.Context, q execer, key string, conflicts []string) error {
 	if len(conflicts) == 0 {
 		return nil
 	}
-	_, err := s.pool.Exec(ctx, `
+	_, err := q.Exec(ctx, `
 		INSERT INTO note_reviews (kind, note_key, work_item_id, repository, client, subject, conflicts_with)
 		SELECT 'contradiction', note_key, work_item_id, repository, client, subject, $2
 		FROM work_item_note_outbox WHERE note_key = $1

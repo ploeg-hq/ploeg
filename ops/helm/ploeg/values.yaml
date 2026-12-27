@@ -457,6 +457,13 @@ transactionToken: {}
 #     name: ploeg-transaction-token
 #     key: retired-keys.pem
 
+# ADR-0212 (proposed): keep Work Item Notes in Ploeg's own database, so later
+# Runs of the same work read what earlier ones learned without another
+# server. Notes a knowledgeGraph.notesGraph already holds are taken over at
+# the first start. Set this or knowledgeGraph.notesGraph, not both.
+notes:
+  enabled: false
+
 # ADR-0087/0088 (proposed): the Tenant's graphs on an Omnigraph server. With
 # notesGraph, ploegd writes each learning a Run keeps as a Work Item Note and
 # serves later Runs of the same root Work Item their notes. With

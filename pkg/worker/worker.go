@@ -713,6 +713,9 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 			}
 			var invitation strings.Builder
 			writeLearningsInvitation(&invitation, mode)
+			if writes {
+				writeLastingLessonRule(&invitation)
+			}
 			support += invitation.String()
 		}
 	}
