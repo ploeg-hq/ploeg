@@ -13,7 +13,7 @@ Config files and agent home directories are written to the scratch directory wit
 
 ## Profiles
 
-The upstream facts below come from reading each project's source at the named tag on 27 September 2026. The agent image ships newer versions than were read (the row after it); nobody has re-read the upstream source at those versions, so the facts below are as of the checked versions. What CI measures on every pull request at the shipped versions is in [what CI proves about each profile](#what-ci-proves-about-each-profile). `mise run harness-conformance` measures the rest with a real model ([live_test.go](../../pkg/harness/harnesstest/live_test.go), harness names `acp`, `acp-qwen-code` and `acp-goose`).
+The upstream facts below come from reading each project's source at the named tag on 27 September 2026. The agent image ships newer versions than were read (the row after it); nobody has re-read the upstream source at those versions, so the facts below are as of the checked versions. What CI measures on every pull request at the shipped versions is in [what CI proves about each profile](#what-ci-proves-about-each-profile). `mise run harness-conformance` measures the rest with a real model ([live_test.go](../../pkg/harness/harnesstest/live_test.go), harness names `acp` for OpenCode, `openhands-agent-server`, and `acp-` with the profile for the others).
 
 | | `opencode` (default) | `qwen-code` | `goose` |
 | --- | --- | --- | --- |
