@@ -93,10 +93,11 @@ func Lookup(name string, o ProfileOverrides) (Profile, error) {
 		}
 		p = gooseProfile()
 	case "openhands":
-		if o.ConfigJSON != "" {
-			return Profile{}, fmt.Errorf("acp profile \"openhands\" writes its own agent settings and takes no config JSON")
+		named, err := openhandsCanonicalModel(o.ConfigJSON)
+		if err != nil {
+			return Profile{}, err
 		}
-		p = openhandsProfile()
+		p = openhandsProfile(named)
 	case "custom":
 		if len(o.Argv) == 0 {
 			return Profile{}, fmt.Errorf("acp profile \"custom\" requires an explicit argv")
@@ -520,7 +521,7 @@ func disableRepositoryGoosePlugins(root, repoDir string) error {
 
 // openhandsProfile runs the OpenHands CLI (MIT) as an ACP agent.
 // docs/contracts/acp-profiles.md records why it writes agent_settings.json.
-func openhandsProfile() Profile {
+func openhandsProfile(canonicalModel string) Profile {
 	return Profile{
 		Name: "openhands",
 		Argv: []string{"openhands", "acp", "--override-with-envs"},
@@ -548,7 +549,7 @@ func openhandsProfile() Profile {
 			if err := os.MkdirAll(dir, 0o700); err != nil {
 				return nil, fmt.Errorf("create openhands persistence directory: %w", err)
 			}
-			doc, err := openhandsAgentSettingsDoc(env.LLM)
+			doc, err := openhandsAgentSettingsDoc(env.LLM, canonicalModel)
 			if err != nil {
 				return nil, err
 			}
@@ -569,7 +570,31 @@ func openhandsModel(model string) string {
 	return "litellm_proxy/" + model
 }
 
-func openhandsAgentSettingsDoc(l harness.LLMEnv) (string, error) {
+// openhandsCanonicalModel reads the one setting a team may give this profile:
+// {"llm": {"model_canonical_name": "<model>"}}. OpenHands looks up what a model
+// can do, and whether it gets its earlier reasoning back, by a match on the
+// model's name, so behind a gateway alias it needs the model's own name.
+func openhandsCanonicalModel(configJSON string) (string, error) {
+	if configJSON == "" {
+		return "", nil
+	}
+	var doc struct {
+		LLM struct {
+			CanonicalModel string `json:"model_canonical_name"`
+		} `json:"llm"`
+	}
+	dec := json.NewDecoder(strings.NewReader(configJSON))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&doc); err != nil {
+		return "", fmt.Errorf("acp profile \"openhands\" writes its own agent settings and takes only llm.model_canonical_name as config JSON: %w", err)
+	}
+	if doc.LLM.CanonicalModel == "" {
+		return "", fmt.Errorf("acp profile \"openhands\" got a config JSON without llm.model_canonical_name, the only setting it takes")
+	}
+	return doc.LLM.CanonicalModel, nil
+}
+
+func openhandsAgentSettingsDoc(l harness.LLMEnv, canonicalModel string) (string, error) {
 	llm := map[string]any{
 		"model":    openhandsModel(l.Model),
 		"usage_id": "agent",
@@ -577,6 +602,9 @@ func openhandsAgentSettingsDoc(l harness.LLMEnv) (string, error) {
 	}
 	if l.BaseURL != "" {
 		llm["base_url"] = l.BaseURL
+	}
+	if canonicalModel != "" {
+		llm["model_canonical_name"] = canonicalModel
 	}
 	b, err := json.MarshalIndent(map[string]any{"llm": llm}, "", "  ")
 	return string(b), err

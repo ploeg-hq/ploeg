@@ -270,6 +270,6 @@ helm:
   acp.permissionMode: "`allow_always` (default), `allow_read_only` or `deny_all`."
   acp.promptTimeout: Go duration. Empty means the adapter default (45m).
   acp.idleTimeout: Go duration without protocol traffic. Empty means the adapter default (10m).
-  acp.configJson: Replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale; `goose` refuses it.
+  acp.configJson: Replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale; `openhands` takes only `llm.model_canonical_name`, and `goose` refuses it.
   secretRef.name: Kubernetes Secret name.
   secretRef.key: Key within that Secret.
