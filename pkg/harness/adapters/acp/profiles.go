@@ -2,6 +2,7 @@ package acp
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -96,6 +97,16 @@ func Lookup(name string, o ProfileOverrides) (Profile, error) {
 			return Profile{}, fmt.Errorf("acp profile \"goose\" is configured by environment only and takes no config JSON")
 		}
 		p = gooseProfile()
+	case "pi":
+		if o.ConfigJSON != "" {
+			return Profile{}, fmt.Errorf("acp profile \"pi\" writes its own settings and takes no config JSON")
+		}
+		p = piProfile()
+	case "codex":
+		if o.ConfigJSON != "" {
+			return Profile{}, fmt.Errorf("acp profile \"codex\" writes its own settings and takes no config JSON")
+		}
+		p = codexProfile()
 	case "openhands":
 		named, err := openhandsCanonicalModel(o.ConfigJSON)
 		if err != nil {
@@ -108,7 +119,7 @@ func Lookup(name string, o ProfileOverrides) (Profile, error) {
 		}
 		p = Profile{Name: "custom", Argv: o.Argv, Env: openAICompatEnv}
 	default:
-		return Profile{}, fmt.Errorf("unknown acp profile %q (known: opencode, qwen-code, goose, openhands, custom)", name)
+		return Profile{}, fmt.Errorf("unknown acp profile %q (known: opencode, qwen-code, goose, pi, codex, openhands, custom)", name)
 	}
 	if len(o.Argv) > 0 {
 		p.Argv = o.Argv
@@ -424,8 +435,13 @@ func qwenCodeSettingsDoc(l harness.LLMEnv, mode PermissionMode, webFetch bool) (
 	}
 	cfg := map[string]any{
 		"security": map[string]any{"auth": map[string]any{"selectedType": "openai"}},
-		"model":    map[string]any{"name": l.Model},
-		"context":  map[string]any{"fileName": []string{"AGENTS.md"}},
+		// Qwen Code gives a call two minutes until its first byte, and starts
+		// it again after that: on a busy server the retries never end.
+		"model": map[string]any{"name": l.Model, "generationConfig": map[string]any{
+			"timeout":             modelCallTimeout.Milliseconds(),
+			"streamIdleTimeoutMs": modelCallTimeout.Milliseconds(),
+		}},
+		"context": map[string]any{"fileName": []string{"AGENTS.md"}},
 		"tools": map[string]any{
 			"approvalMode": approval,
 			"webSearch":    map[string]any{"enabled": false},
@@ -482,6 +498,178 @@ func gooseProfile() Profile {
 			return out, nil
 		},
 	}
+}
+
+// piProfile runs Pi (MIT) through pi-acp, which starts `pi --mode rpc`.
+// docs/contracts/acp-profiles.md records why it writes these files.
+func piProfile() Profile {
+	return Profile{
+		Name: "pi",
+		Argv: []string{"pi-acp"},
+		Env:  openAICompatEnv,
+		Configure: func(spec harness.TaskSpec, env harness.RunEnv, mode PermissionMode) ([]string, error) {
+			dir := filepath.Join(env.ScratchDir, "pi-"+safeSuffix(spec.TraceID))
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return nil, fmt.Errorf("create pi agent directory: %w", err)
+			}
+			for name, doc := range map[string]map[string]any{
+				"models.json":   piModels(env.LLM),
+				"settings.json": piSettings(env.LLM, env.RepoDir, mode),
+			} {
+				b, err := json.MarshalIndent(doc, "", "  ")
+				if err != nil {
+					return nil, err
+				}
+				if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+					return nil, fmt.Errorf("write pi %s: %w", name, err)
+				}
+			}
+			return []string{"PI_CODING_AGENT_DIR=" + dir, "PI_OFFLINE=1"}, nil
+		},
+	}
+}
+
+func piModels(l harness.LLMEnv) map[string]any {
+	return map[string]any{"providers": map[string]any{"gateway": map[string]any{
+		"baseUrl": l.BaseURL,
+		"api":     "openai-completions",
+		"apiKey":  "$LLM_API_KEY",
+		// The gateway's name for the model decides how hard it thinks, so Pi
+		// sends no effort of its own; reasoning makes it return the model's
+		// earlier reasoning.
+		"compat": map[string]any{
+			"supportsStore": false, "supportsDeveloperRole": false,
+			"supportsReasoningEffort": false, "maxTokensField": "max_tokens",
+		},
+		"models": []map[string]any{{"id": l.Model, "reasoning": true, "maxTokens": 32000}},
+	}}}
+}
+
+// piSettings holds Pi to the permission mode by the tools it is given: Pi never
+// asks before a call, so the adapter's PermissionPolicy would not hear of one.
+func piSettings(l harness.LLMEnv, repoDir string, mode PermissionMode) map[string]any {
+	tools := []string{"read", "bash", "edit", "write"}
+	switch mode {
+	case PermissionAllowAll:
+	case PermissionReadOnly:
+		tools = []string{"read", "ls"}
+	default:
+		tools = []string{}
+	}
+	return map[string]any{
+		"defaultProvider":     "gateway",
+		"defaultModel":        l.Model,
+		"defaultTools":        tools,
+		"defaultProjectTrust": "never",
+		"skills":              []string{filepath.Join(repoDir, ".agents", "skills")},
+		"quietStartup":        true,
+		"cacheWarming":        "off",
+		"httpIdleTimeoutMs":   modelCallTimeout.Milliseconds(),
+	}
+}
+
+// codexProfile runs OpenAI's Codex CLI (Apache-2.0) through codex-acp. Codex
+// speaks only the Responses API, so the gateway must serve /v1/responses for
+// the Role's model.
+func codexProfile() Profile {
+	return Profile{
+		Name: "codex",
+		Argv: []string{"codex-acp"},
+		Env:  openAICompatEnv,
+		Configure: func(spec harness.TaskSpec, env harness.RunEnv, mode PermissionMode) ([]string, error) {
+			home := filepath.Join(env.ScratchDir, "codex-"+safeSuffix(spec.TraceID))
+			if err := os.MkdirAll(home, 0o700); err != nil {
+				return nil, fmt.Errorf("create codex home: %w", err)
+			}
+			if err := copyRootInstructions(env.RepoDir, home); err != nil {
+				return nil, fmt.Errorf("hand codex the repository's instructions: %w", err)
+			}
+			if err := linkRepositorySkills(env.RepoDir, filepath.Join(home, "skills")); err != nil {
+				return nil, fmt.Errorf("hand codex the repository's skills: %w", err)
+			}
+			if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(codexConfig(env.LLM, env.RepoDir)), 0o600); err != nil {
+				return nil, fmt.Errorf("write codex config: %w", err)
+			}
+			agentMode := "read-only"
+			if mode == PermissionAllowAll {
+				agentMode = "agent-full-access"
+			}
+			return []string{
+				"CODEX_HOME=" + home,
+				"MODEL_PROVIDER=gateway",
+				"INITIAL_AGENT_MODE=" + agentMode,
+				"NO_BROWSER=1",
+			}, nil
+		},
+	}
+}
+
+// linkRepositorySkills links each skill directory of the clone's .agents/skills
+// into dir, because Codex skips the skills of an untrusted project. Codex keeps
+// its own skills in dir too, so dir itself is never a link into the clone.
+func linkRepositorySkills(repoDir, dir string) error {
+	shipped := filepath.Join(repoDir, ".agents", "skills")
+	entries, err := os.ReadDir(shipped)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		if err := os.Symlink(filepath.Join(shipped, entry.Name()), filepath.Join(dir, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// codexConfig marks the clone untrusted, so Codex loads neither its
+// .codex/config.toml nor the hooks and MCP servers that names. A JSON string is
+// a valid TOML basic string.
+func codexConfig(l harness.LLMEnv, repoDir string) string {
+	q := func(s string) string {
+		b, _ := json.Marshal(s)
+		return string(b)
+	}
+	return strings.Join([]string{
+		"model = " + q(l.Model),
+		`model_provider = "gateway"`,
+		`web_search = "disabled"`,
+		"check_for_update_on_startup = false",
+		// Codex otherwise lists the skills by name alone.
+		"[features]",
+		"omit_skill_descriptions = false",
+		// Tools a Run has no use for, of kinds other gateways than OpenAI's
+		// may refuse.
+		"goals = false",
+		"multi_agent = false",
+		// These fetch from chatgpt.com and github.com at every start.
+		"apps = false",
+		"plugins = false",
+		"remote_plugin = false",
+		"statsig_gates = false",
+		"[skills.bundled]",
+		"enabled = false",
+		"[analytics]",
+		"enabled = false",
+		"[model_providers.gateway]",
+		`name = "gateway"`,
+		"base_url = " + q(l.BaseURL),
+		`env_key = "LLM_API_KEY"`,
+		`wire_api = "responses"`,
+		"requires_openai_auth = false",
+		fmt.Sprintf("stream_idle_timeout_ms = %d", modelCallTimeout.Milliseconds()),
+		"[projects." + q(repoDir) + "]",
+		`trust_level = "untrusted"`,
+		"",
+	}, "\n")
 }
 
 // disableRepositoryGoosePlugins marks every plugin the repository ships under
