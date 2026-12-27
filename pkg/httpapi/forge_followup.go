@@ -576,8 +576,19 @@ func (s *Server) ciJobLogs(ctx context.Context, target *work.Target, failures []
 // failed on the pull request's head (ADR-0119), with the end of the log of
 // each check in logs. Every check names where its log is.
 func forgeCIBriefing(failures []store.CIFailure, logs map[string]string, round int) harness.Finding {
+	return failingChecks("The forge's CI failed on the pull request's head, so the pull request is not ready for review. Fix what these checks report and push to the same branch. The checks, as the forge reported them:", failures, logs, round)
+}
+
+// repairedCIBriefing tells the reviewer after fix round round which checks that
+// round had to repair. A reviewer in a sandbox without the project's toolchain
+// otherwise approves the repair without knowing what was broken.
+func repairedCIBriefing(failures []store.CIFailure, logs map[string]string, round int) harness.Finding {
+	return failingChecks("The forge's CI failed on the commit before this one, and the writer's last round had to repair that. For each error below, find its cause in the code and check that the change takes it away, also where the same mistake stands elsewhere. Request changes when it does not. CI runs again on the new commit and you may not see its result, so do not write that these checks pass. The checks, as the forge reported them on the earlier commit:", failures, logs, round)
+}
+
+func failingChecks(lead string, failures []store.CIFailure, logs map[string]string, round int) harness.Finding {
 	var b strings.Builder
-	b.WriteString("The forge's CI failed on the pull request's head, so the pull request is not ready for review. Fix what these checks report and push to the same branch. The checks, as the forge reported them:\n\n")
+	b.WriteString(lead + "\n\n")
 	var checks strings.Builder
 	for _, f := range failures {
 		fmt.Fprintf(&checks, "- `%s`: %s", f.Context, f.State)
