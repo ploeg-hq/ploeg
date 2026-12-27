@@ -102,7 +102,7 @@ RUN ln -s /opt/qwen-code/node_modules/.bin/qwen /usr/local/bin/qwen \
 
 COPY --from=node /opt/opencode /opt/opencode
 RUN ln -s /opt/opencode/node_modules/.bin/opencode /usr/local/bin/opencode \
- && test "$(opencode --version)" = "$(node -p 'require("/opt/opencode/package.json").dependencies["@opencode/cli"]')" \
+ && test "$(opencode --version)" = "opencode v$(node -p 'require("/opt/opencode/package.json").dependencies["@opencode/cli"]')" \
  && opencode acp --help >/dev/null \
  && rg --version
 
