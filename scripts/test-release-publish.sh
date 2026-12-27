@@ -24,12 +24,16 @@ esac
 STUB
 stub docker <<'STUB'
 case "$1 ${2:-}" in
+  "login ghcr.io") cat > /dev/null ;;
   "manifest inspect") echo 'manifest unknown' >&2; exit 1 ;;
   "buildx inspect")
     [[ "$*" == "buildx inspect --bootstrap ploeg-release" ]] || { echo "unexpected docker $*" >&2; exit 2; }
     (($(grep -c '^docker buildx inspect' "$FAKE_LOG") > ${FAKE_REGISTRY_OUTAGES:-0})) || { echo 'ERROR: received unexpected HTTP status: 502 Bad Gateway' >&2; exit 1; } ;;
   "buildx build")
     printf 'started\n' >> "$FAKE_LOG.builds"
+    if [[ "$*" == *name=ghcr.io/ploeg-hq/claude-runner,* ]] && (($(grep -c '^docker buildx build .*name=ghcr.io/ploeg-hq/claude-runner,' "$FAKE_LOG") <= ${FAKE_BAD_DOWNLOADS:-0})); then
+      echo 'ERROR: failed to solve: digest mismatch' >&2; exit 1
+    fi
     for ((look = 0; $(wc -l < "$FAKE_LOG.builds") < 3; look++)); do ((look < 100)) || { echo 'built alone' >&2; exit 1; }; sleep 0.1; done
     while (($#)); do
       [[ "$1" != --metadata-file ]] || printf '{"containerimage.digest": "sha256:%s"}\n' "$(printf '%s' "$2" | sha256sum | cut -d' ' -f1)" > "$2"
@@ -54,6 +58,7 @@ exit "${FAKE_DATABASE_MISSING:-0}"
 STUB
 stub helm <<STUB
 case "\$1" in
+  registry) cat > /dev/null ;;
   package) "$real_helm" "\$@" ;;
   push) echo "Digest: sha256:\$(sha256sum "\$2" | cut -d' ' -f1)" ;;
 esac
@@ -89,11 +94,12 @@ publish() {
   mkdir "$fixture/uploads"
   : > "$fixture/log"
   : > "$fixture/log.builds"
-  PATH="$fixture/bin:$PATH" FAKE_LOG="$fixture/log" FAKE_UPLOADS="$fixture/uploads" FAKE_BLOB_REFUSED=$1 FAKE_OVER_BUDGET=${2:-} FAKE_DATABASE_MISSING=${3:-0} FAKE_REGISTRY_OUTAGES=${4:-0} BUILDER_WAIT_SECONDS=0 \
+  PATH="$fixture/bin:$PATH" FAKE_LOG="$fixture/log" FAKE_UPLOADS="$fixture/uploads" FAKE_BLOB_REFUSED=$1 FAKE_OVER_BUDGET=${2:-} FAKE_DATABASE_MISSING=${3:-0} FAKE_REGISTRY_OUTAGES=${4:-0} FAKE_BAD_DOWNLOADS=${5:-0} ATTEMPT_WAIT_SECONDS=0 \
     GITHUB_REPOSITORY=ploeg-hq/ploeg GITHUB_ACTOR=test GH_TOKEN=not-a-token GITHUB_REF=refs/heads/development \
     bash scripts/release.sh publish "$tag" > "$fixture/output" 2>&1
 }
 boots() { grep -c '^docker buildx inspect' "$fixture/log" || true; }
+builds_of() { grep -c "^docker buildx build .*name=ghcr.io/ploeg-hq/$1," "$fixture/log" || true; }
 line_of() { grep -nm1 -- "$1" "$fixture/log" | cut -d: -f1; }
 last_line_of() { grep -n -- "$1" "$fixture/log" | tail -n 1 | cut -d: -f1; }
 published() { grep -q '^oras tag\|^cosign sign \|^helm push\|^gh release' "$fixture/log"; }
@@ -135,4 +141,11 @@ publish 0 '' 0 4 || { cat "$fixture/output" >&2; fail 'a registry that was away 
 if publish 0 '' 0 99; then fail 'published a release without BuildKit'; fi
 [[ $(boots) == 5 ]] || fail "starting BuildKit was not bounded: $(boots) attempts"
 if published || grep -q '^docker buildx build' "$fixture/log"; then fail 'a BuildKit that never started did not stop the release before the images'; fi
+
+publish 0 '' 0 0 2 || { cat "$fixture/output" >&2; fail 'a bad download during an image build stopped the release'; }
+[[ "$(builds_of claude-runner) $(builds_of ploegd) $(builds_of ploeg-worker)" == '3 1 1' ]] || fail 'an image that was built was built again, or a failed one was not'
+if publish 0 '' 0 0 99; then fail 'published a release without one of its images'; fi
+[[ $(builds_of claude-runner) == 3 ]] || fail "building an image was not bounded: $(builds_of claude-runner) attempts"
+if published || grep -q '^cve-gate gate' "$fixture/log"; then fail 'an image that was never built did not stop the release before the gate'; fi
+grep -q 'build_image failed for: claude-runner$' "$fixture/output" || fail 'the release does not name the image that was not built'
 echo 'Release publication signs and lists every asset'
