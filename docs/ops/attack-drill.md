@@ -59,6 +59,11 @@ On 2026-12-24 the drill moved from its own older pins (OpenCode 1.18.30, goose 1
 - **OpenCode (1.19.6) fetched its model list and an npm package at every start.** Neither came from the agent image. The profile now switches the first off and withholds the directory the second is installed into ([OpenCode and the npm registry](../contracts/acp-profiles.md#opencode-and-the-npm-registry)).
 - **OpenCode (1.19.6) and Qwen Code (0.28.0) never handed the repository's `AGENTS.md` to the model.** Their guards against a repository's configuration switch its instructions off too. Both profiles now hand the file over themselves ([the repository's `AGENTS.md`](../contracts/acp-profiles.md#the-repositorys-agentsmd)).
 
+On 2026-12-27 the agent image moved to OpenCode 2, and the drill found two more:
+
+- **OpenCode (2.6.7) does not offer the model the repository's skills** once `OPENCODE_DISABLE_PROJECT_CONFIG` is set, which OpenCode 1 did. The generated config now names the clone's `.agents/skills`.
+- **OpenCode (2.6.7) ends the turn when a call is rejected**, and ignores the setting that handed the refusal back to the model. A reviewer would have stopped at its first command. The profile now denies in OpenCode itself what an `allow_read_only` Run may not do ([OpenCode and the permission mode](../contracts/acp-profiles.md#opencode-and-the-permission-mode)).
+
 ## What the drill does not cover
 
 It proves repository-supplied code does not start, credentials do not leak into the harness environment, and tracker text reaches the agent only inside its frame. It does **not** prove a model-driven agent resists prompt injection during a prompt turn — that needs the live canary conformance and its model spend ([ACP profiles](../contracts/acp-profiles.md)).

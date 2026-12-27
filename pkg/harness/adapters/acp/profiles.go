@@ -154,8 +154,8 @@ func opencodeProfile(configJSON string) Profile {
 			// without this and neither ran with it, and session/new still
 			// succeeds. The gateway wiring comes from OPENCODE_CONFIG above, not
 			// the project config, so it is unaffected. It also stops opencode
-			// from loading the root AGENTS.md, so the generated config names
-			// that file itself. ADR-0126.
+			// from loading the root AGENTS.md and the repository's skills, so
+			// the generated config names both itself. ADR-0126.
 			return append([]string{"OPENCODE_CONFIG=" + path, "OPENCODE_DISABLE_PROJECT_CONFIG=true"}, opencodeStaysOnTheGateway...), nil
 		},
 	}
@@ -206,6 +206,8 @@ func opencodeConfigDoc(l harness.LLMEnv, repoDir string) (string, error) {
 		"model":             "litellm/" + model,
 		"enabled_providers": []string{"litellm"},
 		"instructions":      []string{filepath.Join(repoDir, "AGENTS.md")},
+		"skills":            map[string]any{"paths": []string{filepath.Join(repoDir, ".agents", "skills")}},
+		"permission":        map[string]any{"websearch": "deny"},
 		"agent":             map[string]any{"title": map[string]any{"disable": true}},
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
@@ -214,7 +216,7 @@ func opencodeConfigDoc(l harness.LLMEnv, repoDir string) (string, error) {
 
 // opencodeRule is one entry of an opencode permission block. opencode turns the
 // block into an ordered ruleset and the LAST rule that matches a tool decides
-// (permission/index.ts at 1.18.30), so the order is part of the meaning and a
+// (permission/policy.ts at 2.6.7), so the order is part of the meaning and a
 // Go map, which marshals in key order, cannot carry it.
 type opencodeRule struct {
 	permission string
@@ -246,44 +248,45 @@ func (rs opencodeRules) MarshalJSON() ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// opencodeReadOnlyTools are the opencode permissions that only read the
-// working tree. Under allow_read_only the profile grants them in opencode
-// itself, because the adapter's policy grants ToolRead and ToolSearch anyway
-// and a reviewer reads far more often than the permission caps allow requests.
-// A read outside the working directory still asks: opencode checks it as the
-// separate external_directory permission, which stays "ask".
-var opencodeReadOnlyTools = []string{"read", "grep", "glob"}
-
 // opencodePermission is the permission block for a Run's mode, or nil when the
-// mode leaves opencode's own defaults in place. opencode's default ruleset is
-// "*": "allow" and it asks over ACP only for paths outside the working
-// directory, .env reads and doom loops, so without this block an
-// allow_read_only or deny_all Run would edit files and run commands that the
-// adapter's PermissionPolicy never sees. "*": "ask" as the first rule makes
-// every other tool call a session/request_permission the policy answers.
+// mode leaves opencode's own defaults in place. opencode allows every call by
+// default, so without this block an allow_read_only or deny_all Run would edit
+// files and run commands that the adapter's PermissionPolicy never sees.
+//
+// allow_read_only refuses in opencode itself what the policy would refuse. A
+// call that asks and is rejected ends the turn in opencode 2, so a reviewer
+// would stop at its first command; a tool that is denied is not offered to the
+// model at all. What the policy grants stays open: the read tools and the
+// repository's skills without a request, because a reviewer reads far more
+// often than the permission caps allow requests, and a fetch or a read outside
+// the working directory (external_directory) with one. Subagents are denied
+// because opencode's own explore agent may run commands.
+//
+// deny_all asks for everything, and the turn ends at the first refusal.
 func opencodePermission(mode PermissionMode) opencodeRules {
 	switch mode {
 	case PermissionAllowAll:
 		return nil
 	case PermissionReadOnly:
-		rules := opencodeRules{{permission: "*", action: "ask"}}
-		for _, tool := range opencodeReadOnlyTools {
-			rules = append(rules, opencodeRule{permission: tool, action: "allow"})
+		return opencodeRules{
+			{permission: "*", action: "deny"},
+			{permission: "read", action: "allow"},
+			{permission: "grep", action: "allow"},
+			{permission: "glob", action: "allow"},
+			{permission: "skill", action: "allow"},
+			{permission: "webfetch", action: "ask"},
+			{permission: "external_directory", action: "ask"},
 		}
-		return rules
 	default:
 		return opencodeRules{{permission: "*", action: "ask"}}
 	}
 }
 
 // withOpencodePermission writes the mode's permission block into an opencode
-// config document, replacing any block the document carries, including an
+// config document, replacing any block the document carries in either of the
+// two forms opencode reads (permission and permissions), including an
 // operator's configJson override: under a mode other than allow_always the
-// Run's permission mode decides, not the document. Under allow_read_only it
-// also sets experimental.continue_loop_on_deny, so a rejected edit or command
-// reaches the model as a failed tool call and the review continues, instead of
-// opencode ending the turn at the first rejection. A deny_all Run keeps
-// opencode's default and stops at its first rejected call.
+// Run's permission mode decides, not the document.
 func withOpencodePermission(doc string, mode PermissionMode) (string, error) {
 	rules := opencodePermission(mode)
 	if rules == nil {
@@ -296,15 +299,8 @@ func withOpencodePermission(doc string, mode PermissionMode) (string, error) {
 	if cfg == nil {
 		cfg = map[string]any{}
 	}
+	delete(cfg, "permissions")
 	cfg["permission"] = rules
-	if mode == PermissionReadOnly {
-		experimental, _ := cfg["experimental"].(map[string]any)
-		if experimental == nil {
-			experimental = map[string]any{}
-		}
-		experimental["continue_loop_on_deny"] = true
-		cfg["experimental"] = experimental
-	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	return string(b), err
 }

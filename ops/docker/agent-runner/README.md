@@ -7,7 +7,7 @@ Each release publishes `ghcr.io/ploeg-hq/agent-runner:<version>` for `linux/amd6
 | Tool | Version | Installed from |
 | --- | --- | --- |
 | OpenHands CLI (`openhands`) | 1.16.0 | PyPI with uv, constrained by [openhands-1.16.0.constraints.txt](openhands-1.16.0.constraints.txt) and [openhands-overrides.txt](openhands-overrides.txt) |
-| OpenCode (`opencode`) | 1.19.6 | npm, [tools/opencode](tools/opencode/package-lock.json) |
+| OpenCode (`opencode`) | 2.6.7 | npm, [tools/opencode](tools/opencode/package-lock.json) |
 | Qwen Code (`qwen`) | 0.32.0 | npm, [tools/qwen-code](tools/qwen-code/package-lock.json) |
 | goose (`goose`) | 1.64.0 | the GitHub release's musl archive, checked against a pinned sha256 |
 | moon (`moon`, `moonx`) | 2.6.5 | npm, [tools/moon](tools/moon/package-lock.json) |
@@ -21,7 +21,7 @@ Each release publishes `ghcr.io/ploeg-hq/agent-runner:<version>` for `linux/amd6
 
 Every version above was the newest stable release on 2026-11-18.
 
-The image is built on the digest-pinned `cgr.dev/chainguard/wolfi-base` the other Ploeg images use, so its C library is glibc. Like those images, it pins no apk version: `apk upgrade` and `apk add` take the current Wolfi package at every build, because Wolfi withdraws old versions ([ADR-0144](../../../docs/adrs/0144-every-published-image-is-built-on-a-base-that-scans-clean-and-pulls-without-credentials.md)). The daily `image-security` run rebuilds and scans the image, so a new finding in a Wolfi package turns it red, and the BuildKit SBOM of each release records what shipped. npm is used only to install the tools during the build and is not in the image. Wolfi's npm 12 runs no package's install script unless it is allowed, so the build runs `opencode-ai`'s `postinstall.mjs` itself, which puts the platform's `opencode` binary in place. Qwen Code's optional `@qwen-code/audio-capture` install script, which only builds a microphone backend, does not run.
+The image is built on the digest-pinned `cgr.dev/chainguard/wolfi-base` the other Ploeg images use, so its C library is glibc. Like those images, it pins no apk version: `apk upgrade` and `apk add` take the current Wolfi package at every build, because Wolfi withdraws old versions ([ADR-0144](../../../docs/adrs/0144-every-published-image-is-built-on-a-base-that-scans-clean-and-pulls-without-credentials.md)). The daily `image-security` run rebuilds and scans the image, so a new finding in a Wolfi package turns it red, and the BuildKit SBOM of each release records what shipped. npm is used only to install the tools during the build and is not in the image. Wolfi's npm 12 runs no package's install script unless it is allowed, so the build runs `@opencode/cli`'s `postinstall.mjs` itself, which puts the platform's `opencode` binary in place. Qwen Code's optional `@qwen-code/audio-capture` install script, which only builds a microphone backend, does not run.
 
 No Claude Code ([ADR-0141](../../../docs/adrs/0141-the-claude-runner-image-carries-no-claude-code-and-installs-anthropics-signed-release-at-start.md)) and no language toolchain: a Run gets its toolchains mounted ([give Runs a toolchain and checks](../../../docs/how-to/give-runs-a-toolchain-and-checks.md)). The image has no `USER`; the chart runs the harness container as a non-root user, and the build checks that OpenHands runs as uid 1000.
 
@@ -55,7 +55,7 @@ The Dockerfile fails rather than publish an image that would fail a Run:
 - OpenHands sends a model its earlier reasoning only when the model is on a fixed list, and SDK 1.21.0 lists no Qwen. Qwen 3.6 and later keep reasoning across tool calls (`preserve_thinking`), so without it the model reads empty thoughts and works out the same things again. The build adds `qwen3.6`, `qwen3.7` and `qwen3.8` to the list, as [OpenHands pull request 5435](https://github.com/OpenHands/software-agent-sdk/pull/5435) does, and fails if the list moves, if Qwen 3.8's reasoning is not serialized, or if an older Qwen's is. Drop the step when the pinned release carries it.
 - `openhands --version` takes minutes to import at a worker's CPU limit, so the build writes it to `/etc/openhands-version` and the entrypoint reads that.
 - The image Qwen Code was proven in had no `node-pty`, because its prebuilds crash on musl. The build still removes them, so Qwen Code runs its shell without a PTY as before, and fails if either still resolves. `qwen` and `opencode` must report their pinned versions, and `goose` its pinned release.
-- OpenCode's `grep` and `glob` tools run `rg` from `PATH`. Without it OpenCode downloads ripgrep from GitHub, which a Run cannot reach, and both tools answer "ripgrep execution failed". The build searches and lists files through OpenCode with no network, so an image where that breaks is not published.
+- OpenCode's `grep` and `glob` tools run `rg` from `PATH`, so `rg` must start. OpenCode 1 downloaded ripgrep from GitHub without it, which a Run cannot reach; OpenCode 2 carries a copy of its own to fall back on.
 - `grep --include` must work: agents search a repository with it, and BusyBox's `grep` answers "unrecognized option".
 - `litellm-key mint` must fail when nothing is configured, so it can never hand an agent an empty key.
 

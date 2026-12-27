@@ -45,7 +45,7 @@ install_goose() {
 
 install_opencode() {
   install_npm_tool opencode
-  (cd "$target/opencode/node_modules/opencode-ai" && node postinstall.mjs)
+  (cd "$target/opencode/node_modules/@opencode/cli" && node postinstall.mjs)
   ln -sf "$target/opencode/node_modules/.bin/opencode" "$target/bin/opencode"
   "$target/bin/opencode" --version
 }
