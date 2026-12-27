@@ -322,8 +322,39 @@ func TestProfile_OpenHandsReadsTheGatewayFromEnvironmentWithTheProxyPrefix(t *te
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
 	}
-	if _, err := Lookup("openhands", ProfileOverrides{ConfigJSON: `{}`}); err == nil {
-		t.Fatal("openhands accepted a config document it would silently ignore")
+}
+
+func TestProfile_OpenHandsIsToldWhichModelAGatewayAliasServes(t *testing.T) {
+	p, err := Lookup("openhands", ProfileOverrides{ConfigJSON: `{"llm": {"model_canonical_name": "qwen4-35b-a3b"}}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, env, err := p.Prepare(harness.TaskSpec{TraceID: "t"}, harness.RunEnv{
+		ScratchDir: t.TempDir(), LLM: harness.LLMEnv{BaseURL: "http://127.0.0.1:1/v1", Model: "agents-default"},
+	}, PermissionAllowAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(envValue(t, env, "OPENHANDS_PERSISTENCE_DIR"), "agent_settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		LLM map[string]any `json:"llm"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.LLM["model_canonical_name"] != "qwen4-35b-a3b" || doc.LLM["model"] != "litellm_proxy/agents-default" {
+		t.Errorf("agent settings = %s, want the alias as the model and the model's own name beside it", raw)
+	}
+}
+
+func TestProfile_OpenHandsRefusesAConfigDocumentItWouldIgnore(t *testing.T) {
+	for _, doc := range []string{`{}`, `{"llm": {}}`, `{"llm": {"model": "other"}}`, `{"llm": {"model_canonical_name": "m", "api_key": "k"}}`, `[]`} {
+		if _, err := Lookup("openhands", ProfileOverrides{ConfigJSON: doc}); err == nil {
+			t.Errorf("openhands accepted %s", doc)
+		}
 	}
 }
 

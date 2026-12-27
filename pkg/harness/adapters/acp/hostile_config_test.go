@@ -354,7 +354,7 @@ func TestHostileConfig_OpenHandsSetsARepositorysHooksAsideAndPutsThemBack(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := openhandsProfile()
+	p := openhandsProfile("")
 	aside, err := p.SetAside(repo)
 	if err != nil {
 		t.Fatalf("the openhands profile could not set the repository's %s aside: %v", openhands.RepositoryHooksPath, err)

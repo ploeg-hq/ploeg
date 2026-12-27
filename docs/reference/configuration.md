@@ -420,7 +420,7 @@ Keys come from [values.yaml](../../ops/helm/ploeg/values.yaml) and [values.schem
 | `executor.harness.acknowledgePrivilegedDind` |  | `false` | Required `true` wherever `dind` is `true`, resolved Role, then team, then here. Records that the operator accepts that the harness holds a privileged Docker daemon's client certificates (root on the node) and, with both proxies off, the real per-Run model key and forge token (ADR-0136). | values.yaml |
 | `executor.harness.acp` |  |  | acp harness only. One adapter speaks Zed's Agent CLIENT Protocol (stdio JSON-RPC, wire version 1) to any ACP-capable agent. Unrelated to IBM's former Agent COMMUNICATION Protocol, which merged into A2A — see ADR-0007. | values.yaml |
 | `executor.harness.acp.argv` |  | `[]` | whole launch command; REQUIRED when profile is custom | values.yaml |
-| `executor.harness.acp.configJson` |  | `""` | Replaces the profile's generated agent config (opencode, qwen-code) wholesale, so a wrong provider block is a values edit rather than an agent image rebuild. goose is configured by environment and refuses it. | values.yaml |
+| `executor.harness.acp.configJson` |  | `""` | Replaces the profile's generated agent config (opencode, qwen-code) wholesale, so a wrong provider block is a values edit rather than an agent image rebuild. openhands takes only {"llm": {"model_canonical_name": "<model>"}}, the model behind a gateway alias. goose is configured by environment and refuses it. | values.yaml |
 | `executor.harness.acp.idleTimeout` |  | `""` | Go duration; "" = adapter default (10m) with no protocol traffic | values.yaml |
 | `executor.harness.acp.permissionMode` |  | `""` | allow_always (default) \| allow_read_only \| deny_all | values.yaml |
 | `executor.harness.acp.profile` |  | `opencode` | opencode \| qwen-code \| goose \| openhands \| custom (PLOEG_ACP_PROFILE) | values.yaml |
@@ -1016,7 +1016,7 @@ claude-environment harness only (ADR-0084): the Team's self-hosted Claude enviro
 | `permissionMode` | one of `""`, `"allow_always"`, `"allow_read_only"`, `"deny_all"` | `allow_always` (default), `allow_read_only` or `deny_all`. |
 | `promptTimeout` | string | Go duration. Empty means the adapter default (45m). |
 | `idleTimeout` | string | Go duration without protocol traffic. Empty means the adapter default (10m). |
-| `configJson` | string | Replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale; `goose` refuses it. |
+| `configJson` | string | Replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale; `openhands` takes only `llm.model_canonical_name`, and `goose` refuses it. |
 
 ### readTokenSecretRef
 

@@ -825,7 +825,9 @@ executor:
       idleTimeout: ""    # Go duration; "" = adapter default (10m) with no protocol traffic
       # Replaces the profile's generated agent config (opencode, qwen-code)
       # wholesale, so a wrong provider block is a values edit rather than an
-      # agent image rebuild. goose is configured by environment and refuses it.
+      # agent image rebuild. openhands takes only
+      # {"llm": {"model_canonical_name": "<model>"}}, the model behind a gateway
+      # alias. goose is configured by environment and refuses it.
       configJson: ""
     # claude-environment harness only (ADR-0084): the Run executes as a Claude
     # Code session in the Team's self-hosted environment, paid by the Team's
