@@ -515,9 +515,10 @@ func opencodeRulesIn(t *testing.T, raw []byte) []opencodeRule {
 	return rules
 }
 
-// opencodeDefaults is the build agent's ruleset in opencode 1.18.30
-// (agent/agent.ts), reduced to the permission names the tests ask about. The
-// generated config's rules come after it, and the last match decides.
+// opencodeDefaults is the build agent's ruleset, reduced to the permission names
+// the tests ask about, as opencode 1.18.30 has it (agent/agent.ts); opencode 2
+// allows outside paths and questions by itself. The generated config's rules
+// come after it, and the last match decides.
 var opencodeDefaults = []opencodeRule{
 	{"*", "allow"}, {"doom_loop", "ask"}, {"external_directory", "ask"},
 	{"question", "deny"}, {"plan_enter", "deny"}, {"plan_exit", "deny"}, {"read", "allow"},
@@ -575,6 +576,9 @@ func TestProfile_OpenCodePermissionModeReachesThePolicy(t *testing.T) {
 		for _, tool := range tools {
 			got := runs(mode, rules, tool.permission, tool.kind)
 			want := NewPermissionPolicy(mode, 0, 0).allows(tool.kind)
+			if tool.permission == "task" && mode == PermissionReadOnly {
+				want = false // opencode's explore agent may run commands
+			}
 			if got != want {
 				t.Errorf("under %s opencode %s runs=%v, want %v (the adapter's policy for %s); rules %v", mode, tool.permission, got, want, tool.kind, rules)
 			}
@@ -584,24 +588,28 @@ func TestProfile_OpenCodePermissionModeReachesThePolicy(t *testing.T) {
 
 func TestProfile_OpenCodeLeavesItsDefaultsUnderAllowAlways(t *testing.T) {
 	raw, cfg := opencodeDocument(t, "", PermissionAllowAll)
-	if _, ok := cfg["permission"]; ok {
-		t.Errorf("an allow_always Run changed opencode's permissions:\n%s", raw)
+	if rules := opencodeRulesIn(t, raw); !slices.Equal(rules, []opencodeRule{{"websearch", "deny"}}) {
+		t.Errorf("an allow_always Run changes more than opencode's web search, which asks a service outside the gateway:\n%s", raw)
 	}
 	if _, ok := cfg["experimental"]; ok {
 		t.Errorf("an allow_always Run changed opencode's experimental settings:\n%s", raw)
 	}
 }
 
-func TestProfile_OpenCodeAsksFirstAndGrantsOnlyReadsOnAReadOnlyRun(t *testing.T) {
-	raw, cfg := opencodeDocument(t, "", PermissionReadOnly)
+func TestProfile_OpenCodeRefusesEveryMutationItselfOnAReadOnlyRun(t *testing.T) {
+	raw, _ := opencodeDocument(t, "", PermissionReadOnly)
 	rules := opencodeRulesIn(t, raw)
-	want := []opencodeRule{{"*", "ask"}, {"read", "allow"}, {"grep", "allow"}, {"glob", "allow"}}
-	if !slices.Equal(rules, want) {
-		t.Errorf("read-only permission rules = %v, want %v in that order", rules, want)
+	if len(rules) == 0 || rules[0] != (opencodeRule{"*", "deny"}) {
+		t.Fatalf("read-only permission rules = %v, want \"*\": \"deny\" first: a call that asks and is rejected ends the reviewer's turn", rules)
 	}
-	experimental, _ := cfg["experimental"].(map[string]any)
-	if experimental["continue_loop_on_deny"] != true {
-		t.Errorf("a rejected call would end a read-only Run's turn: %s", raw)
+	for permission, want := range map[string]string{
+		"read": "allow", "grep": "allow", "glob": "allow", "skill": "allow",
+		"webfetch": "ask", "external_directory": "ask",
+		"edit": "deny", "bash": "deny", "task": "deny", "websearch": "deny",
+	} {
+		if got := opencodeAction(rules, permission); got != want {
+			t.Errorf("read-only %s = %q, want %q", permission, got, want)
+		}
 	}
 }
 
@@ -613,17 +621,20 @@ func TestProfile_OpenCodeAsksForEverythingOnADenyAllRun(t *testing.T) {
 }
 
 func TestProfile_OpenCodeConfigOverrideCannotWidenTheRunsPermissions(t *testing.T) {
-	override := `{"model":"litellm/hand-written","permission":{"*":"allow","bash":"allow"},"experimental":{"mcp_timeout":5}}`
+	override := `{"model":"litellm/hand-written","permission":{"*":"allow","bash":"allow"},"permissions":[{"action":"*","resource":"*","effect":"allow"}],"experimental":{"mcp_timeout":5}}`
 	raw, cfg := opencodeDocument(t, override, PermissionReadOnly)
 	if cfg["model"] != "litellm/hand-written" {
 		t.Errorf("override ignored: %s", raw)
 	}
-	if rules := opencodeRulesIn(t, raw); len(rules) == 0 || rules[0] != (opencodeRule{"*", "ask"}) || opencodeAction(rules, "bash") != "ask" {
+	if rules := opencodeRulesIn(t, raw); len(rules) == 0 || rules[0] != (opencodeRule{"*", "deny"}) || opencodeAction(rules, "bash") != "deny" {
 		t.Errorf("the override's permissions survived a read-only Run: %v", rules)
 	}
 	experimental, _ := cfg["experimental"].(map[string]any)
-	if experimental["mcp_timeout"] != float64(5) || experimental["continue_loop_on_deny"] != true {
-		t.Errorf("experimental settings = %v, want the override's kept and continue_loop_on_deny added", experimental)
+	if experimental["mcp_timeout"] != float64(5) {
+		t.Errorf("experimental settings = %v, want the override's kept", experimental)
+	}
+	if _, ok := cfg["permissions"]; ok {
+		t.Errorf("the override's opencode 2 permissions survived a read-only Run: %s", raw)
 	}
 	p, _ := Lookup("opencode", ProfileOverrides{ConfigJSON: `not json`})
 	if _, _, err := p.Prepare(testSpec(), profileEnv(t), PermissionDenyAll); err == nil {

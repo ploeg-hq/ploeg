@@ -17,7 +17,7 @@ COPY ops/docker/agent-runner/tools/opencode/package.json ops/docker/agent-runner
 RUN for tool in moon openspec qwen-code opencode; do \
       npm ci --prefix "/opt/${tool}" --omit=dev --no-audit --no-fund || exit 1; \
     done \
- && (cd /opt/opencode/node_modules/opencode-ai && node postinstall.mjs) \
+ && (cd /opt/opencode/node_modules/@opencode/cli && node postinstall.mjs) \
  && rm -rf /opt/qwen-code/node_modules/@lydell /opt/qwen-code/node_modules/@qwen-code/qwen-code/node_modules/@lydell
 
 FROM scratch AS goose-archives
@@ -102,13 +102,9 @@ RUN ln -s /opt/qwen-code/node_modules/.bin/qwen /usr/local/bin/qwen \
 
 COPY --from=node /opt/opencode /opt/opencode
 RUN ln -s /opt/opencode/node_modules/.bin/opencode /usr/local/bin/opencode \
- && test "$(opencode --version)" = "$(node -p 'require("/opt/opencode/package.json").dependencies["opencode-ai"]')" \
- && opencode acp --help >/dev/null
-RUN --network=none export HOME="$(mktemp -d)" OPENCODE_DISABLE_MODELS_FETCH=true \
- && mkdir "${HOME}/repository" && cd "${HOME}/repository" && git init -q && echo needle > file.txt \
- && opencode debug rg search needle | grep -q '"needle"' \
- && opencode debug rg files --glob '*.txt' | grep -q 'file\.txt' \
- && cd / && rm -rf "${HOME}"
+ && test "$(opencode --version)" = "$(node -p 'require("/opt/opencode/package.json").dependencies["@opencode/cli"]')" \
+ && opencode acp --help >/dev/null \
+ && rg --version
 
 RUN --mount=type=bind,from=goose-archives,target=/tmp/goose \
     tar -xzf "/tmp/goose/${TARGETARCH}.tar.gz" -C /usr/local/bin ./goose \
