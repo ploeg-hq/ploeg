@@ -25,8 +25,11 @@ git -C "$src" -c advice.detachedHead=false checkout -q FETCH_HEAD
 
 # The tag calls itself 0.0.0, which vulnerability scanners read as older than
 # every fix.
-sed -i "0,/^version = \"0\.0\.0\"$/s//version = \"${HERMES_VERSION#v}\"/" "$src/pyproject.toml"
-grep -qx "version = \"${HERMES_VERSION#v}\"" "$src/pyproject.toml"
+sed -i "s/^version = \"0\.0\.0\"$/version = \"${HERMES_VERSION#v}\"/" "$src/pyproject.toml"
+grep -qx "version = \"${HERMES_VERSION#v}\"" "$src/pyproject.toml" || {
+  echo "could not write version ${HERMES_VERSION#v} into Hermes' pyproject.toml" >&2
+  exit 1
+}
 
 UV_PROJECT_ENVIRONMENT="$target/.venv" uv sync --project "$src" --frozen --extra acp --no-default-groups --compile-bytecode --python 3.14
 
