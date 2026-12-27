@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
+	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/agentserver"
 	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/claudecode"
 	"github.com/ploeg-hq/ploeg/pkg/llmbroker"
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -56,11 +57,12 @@ var deliveryBinaries = map[string]string{
 	"goose":           "goose",
 	"qwen-code":       "qwen",
 	claudeCodeProfile: claudecode.DefaultBin,
+	agentserver.Name:  agentserver.DefaultBin,
 }
 
 func deliveryHarness(profile string, limits deliveryLimits) HarnessConfig {
-	if profile == claudeCodeProfile {
-		return HarnessConfig{Name: claudeCodeProfile}
+	if profile == claudeCodeProfile || profile == agentserver.Name {
+		return HarnessConfig{Name: profile}
 	}
 	return HarnessConfig{Name: "acp", ACP: ACPConfig{Profile: profile, PromptTimeout: limits.run, IdleTimeout: limits.idle}}
 }
@@ -819,6 +821,11 @@ func TestHarnessDelivery_TheModelGetsTheRepositorysSkillsAndRules(t *testing.T) 
 			received := model.script.received.String()
 			if !strings.Contains(received, offeredSkill) {
 				t.Error("the agent never offered the model the repository's skills")
+			}
+			for _, tool := range []string{"webfetch", "web_fetch", "WebFetch"} {
+				if strings.Contains(received, `"name":"`+tool+`"`) {
+					t.Errorf("the agent offers the model %s, and a worker has no route to the web", tool)
+				}
 			}
 			switch {
 			case LoadsPathRules(deliveryHarness(profile, scriptedModelLimits)):

@@ -82,6 +82,9 @@ type Adapter struct {
 	Bin            string // empty = DefaultBin
 	PermissionMode string // empty = DefaultPermissionMode
 	Rules          Rules
+	// WebFetch keeps the WebFetch tool, for workers that can reach the web
+	// (PLOEG_HARNESS_WEB_FETCH).
+	WebFetch bool
 }
 
 func New(bin, permissionMode string) *Adapter {
@@ -159,7 +162,7 @@ func (a *Adapter) Prepare(spec harness.TaskSpec, env harness.RunEnv) (harness.In
 	if len(env.PluginDirs) > 0 {
 		extraEnv = append(extraEnv, RepositoryInstructions)
 	}
-	if tools := toolsWithoutUse(a.Rules); len(tools) > 0 {
+	if tools := toolsWithoutUse(a.Rules, a.WebFetch); len(tools) > 0 {
 		argv = append(argv, "--disallowedTools", strings.Join(tools, ","))
 	}
 	argv = append(argv, "--strict-mcp-config")

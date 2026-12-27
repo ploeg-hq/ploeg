@@ -51,6 +51,7 @@ The generator follows each binary's imports inside the module and records every 
 | `PLOEG_ACP_PERMISSION_MODE` | ploeg-worker |  | `acp` harness only: `allow_always` (default), `allow_read_only` or `deny_all`. | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_ACP_PROFILE` | ploeg-worker |  | `acp` harness only: `opencode`, `qwen-code`, `goose`, `openhands` or `custom` (chart `executor.harness.acp.profile`). See [ACP profiles](../contracts/acp-profiles.md). | [main.go](../../cmd/ploeg-worker/main.go), [sandbox.go](../../cmd/ploeg-worker/sandbox.go) |
 | `PLOEG_ACP_PROMPT_TIMEOUT` | ploeg-worker |  | `acp` harness only: prompt timeout as a Go duration. Empty means the adapter default (45m). The Run's prompt states the earlier of it and `PLOEG_HARNESS_TIMEOUT` (ADR-0133). | [main.go](../../cmd/ploeg-worker/main.go) |
+| `PLOEG_AGENT_SERVER_EARLIER_REASONING` | ploeg-worker |  | `openhands-agent-server` harness only: `send` (default) returns the model's reasoning of earlier steps to it on every call, `drop` leaves it out. | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_API_URL` | ploeg-credential-gateway |  | ploegd's run API (chart `executor.apiUrl`, default `http://<fullname>:<service.port>`). | [main.go](../../cmd/ploeg-credential-gateway/main.go) |
 | `PLOEG_API_URL` | ploeg-worker | required | ploegd's run API (chart `executor.apiUrl`, default `http://<fullname>:<service.port>`). | [main.go](../../cmd/ploeg-worker/main.go), [sandbox.go](../../cmd/ploeg-worker/sandbox.go) |
 | `PLOEG_ASK_ALLOWANCE_USD` | ploegd | `2.00` | Monthly Ask Allowance, in US dollars, that a Team's period opens with (ADR-0082). A period keeps the limit its first Ask opened it with. At most 10000 with four decimals; anything else refuses to start. | [main.go](../../cmd/ploegd/main.go) |
@@ -141,13 +142,14 @@ The generator follows each binary's imports inside the module and records every 
 | `PLOEG_GITLAB_TOKEN` | ploegd |  | Token with `api` scope on the target projects, sent as `PRIVATE-TOKEN` (chart `executor.gitlab.tokenSecret`). With `PLOEG_GITLAB_MINT_PER_RUN` on, a group service account's token that mints each Run's project access token (ADR-0203). | [forges.go](../../cmd/ploegd/forges.go), [main.go](../../cmd/ploegd/main.go) |
 | `PLOEG_GITLAB_URL` | ploegd |  | GitLab base URL without `/api/v4` (chart `executor.gitlab.url`). Empty configures no GitLab provider, so findings never reach a merge request. | [main.go](../../cmd/ploegd/main.go) |
 | `PLOEG_GITLAB_WORKER_URL` | ploegd |  | The GitLab URL a claim hands workers for a Run on GitLab. Unset in a multi-forge release = `PLOEG_GITLAB_URL`; unset with one forge = the worker keeps its `FORGE_URL`; set, it replaces the worker's `FORGE_URL` on every claim (ADR-0192, ADR-0203). | [forges.go](../../cmd/ploegd/forges.go) |
-| `PLOEG_HARNESS` | ploeg-worker | `openhands` | Harness adapter: `openhands`, `exec`, `claude-code` or `acp` (chart `executor.harness.name`). | [main.go](../../cmd/ploeg-worker/main.go), [sandbox.go](../../cmd/ploeg-worker/sandbox.go) |
+| `PLOEG_HARNESS` | ploeg-worker | `openhands` | Harness adapter: `openhands`, `openhands-agent-server`, `exec`, `claude-code` or `acp` (chart `executor.harness.name`). | [main.go](../../cmd/ploeg-worker/main.go), [sandbox.go](../../cmd/ploeg-worker/sandbox.go) |
 | `PLOEG_HARNESS_ARGS` | ploeg-worker |  | `exec` harness only: JSON argv template with `{taskspec}` and `{taskfile}` (chart `executor.harness.args`). | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_HARNESS_ENTRYPOINT` | ploeg-worker |  | Harness binary override (chart `executor.harness.entrypoint`). Empty means the adapter default. | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_HARNESS_IDLE_TIMEOUT` | ploeg-worker | `15m` | Stops a harness that prints nothing and makes no model call for this long, with failure reason `idle`, or `infra_llm` when it was waiting for a model that gave no answer. Asking a silent model again does not count as a call. The Run's prompt states it unless the adapter keeps its own idle limit (ADR-0133). | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_HARNESS_LAUNCHER` | ploeg-worker |  | Rendezvous file where the worker publishes the loopback address and per-pod token that `ploeg-worker harness-serve` in the harness's own container connects with (ADR-0138, ADR-0201). The worker accepts one connection that presents the token, stops listening, removes the file and runs the harness, its verification commands and the OpenSpec CLI there; set by the chart with `executor.harnessContainer: separate`. Unset runs them in the worker's own container. | [launcher.go](../../cmd/ploeg-worker/launcher.go) |
 | `PLOEG_HARNESS_OUTPUT_IN_LOG` | ploeg-worker | `false` | `on` copies everything the harness prints to the worker's stdout and stderr, so the prompt, tool output, file contents and any secret the agent reads reach the pod log and every log store behind it (chart `executor.harnessOutputInLog`). Debugging only. Default off: the worker keeps the output in an 8 KiB in-memory tail, and only its redacted last 2000 bytes leave the worker, as a stuck reason. | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_HARNESS_TIMEOUT` | ploeg-worker | `100m` | Stops a harness that runs longer than this, with failure reason `timeout`. The Run's prompt states it, or the adapter's own shorter prompt limit (ADR-0133). | [main.go](../../cmd/ploeg-worker/main.go) |
+| `PLOEG_HARNESS_WEB_FETCH` | ploeg-worker |  | `true` leaves `opencode`, `qwen-code` and `claude-code` their own tool for reading a web page (chart `executor.harness.webFetch`). Off by default: without a route to the web each call only waits for its timeout. A Claude Code allow rule that names `WebFetch` keeps the tool too, and an `acp.configJson` override decides for itself. | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_KNOWLEDGE_BUDGET_BYTES` | ploeg-worker |  |  | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_KNOWLEDGE_DIRS` | ploeg-worker |  |  | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_KNOWLEDGE_GRAPH` | ploegd |  | Id of the Tenant's reviewed knowledge graph on `PLOEG_OMNIGRAPH_URL`, which declares the `tenant-knowledge` stored queries `tenant_concepts`, `client_concepts` and `repository_concepts`. Each Run is served the concepts of its Tenant, Client and repository; a repository's own `knowledge/` file wins over the same graph concept. | [knowledge.go](../../cmd/ploegd/knowledge.go) |
@@ -425,6 +427,8 @@ Keys come from [values.yaml](../../ops/helm/ploeg/values.yaml) and [values.schem
 | `executor.harness.acp.permissionMode` |  | `""` | allow_always (default) \| allow_read_only \| deny_all | values.yaml |
 | `executor.harness.acp.profile` |  | `opencode` | opencode \| qwen-code \| goose \| openhands \| custom (PLOEG_ACP_PROFILE) | values.yaml |
 | `executor.harness.acp.promptTimeout` |  | `""` | Go duration; "" = adapter default (45m) | values.yaml |
+| `executor.harness.agentServer` |  |  | openhands-agent-server harness only (ADR-0211). | values.yaml |
+| `executor.harness.agentServer.earlierReasoning` |  | `""` | Whether the agent sends the model its reasoning of earlier steps, as every other agent does: send \| drop; "" = send. How hard the model thinks is not set here: the gateway's name for the model decides it. | values.yaml |
 | `executor.harness.args` |  | `[]` | exec harness only: argv template with {taskspec}/{taskfile} | values.yaml |
 | `executor.harness.claudeCode` |  |  | claude-code harness only (ADR-0139): Claude Code plugins every Run of the Team loads, each fetched by the worker from a plugin marketplace at a pinned commit. Set at executor, team or Role level; the most specific list wins whole. Each hook runs under ploeg-worker's guard with only the plugin's declared env and cannot block or stop the Run; MCP and LSP servers, monitors, bin/ and settings.json are left out. A marketplace off the forge needs networkPolicy.worker.extraEgress. Empty loads none, and the Run's Claude Code reads the clone's settings as before. | values.yaml |
 | `executor.harness.claudeCode.permissionMode` |  | `""` | Claude Code's --permission-mode (PLOEG_CLAUDE_PERMISSION_MODE, ADR-0208). "" = bypassPermissions. dontAsk refuses every tool call outside the permission rules instead of asking: Ploeg allows what the delivery contract needs (the scratch directory, the scripts the prompt names, the MCP servers it configured and, for a writer, the clone, git and curl), and permissions.allow adds the Team's own. The most specific non-empty value wins. | values.yaml |
@@ -440,13 +444,14 @@ Keys come from [values.yaml](../../ops/helm/ploeg/values.yaml) and [values.schem
 | `executor.harness.entrypoint` |  | `""` | binary override (PLOEG_HARNESS_ENTRYPOINT); "" = adapter default | values.yaml |
 | `executor.harness.idleTimeout` |  | `15m` | Stops a harness that prints nothing and makes no model call for this long (`PLOEG_HARNESS_IDLE_TIMEOUT`). | values.yaml |
 | `executor.harness.image` |  | `""` | Agent image. REQUIRED with the executor enabled, here, in runnerImage or per team: the chart names no default agent image yet, so the render fails without one. Each release publishes ghcr.io/ploeg-hq/agent-runner (ADR-0200); name it with the digest from the release's signed-artifacts.txt. A claude-code or claude-environment harness that sets none uses claudeRunner.image, which downloads Claude Code in the pod: see docs/how-to/run-claude-code-in-the-claude-runner.md. | values.yaml |
-| `executor.harness.name` |  | `openhands` | openhands \| exec \| claude-code \| acp \| claude-environment (PLOEG_HARNESS) | values.yaml |
+| `executor.harness.name` |  | `openhands` | openhands \| openhands-agent-server \| exec \| claude-code \| acp \| claude-environment (PLOEG_HARNESS) | values.yaml |
 | `executor.harness.outcomeFile` |  | `""` | exec harness only: OutcomeReport JSON path override | values.yaml |
 | `executor.harness.telemetry` |  | `{}` | OpenTelemetry collector the harness exports to (PLOEG_TELEMETRY). Set at executor, team or Role level; the most specific block wins whole. The worker adds ploeg.team, ploeg.role and ploeg.run.alias to the resource attributes. claude-code receives it (metrics, logs and traces). openhands and acp/openhands receive it (traces) only when listed in allowHarnesses: their tracing fails every prompt on an agent image whose lmnr rejects the SDK's call (agent-runner 1.3.0; 1.4.0 is fine, ADR-0113). acp/opencode and exec export nothing, and claude-environment sessions export from the self-hosted runner's own environment; the worker logs why it withholds the variables. {} exports nothing. | values.yaml |
 | `executor.harness.timeout` |  | `100m` | Stops a harness that runs longer than this (`PLOEG_HARNESS_TIMEOUT`). | values.yaml |
 | `executor.harness.toolchains` |  | `[]` | Language toolchains mounted read-only at /opt/ploeg/toolchains/<name> as image volumes (Kubernetes >= 1.35), pulled by the kubelet, so a Run can run the target repository's checks without registry egress. `path` lists directories inside the image to put on PATH (default /bin); `env` is set in the harness environment (PLOEG_TOOLCHAINS). | values.yaml |
 | `executor.harness.verify` |  | `[]` | Shell command lines a Run is told to run before it hands off, and that ploeg-worker runs itself after a writing Run that opened or updated a pull request; the result is posted on the pull request (PLOEG_VERIFY_COMMANDS). Write a formatter check so it fails on output, e.g. test -z "$(gofmt -l .)". | values.yaml |
 | `executor.harness.verifyTimeout` |  | `""` | Go duration for the worker's own run; "" = 15m (PLOEG_VERIFY_TIMEOUT) | values.yaml |
+| `executor.harness.webFetch` |  | `false` | Whether opencode, qwen-code and claude-code keep their own tool for reading a web page (PLOEG_HARNESS_WEB_FETCH). Off: a worker has no route to the web unless you give it one, and each call would only wait for its timeout. | values.yaml |
 | `executor.harnessContainer` | one of `"separate"`, `"shared"` | `separate` | separate (the default) runs the harness in its own container of the Run's pod, behind ploeg-worker harness-serve, with no credential in its environment, while the worker container keeps every credential and both proxies (ADR-0138). A workload with DinD, a credential proxy off or harness claude-environment keeps shared. shared runs the harness in the worker's container; deprecated, removed in the minor after 0.2. | values.yaml, values.schema.json |
 | `executor.harnessOutputInLog` | boolean | `false` | true copies the harness's stdout and stderr into the worker pod's log (PLOEG_HARNESS_OUTPUT_IN_LOG): the prompt, tool output, file contents and any secret the agent reads then reach every log store and every reader of the pod's log. Debugging only; false (the default) keeps it inside the worker. | values.yaml, values.schema.json |
 | `executor.litellm.adminUrl` | string | `""` | ploegd's LiteLLM management URL (LITELLM_ADMIN_URL), e.g. http://litellm.<namespace>.svc.cluster.local:4000. REQUIRED while workerAuth.mode is managed: ploegd refuses to start without it. | values.yaml, values.schema.json |
@@ -906,18 +911,20 @@ name becomes the workload suffix (ploeg-worker-<team>-<role>); writes marks the 
 
 | Key | Type | Description |
 | --- | --- | --- |
-| `name` | one of `"openhands"`, `"exec"`, `"claude-code"`, `"acp"`, `"claude-environment"` | `openhands`, `exec`, `claude-code` or `acp`. |
+| `name` | one of `"openhands"`, `"openhands-agent-server"`, `"exec"`, `"claude-code"`, `"acp"`, `"claude-environment"` | `openhands`, `exec`, `claude-code` or `acp`. |
 | `harnessContainer` | one of `"separate"`, `"shared"` | Per team or Role: overrides executor.harnessContainer for this workload. separate on a workload with DinD, a credential proxy off or harness claude-environment fails the render (ADR-0138). |
 | `image` | string | Agent image. Empty means `executor.runnerImage`. |
 | `entrypoint` | string | Harness binary override. Empty means the adapter default. |
 | `args` | array | `exec` harness only: argv template with `{taskspec}` and `{taskfile}`. |
 | `outcomeFile` | string | `exec` harness only: OutcomeReport JSON path override. |
+| `webFetch` | boolean | Whether opencode, qwen-code and claude-code keep their own tool for reading a web page (PLOEG_HARNESS_WEB_FETCH). Set it only where the workers can reach the web. |
 | `dind` | boolean | false (the chart default) renders no privileged sidecar and keeps both credential proxies on for a qualified harness. true adds the privileged docker:dind sidecar, mounts its client certificates into the harness container and turns both credential proxies off for that workload (PLOEG_CREDENTIAL_ISOLATION_OFF_REASON=dind); the render refuses it without acknowledgePrivilegedDind (ADR-0136), and since credential isolation is required for every Role it refuses it with one too (credential_isolation_required, ADR-0034 amended 2026-11-18) until the credential gateway of ADR-0197 is built. |
 | `acknowledgePrivilegedDind` | boolean | Required true for a workload with dind: true, resolved role, then team, then executor.harness. It records that the operator accepts that the harness holds the client certificates of a privileged Docker daemon (root on the node) and, with the proxies off, the real per-Run model key and forge token (ADR-0136). |
 | `credentialIsolation` | one of `""`, `"proxy"` | Explicit per-workload setting for both credential proxies (ADR-0034). Unset = executor.forgeTokenIsolation and executor.litellm.keyIsolation apply to a qualified harness without DinD. Anything but proxy, on any workload, fails the render with credential_isolation_required (ADR-0034, amended 2026-11-18). |
 | `timeout` | string | Stops a harness that runs longer than this. |
 | `idleTimeout` | string | Stops a harness that is silent for this long. |
 | `acp` | [acp](#acp) | `acp` harness settings. |
+| `agentServer` | [agentServer](#agentserver) |  |
 | `claudeEnvironment` | [claudeEnvironment](#claudeenvironment) |  |
 | `toolchains` | array |  |
 | `verify` | array |  |
@@ -925,22 +932,32 @@ name becomes the workload suffix (ploeg-worker-<team>-<role>); writes marks the 
 | `telemetry` | [telemetry](#telemetry) |  |
 | `claudeCode` | [claudeCode](#claudecode) |  |
 
+### agentServer
+
+openhands-agent-server only (ADR-0211).
+
+| Key | Type | Description |
+| --- | --- | --- |
+| `earlierReasoning` | one of `""`, `"send"`, `"drop"` | Whether the agent sends the model its reasoning of earlier steps: send, as every other agent does, or drop. Empty is send (PLOEG_AGENT_SERVER_EARLIER_REASONING). |
+
 ### allowedHarness
 
 | Key | Type | Description |
 | --- | --- | --- |
-| `name` | one of `"openhands"`, `"exec"`, `"claude-code"`, `"acp"` |  |
+| `name` | one of `"openhands"`, `"openhands-agent-server"`, `"exec"`, `"claude-code"`, `"acp"` |  |
 | `default` | boolean | ADR-0098: this entry is each Role's default Harness unless the Role names defaultHarness. At most one entry; none = the first. |
 | `image` | string |  |
 | `entrypoint` | string |  |
 | `args` | array |  |
 | `outcomeFile` | string |  |
+| `webFetch` | boolean | Whether opencode, qwen-code and claude-code keep their own tool for reading a web page (PLOEG_HARNESS_WEB_FETCH). Set it only where the workers can reach the web. |
 | `dind` | boolean | false (the chart default) renders no privileged sidecar and keeps both credential proxies on for a qualified harness. true adds the privileged docker:dind sidecar, mounts its client certificates into the harness container and turns both credential proxies off for that workload (PLOEG_CREDENTIAL_ISOLATION_OFF_REASON=dind); the render refuses it without acknowledgePrivilegedDind (ADR-0136), and since credential isolation is required for every Role it refuses it with one too (credential_isolation_required, ADR-0034 amended 2026-11-18) until the credential gateway of ADR-0197 is built. |
 | `acknowledgePrivilegedDind` | boolean | Required true for a workload with dind: true, resolved role, then team, then executor.harness. It records that the operator accepts that the harness holds the client certificates of a privileged Docker daemon (root on the node) and, with the proxies off, the real per-Run model key and forge token (ADR-0136). |
 | `credentialIsolation` | one of `""`, `"proxy"` | Explicit per-workload setting for both credential proxies (ADR-0034). Unset = executor.forgeTokenIsolation and executor.litellm.keyIsolation apply to a qualified harness without DinD. Anything but proxy, on any workload, fails the render with credential_isolation_required (ADR-0034, amended 2026-11-18). |
 | `timeout` | string |  |
 | `idleTimeout` | string |  |
 | `acp` | [acp](#acp) |  |
+| `agentServer` | [agentServer](#agentserver) |  |
 | `claudeEnvironment` | [claudeEnvironment](#claudeenvironment) |  |
 | `toolchains` | array |  |
 | `verify` | array |  |

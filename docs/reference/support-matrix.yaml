@@ -455,6 +455,22 @@ rows:
           test: {package: pkg/worker, name: TestHarnessDelivery_AWriterOpensItsPullRequestThroughBothProxies}
     limits: CI runs goose and qwen-code through a writer and a reviewer Run with both proxies on and a scripted model; no Run with a real model has qualified them. Since 2026-11-18 the chart refuses to render them and ploegd refuses their claim (`credential_isolation_required`, ADR-0034).
 
+  - id: harness-openhands-agent-server
+    axis: harness
+    item: "`openhands-agent-server`"
+    cells: {0.2.0-rc: unsupported, 0.2.0: unsupported}
+    evidence:
+      - doc:
+          path: docs/security/threat-model.md#what-the-profile-excludes
+          label: threat model, excluded
+          contains: ["`openhands-agent-server`"]
+      - ci:
+          workflow: ci.yml
+          job: hostile-repository
+          contains: ["install-agent-harnesses.sh", '"PLOEG_HARNESS_DELIVERY": "1"', "./pkg/harness/adapters/agentserver/", "claude-code openhands-agent-server"]
+          test: {package: pkg/worker, name: TestHarnessDelivery_AWriterOpensItsPullRequestThroughBothProxies}
+    limits: CI runs it through a writer and a reviewer Run with both proxies on and a scripted model, and in repositories that ship code to start; no Run with a real model has qualified it, so the chart refuses to render it and ploegd refuses its claim (`credential_isolation_required`, ADR-0034).
+
   - id: harness-dind
     axis: harness
     item: 'Any harness with `harness.dind: true`'

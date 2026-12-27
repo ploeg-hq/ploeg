@@ -10,6 +10,7 @@ import (
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/acp"
+	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/agentserver"
 	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/claudecode"
 	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/claudeenv"
 	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/execbin"
@@ -19,7 +20,7 @@ import (
 // HarnessConfig selects and configures the harness adapter for this worker
 // (per-team via the Helm harness block → PLOEG_HARNESS* env).
 type HarnessConfig struct {
-	Name           string   // PLOEG_HARNESS: openhands (default) | exec | claude-code | acp | claude-environment
+	Name           string   // PLOEG_HARNESS: openhands (default) | openhands-agent-server | exec | claude-code | acp | claude-environment
 	Entrypoint     string   // PLOEG_HARNESS_ENTRYPOINT: binary override (adapter default when empty)
 	Args           []string // PLOEG_HARNESS_ARGS (JSON array): exec adapter argv template
 	OutcomeFile    string   // PLOEG_OUTCOME_FILE: exec adapter outcome path override
@@ -28,6 +29,14 @@ type HarnessConfig struct {
 	// (PLOEG_CLAUDE_PERMISSIONS, claude-code only, ADR-0208).
 	ClaudePermissions claudecode.Rules
 	ACP               ACPConfig
+	// EarlierReasoning is what openhands-agent-server does with the reasoning
+	// of earlier steps (PLOEG_AGENT_SERVER_EARLIER_REASONING, ADR-0211):
+	// send (default) | drop.
+	EarlierReasoning string
+	// WebFetch keeps an agent's own tool for reading a web page
+	// (PLOEG_HARNESS_WEB_FETCH). Without a route to the web each call only
+	// waits for its timeout, so it is off unless a Team's workers have one.
+	WebFetch bool
 	// ClaudeEnvironment configures claude-environment (ADR-0084).
 	ClaudeEnvironment ClaudeEnvironmentConfig
 }
@@ -66,6 +75,8 @@ func HarnessBinary(hc HarnessConfig) (string, error) {
 	switch hc.Name {
 	case "", "openhands":
 		return firstNonEmpty(hc.Entrypoint, openhands.DefaultEntrypoint), nil
+	case agentserver.Name:
+		return firstNonEmpty(hc.Entrypoint, agentserver.DefaultBin), nil
 	case "claude-code":
 		return firstNonEmpty(hc.Entrypoint, claudecode.DefaultBin), nil
 	case claudeenv.Name:
@@ -85,7 +96,7 @@ func HarnessBinary(hc HarnessConfig) (string, error) {
 		}
 		return p.Argv[0], nil
 	default:
-		return "", fmt.Errorf("unknown harness %q (known: openhands, exec, claude-code, acp, claude-environment)", hc.Name)
+		return "", fmt.Errorf("unknown harness %q (known: openhands, openhands-agent-server, exec, claude-code, acp, claude-environment)", hc.Name)
 	}
 }
 
@@ -125,6 +136,12 @@ func NewAdapter(hc HarnessConfig) (harness.Adapter, error) {
 	switch hc.Name {
 	case "", "openhands":
 		return openhands.NewRunner(hc.Entrypoint), nil
+	case agentserver.Name:
+		reasoning, ok := agentserver.ParseEarlierReasoning(hc.EarlierReasoning)
+		if !ok {
+			return nil, fmt.Errorf("unknown earlier reasoning setting %q (known: send, drop)", hc.EarlierReasoning)
+		}
+		return agentserver.New(hc.Entrypoint, reasoning), nil
 	case "exec":
 		a, err := execbin.New(hc.Args, hc.OutcomeFile)
 		if err != nil {
@@ -138,7 +155,7 @@ func NewAdapter(hc HarnessConfig) (harness.Adapter, error) {
 		if err := claudecode.ValidateRules(hc.ClaudePermissions); err != nil {
 			return nil, err
 		}
-		return harness.RunCommand(&claudecode.Adapter{Bin: hc.Entrypoint, PermissionMode: hc.PermissionMode, Rules: hc.ClaudePermissions}), nil
+		return harness.RunCommand(&claudecode.Adapter{Bin: hc.Entrypoint, PermissionMode: hc.PermissionMode, Rules: hc.ClaudePermissions, WebFetch: hc.WebFetch}), nil
 	case claudeenv.Name:
 		c := hc.ClaudeEnvironment
 		if !strings.HasPrefix(c.EnvironmentID, "ccpool_") {
@@ -162,13 +179,14 @@ func NewAdapter(hc HarnessConfig) (harness.Adapter, error) {
 			Entrypoint: hc.Entrypoint,
 			Argv:       hc.ACP.Argv,
 			ConfigJSON: hc.ACP.ConfigJSON,
+			WebFetch:   hc.WebFetch,
 		}, acp.Options{
 			PermissionMode: mode,
 			PromptTimeout:  hc.ACP.PromptTimeout,
 			IdleTimeout:    hc.ACP.IdleTimeout,
 		})
 	default:
-		return nil, fmt.Errorf("unknown harness %q (known: openhands, exec, claude-code, acp, claude-environment)", hc.Name)
+		return nil, fmt.Errorf("unknown harness %q (known: openhands, openhands-agent-server, exec, claude-code, acp, claude-environment)", hc.Name)
 	}
 }
 

@@ -334,6 +334,12 @@
       automerge: false,
     },
     {
+      description: 'The OpenHands Agent Server and the SDK and tools it is released with move together, in a pull request that waits for a person like the other agents (docs/contracts/openhands-agent-server.md).',
+      matchPackageNames: ['openhands-agent-server', 'openhands-sdk', 'openhands-tools'],
+      groupName: 'openhands-agent-server',
+      automerge: false,
+    },
+    {
       description: 'The npm manifest under .mise/locks is mise\'s own install lock for the openspec CLI, not a project dependency. The tool is bumped through mise.toml.',
       matchFileNames: ['.mise/**'],
       enabled: false,

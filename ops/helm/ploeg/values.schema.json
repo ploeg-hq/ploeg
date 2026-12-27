@@ -2479,6 +2479,7 @@
         "name": {
           "enum": [
             "openhands",
+            "openhands-agent-server",
             "exec",
             "claude-code",
             "acp",
@@ -2507,6 +2508,10 @@
         "outcomeFile": {
           "type": "string"
         },
+        "webFetch": {
+          "type": "boolean",
+          "description": "Whether opencode, qwen-code and claude-code keep their own tool for reading a web page (PLOEG_HARNESS_WEB_FETCH). Set it only where the workers can reach the web."
+        },
         "dind": {
           "type": "boolean",
           "description": "false (the chart default) renders no privileged sidecar and keeps both credential proxies on for a qualified harness. true adds the privileged docker:dind sidecar, mounts its client certificates into the harness container and turns both credential proxies off for that workload (PLOEG_CREDENTIAL_ISOLATION_OFF_REASON=dind); the render refuses it without acknowledgePrivilegedDind (ADR-0136), and since credential isolation is required for every Role it refuses it with one too (credential_isolation_required, ADR-0034 amended 2026-11-18) until the credential gateway of ADR-0197 is built."
@@ -2533,6 +2538,7 @@
         "acp": {
           "$ref": "#/definitions/acp"
         },
+        "agentServer": { "$ref": "#/definitions/agentServer" },
         "claudeEnvironment": {
           "$ref": "#/definitions/claudeEnvironment"
         },
@@ -2559,12 +2565,24 @@
       },
       "additionalProperties": false
     },
+    "agentServer": {
+      "type": "object",
+      "description": "openhands-agent-server only (ADR-0211).",
+      "properties": {
+        "earlierReasoning": {
+          "enum": ["", "send", "drop"],
+          "description": "Whether the agent sends the model its reasoning of earlier steps: send, as every other agent does, or drop. Empty is send (PLOEG_AGENT_SERVER_EARLIER_REASONING)."
+        }
+      },
+      "additionalProperties": false
+    },
     "allowedHarness": {
       "type": "object",
       "properties": {
         "name": {
           "enum": [
             "openhands",
+            "openhands-agent-server",
             "exec",
             "claude-code",
             "acp"
@@ -2588,6 +2606,10 @@
         },
         "outcomeFile": {
           "type": "string"
+        },
+        "webFetch": {
+          "type": "boolean",
+          "description": "Whether opencode, qwen-code and claude-code keep their own tool for reading a web page (PLOEG_HARNESS_WEB_FETCH). Set it only where the workers can reach the web."
         },
         "dind": {
           "type": "boolean",
@@ -2615,6 +2637,7 @@
         "acp": {
           "$ref": "#/definitions/acp"
         },
+        "agentServer": { "$ref": "#/definitions/agentServer" },
         "claudeEnvironment": {
           "$ref": "#/definitions/claudeEnvironment"
         },

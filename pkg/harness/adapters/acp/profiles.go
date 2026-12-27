@@ -54,6 +54,10 @@ type ProfileOverrides struct {
 	// ConfigJSON replaces a profile's generated config wholesale, so a
 	// provider-block change does not need an image rebuild.
 	ConfigJSON string
+	// WebFetch keeps the agent's own tool for reading a web page, for workers
+	// that can reach the web (PLOEG_HARNESS_WEB_FETCH). A ConfigJSON decides
+	// for itself.
+	WebFetch bool
 }
 
 // Prepare resolves the launch command and environment for one run under the
@@ -84,9 +88,9 @@ func Lookup(name string, o ProfileOverrides) (Profile, error) {
 	var p Profile
 	switch normalise(name) {
 	case "opencode", "":
-		p = opencodeProfile(o.ConfigJSON)
+		p = opencodeProfile(o)
 	case "qwen_code":
-		p = qwenCodeProfile(o.ConfigJSON)
+		p = qwenCodeProfile(o)
 	case "goose":
 		if o.ConfigJSON != "" {
 			return Profile{}, fmt.Errorf("acp profile \"goose\" is configured by environment only and takes no config JSON")
@@ -123,20 +127,20 @@ func Lookup(name string, o ProfileOverrides) (Profile, error) {
 // verified against a real binary; that is what the //go:build manual probe is
 // for. Until then PLOEG_ACP_CONFIG_JSON overrides the whole document without an
 // image rebuild, so a key-name surprise is a values edit rather than a release.
-func opencodeProfile(configJSON string) Profile {
+func opencodeProfile(o ProfileOverrides) Profile {
 	return Profile{
 		Name: "opencode",
 		Argv: []string{"opencode", "acp"},
 		Env:  openAICompatEnv,
 		Configure: func(spec harness.TaskSpec, env harness.RunEnv, mode PermissionMode) ([]string, error) {
-			doc := configJSON
+			doc := o.ConfigJSON
 			if doc == "" {
 				var err error
-				if doc, err = opencodeConfigDoc(env.LLM, env.RepoDir); err != nil {
+				if doc, err = opencodeConfigDoc(env.LLM, env.RepoDir, o.WebFetch); err != nil {
 					return nil, err
 				}
 			}
-			doc, err := withOpencodePermission(doc, mode)
+			doc, err := withOpencodePermission(doc, mode, o.WebFetch)
 			if err != nil {
 				return nil, err
 			}
@@ -185,7 +189,11 @@ func withholdOpencodePluginInstall(baseEnv []string) error {
 	return nil
 }
 
-func opencodeConfigDoc(l harness.LLMEnv, repoDir string) (string, error) {
+func opencodeConfigDoc(l harness.LLMEnv, repoDir string, webFetch bool) (string, error) {
+	permission := map[string]any{"websearch": "deny"}
+	if !webFetch {
+		permission["webfetch"] = "deny"
+	}
 	model := l.Model
 	if model == "" {
 		model = "default"
@@ -208,7 +216,7 @@ func opencodeConfigDoc(l harness.LLMEnv, repoDir string) (string, error) {
 		"enabled_providers": []string{"litellm"},
 		"instructions":      []string{filepath.Join(repoDir, "AGENTS.md")},
 		"skills":            map[string]any{"paths": []string{filepath.Join(repoDir, ".agents", "skills")}},
-		"permission":        map[string]any{"websearch": "deny"},
+		"permission":        permission,
 		"agent":             map[string]any{"title": map[string]any{"disable": true}},
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
@@ -264,20 +272,23 @@ func (rs opencodeRules) MarshalJSON() ([]byte, error) {
 // because opencode's own explore agent may run commands.
 //
 // deny_all asks for everything, and the turn ends at the first refusal.
-func opencodePermission(mode PermissionMode) opencodeRules {
+func opencodePermission(mode PermissionMode, webFetch bool) opencodeRules {
 	switch mode {
 	case PermissionAllowAll:
 		return nil
 	case PermissionReadOnly:
-		return opencodeRules{
+		rules := opencodeRules{
 			{permission: "*", action: "deny"},
 			{permission: "read", action: "allow"},
 			{permission: "grep", action: "allow"},
 			{permission: "glob", action: "allow"},
 			{permission: "skill", action: "allow"},
-			{permission: "webfetch", action: "ask"},
 			{permission: "external_directory", action: "ask"},
 		}
+		if webFetch {
+			rules = append(rules, opencodeRule{permission: "webfetch", action: "ask"})
+		}
+		return rules
 	default:
 		return opencodeRules{{permission: "*", action: "ask"}}
 	}
@@ -288,8 +299,8 @@ func opencodePermission(mode PermissionMode) opencodeRules {
 // two forms opencode reads (permission and permissions), including an
 // operator's configJson override: under a mode other than allow_always the
 // Run's permission mode decides, not the document.
-func withOpencodePermission(doc string, mode PermissionMode) (string, error) {
-	rules := opencodePermission(mode)
+func withOpencodePermission(doc string, mode PermissionMode, webFetch bool) (string, error) {
+	rules := opencodePermission(mode, webFetch)
 	if rules == nil {
 		return doc, nil
 	}
@@ -306,7 +317,7 @@ func withOpencodePermission(doc string, mode PermissionMode) (string, error) {
 	return string(b), err
 }
 
-func qwenCodeProfile(configJSON string) Profile {
+func qwenCodeProfile(o ProfileOverrides) Profile {
 	return Profile{
 		Name: "qwen-code",
 		Argv: []string{"qwen", "--acp", "--auth-type=openai"},
@@ -319,10 +330,10 @@ func qwenCodeProfile(configJSON string) Profile {
 			if err := copyRootInstructions(env.RepoDir, home); err != nil {
 				return nil, fmt.Errorf("hand qwen-code the repository's instructions: %w", err)
 			}
-			doc := configJSON
+			doc := o.ConfigJSON
 			if doc == "" {
 				var err error
-				if doc, err = qwenCodeSettingsDoc(env.LLM, mode); err != nil {
+				if doc, err = qwenCodeSettingsDoc(env.LLM, mode, o.WebFetch); err != nil {
 					return nil, err
 				}
 			}
@@ -406,7 +417,7 @@ func qwenCodeEnv(l harness.LLMEnv) []string {
 	return append(out, "QWEN_USAGE_STATISTICS_ENABLED=false", "QWEN_CODE_NO_RELAUNCH=true")
 }
 
-func qwenCodeSettingsDoc(l harness.LLMEnv, mode PermissionMode) (string, error) {
+func qwenCodeSettingsDoc(l harness.LLMEnv, mode PermissionMode, webFetch bool) (string, error) {
 	approval := "default"
 	if mode == PermissionAllowAll {
 		approval = "yolo"
@@ -421,6 +432,12 @@ func qwenCodeSettingsDoc(l harness.LLMEnv, mode PermissionMode) (string, error) 
 		},
 		"general": map[string]any{"enableAutoUpdate": false},
 		"privacy": map[string]any{"usageStatisticsEnabled": false},
+		// Qwen Code otherwise asks the model once more after the work, to
+		// write memories that end with the Run.
+		"memory": map[string]any{"enableManagedAutoMemory": false, "enableManagedAutoDream": false},
+	}
+	if !webFetch {
+		cfg["permissions"] = map[string]any{"deny": []string{"WebFetch"}}
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	return string(b), err

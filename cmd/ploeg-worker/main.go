@@ -187,6 +187,9 @@ func run(log *slog.Logger) error {
 		Entrypoint:     os.Getenv("PLOEG_HARNESS_ENTRYPOINT"),
 		OutcomeFile:    os.Getenv("PLOEG_OUTCOME_FILE"),
 		PermissionMode: os.Getenv("PLOEG_CLAUDE_PERMISSION_MODE"),
+
+		EarlierReasoning: os.Getenv("PLOEG_AGENT_SERVER_EARLIER_REASONING"),
+		WebFetch:         os.Getenv("PLOEG_HARNESS_WEB_FETCH") == "true",
 		ACP: worker.ACPConfig{
 			Profile:        os.Getenv("PLOEG_ACP_PROFILE"),
 			ConfigJSON:     os.Getenv("PLOEG_ACP_CONFIG_JSON"),

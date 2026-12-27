@@ -229,6 +229,25 @@ func TestPrepare_ARunIsNotOfferedToolsThatOutliveItOrLeaveItsClone(t *testing.T)
 	}
 }
 
+func TestPrepare_WebFetchStaysOnlyWhereTheWorkersReachTheWeb(t *testing.T) {
+	for _, c := range []struct {
+		adapter Adapter
+		denied  bool
+	}{
+		{Adapter{}, true},
+		{Adapter{WebFetch: true}, false},
+		{Adapter{Rules: Rules{Allow: []string{"WebFetch(domain:docs.example.com)"}}}, false},
+	} {
+		inv, err := c.adapter.Prepare(harness.TaskSpec{}, dontAskEnv(t, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if denied := slices.Contains(disallowedTools(inv.Argv), "WebFetch"); denied != c.denied {
+			t.Errorf("%+v: WebFetch denied %v, want %v", c.adapter, denied, c.denied)
+		}
+	}
+}
+
 func TestPrepare_AToolTheTeamsAllowRulesNameStays(t *testing.T) {
 	a := &Adapter{Rules: Rules{Allow: []string{"EnterWorktree", "CronCreate(*)", "Bash(ListAgents *)"}}}
 	inv, err := a.Prepare(harness.TaskSpec{}, dontAskEnv(t, true))

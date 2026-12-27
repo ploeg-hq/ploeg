@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: $0 <directory> <claude-code|goose|opencode|openhands|qwen-code>..." >&2
+  echo "usage: $0 <directory> <claude-code|goose|opencode|openhands|openhands-agent-server|qwen-code>..." >&2
   exit 2
 }
 [[ $# -ge 2 ]] || usage
@@ -67,12 +67,20 @@ install_openhands() {
   sed -i 's/load_public_skills=True/load_public_skills=False/' "$agent_store"
 }
 
+install_openhands_agent_server() {
+  mkdir -p "$target/openhands-agent-server"
+  cp "$image/tools/openhands-agent-server/"{pyproject.toml,uv.lock} "$target/openhands-agent-server/"
+  uv sync --project "$target/openhands-agent-server" --frozen --no-dev --python 3.12
+  ln -sf "$target/openhands-agent-server/.venv/bin/agent-server" "$target/bin/agent-server"
+}
+
 for agent in "$@"; do
   case "$agent" in
     claude-code) install_claude_code ;;
     goose) install_goose ;;
     opencode) install_opencode ;;
     openhands) install_openhands ;;
+    openhands-agent-server) install_openhands_agent_server ;;
     qwen-code) install_qwen_code ;;
     *) usage ;;
   esac

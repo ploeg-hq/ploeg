@@ -53,11 +53,16 @@ var ToolsWithoutUse = []string{
 	"ListAgents", "PushNotification", "DesignSync",
 }
 
-// toolsWithoutUse is ToolsWithoutUse without the tools a Team's allow rules
+// toolsWithoutUse is ToolsWithoutUse, with WebFetch unless the workers can
+// reach the web, without the tools a Team's allow rules
 // name: a denied tool is gone from the session whatever else allows it, so a
 // Team that asks for one must not lose it here.
-func toolsWithoutUse(team Rules) []string {
-	return slices.DeleteFunc(slices.Clone(ToolsWithoutUse), func(tool string) bool {
+func toolsWithoutUse(team Rules, webFetch bool) []string {
+	without := slices.Clone(ToolsWithoutUse)
+	if !webFetch {
+		without = append(without, "WebFetch")
+	}
+	return slices.DeleteFunc(without, func(tool string) bool {
 		return slices.ContainsFunc(team.Allow, func(rule string) bool {
 			name, _, _ := strings.Cut(rule, "(")
 			return strings.TrimSpace(name) == tool
