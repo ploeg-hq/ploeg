@@ -365,7 +365,8 @@ func (a *Activity) Touch() {
 	}
 }
 
-func (a *Activity) idleFor() time.Duration {
+// IdleFor is how long ago the last sign of life was.
+func (a *Activity) IdleFor() time.Duration {
 	return time.Since(time.Unix(0, a.last.Load()))
 }
 
@@ -379,7 +380,7 @@ func watchIdle(ctx context.Context, stop context.CancelCauseFunc, activity *Acti
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if activity.idleFor() >= limit {
+			if activity.IdleFor() >= limit {
 				stop(ErrIdle)
 				return
 			}

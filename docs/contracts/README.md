@@ -434,8 +434,8 @@ earlier of the profile's prompt timeout and what is left of the worker's
 harness timeout, for every other Harness what is left of the harness
 timeout. `idleSeconds` counts from the agent's last activity: the `acp`
 idle timeout over protocol activity, or the worker's idle watchdog over
-output and model traffic for `openhands`, `claude-code` and `exec`. An
-absent limit is no limit, as `idleSeconds` is for `claude-environment`.
+output and model traffic for `openhands`, `claude-code` and `exec`, or over
+events and model traffic for `openhands-agent-server`. An absent limit is no limit, as `idleSeconds` is for `claude-environment`.
 ploegd keeps the first report (migration 0059) and records nothing when
 `promptStartedAt` lies more than five minutes before the Run started or
 after its own clock. `limits` is absent, never null or zero, when unknown:
@@ -820,7 +820,8 @@ cannot stop at a safe point; the message names it), `take_over_pending`,
 The worker says at its claim whether its Harness can yield (`yields: true`);
 a Run claimed without it cannot be taken over. Every ACP profile yields: once
 no tool call is pending or in progress (at most two minutes), the adapter
-ends the prompt turn with `session/cancel`. `claude-code`,
+ends the prompt turn with `session/cancel`. `openhands-agent-server` yields
+too: it pauses after the agent's current step. `claude-code`,
 `claude-environment`, `openhands` and `exec` do not. The lease renewal
 answers `yield: true` once a person asked. The worker then commits what the
 agent left uncommitted as one commit marked `wip: work in progress handed to

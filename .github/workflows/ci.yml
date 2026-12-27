@@ -121,10 +121,10 @@ jobs:
           cache: false
       - name: Install the agents at the versions the agent image ships
         run: |
-          mise exec -- scripts/install-agent-harnesses.sh "$RUNNER_TEMP/agents" claude-code goose opencode openhands qwen-code
+          mise exec -- scripts/install-agent-harnesses.sh "$RUNNER_TEMP/agents" claude-code goose opencode openhands qwen-code openhands-agent-server
           echo "$RUNNER_TEMP/agents/bin" >> "$GITHUB_PATH"
       - name: A repository's plugins never start inside a Run
-        run: PLOEG_HOSTILE_REPOSITORY=1 mise exec -- go test -run TestHostileRepository -v ./pkg/harness/adapters/acp/
+        run: PLOEG_HOSTILE_REPOSITORY=1 mise exec -- go test -run TestHostileRepository -v ./pkg/harness/adapters/acp/ ./pkg/harness/adapters/agentserver/
       - name: Allow the unprivileged user and network namespace the delivery check runs in
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
@@ -135,7 +135,7 @@ jobs:
         env:
           PLOEG_HARNESS_DELIVERY: "1"
           PLOEG_HARNESS_DELIVERY_OFFLINE: "1"
-          PLOEG_HARNESS_DELIVERY_PROFILES: openhands opencode goose qwen-code claude-code
+          PLOEG_HARNESS_DELIVERY_PROFILES: openhands opencode goose qwen-code claude-code openhands-agent-server
           LITELLM_LOCAL_MODEL_COST_MAP: "True"
         run: |
           mise exec -- go test -c -o "$RUNNER_TEMP/worker.test" .

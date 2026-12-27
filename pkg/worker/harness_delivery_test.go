@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
+	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/agentserver"
 	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/claudecode"
 	"github.com/ploeg-hq/ploeg/pkg/llmbroker"
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -56,11 +57,12 @@ var deliveryBinaries = map[string]string{
 	"goose":           "goose",
 	"qwen-code":       "qwen",
 	claudeCodeProfile: claudecode.DefaultBin,
+	agentserver.Name:  agentserver.DefaultBin,
 }
 
 func deliveryHarness(profile string, limits deliveryLimits) HarnessConfig {
-	if profile == claudeCodeProfile {
-		return HarnessConfig{Name: claudeCodeProfile}
+	if profile == claudeCodeProfile || profile == agentserver.Name {
+		return HarnessConfig{Name: profile}
 	}
 	return HarnessConfig{Name: "acp", ACP: ACPConfig{Profile: profile, PromptTimeout: limits.run, IdleTimeout: limits.idle}}
 }

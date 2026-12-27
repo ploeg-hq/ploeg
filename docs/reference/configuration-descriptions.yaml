@@ -143,7 +143,7 @@ env:
   REPO_NAME: Fallback repository name for a team that pins one. The repository normally comes from the claimed Work Item.
   PLOEG_BASE_BRANCH: Fallback branch the worker clones, branches from and targets. Unset means the repository default branch.
   PLOEG_TARGET_SOURCE: "`env` ignores the claim's target and uses the fallback repository. A worker of a multi-forge release holds no forge of its own, so the chart refuses `env` there (ADR-0192)."
-  PLOEG_HARNESS: "Harness adapter: `openhands`, `exec`, `claude-code` or `acp` (chart `executor.harness.name`)."
+  PLOEG_HARNESS: "Harness adapter: `openhands`, `openhands-agent-server`, `exec`, `claude-code` or `acp` (chart `executor.harness.name`)."
   PLOEG_HARNESS_ENTRYPOINT: Harness binary override (chart `executor.harness.entrypoint`). Empty means the adapter default.
   PLOEG_HARNESS_ARGS: "`exec` harness only: JSON argv template with `{taskspec}` and `{taskfile}` (chart `executor.harness.args`)."
   PLOEG_OUTCOME_FILE: "`exec` harness only: OutcomeReport JSON path override (chart `executor.harness.outcomeFile`)."
@@ -161,6 +161,7 @@ env:
   PLOEG_VERIFY_COMMANDS: "JSON array of shell command lines. The harness gets them as the script `$PLOEG_VERIFY_SCRIPT`; after a writing Run opens or updates a pull request the worker runs them itself and posts the result (chart `executor.harness.verify`)."
   PLOEG_VERIFY_TIMEOUT: "Bounds the worker's own run of `PLOEG_VERIFY_COMMANDS`. Empty means 15m (chart `executor.harness.verifyTimeout`)."
   PLOEG_ACP_PROFILE: "`acp` harness only: `opencode`, `qwen-code`, `goose`, `openhands` or `custom` (chart `executor.harness.acp.profile`). See [ACP profiles](../contracts/acp-profiles.md)."
+  PLOEG_AGENT_SERVER_EARLIER_REASONING: "`openhands-agent-server` harness only: `send` (default) returns the model's reasoning of earlier steps to it on every call, `drop` leaves it out."
   PLOEG_ACP_ARGV: "`acp` harness only: the whole launch command as a JSON array; required when the profile is `custom`."
   PLOEG_ACP_PERMISSION_MODE: "`acp` harness only: `allow_always` (default), `allow_read_only` or `deny_all`."
   PLOEG_ACP_PROMPT_TIMEOUT: "`acp` harness only: prompt timeout as a Go duration. Empty means the adapter default (45m). The Run's prompt states the earlier of it and `PLOEG_HARNESS_TIMEOUT` (ADR-0133)."

@@ -51,6 +51,7 @@ The generator follows each binary's imports inside the module and records every 
 | `PLOEG_ACP_PERMISSION_MODE` | ploeg-worker |  | `acp` harness only: `allow_always` (default), `allow_read_only` or `deny_all`. | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_ACP_PROFILE` | ploeg-worker |  | `acp` harness only: `opencode`, `qwen-code`, `goose`, `openhands` or `custom` (chart `executor.harness.acp.profile`). See [ACP profiles](../contracts/acp-profiles.md). | [main.go](../../cmd/ploeg-worker/main.go), [sandbox.go](../../cmd/ploeg-worker/sandbox.go) |
 | `PLOEG_ACP_PROMPT_TIMEOUT` | ploeg-worker |  | `acp` harness only: prompt timeout as a Go duration. Empty means the adapter default (45m). The Run's prompt states the earlier of it and `PLOEG_HARNESS_TIMEOUT` (ADR-0133). | [main.go](../../cmd/ploeg-worker/main.go) |
+| `PLOEG_AGENT_SERVER_EARLIER_REASONING` | ploeg-worker |  | `openhands-agent-server` harness only: `send` (default) returns the model's reasoning of earlier steps to it on every call, `drop` leaves it out. | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_API_URL` | ploeg-credential-gateway |  | ploegd's run API (chart `executor.apiUrl`, default `http://<fullname>:<service.port>`). | [main.go](../../cmd/ploeg-credential-gateway/main.go) |
 | `PLOEG_API_URL` | ploeg-worker | required | ploegd's run API (chart `executor.apiUrl`, default `http://<fullname>:<service.port>`). | [main.go](../../cmd/ploeg-worker/main.go), [sandbox.go](../../cmd/ploeg-worker/sandbox.go) |
 | `PLOEG_ASK_ALLOWANCE_USD` | ploegd | `2.00` | Monthly Ask Allowance, in US dollars, that a Team's period opens with (ADR-0082). A period keeps the limit its first Ask opened it with. At most 10000 with four decimals; anything else refuses to start. | [main.go](../../cmd/ploegd/main.go) |
@@ -141,7 +142,7 @@ The generator follows each binary's imports inside the module and records every 
 | `PLOEG_GITLAB_TOKEN` | ploegd |  | Token with `api` scope on the target projects, sent as `PRIVATE-TOKEN` (chart `executor.gitlab.tokenSecret`). With `PLOEG_GITLAB_MINT_PER_RUN` on, a group service account's token that mints each Run's project access token (ADR-0203). | [forges.go](../../cmd/ploegd/forges.go), [main.go](../../cmd/ploegd/main.go) |
 | `PLOEG_GITLAB_URL` | ploegd |  | GitLab base URL without `/api/v4` (chart `executor.gitlab.url`). Empty configures no GitLab provider, so findings never reach a merge request. | [main.go](../../cmd/ploegd/main.go) |
 | `PLOEG_GITLAB_WORKER_URL` | ploegd |  | The GitLab URL a claim hands workers for a Run on GitLab. Unset in a multi-forge release = `PLOEG_GITLAB_URL`; unset with one forge = the worker keeps its `FORGE_URL`; set, it replaces the worker's `FORGE_URL` on every claim (ADR-0192, ADR-0203). | [forges.go](../../cmd/ploegd/forges.go) |
-| `PLOEG_HARNESS` | ploeg-worker | `openhands` | Harness adapter: `openhands`, `exec`, `claude-code` or `acp` (chart `executor.harness.name`). | [main.go](../../cmd/ploeg-worker/main.go), [sandbox.go](../../cmd/ploeg-worker/sandbox.go) |
+| `PLOEG_HARNESS` | ploeg-worker | `openhands` | Harness adapter: `openhands`, `openhands-agent-server`, `exec`, `claude-code` or `acp` (chart `executor.harness.name`). | [main.go](../../cmd/ploeg-worker/main.go), [sandbox.go](../../cmd/ploeg-worker/sandbox.go) |
 | `PLOEG_HARNESS_ARGS` | ploeg-worker |  | `exec` harness only: JSON argv template with `{taskspec}` and `{taskfile}` (chart `executor.harness.args`). | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_HARNESS_ENTRYPOINT` | ploeg-worker |  | Harness binary override (chart `executor.harness.entrypoint`). Empty means the adapter default. | [main.go](../../cmd/ploeg-worker/main.go) |
 | `PLOEG_HARNESS_IDLE_TIMEOUT` | ploeg-worker | `15m` | Stops a harness that prints nothing and makes no model call for this long, with failure reason `idle`, or `infra_llm` when it was waiting for a model that gave no answer. Asking a silent model again does not count as a call. The Run's prompt states it unless the adapter keeps its own idle limit (ADR-0133). | [main.go](../../cmd/ploeg-worker/main.go) |
@@ -425,6 +426,8 @@ Keys come from [values.yaml](../../ops/helm/ploeg/values.yaml) and [values.schem
 | `executor.harness.acp.permissionMode` |  | `""` | allow_always (default) \| allow_read_only \| deny_all | values.yaml |
 | `executor.harness.acp.profile` |  | `opencode` | opencode \| qwen-code \| goose \| openhands \| custom (PLOEG_ACP_PROFILE) | values.yaml |
 | `executor.harness.acp.promptTimeout` |  | `""` | Go duration; "" = adapter default (45m) | values.yaml |
+| `executor.harness.agentServer` |  |  | openhands-agent-server harness only (ADR-0211). | values.yaml |
+| `executor.harness.agentServer.earlierReasoning` |  | `""` | Whether the agent sends the model its reasoning of earlier steps, as every other agent does: send \| drop; "" = send. How hard the model thinks is not set here: the gateway's name for the model decides it. | values.yaml |
 | `executor.harness.args` |  | `[]` | exec harness only: argv template with {taskspec}/{taskfile} | values.yaml |
 | `executor.harness.claudeCode` |  |  | claude-code harness only (ADR-0139): Claude Code plugins every Run of the Team loads, each fetched by the worker from a plugin marketplace at a pinned commit. Set at executor, team or Role level; the most specific list wins whole. Each hook runs under ploeg-worker's guard with only the plugin's declared env and cannot block or stop the Run; MCP and LSP servers, monitors, bin/ and settings.json are left out. A marketplace off the forge needs networkPolicy.worker.extraEgress. Empty loads none, and the Run's Claude Code reads the clone's settings as before. | values.yaml |
 | `executor.harness.claudeCode.permissionMode` |  | `""` | Claude Code's --permission-mode (PLOEG_CLAUDE_PERMISSION_MODE, ADR-0208). "" = bypassPermissions. dontAsk refuses every tool call outside the permission rules instead of asking: Ploeg allows what the delivery contract needs (the scratch directory, the scripts the prompt names, the MCP servers it configured and, for a writer, the clone, git and curl), and permissions.allow adds the Team's own. The most specific non-empty value wins. | values.yaml |
@@ -440,7 +443,7 @@ Keys come from [values.yaml](../../ops/helm/ploeg/values.yaml) and [values.schem
 | `executor.harness.entrypoint` |  | `""` | binary override (PLOEG_HARNESS_ENTRYPOINT); "" = adapter default | values.yaml |
 | `executor.harness.idleTimeout` |  | `15m` | Stops a harness that prints nothing and makes no model call for this long (`PLOEG_HARNESS_IDLE_TIMEOUT`). | values.yaml |
 | `executor.harness.image` |  | `""` | Agent image. REQUIRED with the executor enabled, here, in runnerImage or per team: the chart names no default agent image yet, so the render fails without one. Each release publishes ghcr.io/ploeg-hq/agent-runner (ADR-0200); name it with the digest from the release's signed-artifacts.txt. A claude-code or claude-environment harness that sets none uses claudeRunner.image, which downloads Claude Code in the pod: see docs/how-to/run-claude-code-in-the-claude-runner.md. | values.yaml |
-| `executor.harness.name` |  | `openhands` | openhands \| exec \| claude-code \| acp \| claude-environment (PLOEG_HARNESS) | values.yaml |
+| `executor.harness.name` |  | `openhands` | openhands \| openhands-agent-server \| exec \| claude-code \| acp \| claude-environment (PLOEG_HARNESS) | values.yaml |
 | `executor.harness.outcomeFile` |  | `""` | exec harness only: OutcomeReport JSON path override | values.yaml |
 | `executor.harness.telemetry` |  | `{}` | OpenTelemetry collector the harness exports to (PLOEG_TELEMETRY). Set at executor, team or Role level; the most specific block wins whole. The worker adds ploeg.team, ploeg.role and ploeg.run.alias to the resource attributes. claude-code receives it (metrics, logs and traces). openhands and acp/openhands receive it (traces) only when listed in allowHarnesses: their tracing fails every prompt on an agent image whose lmnr rejects the SDK's call (agent-runner 1.3.0; 1.4.0 is fine, ADR-0113). acp/opencode and exec export nothing, and claude-environment sessions export from the self-hosted runner's own environment; the worker logs why it withholds the variables. {} exports nothing. | values.yaml |
 | `executor.harness.timeout` |  | `100m` | Stops a harness that runs longer than this (`PLOEG_HARNESS_TIMEOUT`). | values.yaml |
@@ -906,7 +909,7 @@ name becomes the workload suffix (ploeg-worker-<team>-<role>); writes marks the 
 
 | Key | Type | Description |
 | --- | --- | --- |
-| `name` | one of `"openhands"`, `"exec"`, `"claude-code"`, `"acp"`, `"claude-environment"` | `openhands`, `exec`, `claude-code` or `acp`. |
+| `name` | one of `"openhands"`, `"openhands-agent-server"`, `"exec"`, `"claude-code"`, `"acp"`, `"claude-environment"` | `openhands`, `exec`, `claude-code` or `acp`. |
 | `harnessContainer` | one of `"separate"`, `"shared"` | Per team or Role: overrides executor.harnessContainer for this workload. separate on a workload with DinD, a credential proxy off or harness claude-environment fails the render (ADR-0138). |
 | `image` | string | Agent image. Empty means `executor.runnerImage`. |
 | `entrypoint` | string | Harness binary override. Empty means the adapter default. |
@@ -918,6 +921,7 @@ name becomes the workload suffix (ploeg-worker-<team>-<role>); writes marks the 
 | `timeout` | string | Stops a harness that runs longer than this. |
 | `idleTimeout` | string | Stops a harness that is silent for this long. |
 | `acp` | [acp](#acp) | `acp` harness settings. |
+| `agentServer` | [agentServer](#agentserver) |  |
 | `claudeEnvironment` | [claudeEnvironment](#claudeenvironment) |  |
 | `toolchains` | array |  |
 | `verify` | array |  |
@@ -925,11 +929,19 @@ name becomes the workload suffix (ploeg-worker-<team>-<role>); writes marks the 
 | `telemetry` | [telemetry](#telemetry) |  |
 | `claudeCode` | [claudeCode](#claudecode) |  |
 
+### agentServer
+
+openhands-agent-server only (ADR-0211).
+
+| Key | Type | Description |
+| --- | --- | --- |
+| `earlierReasoning` | one of `""`, `"send"`, `"drop"` | Whether the agent sends the model its reasoning of earlier steps: send, as every other agent does, or drop. Empty is send (PLOEG_AGENT_SERVER_EARLIER_REASONING). |
+
 ### allowedHarness
 
 | Key | Type | Description |
 | --- | --- | --- |
-| `name` | one of `"openhands"`, `"exec"`, `"claude-code"`, `"acp"` |  |
+| `name` | one of `"openhands"`, `"openhands-agent-server"`, `"exec"`, `"claude-code"`, `"acp"` |  |
 | `default` | boolean | ADR-0098: this entry is each Role's default Harness unless the Role names defaultHarness. At most one entry; none = the first. |
 | `image` | string |  |
 | `entrypoint` | string |  |
@@ -941,6 +953,7 @@ name becomes the workload suffix (ploeg-worker-<team>-<role>); writes marks the 
 | `timeout` | string |  |
 | `idleTimeout` | string |  |
 | `acp` | [acp](#acp) |  |
+| `agentServer` | [agentServer](#agentserver) |  |
 | `claudeEnvironment` | [claudeEnvironment](#claudeenvironment) |  |
 | `toolchains` | array |  |
 | `verify` | array |  |

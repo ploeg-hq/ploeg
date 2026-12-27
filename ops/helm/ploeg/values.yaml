@@ -719,7 +719,7 @@ executor:
   # Global harness defaults; a team's optional `harness:` block overrides
   # these field-by-field (see teams below).
   harness:
-    name: openhands # openhands | exec | claude-code | acp | claude-environment (PLOEG_HARNESS)
+    name: openhands # openhands | openhands-agent-server | exec | claude-code | acp | claude-environment (PLOEG_HARNESS)
     # Agent image. REQUIRED with the executor enabled, here, in runnerImage or
     # per team: the chart names no default agent image yet, so the render fails
     # without one. Each release publishes ghcr.io/ploeg-hq/agent-runner (ADR-0200);
@@ -814,6 +814,12 @@ executor:
       permissions: {}
       #   allow: ["Bash(go test *)", "Bash(go vet *)"]
       #   deny: ["Bash(curl *)"]
+    # openhands-agent-server harness only (ADR-0211).
+    agentServer:
+      # Whether the agent sends the model its reasoning of earlier steps, as
+      # every other agent does: send | drop; "" = send. How hard the model
+      # thinks is not set here: the gateway's name for the model decides it.
+      earlierReasoning: ""
     # acp harness only. One adapter speaks Zed's Agent CLIENT Protocol (stdio
     # JSON-RPC, wire version 1) to any ACP-capable agent. Unrelated to IBM's
     # former Agent COMMUNICATION Protocol, which merged into A2A — see ADR-0007.

@@ -766,6 +766,7 @@ global executor.harness defaults field-by-field (explicit hasKey checks, so
 {{- $acpPrompt := $ra.promptTimeout | default ($ta.promptTimeout | default $ga.promptTimeout) }}
 {{- $acpIdle := $ra.idleTimeout | default ($ta.idleTimeout | default $ga.idleTimeout) }}
 {{- $acpConfig := $ra.configJson | default ($ta.configJson | default $ga.configJson) }}
+{{- $earlierReasoning := ($rh.agentServer | default dict).earlierReasoning | default (($th.agentServer | default dict).earlierReasoning | default ($gh.agentServer | default dict).earlierReasoning) }}
 {{- $who := $team.name }}{{- if $role.name }}{{- $who = printf "%s/%s" $team.name $role.name }}{{- end }}
 {{- $isolationOverride := dict }}
 {{- if hasKey $rh "credentialIsolation" }}{{- $isolationOverride = dict "value" $rh.credentialIsolation }}{{- else if hasKey $th "credentialIsolation" }}{{- $isolationOverride = dict "value" $th.credentialIsolation }}{{- else if hasKey $gh "credentialIsolation" }}{{- $isolationOverride = dict "value" $gh.credentialIsolation }}{{- end }}
@@ -999,6 +1000,10 @@ spec:
         - name: PLOEG_CLAUDE_PERMISSIONS
           value: {{ toJson . | replace "$(" "$$(" | quote }}
         {{- end }}
+        {{- end }}
+        {{- if and (eq $hName "openhands-agent-server") $earlierReasoning }}
+        - name: PLOEG_AGENT_SERVER_EARLIER_REASONING
+          value: {{ $earlierReasoning | quote }}
         {{- end }}
         {{- if eq $hName "acp" }}
         {{- if $acpProfile }}

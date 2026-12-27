@@ -2479,6 +2479,7 @@
         "name": {
           "enum": [
             "openhands",
+            "openhands-agent-server",
             "exec",
             "claude-code",
             "acp",
@@ -2533,6 +2534,7 @@
         "acp": {
           "$ref": "#/definitions/acp"
         },
+        "agentServer": { "$ref": "#/definitions/agentServer" },
         "claudeEnvironment": {
           "$ref": "#/definitions/claudeEnvironment"
         },
@@ -2559,12 +2561,24 @@
       },
       "additionalProperties": false
     },
+    "agentServer": {
+      "type": "object",
+      "description": "openhands-agent-server only (ADR-0211).",
+      "properties": {
+        "earlierReasoning": {
+          "enum": ["", "send", "drop"],
+          "description": "Whether the agent sends the model its reasoning of earlier steps: send, as every other agent does, or drop. Empty is send (PLOEG_AGENT_SERVER_EARLIER_REASONING)."
+        }
+      },
+      "additionalProperties": false
+    },
     "allowedHarness": {
       "type": "object",
       "properties": {
         "name": {
           "enum": [
             "openhands",
+            "openhands-agent-server",
             "exec",
             "claude-code",
             "acp"
@@ -2615,6 +2629,7 @@
         "acp": {
           "$ref": "#/definitions/acp"
         },
+        "agentServer": { "$ref": "#/definitions/agentServer" },
         "claudeEnvironment": {
           "$ref": "#/definitions/claudeEnvironment"
         },

@@ -82,6 +82,11 @@ RUN MODEL_FEATURES="$(find /opt/uv/tools/openhands -name model_features.py -path
 
 ENV LITELLM_LOCAL_MODEL_COST_MAP=True
 
+COPY ops/docker/agent-runner/tools/openhands-agent-server /opt/openhands-agent-server
+RUN uv sync --project /opt/openhands-agent-server --frozen --no-dev --compile-bytecode \
+ && ln -s /opt/openhands-agent-server/.venv/bin/agent-server /usr/local/bin/agent-server \
+ && HOME=/tmp /opt/openhands-agent-server/.venv/bin/python -c "import os, shutil; os.setgid(1000); os.setuid(1000); assert shutil.which('agent-server'), 'agent-server is not executable as uid 1000'; import openhands.agent_server.api, openhands.tools.terminal"
+
 COPY --from=node /opt/moon /opt/moon
 COPY --from=node /opt/openspec /opt/openspec
 RUN ln -s /opt/moon/node_modules/.bin/moon /usr/local/bin/moon \
