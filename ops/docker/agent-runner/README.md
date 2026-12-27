@@ -15,6 +15,7 @@ Each release publishes `ghcr.io/ploeg-hq/agent-runner:<version>` for `linux/amd6
 | Python, PyYAML | 3.12, 6.0.3 | Wolfi `python-3.12`, uv |
 | Node.js | 26 | Wolfi `nodejs-26` |
 | git, bash, curl | Wolfi | apk; a Run opens its pull request over the forge's HTTP API |
+| GNU grep | Wolfi | apk; BusyBox's `grep` has no `--include`, which agents use to search one file type |
 | ripgrep (`rg`) | Wolfi | apk; OpenCode's `grep` and `glob` tools run it |
 | uv | 0.13.9 | `ghcr.io/astral-sh/uv` |
 
@@ -55,6 +56,7 @@ The Dockerfile fails rather than publish an image that would fail a Run:
 - `openhands --version` takes minutes to import at a worker's CPU limit, so the build writes it to `/etc/openhands-version` and the entrypoint reads that.
 - The image Qwen Code was proven in had no `node-pty`, because its prebuilds crash on musl. The build still removes them, so Qwen Code runs its shell without a PTY as before, and fails if either still resolves. `qwen` and `opencode` must report their pinned versions, and `goose` its pinned release.
 - OpenCode's `grep` and `glob` tools run `rg` from `PATH`. Without it OpenCode downloads ripgrep from GitHub, which a Run cannot reach, and both tools answer "ripgrep execution failed". The build searches and lists files through OpenCode with no network, so an image where that breaks is not published.
+- `grep --include` must work: agents search a repository with it, and BusyBox's `grep` answers "unrecognized option".
 - `litellm-key mint` must fail when nothing is configured, so it can never hand an agent an empty key.
 
 ## Keeping it current
