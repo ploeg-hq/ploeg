@@ -30,6 +30,11 @@ func acpAgentDuringPrompt(t *testing.T, duringPrompt string) harness.Adapter {
 
 func acpAgentInTurns(t *testing.T, firstPrompt, laterPrompts string) harness.Adapter {
 	t.Helper()
+	return acpAgentWithin(t, 30*time.Second, firstPrompt, laterPrompts)
+}
+
+func acpAgentWithin(t *testing.T, promptLimit time.Duration, firstPrompt, laterPrompts string) harness.Adapter {
+	t.Helper()
 	script := fmt.Sprintf(`#!/bin/sh
 emit() { printf '%%s\n' "$1"; }
 while IFS= read -r line; do
@@ -58,7 +63,7 @@ done
 		t.Fatal(err)
 	}
 	adapter, err := acp.New("custom", acp.ProfileOverrides{Argv: []string{bin}}, acp.Options{
-		PromptTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second, CancelGrace: time.Second, TermGrace: time.Second,
+		PromptTimeout: promptLimit, IdleTimeout: 30 * time.Second, CancelGrace: time.Second, TermGrace: time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)

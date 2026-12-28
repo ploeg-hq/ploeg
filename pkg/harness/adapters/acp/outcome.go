@@ -63,6 +63,7 @@ func Build(s *sessionState, r result) harness.OutcomeReport {
 		rep.Outcome = work.OutcomeFailed
 		rep.Summary = "acp run cancelled — lease lost"
 		rep.FailureReason = string(work.FailureLeaseLost)
+		rep.StuckReason = detail(r, s)
 		return rep
 	}
 
@@ -87,11 +88,13 @@ func Build(s *sessionState, r result) harness.OutcomeReport {
 	}
 
 	// A watchdog fired: the agent stopped producing events or ran past its
-	// wall. Retryable — a wedged process says nothing about the ticket.
+	// wall. Retryable — a wedged process says nothing about the ticket. The
+	// worker decides otherwise for a writer that ran out of time without a
+	// change (ADR-0214).
 	if w := r.watchdog; w != nil {
 		rep.Outcome = work.OutcomeFailed
 		rep.Summary = "acp " + w.name() + " stopped the agent: " + w.cause()
-		rep.FailureReason = string(work.FailureAgentError)
+		rep.FailureReason = string(w.failure())
 		rep.StuckReason = w.reason()
 		if d := detail(r, s); d != "" {
 			rep.StuckReason += " | " + d
@@ -304,6 +307,13 @@ func (w watchdogFire) cause() string {
 		return "the turn ran past " + w.limit.String()
 	}
 	return "no protocol activity for " + w.limit.String()
+}
+
+func (w watchdogFire) failure() work.FailureReason {
+	if w.kind == watchdogPromptWall {
+		return work.FailureTimeout
+	}
+	return work.FailureAgentError
 }
 
 func (w watchdogFire) reason() string {

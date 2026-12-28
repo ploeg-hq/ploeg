@@ -165,7 +165,7 @@ env:
   PLOEG_AGENT_SERVER_EARLIER_REASONING: "`openhands-agent-server` harness only: `send` (default) returns the model's reasoning of earlier steps to it on every call, `drop` leaves it out."
   PLOEG_ACP_ARGV: "`acp` harness only: the whole launch command as a JSON array; required when the profile is `custom`."
   PLOEG_ACP_PERMISSION_MODE: "`acp` harness only: `allow_always` (default), `allow_read_only` or `deny_all`."
-  PLOEG_ACP_PROMPT_TIMEOUT: "`acp` harness only: prompt timeout as a Go duration. Empty means the adapter default (45m). The Run's prompt states the earlier of it and `PLOEG_HARNESS_TIMEOUT` (ADR-0133)."
+  PLOEG_ACP_PROMPT_TIMEOUT: "`acp` harness only: prompt timeout as a Go duration. Empty means the adapter default (45m). A Run that reaches it ends with failure reason `timeout`. The Run's prompt states the earlier of it and `PLOEG_HARNESS_TIMEOUT` (ADR-0133)."
   PLOEG_ACP_IDLE_TIMEOUT: "`acp` harness only: timeout without protocol traffic. Empty means the adapter default (10m). The Run's prompt states it (ADR-0133)."
   PLOEG_ACP_CONFIG_JSON: "`acp` harness only: replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale. `openhands` takes only `llm.model_canonical_name`; the `goose`, `pi`, `codex` and `hermes` profiles refuse it at startup."
   KUBECONFIG: Administrative configuration. The worker refuses to start when it is set.

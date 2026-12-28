@@ -88,6 +88,11 @@ func (f *fakeServer) turn() {
 		f.state(statusError)
 	case "stuck":
 		f.state(statusStuck)
+	case "keeps-reading":
+		f.add("ActionEvent", map[string]any{
+			"thought":   []any{map[string]any{"type": "text", "text": "I cannot find the signature of Parse."}},
+			"tool_name": "terminal", "tool_call_id": "c1", "action": map[string]any{"command": "grep -r Parse ."},
+		})
 	case "crash":
 		time.AfterFunc(50*time.Millisecond, func() { os.Exit(3) })
 	}
@@ -339,6 +344,15 @@ func TestRun_ALostLeaseStopsTheServer(t *testing.T) {
 	}
 	if _, err := started.proc.Wait(); err == nil {
 		t.Error("the server ended by itself")
+	}
+}
+
+func TestRun_AStoppedAgentLeavesItsLastWords(t *testing.T) {
+	run := runFake(t, "keeps-reading", ReasoningSent, func(cancel context.CancelFunc, _ *harness.RunEnv) {
+		time.AfterFunc(time.Second, cancel)
+	})
+	if want := "I cannot find the signature of Parse."; run.report.StuckReason != want {
+		t.Errorf("reason = %q, want %q", run.report.StuckReason, want)
 	}
 }
 

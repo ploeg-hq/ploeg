@@ -869,8 +869,9 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	prURL := after.URL
 	report.StuckReason = string(redactedOutput([]byte(report.StuckReason), leaks.watch))
 	headByOther := prErr == nil && writes && pushes.headByOther(after.HeadSHA, prior.HeadSHA, baseline.branch.commit)
+	saidLast := redactedOutput(logTail.Bytes(), leaks.watch)
 	final := resolveOutcome(w.Adapter.Name(), report, runErr, context.Cause(ctx), prURL, samePullRequest(prior, after),
-		item.Title, branch, redactedOutput(logTail.Bytes(), leaks.watch), w.Adapter.ExpectsLLM(), writes)
+		item.Title, branch, saidLast, w.Adapter.ExpectsLLM(), writes)
 	delivery := deliveryCheck{
 		writes: writes, dir: cloneDir, cloneURL: cloneURL, token: forgeToken, branch: branch, baseline: baseline, prErr: prErr,
 		pushRefusal:      string(redactedOutput([]byte(pushes.lastRefusal()), leaks.watch)),
@@ -888,6 +889,9 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	final = deliverable.checkDelivered(final, after.HeadSHA)
 	final = hooksFence.checkDelivered(final, after.HeadSHA)
 	final = guardUnpublishedWork(context.WithoutCancel(ctx), final, delivery)
+	if w.Adapter.Name() != "claude-environment" { // its checkout is on the runner, where the worker cannot look
+		final = parkUnchangedTimeout(context.WithoutCancel(ctx), final, delivery, failureText(report, saidLast))
+	}
 	if !writes {
 		disowned, err := disownReaderChanges(context.WithoutCancel(ctx), final, reader)
 		if err != nil {
@@ -1055,7 +1059,7 @@ func runWatchedAgent(ctx context.Context, log *slog.Logger, broker llmbroker.Bro
 	report, runErr = runBounded(ctx, adapter, spec, env, limit)
 	last := lastCall.failed()
 	report = blameModelFailure(report, adapter.Name(), last)
-	if last.reason == work.FailureInfraLLM && errors.Is(runErr, harness.ErrIdle) {
+	if last.reason == work.FailureInfraLLM && (errors.Is(runErr, harness.ErrIdle) || errors.Is(runErr, errHarnessTimeout)) {
 		runErr = modelOutageError{stop: runErr, cause: last.cause}
 	}
 

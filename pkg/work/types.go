@@ -176,8 +176,10 @@ const (
 	// FailureLeaseLost is written by the worker when lease renewal failed and
 	// by the sweeper for every Run whose lease or deadline expired.
 	FailureLeaseLost FailureReason = "lease_lost"
-	// FailureTimeout is written when PLOEG_HARNESS_TIMEOUT stopped the
-	// harness: it was still working when its wall-clock limit ran out.
+	// FailureTimeout is written when PLOEG_HARNESS_TIMEOUT or the prompt
+	// limit of an ACP harness (PLOEG_ACP_PROMPT_TIMEOUT) stopped the harness:
+	// it was still working when its wall-clock limit ran out. A writing Run
+	// that had changed nothing by then ends stuck, not failed (ADR-0214).
 	FailureTimeout FailureReason = "timeout"
 	// FailureIdle is written when PLOEG_HARNESS_IDLE_TIMEOUT stopped the
 	// harness: it printed nothing and made no model call for that long.

@@ -159,9 +159,10 @@ func (b watchedBody) Read(p []byte) (int, error) {
 // blameModelFailure gives a Run whose last model call failed the outcome that
 // failure explains.
 //
-// An agent error after an outage becomes an infrastructure failure: the agent
-// and the ticket did nothing wrong, so the Run spends an infrastructure retry
-// with its backoff, not an agent attempt (ADR-0021, ADR-0111).
+// An agent error or a time limit after an outage becomes an infrastructure
+// failure: the agent and the ticket did nothing wrong, so the Run spends an
+// infrastructure retry with its backoff, not an agent attempt (ADR-0021,
+// ADR-0111).
 //
 // Some harnesses exit cleanly when a model call fails and report nothing:
 // OpenHands does. Read as a finished Run, that is a writer that found nothing
@@ -175,15 +176,16 @@ func blameModelFailure(report harness.OutcomeReport, adapterName string, last mo
 		report.Outcome = work.OutcomeFailed
 		report.FailureReason = string(last.reason)
 		report.Summary = adapterName + " stopped before it was done, because its last model call failed: " + last.cause
-	case report.Outcome == work.OutcomeFailed && report.FailureReason == string(work.FailureAgentError) && last.reason == work.FailureInfraLLM:
+	case report.Outcome == work.OutcomeFailed && last.reason == work.FailureInfraLLM &&
+		(report.FailureReason == string(work.FailureAgentError) || report.FailureReason == string(work.FailureTimeout)):
 		report.FailureReason = string(last.reason)
 		report.Summary = strings.TrimSpace(report.Summary + ": " + last.cause)
 	}
 	return report
 }
 
-// modelOutageError is a harness that was stopped for being idle while it
-// waited for a model that was down.
+// modelOutageError is a harness that was stopped for being idle, or at its
+// time limit, while the model was down.
 type modelOutageError struct {
 	stop  error
 	cause string
