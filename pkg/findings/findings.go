@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 )
@@ -37,6 +38,7 @@ type PersonAnswer struct {
 	Answer    string
 	Actor     string
 	OnTracker bool
+	At        time.Time
 }
 
 func (p PersonAnswer) answeredBy() string {
@@ -213,7 +215,7 @@ func briefQuestions(runs []Run, shiftID int64, round int, writes bool, persons m
 			continue
 		}
 		for _, q := range r.Questions {
-			bq := harness.BriefedQuestion{ID: q.ID, To: q.To, Text: q.Text, Role: r.Role, Round: r.Round}
+			bq := briefed(q, r)
 			switch q.To {
 			case harness.AskPerson:
 				if p, ok := persons[q.ID]; ok {
@@ -241,6 +243,35 @@ func briefQuestions(runs []Run, shiftID int64, round int, writes bool, persons m
 	return out
 }
 
+func briefed(q harness.Question, r Run) harness.BriefedQuestion {
+	return harness.BriefedQuestion{ID: q.ID, To: q.To, Text: q.Text, Role: r.Role, Round: r.Round, Options: q.Options, Background: q.Background}
+}
+
+// DecidedQuestion is a question to a person with the person's answer.
+type DecidedQuestion struct {
+	harness.BriefedQuestion
+	AnsweredAt time.Time
+}
+
+// Decided returns the questions to a person that the Runs of workItemID asked
+// and that have an answer, oldest first.
+func Decided(workItemID string, runs []Run, persons map[string]PersonAnswer) []DecidedQuestion {
+	var out []DecidedQuestion
+	for _, r := range chronological(runs) {
+		if r.Shadow || !r.Finished {
+			continue
+		}
+		for _, q := range r.Questions {
+			if p, answered := persons[q.ID]; answered && q.To == harness.AskPerson {
+				bq := briefed(q, r)
+				bq.Answer, bq.AnsweredBy, bq.WorkItemID = p.Answer, p.answeredBy(), workItemID
+				out = append(out, DecidedQuestion{bq, p.At})
+			}
+		}
+	}
+	return out
+}
+
 // WaitingForPerson returns the questions to a person that Runs of round in
 // shiftID asked and nobody has answered: the Round ends parked on them.
 func WaitingForPerson(runs []Run, shiftID int64, round int, persons map[string]PersonAnswer) []harness.BriefedQuestion {
@@ -251,7 +282,7 @@ func WaitingForPerson(runs []Run, shiftID int64, round int, persons map[string]P
 		}
 		for _, q := range r.Questions {
 			if _, answered := persons[q.ID]; q.To == harness.AskPerson && !answered {
-				out = append(out, harness.BriefedQuestion{ID: q.ID, To: q.To, Text: q.Text, Role: r.Role, Round: r.Round})
+				out = append(out, briefed(q, r))
 			}
 		}
 	}

@@ -539,9 +539,32 @@
           "type": "string",
           "enum": ["person", "reviewer", "next_run"]
         },
-        "text": { "type": "string", "minLength": 1, "maxLength": 2000 }
+        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 4,
+          "description": "The answers the Run sees, for a person to choose from; at most one is advised. Absent when the answer is not a choice. Agent text; untrusted.",
+          "items": { "$ref": "#/$defs/questionOption" }
+        },
+        "background": {
+          "type": "string",
+          "maxLength": 3000,
+          "description": "What a person need not read to choose: files, code and how the question came up. Agent text; untrusted."
+        }
       },
       "required": ["to", "text"],
+      "additionalProperties": false
+    },
+    "questionOption": {
+      "type": "object",
+      "description": "One answer a person can choose, what follows from it and whether the Run that asks advises it.",
+      "properties": {
+        "answer": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "consequence": { "type": "string", "maxLength": 500 },
+        "advised": { "type": "boolean" }
+      },
+      "required": ["answer"],
       "additionalProperties": false
     },
     "questionAnswer": {

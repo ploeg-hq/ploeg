@@ -101,7 +101,18 @@ func Questions(questions []harness.BriefedQuestion, writes bool) (string, work.B
 	for i, q := range questions {
 		var e strings.Builder
 		answer, masked := transcript.MaskKeys(q.Answer)
-		fmt.Fprintf(&e, "- %s, asked by %s in round %d to %s: %s\n", q.ID, q.Role, q.Round, strings.ReplaceAll(q.To, "_", " "), oneLine(q.Text))
+		where := ""
+		if q.WorkItemID != "" {
+			where = " on Work Item " + q.WorkItemID + ", for the same pull request,"
+		}
+		fmt.Fprintf(&e, "- %s, asked by %s in round %d%s to %s: %s\n", q.ID, q.Role, q.Round, where, strings.ReplaceAll(q.To, "_", " "), oneLine(q.Text))
+		options := q.Options
+		if q.AnsweredBy == harness.AnsweredByPerson {
+			options = nil
+		}
+		for n, o := range options {
+			fmt.Fprintf(&e, "  Option %d: %s\n", n+1, oneLine(strings.TrimSpace(o.Answer+" "+o.Consequence)))
+		}
 		switch {
 		case q.AnsweredBy == harness.AnsweredByPerson:
 			fmt.Fprintf(&e, "  A person answered: %s\n", oneLine(answer))

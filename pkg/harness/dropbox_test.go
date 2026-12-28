@@ -3,7 +3,7 @@ package harness
 import (
 	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -136,7 +136,7 @@ func TestReadDropBox_AQuestionInAnotherShapeReachesAPerson(t *testing.T) {
 		{To: AskReviewer, Text: "Is the id right?"},
 		{To: AskPerson, Text: strings.Repeat("é", MaxQuestionTextLen-1) + "…"},
 	}
-	if got.Problem != "No sourdough." || !slices.Equal(got.Questions, want) {
+	if got.Problem != "No sourdough." || !reflect.DeepEqual(got.Questions, want) {
 		t.Fatalf("problem %q, questions = %+v", got.Problem, got.Questions)
 	}
 	if merged := MergeDropBox(OutcomeReport{}, got); len(merged.Questions) != len(want) || ValidateBlackboard(merged) != nil {
@@ -296,15 +296,52 @@ orders?"}]}`, "Nobody says which orders pay the fee.", work.OutcomeStuck, questi
 			`{"outcome": "stuck", "stuckReason": "The code is gone.", "findingItems": [{"text": "Nothing is here", "path": "a.go"}], "questions": [{"to": "me", "text": "Where?"}], "x"}`,
 			"The code is gone.", work.OutcomeStuck, nil},
 		"stuck without a reason": {`{"outcome": "stuck", "questions": [{"to": "person", "text": "Also for \"pick-up\"\norders?"}], "x"}`, "", "", question},
-		"another outcome":        {`{"outcome": "no_change_needed", "stuckReason": "None", "x"}`, "", "", nil},
+		"options to choose from": {
+			`{"outcome": "stuck", "stuckReason": "Two readings.", "questions": [{"to": "person", "text": "Which fields?", "background": "FilterField", "options": [{"answer": "Teams", "consequence": "Nothing
+changes.", "advised": true}, {"answer": "All"}]}, {"to": "reviewer", "text": "Cache?"}], "x"}`, "Two readings.", work.OutcomeStuck,
+			[]Question{{To: AskPerson, Text: "Which fields?", Background: "FilterField", Options: []QuestionOption{{Answer: "Teams", Consequence: "Nothing\nchanges.", Advised: true}, {Answer: "All"}}},
+				{To: AskReviewer, Text: "Cache?"}}},
+		"options that cannot be read": {
+			`{"outcome": "stuck", "stuckReason": "Two readings.", "questions": [{"to": "person", "text": "Which fields?", "options": [{"answer": "Teams"}, {"answer": "All]}], "x"}`,
+			"Two readings.", work.OutcomeStuck, []Question{{To: AskPerson, Text: "Which fields?"}}},
+		"another outcome": {`{"outcome": "no_change_needed", "stuckReason": "None", "x"}`, "", "", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := readWritten(t, tc.written)
-			if got.Outcome != tc.outcome || got.StuckReason != tc.reason || !slices.Equal(got.Questions, tc.questions) {
+			if got.Outcome != tc.outcome || got.StuckReason != tc.reason || !reflect.DeepEqual(got.Questions, tc.questions) {
 				t.Errorf("outcome %q, reason %q, questions %+v", got.Outcome, got.StuckReason, got.Questions)
 			}
 			if !strings.Contains(got.Findings, "not valid JSON") {
 				t.Errorf("nobody is told that the report is broken: %q", got.Findings)
+			}
+		})
+	}
+}
+
+func TestAPersonChoosesFromTheAnswersARunOffers(t *testing.T) {
+	for name, tc := range map[string]struct {
+		written string
+		want    Question
+	}{
+		"answers with what follows": {`{"to": "person", "text": "Which?", "background": "a.go", "options": [{"answer": " A ", "consequence": "stays", "advised": true}, {"answer": "B"}]}`,
+			Question{To: AskPerson, Text: "Which?", Background: "a.go", Options: []QuestionOption{{Answer: "A", Consequence: "stays", Advised: true}, {Answer: "B"}}}},
+		"answers as plain text": {`{"to": "person", "text": "Which?", "options": ["A", "B"]}`,
+			Question{To: AskPerson, Text: "Which?", Options: []QuestionOption{{Answer: "A"}, {Answer: "B"}}}},
+		"advice for every answer is none": {`{"to": "person", "text": "Which?", "options": [{"answer": "A", "advised": true}, {"answer": "B", "advised": true}]}`,
+			Question{To: AskPerson, Text: "Which?", Options: []QuestionOption{{Answer: "A"}, {Answer: "B"}}}},
+		"a single answer goes into the question": {`{"to": "person", "text": "Go on?", "options": [{"answer": "Yes", "consequence": "it ships"}]}`,
+			Question{To: AskPerson, Text: "Go on? (1) Yes: it ships"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			report, err := DecodeReport([]byte(`{"questions": [` + tc.written + `]}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(report.Questions) != 1 || !reflect.DeepEqual(report.Questions[0], tc.want) {
+				t.Fatalf("questions = %+v, want %+v", report.Questions, tc.want)
+			}
+			if err := ValidateBlackboard(report); err != nil {
+				t.Errorf("ploegd refuses it: %v", err)
 			}
 		})
 	}

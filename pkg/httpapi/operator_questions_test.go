@@ -32,7 +32,8 @@ func TestFindingsAndQuestionsOverTheAPIs(t *testing.T) {
 	}
 	rep := harness.OutcomeReport{Outcome: work.OutcomeNoChangeNeeded, Summary: "read it", Findings: "prose",
 		FindingItems: []harness.ReviewFinding{{Severity: harness.SeverityBlocking, Title: "no tests", Path: "a.go", Line: 4}},
-		Questions:    []harness.Question{{To: harness.AskPerson, Text: "Is the old endpoint still used?"}}}
+		Questions: []harness.Question{{To: harness.AskPerson, Text: "Is the old endpoint still used?", Background: "a.go",
+			Options: []harness.QuestionOption{{Answer: "Yes", Consequence: "It stays.", Advised: true}, {Answer: "No"}}}}}
 	if w := postOutcome(t, h, claim.RunToken, rep); w.Code != http.StatusNoContent {
 		t.Fatalf("outcome: %d %s", w.Code, w.Body)
 	}
@@ -50,7 +51,7 @@ func TestFindingsAndQuestionsOverTheAPIs(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &detail); err != nil {
 		t.Fatal(err)
 	}
-	if len(detail.Findings) != 1 || len(detail.Questions) != 1 || !detail.Questions[0].WaitingForPerson || len(detail.Runs[0].Questions) != 1 {
+	if len(detail.Findings) != 1 || len(detail.Questions) != 1 || !detail.Questions[0].WaitingForPerson || len(detail.Questions[0].Options) != 2 || detail.Questions[0].Background != "a.go" || len(detail.Runs[0].Questions) != 1 {
 		t.Fatalf("detail = %s", w.Body)
 	}
 	qid := detail.Questions[0].ID

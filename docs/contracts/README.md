@@ -579,6 +579,11 @@ ploegd assigns the ids (`f<runId>-<n>`, `q<runId>-<n>`), keeps only what the
 Run's kind may report and drops everything from a shadow except its findings.
 A report without these fields behaves as before.
 
+A question can carry `options`, two to four answers with the `consequence` of
+each and at most one marked `advised`, so that a person chooses instead of
+writing, and `background`, the files and code the question is about. Options the
+contract refuses, such as a fifth one, move into the question's text.
+
 An agent's mistake in the file costs the value it is in, never the rest of the
 report: a finding whose `line` is written as text keeps its title and body, and
 the verdict beside it stands. A question written as plain text, or with a `to`
@@ -599,7 +604,10 @@ verdict is left out as well: it was given to code that nobody will merge.
 
 The claim response and the Task Spec carry `reviewFindings`, the findings of
 the Shift's last review Round each with the writer's answer or `unanswered`,
-and `questions`, the questions that reach the Run with their answers. A
+and `questions`, the questions that reach the Run with their answers. A repair
+or rebase also gets what people answered on the other Work Items of its pull
+request, marked with their `workItemId`; Work Item detail lists those as
+`earlierAnswers`. A
 question to a person parks the Work Item at `needs_human` when its Round ends,
 with Shift close reason `question_for_person` and the question in the close
 message.

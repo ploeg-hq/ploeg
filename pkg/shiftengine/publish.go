@@ -1049,6 +1049,28 @@ func trackerMessage(n trackerNotice) string {
 func writeQuestionList(b *strings.Builder, questions []harness.BriefedQuestion) {
 	for _, q := range questions {
 		fmt.Fprintf(b, "**Question %s** from %s in round %d: %s\n\n", q.ID, q.Role, q.Round, untrusted.PlainText(clipped(oneLine(q.Text), maxQuestionMessageRunes)))
+		writeOptions(b, q)
+	}
+}
+
+// writeOptions lists the answers a person can choose from, numbered so that a
+// comment can name one, and then what the question rests on.
+func writeOptions(b *strings.Builder, q harness.BriefedQuestion) {
+	for i, o := range q.Options {
+		fmt.Fprintf(b, "%d. **%s**", i+1, untrusted.PlainText(oneLine(o.Answer)))
+		if o.Advised {
+			b.WriteString(" (advised)")
+		}
+		if consequence := oneLine(o.Consequence); consequence != "" {
+			b.WriteString(" " + untrusted.PlainText(consequence))
+		}
+		b.WriteString("\n")
+	}
+	if len(q.Options) > 0 {
+		b.WriteString("\n")
+	}
+	if background := oneLine(q.Background); background != "" {
+		fmt.Fprintf(b, "Background: %s\n\n", untrusted.PlainText(background))
 	}
 }
 
@@ -1061,6 +1083,7 @@ func writeQuestionsToAPerson(b *strings.Builder, questions []harness.BriefedQues
 			number = fmt.Sprintf(" %d", i+1)
 		}
 		fmt.Fprintf(b, "**Question%s:** %s\n\n", number, untrusted.PlainText(clipped(oneLine(q.Text), maxQuestionMessageRunes)))
+		writeOptions(b, q)
 	}
 }
 

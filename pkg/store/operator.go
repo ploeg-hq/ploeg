@@ -404,6 +404,7 @@ type OperatorDetail struct {
 	// acting reviewers' (ADR-0121).
 	Findings            []OperatorFinding            `json:"findings"`
 	Questions           []OperatorQuestion           `json:"questions"`
+	EarlierAnswers      []OperatorEarlierAnswer      `json:"earlierAnswers"`
 	ReviewDisagreements []OperatorReviewDisagreement `json:"reviewDisagreements"`
 	// Resume is what resuming the Work Item would do when its last Shift
 	// stopped on a question to a person; nil otherwise. The shift engine
@@ -857,6 +858,9 @@ func (s *Store) OperatorItem(ctx context.Context, id int64, teams []string) (Ope
 	}
 	detail.Executions, detail.Truncated.Executions, _ = operatorPage(allExecutions, limit)
 	if detail.Findings, detail.Questions, detail.ReviewDisagreements, err = operatorLedger(ctx, tx, id); err != nil {
+		return detail, err
+	}
+	if detail.EarlierAnswers, err = operatorEarlierAnswers(ctx, tx, id); err != nil {
 		return detail, err
 	}
 	return detail, tx.Commit(ctx)

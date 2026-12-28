@@ -183,12 +183,25 @@ Add a /healthz route.
 - When you cannot go on without a decision you must not guess, ask instead
   in the same file, at most five questions:
 
-      "questions": [{"to": "person", "text": "<the question, and the options you see>"}]
+      "questions": [{"to": "person",
+        "text": "<one short question>",
+        "background": "<why you ask, with the files and code it is about>",
+        "options": [
+          {"answer": "<one answer>", "consequence": "<what then happens>", "advised": true},
+          {"answer": "<another answer>", "consequence": "<what then happens>"}
+        ]}]
 
   "to" is person (a person must decide: the Work Item stops and waits for the
   answer), reviewer (the next reviewer answers it) or next_run (the next Run
   answers it). Ask only what the Work Item, the code and the briefing cannot
-  tell you.
+  tell you. What a person answered under "Questions asked earlier" is decided,
+  also where the text of the Work Item still says something else: go by the
+  answer and do not ask it again.
+  A person who does not read code chooses in a few seconds. So write "text",
+  "answer" and "consequence" in everyday words about what users of the product
+  notice: no file names, class names or code, those go in "background". Give
+  two to four options, each a complete answer, and set "advised" on the one
+  you would choose. Leave "options" out only when the answer is not a choice.
 - Write what the people of the tracker read in the language the Work Item's
   title and description are written in, unless the repository's own
   instructions name another one: the first part of the problem and of the

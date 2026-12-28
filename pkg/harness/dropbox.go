@@ -2,6 +2,7 @@ package harness
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -211,21 +213,47 @@ func stuckReasonInBrokenReport(b []byte) string {
 	return nextFieldInText.ReplaceAllString(textInBrokenReport(stuckReasonInText, b), "")
 }
 
-// objectInText finds the objects that hold no other object, as a question is.
-var objectInText = regexp.MustCompile(`\{[^{}]*\}`)
+// objectInText finds the objects that hold no other object, as a question
+// without options is. questionWithOptions finds a question up to its options,
+// and the options themselves when their own JSON can be told apart.
+var (
+	objectInText        = regexp.MustCompile(`\{[^{}]*\}`)
+	questionWithOptions = regexp.MustCompile(`(\{[^{}]*?),\s*"options"\s*:\s*(\[(?:[^\[\]{}]|\{[^{}]*\})*\])?`)
+)
 
 // questionsInBrokenReport reads the questions whose own JSON is sound. Only an
 // object that names an addressee Ploeg knows is one: a finding has a text too.
 func questionsInBrokenReport(b []byte) []Question {
-	var written []json.RawMessage
-	for _, object := range objectInText.FindAll(b, -1) {
+	type found struct {
+		at     int
+		object json.RawMessage
+	}
+	var all []found
+	keep := func(at int, object []byte) bool {
 		object = escapeLineBreaksInStrings(object)
 		var entry struct {
 			To string `json:"to"`
 		}
-		if json.Unmarshal(object, &entry) == nil && ValidQuestionTo(entry.To) {
-			written = append(written, object)
+		if json.Unmarshal(object, &entry) != nil || !ValidQuestionTo(entry.To) {
+			return false
 		}
+		all = append(all, found{at, object})
+		return true
+	}
+	for _, span := range objectInText.FindAllIndex(b, -1) {
+		keep(span[0], b[span[0]:span[1]])
+	}
+	for _, m := range questionWithOptions.FindAllSubmatchIndex(b, -1) {
+		asked := string(b[m[2]:m[3]])
+		if m[4] >= 0 && keep(m[0], []byte(asked+`,"options":`+string(b[m[4]:m[5]])+"}")) {
+			continue
+		}
+		keep(m[0], []byte(asked+"}"))
+	}
+	slices.SortStableFunc(all, func(x, y found) int { return cmp.Compare(x.at, y.at) })
+	written := make([]json.RawMessage, len(all))
+	for i, f := range all {
+		written[i] = f.object
 	}
 	return questionsFrom(written)
 }
@@ -360,9 +388,11 @@ func questionsFrom(written []json.RawMessage) []Question {
 	var out []Question
 	for _, raw := range written {
 		var entry struct {
-			To       string `json:"to"`
-			Text     string `json:"text"`
-			Question string `json:"question"`
+			To         string            `json:"to"`
+			Text       string            `json:"text"`
+			Question   string            `json:"question"`
+			Options    []json.RawMessage `json:"options"`
+			Background string            `json:"background"`
 		}
 		if json.Unmarshal(raw, &entry.Text) != nil {
 			_ = json.Unmarshal(raw, &entry)
@@ -376,17 +406,63 @@ func questionsFrom(written []json.RawMessage) []Question {
 		if !ValidQuestionTo(entry.To) {
 			entry.To = AskPerson
 		}
-		out = append(out, Question{To: entry.To, Text: clipQuestion(entry.Text)})
+		q := Question{To: entry.To, Text: clipText(entry.Text, MaxQuestionTextLen), Background: clipText(entry.Background, MaxBackgroundLen)}
+		q.Options = writtenOptions(entry.Options)
+		if len(q.Options) > 0 && validateOptions(q.Options) != nil {
+			q.Text = clipText(q.Text+optionsAsText(q.Options), MaxQuestionTextLen)
+			q.Options = nil
+		}
+		out = append(out, q)
 	}
 	return out
 }
 
-func clipQuestion(text string) string {
+// writtenOptions reads the answers a Run offers. One written as plain text is
+// an answer without a consequence, and advice for several answers is none.
+func writtenOptions(written []json.RawMessage) []QuestionOption {
+	var out []QuestionOption
+	advised := 0
+	for _, raw := range written {
+		var o QuestionOption
+		if json.Unmarshal(raw, &o.Answer) != nil {
+			_ = json.Unmarshal(raw, &o)
+		}
+		o.Answer, o.Consequence = strings.TrimSpace(o.Answer), clipText(o.Consequence, MaxConsequenceLen)
+		if o.Answer == "" {
+			continue
+		}
+		if o.Advised {
+			advised++
+		}
+		out = append(out, o)
+	}
+	if advised > 1 {
+		for i := range out {
+			out[i].Advised = false
+		}
+	}
+	return out
+}
+
+// optionsAsText keeps answers the contract refuses, such as a fifth one, in
+// the words of the question.
+func optionsAsText(options []QuestionOption) string {
+	var b strings.Builder
+	for i, o := range options {
+		fmt.Fprintf(&b, " (%d) %s", i+1, o.Answer)
+		if o.Consequence != "" {
+			b.WriteString(": " + o.Consequence)
+		}
+	}
+	return b.String()
+}
+
+func clipText(text string, limit int) string {
 	runes := []rune(strings.TrimSpace(text))
-	if len(runes) <= MaxQuestionTextLen {
+	if len(runes) <= limit {
 		return string(runes)
 	}
-	return string(runes[:MaxQuestionTextLen-1]) + "…"
+	return string(runes[:limit-1]) + "…"
 }
 
 func refusedDropBox(reason string) OutcomeReport {
