@@ -1017,3 +1017,36 @@ func TestAClaimChecksABrokenConnectionAgainBeforeItRefuses(t *testing.T) {
 		t.Fatalf("claim = %+v, %v; want a Run on the connection that works again", claim, err)
 	}
 }
+
+func TestAnExcludedRepositoryIsNeverRegisteredAndOneExcludedLaterGetsNoRun(t *testing.T) {
+	rig := newTargetRig(t, nil, AttributionProven)
+	created := rig.register(t, `{"connection":"gh-acme","repository":"acme/app","key":"acme-app"}`)
+	revision := `"` + strconv.FormatFloat(created["revision"].(float64), 'f', 0, 64) + `"`
+	ctx := context.Background()
+	pinned := work.Target{Forge: "github", Owner: "acme", Repo: "app"}
+
+	rig.svc.Config.Exclude = []string{"ACME/App", "other/*"}
+	if claim, err := rig.svc.ClaimTarget(ctx, pinned); err != nil || claim.Refusal != "target_invalid" {
+		t.Fatalf("claim before the rebuild = %+v, %v", claim, err)
+	}
+	if acting := rig.svc.ActingConnection("github", "acme/app"); acting != "" {
+		t.Fatalf("Ploeg still acts on an excluded repository through %s", acting)
+	}
+	if code, out := rig.call("PUT", targetsPath+"/acme-app", rig.me(), `{"label":"x"}`, "If-Match", revision); code != 422 || errCode(out) != "repository_excluded" {
+		t.Fatalf("replace = %d %v", code, out)
+	}
+	if code, out := rig.call("POST", targetsPath, rig.me(), `{"connection":"gh-acme","repository":"other/app"}`); code != 422 || errCode(out) != "repository_excluded" {
+		t.Fatalf("registration under an excluded group = %d %v", code, out)
+	}
+	if err := rig.svc.Rebuild(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := rig.live(t, "acme-app"); got.State != "invalid" || got.InvalidReason != "excluded" {
+		t.Fatalf("after the rebuild = %s/%s", got.State, got.InvalidReason)
+	}
+	rig.svc.Config.Exclude = nil
+	rig.svc.Reconcile(ctx)
+	if got := rig.live(t, "acme-app"); got.State != "active" {
+		t.Fatalf("after the exclusion went = %s/%s", got.State, got.InvalidReason)
+	}
+}

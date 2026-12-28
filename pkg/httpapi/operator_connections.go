@@ -421,6 +421,9 @@ func (s *Server) handleConnectionRepositories(w http.ResponseWriter, r *http.Req
 		connectionError(w, e)
 		return
 	}
+	if targets := s.targetService(); targets != nil {
+		repos = slices.DeleteFunc(repos, func(found connection.Repository) bool { return targets.Config.Excludes(found.FullName) })
+	}
 	operatorJSON(w, 200, map[string]any{"schemaVersion": "1.0", "repositories": repos, "nextCursor": next})
 }
 

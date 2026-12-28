@@ -25,6 +25,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
+	"github.com/ploeg-hq/ploeg/pkg/config"
 	"github.com/ploeg-hq/ploeg/pkg/connection"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/provider/clickup"
@@ -32,6 +33,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/provider/gitlab"
 	"github.com/ploeg-hq/ploeg/pkg/secretstore"
 	"github.com/ploeg-hq/ploeg/pkg/secretstore/secretstoretest"
+	"github.com/ploeg-hq/ploeg/pkg/worktarget"
 )
 
 const (
@@ -798,6 +800,12 @@ func TestAGitHubAppIsCreatedFromAManifestInstalledProbedAndUninstalled(t *testin
 	if repos, _ := out["repositories"].([]any); code != 200 || len(repos) != 1 {
 		t.Fatalf("repositories = %d %v", code, out)
 	}
+	rig.server.WorkTargets = &WorkTargets{Service: &worktarget.Service{Config: &config.TargetRegistration{Exclude: []string{"acme/*"}}}}
+	code, out = rig.call("GET", "/api/v1/operator/forge-connections/"+id+"/repositories", rig.me(), nil)
+	if repos, _ := out["repositories"].([]any); code != 200 || len(repos) != 0 {
+		t.Fatalf("excluded repositories = %d %v", code, out)
+	}
+	rig.server.WorkTargets = nil
 	if code, out := rig.call("DELETE", "/api/v1/operator/connection-apps/ploeg-acme", rig.me(), nil); code != 409 || errCode(out) != "app_in_use" {
 		t.Fatalf("app in use = %d %v", code, out)
 	}

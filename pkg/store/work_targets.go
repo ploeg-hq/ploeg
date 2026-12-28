@@ -23,6 +23,7 @@ const (
 	WorkTargetConnectionUnusable    = "connection_unusable"
 	WorkTargetRepositoryGone        = "repository_gone"
 	WorkTargetRepositoryMoved       = "repository_moved"
+	WorkTargetExcluded              = "excluded"
 )
 
 // Audit actions of runtime Work Targets (ADR-0193 section 8).
