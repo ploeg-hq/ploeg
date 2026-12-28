@@ -27,6 +27,9 @@ func questionMessage(waiting []harness.BriefedQuestion) string {
 			b.WriteString(" ")
 		}
 		fmt.Fprintf(&b, "Question %s from %s in round %d: “%s”", q.ID, q.Role, q.Round, strings.TrimSpace(q.Text))
+		for n, o := range q.Options {
+			fmt.Fprintf(&b, " (%d) %s", n+1, strings.TrimSpace(o.Answer))
+		}
 	}
 	b.WriteString(". Answer each question by its id, then resume the Work Item")
 	msg := b.String()

@@ -2,6 +2,7 @@ package shiftengine
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -350,5 +351,54 @@ func TestQuestions_AResumeReopensTheRoundThatAsked(t *testing.T) {
 	}
 	if _, err := e.Requeue(ctx, id, nil, "operator:c:ryan", "ryan", store.RequeueCommand{FromRound: 1, Resume: true, CommandID: "resume-2"}, 100); err != store.ErrNothingToResume {
 		t.Fatalf("a resume with nothing parked = %v, want ErrNothingToResume", err)
+	}
+}
+
+// A rebase is given the text of the Work Item it works for. Without the answer
+// that overruled that text, it asked a person the same question again.
+func TestARebaseKnowsWhatAPersonAnsweredOnTheWorkItemItWorksFor(t *testing.T) {
+	ctx := context.Background()
+	_, _, id := handedToReviewWithARedCheck(t)
+	branch := shiftBranch(t, id)
+	var asked int64
+	if err := testPool.QueryRow(ctx, `UPDATE agent_runs SET questions = jsonb_build_array(
+			jsonb_build_object('id', 'q' || id || '-1', 'to', 'person', 'text', 'Every choice field?'),
+			jsonb_build_object('id', 'q' || id || '-2', 'to', 'person', 'text', 'Nobody answered this'))
+		WHERE id = (SELECT min(id) FROM agent_runs WHERE work_item_id = $1 AND NOT shadow AND state = 'finished') RETURNING id`, id).Scan(&asked); err != nil {
+		t.Fatal(err)
+	}
+	answer := func(item int64, question, command, text string) {
+		t.Helper()
+		if _, err := testStore.AnswerQuestion(ctx, item, nil, store.QuestionAnswerCommand{Consumer: "c", CommandID: command, Actor: "operator:c:ryan",
+			QuestionID: question, Answer: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answer(id, fmt.Sprintf("q%d-1", asked), fmt.Sprintf("rebase-%d", id), "Only teams.")
+	rebase := queueRebase(t, id, branch)
+
+	detail, err := testStore.OperatorItem(ctx, rebase, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := detail.EarlierAnswers; len(got) != 1 || got[0].WorkItemID != fmt.Sprint(id) || got[0].Answer != "Only teams." || got[0].AnsweredAt.IsZero() {
+		t.Fatalf("earlier answers = %+v", got)
+	}
+	own, err := testStore.OperatorItem(ctx, id, nil)
+	if err != nil || len(own.EarlierAnswers) != 0 {
+		t.Fatalf("the Work Item's own answer counts as another's: %+v, %v", own.EarlierAnswers, err)
+	}
+
+	var shift int64
+	if err := testPool.QueryRow(ctx, `INSERT INTO shifts (work_item_id, team, branch, budget)
+		SELECT id, team, $2, 1 FROM work_items WHERE id = $1 RETURNING id`, rebase, branch).Scan(&shift); err != nil {
+		t.Fatal(err)
+	}
+	_, questions, err := testStore.FindingsBrief(ctx, shift, 1, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(questions) != 1 || questions[0].Text != "Every choice field?" || questions[0].Answer != "Only teams." || questions[0].WorkItemID != fmt.Sprint(id) {
+		t.Fatalf("the rebase is briefed with %+v", questions)
 	}
 }

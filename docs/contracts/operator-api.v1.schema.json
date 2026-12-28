@@ -1843,6 +1843,13 @@
             }
           ],
           "description": "The Work Item's newest take-over by a person (ADR-0142, proposed); null when nobody took it over. Absent from an older ploegd."
+        },
+        "earlierAnswers": {
+          "type": "array",
+          "description": "What people answered on the other Work Items of the same pull request, the one a repair or rebase works for and its other repairs, oldest first; at most the newest 10. Its Runs are briefed with them. Absent from an older ploegd.",
+          "items": {
+            "$ref": "#/$defs/earlierAnswer"
+          }
         }
       }
     },
@@ -6055,6 +6062,20 @@
         },
         "text": {
           "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 4,
+          "description": "The answers the Run sees, for a person to choose from; at most one is advised. Absent when the answer is not a choice. Agent text; untrusted.",
+          "items": {
+            "$ref": "#/$defs/questionOption"
+          }
+        },
+        "background": {
+          "type": "string",
+          "maxLength": 3000,
+          "description": "What a person need not read to choose: files, code and how the question came up. Agent text; untrusted."
         }
       }
     },
@@ -6261,6 +6282,71 @@
         "waitingForPerson": {
           "type": "boolean",
           "description": "true for a question to a person nobody answered: answer it with POST /api/v1/operator/work-items/{id}/questions/{questionId}/answer"
+        },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 4,
+          "description": "The answers the Run sees, for a person to choose from; at most one is advised. Absent when the answer is not a choice. Agent text; untrusted.",
+          "items": {
+            "$ref": "#/$defs/questionOption"
+          }
+        },
+        "background": {
+          "type": "string",
+          "maxLength": 3000,
+          "description": "What a person need not read to choose: files, code and how the question came up. Agent text; untrusted."
+        }
+      }
+    },
+    "questionOption": {
+      "type": "object",
+      "description": "One answer a person can choose, what follows from it and whether the Run that asks advises it (outcomereport.v1 questionOption).",
+      "properties": {
+        "answer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "consequence": {
+          "type": "string"
+        },
+        "advised": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "answer"
+      ],
+      "additionalProperties": false
+    },
+    "earlierAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workItemId",
+        "questionId",
+        "text",
+        "answer",
+        "answeredAt"
+      ],
+      "properties": {
+        "workItemId": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,18}$"
+        },
+        "questionId": {
+          "type": "string",
+          "pattern": "^q[1-9][0-9]{0,18}-[1-9][0-9]{0,3}$"
+        },
+        "text": {
+          "type": "string"
+        },
+        "answer": {
+          "type": "string"
+        },
+        "answeredAt": {
+          "type": "string",
+          "format": "date-time"
         }
       }
     },

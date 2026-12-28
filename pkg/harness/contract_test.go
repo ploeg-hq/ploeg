@@ -136,7 +136,8 @@ func fullTaskSpec() TaskSpec {
 			{ReviewFinding: ReviewFinding{ID: "f12-2", Title: "naming"}, Role: "reviewer", Round: 2, Unanswered: true},
 		},
 		Questions: []BriefedQuestion{
-			{ID: "q10-1", To: AskPerson, Text: "which locale?", Role: "builder", Round: 1, Answer: "nl-NL", AnsweredBy: "person"},
+			{ID: "q10-1", To: AskPerson, Text: "which locale?", Role: "builder", Round: 1, Answer: "nl-NL", AnsweredBy: "person",
+				Options: []QuestionOption{{Answer: "Dutch", Advised: true}, {Answer: "English"}}, Background: "a.go", WorkItemID: "16"},
 			{ID: "q10-2", To: AskNextRun, Text: "did it migrate?", Role: "builder", Round: 1},
 		},
 		OpenSpec: &OpenSpecBrief{Change: "add-widget", Root: "apps/ploeg", Source: OpenSpecSourceCLI,
@@ -275,7 +276,7 @@ func TestOutcomeReport_MatchesSchema(t *testing.T) {
 			{ID: "f12-1", Title: "raised again"}},
 		FindingAnswers: []FindingAnswer{{FindingID: "f12-1", Status: AnswerFixed},
 			{FindingID: "f12-2", Status: AnswerDisagree, Reason: "intended"}},
-		Questions:       []Question{{To: AskPerson, Text: "which locale?"}, {To: AskReviewer, Text: "cache?"}},
+		Questions:       []Question{{To: AskPerson, Text: "which locale?", Background: "a.go", Options: []QuestionOption{{Answer: "Dutch", Consequence: "as now", Advised: true}, {Answer: "English"}}}, {To: AskReviewer, Text: "cache?"}},
 		QuestionAnswers: []QuestionAnswer{{QuestionID: "q10-2", Answer: "yes"}},
 	}
 	if err := ValidateBlackboard(full); err != nil {

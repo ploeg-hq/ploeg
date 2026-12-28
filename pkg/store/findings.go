@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -76,7 +77,7 @@ func findingRuns(ctx context.Context, q querier, workItemID int64) ([]findings.R
 func TrackerActor(who string) string { return "webhook:" + who }
 
 func personAnswers(ctx context.Context, q querier, workItemID int64) (map[string]findings.PersonAnswer, error) {
-	rows, err := q.Query(ctx, `SELECT question_id, answer, actor FROM question_answers WHERE work_item_id = $1`, workItemID)
+	rows, err := q.Query(ctx, `SELECT question_id, answer, actor, created_at FROM question_answers WHERE work_item_id = $1`, workItemID)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +86,7 @@ func personAnswers(ctx context.Context, q querier, workItemID int64) (map[string
 	for rows.Next() {
 		var id string
 		var a findings.PersonAnswer
-		if err := rows.Scan(&id, &a.Answer, &a.Actor); err != nil {
+		if err := rows.Scan(&id, &a.Answer, &a.Actor, &a.At); err != nil {
 			return nil, err
 		}
 		a.OnTracker = strings.HasPrefix(a.Actor, TrackerActor(""))
@@ -214,7 +215,53 @@ func (s *Store) FindingsBrief(ctx context.Context, shiftID int64, round int, wri
 		return nil, nil, err
 	}
 	f, q := findings.Brief(runs, shiftID, round, writes, persons)
+	decided, err := decidedOnSameChange(ctx, s.pool, workItemID)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, d := range decided {
+		q = append(q, d.BriefedQuestion)
+	}
 	return f, q, nil
+}
+
+// decidedOnSameChange returns what people answered on the other Work Items of
+// workItemID's pull request: the one a repair or rebase works for, and its
+// other repairs. Those quote one text, which an answer often overrules, so a
+// Run that knows only the text asks the same again. The newest
+// MaxBriefedPersonQuestions are kept, oldest first.
+func decidedOnSameChange(ctx context.Context, q querier, workItemID int64) ([]findings.DecidedQuestion, error) {
+	rows, err := q.Query(ctx, `
+		WITH change AS (
+			SELECT CASE WHEN source_run_id IS NULL THEN COALESCE(source_work_item_id, id) ELSE id END AS id
+			FROM work_items WHERE id = $1)
+		SELECT w.id FROM work_items w, change c
+		WHERE w.id <> $1 AND (w.id = c.id OR (w.source_work_item_id = c.id AND w.source_run_id IS NULL))
+			AND EXISTS (SELECT 1 FROM question_answers a WHERE a.work_item_id = w.id)`, workItemID)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, err
+	}
+	var out []findings.DecidedQuestion
+	for _, id := range ids {
+		runs, err := findingRuns(ctx, q, id)
+		if err != nil {
+			return nil, err
+		}
+		persons, err := personAnswers(ctx, q, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, findings.Decided(fmt.Sprint(id), runs, persons)...)
+	}
+	slices.SortStableFunc(out, func(a, b findings.DecidedQuestion) int { return a.AnsweredAt.Compare(b.AnsweredAt) })
+	if n := len(out) - findings.MaxBriefedPersonQuestions; n > 0 {
+		out = out[n:]
+	}
+	return out, nil
 }
 
 // QuestionsForPerson returns the questions to a person that the Runs of
@@ -362,6 +409,31 @@ type OperatorQuestion struct {
 	AnsweredBy *string `json:"answeredBy"`
 	// WaitingForPerson is true for a question to a person nobody answered.
 	WaitingForPerson bool `json:"waitingForPerson"`
+	// Options and Background are the question's own (see harness.Question).
+	Options    []harness.QuestionOption `json:"options,omitempty"`
+	Background string                   `json:"background,omitempty"`
+}
+
+// OperatorEarlierAnswer is what a person answered on another Work Item of the
+// same pull request.
+type OperatorEarlierAnswer struct {
+	WorkItemID string    `json:"workItemId"`
+	QuestionID string    `json:"questionId"`
+	Text       string    `json:"text"`
+	Answer     string    `json:"answer"`
+	AnsweredAt time.Time `json:"answeredAt"`
+}
+
+func operatorEarlierAnswers(ctx context.Context, q querier, workItemID int64) ([]OperatorEarlierAnswer, error) {
+	decided, err := decidedOnSameChange(ctx, q, workItemID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]OperatorEarlierAnswer, len(decided))
+	for i, d := range decided {
+		out[i] = OperatorEarlierAnswer{WorkItemID: d.WorkItemID, QuestionID: d.ID, Text: d.Text, Answer: d.Answer, AnsweredAt: d.AnsweredAt}
+	}
+	return out, nil
 }
 
 // OperatorReviewDisagreement is a review Round whose shadow reviewer gave
@@ -407,7 +479,8 @@ func operatorLedger(ctx context.Context, q querier, workItemID int64) ([]Operato
 	qs := []OperatorQuestion{}
 	for _, lq := range l.Questions {
 		oq := OperatorQuestion{ID: lq.ID, ShiftID: shiftRef(lq.ShiftID), RunID: fmt.Sprint(lq.RunID), Role: lq.Role, Round: lq.Round,
-			To: lq.To, Text: lq.Text, WaitingForPerson: lq.To == harness.AskPerson && lq.AnsweredBy == ""}
+			To: lq.To, Text: lq.Text, WaitingForPerson: lq.To == harness.AskPerson && lq.AnsweredBy == "",
+			Options: lq.Options, Background: lq.Background}
 		if lq.AnsweredBy != "" {
 			answer, by := lq.Answer, lq.AnsweredBy
 			oq.Answer, oq.AnsweredBy = &answer, &by

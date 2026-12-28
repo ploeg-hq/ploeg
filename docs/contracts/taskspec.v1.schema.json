@@ -138,6 +138,17 @@
         "additionalProperties": false
       }
     },
+    "questionOption": {
+      "type": "object",
+      "description": "One answer a person can choose, what follows from it and whether the Run that asks advises it (outcomereport.v1 questionOption).",
+      "properties": {
+        "answer": { "type": "string", "minLength": 1 },
+        "consequence": { "type": "string" },
+        "advised": { "type": "boolean" }
+      },
+      "required": ["answer"],
+      "additionalProperties": false
+    },
     "briefedQuestions": {
       "type": "array",
       "description": "The questions earlier Runs asked that reach this Run (ADR-0121): every question to a person on the Work Item (at most the newest 10), with a person's answer once given, and the Shift's earlier questions to the next Run, and to the reviewer for a reading Run, with a Run's answer once given.",
@@ -150,7 +161,20 @@
           "role": { "type": "string", "description": "the Role of the Run that asked" },
           "round": { "type": "integer", "minimum": 1 },
           "answer": { "type": "string" },
-          "answeredBy": { "type": "string", "description": "person, tracker for people's comments on the tracker item (untrusted text), or the Role of the Run that answered; absent while unanswered" }
+          "answeredBy": { "type": "string", "description": "person, tracker for people's comments on the tracker item (untrusted text), or the Role of the Run that answered; absent while unanswered" },
+          "options": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 4,
+            "description": "The answers the Run sees, for a person to choose from; at most one is advised. Absent when the answer is not a choice. Agent text; untrusted.",
+            "items": { "$ref": "#/$defs/questionOption" }
+          },
+          "background": {
+            "type": "string",
+            "maxLength": 3000,
+            "description": "What a person need not read to choose: files, code and how the question came up. Agent text; untrusted."
+          },
+          "workItemId": { "type": "string", "description": "the other Work Item on the same pull request, the one a repair or rebase works for or one of its repairs, that the question was asked and answered on; absent for the Run's own Work Item" }
         },
         "required": ["id", "to", "text", "role", "round"],
         "additionalProperties": false

@@ -32,6 +32,20 @@ type Question struct {
 	ID   string `json:"id,omitempty"`
 	To   string `json:"to"`
 	Text string `json:"text"`
+	// Options are the answers the Run sees, for a person to choose from: none,
+	// or two to MaxQuestionOptions of them, at most one of them advised.
+	Options []QuestionOption `json:"options,omitempty"`
+	// Background is what a person need not read to choose: files, code and how
+	// the question came up.
+	Background string `json:"background,omitempty"`
+}
+
+// QuestionOption is one answer a person can choose, what follows from it, and
+// whether the Run that asks advises it.
+type QuestionOption struct {
+	Answer      string `json:"answer"`
+	Consequence string `json:"consequence,omitempty"`
+	Advised     bool   `json:"advised,omitempty"`
 }
 
 // QuestionAnswer is a Run's answer to a question it was briefed with.
@@ -72,6 +86,10 @@ const (
 	MaxAnswerReasonLen   = 2000
 	MaxQuestions         = 5
 	MaxQuestionTextLen   = 2000
+	MaxQuestionOptions   = 4
+	MaxOptionAnswerLen   = 200
+	MaxConsequenceLen    = 500
+	MaxBackgroundLen     = 3000
 	MaxQuestionAnswers   = 20
 	MaxQuestionAnswerLen = 4000
 )
@@ -135,6 +153,30 @@ func (q Question) validate() error {
 		return fmt.Errorf("to must be person, reviewer or next_run")
 	case strings.TrimSpace(q.Text) == "" || utf8.RuneCountInString(q.Text) > MaxQuestionTextLen:
 		return fmt.Errorf("text must be 1 to %d characters", MaxQuestionTextLen)
+	case utf8.RuneCountInString(q.Background) > MaxBackgroundLen:
+		return fmt.Errorf("background exceeds %d characters", MaxBackgroundLen)
+	}
+	return validateOptions(q.Options)
+}
+
+func validateOptions(options []QuestionOption) error {
+	if len(options) == 1 || len(options) > MaxQuestionOptions {
+		return fmt.Errorf("options has %d entries; 2 to %d are accepted, or none", len(options), MaxQuestionOptions)
+	}
+	advised := 0
+	for i, o := range options {
+		switch {
+		case strings.TrimSpace(o.Answer) == "" || utf8.RuneCountInString(o.Answer) > MaxOptionAnswerLen:
+			return fmt.Errorf("options[%d]: answer must be 1 to %d characters", i, MaxOptionAnswerLen)
+		case utf8.RuneCountInString(o.Consequence) > MaxConsequenceLen:
+			return fmt.Errorf("options[%d]: consequence exceeds %d characters", i, MaxConsequenceLen)
+		}
+		if o.Advised {
+			advised++
+		}
+	}
+	if advised > 1 {
+		return fmt.Errorf("options advises %d answers; at most one is accepted", advised)
 	}
 	return nil
 }
@@ -263,4 +305,11 @@ type BriefedQuestion struct {
 	Round      int    `json:"round"`
 	Answer     string `json:"answer,omitempty"`
 	AnsweredBy string `json:"answeredBy,omitempty"`
+	// Options and Background are the question's own (see Question).
+	Options    []QuestionOption `json:"options,omitempty"`
+	Background string           `json:"background,omitempty"`
+	// WorkItemID names the other Work Item on the same pull request, the one a
+	// repair or rebase works for or one of its repairs, that the question was
+	// asked and answered on; empty for the Run's own Work Item.
+	WorkItemID string `json:"workItemId,omitempty"`
 }

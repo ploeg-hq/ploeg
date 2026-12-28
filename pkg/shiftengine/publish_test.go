@@ -1242,3 +1242,13 @@ func TestTrackerMessage_AQuestionFromAStuckRunSaysOnceWhatToDo(t *testing.T) {
 		t.Errorf("message:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+func TestTrackerMessage_AQuestionWithOptionsListsWhatFollowsFromEach(t *testing.T) {
+	got := trackerMessage(trackerNotice{settled: work.StateNeedsHuman, runs: 1, rounds: 1, answerHere: true,
+		questions: []harness.BriefedQuestion{{ID: "q2-1", Role: "tests", Round: 1, To: harness.AskPerson, Text: "Which filters?", Background: "FilterField",
+			Options: []harness.QuestionOption{{Answer: "Teams only", Consequence: "Nothing changes.", Advised: true}, {Answer: "All <b>fields</b>"}}}}})
+	want := "**Question:** Which filters?\n\n1. **Teams only** (advised) Nothing changes.\n2. **All"
+	if !strings.Contains(got, want) || !strings.Contains(got, "\n\nBackground: FilterField\n\nAnswer in a comment") || strings.Contains(got, "<b>") {
+		t.Errorf("message:\n%s", got)
+	}
+}
