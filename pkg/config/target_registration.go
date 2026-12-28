@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/ploeg-hq/ploeg/pkg/connection"
 )
@@ -22,6 +23,10 @@ type TargetRegistration struct {
 	// Connections names the store-backed forge connections whose grant may
 	// make a runtime target, or ["*"] for every one.
 	Connections []string `yaml:"connections"`
+	// Exclude names repositories no runtime target may ever work in, whatever
+	// a connection's grant reaches: a full path, or a path and /* for
+	// everything under it (ADR-0213).
+	Exclude []string `yaml:"exclude"`
 	// Max is the number of live runtime targets per Tenant; omitted is
 	// DefaultMaxRuntimeTargets.
 	Max *int `yaml:"max"`
@@ -57,6 +62,24 @@ func (t *TargetRegistration) AcceptsConnection(id string) bool {
 	return false
 }
 
+// Excludes reports whether Exclude names repository, a full path, in any
+// letter case.
+func (t *TargetRegistration) Excludes(repository string) bool {
+	if t == nil {
+		return false
+	}
+	path := strings.ToLower(repository)
+	for _, entry := range t.Exclude {
+		entry = strings.ToLower(entry)
+		if group, all := strings.CutSuffix(entry, "/*"); all && strings.HasPrefix(path, group+"/") || path == entry {
+			return true
+		}
+	}
+	return false
+}
+
+var excludedRepository = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_.-]*(/[A-Za-z0-9_.][A-Za-z0-9_.-]*)*(/[A-Za-z0-9_.][A-Za-z0-9_.-]*|/\*)$`)
+
 var registrationConnection = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
 
 func (f *File) validateTargetRegistration() error {
@@ -70,6 +93,13 @@ func (f *File) validateTargetRegistration() error {
 			return fmt.Errorf("targetRegistration.connections[%d]: %q is not a connection id or \"*\", or is named twice", i, entry)
 		}
 		seen[entry] = true
+	}
+	excluded := map[string]bool{}
+	for i, entry := range t.Exclude {
+		if !excludedRepository.MatchString(entry) || excluded[strings.ToLower(entry)] {
+			return fmt.Errorf("targetRegistration.exclude[%d]: %q is not a repository path such as acme/shop or a group such as acme/platform/*, or is named twice", i, entry)
+		}
+		excluded[strings.ToLower(entry)] = true
 	}
 	if t.Enabled && len(t.Connections) == 0 {
 		return fmt.Errorf("targetRegistration.connections: name at least one store-backed forge connection or \"*\"")

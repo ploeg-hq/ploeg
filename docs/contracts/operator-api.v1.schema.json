@@ -10581,7 +10581,8 @@
                 "installation_suspended",
                 "connection_unusable",
                 "repository_gone",
-                "repository_moved"
+                "repository_moved",
+                "excluded"
               ]
             },
             {

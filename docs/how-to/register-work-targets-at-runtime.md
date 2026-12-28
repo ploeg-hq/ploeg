@@ -23,6 +23,7 @@ Add a `targetRegistration` section to the configuration file:
 targetRegistration:
   enabled: true
   connections: ["gh-acme"]   # store-backed forge connection ids, or ["*"]
+  exclude: ["acme/cluster", "acme/platform/*"]   # repositories agents never work in
   max: 100                   # live runtime targets per Tenant
   requireClaims:
     groups: [ploeg-operators]
@@ -32,6 +33,10 @@ targetRegistration:
 ```
 
 Without it every change answers `422 registration_not_accepted`.
+
+`exclude` keeps repositories out whatever a connection's grant reaches ([ADR-0213](../adrs/0213-an-installation-names-the-repositories-no-runtime-target-may-work-in.md)). An entry is a full path, or a path and `/*` for everything under it, in any letter case. Use it for the repository that deploys the cluster when one connection covers a whole group. An excluded repository is not listed, cannot be registered (`422 repository_excluded`), and a target that already names it becomes `invalid` with reason `excluded` when ploegd starts with the new configuration: no Run is claimed for it and no credential is minted. Take the entry out and the next hourly pass restores the target. The account of the connection still reaches the repository at the forge, so where that must not be either, connect the groups beside it instead of the group above it. An entry names a path, not a repository: put the repository in a group of its own and exclude the group when people may rename it.
+
+A repository listed under `targets` in the same file is not affected, because an operator wrote it there.
 
 ## 2. Grant the consumer
 
@@ -51,7 +56,7 @@ A key is lowercase and matches `^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`; omitted, P
 | --- | --- |
 | `active` | In the registry; the readiness gate decides per Work Item |
 | `shadowed` | A static entry added later covers it. It keeps any invalid reason it had, and when the entry goes it returns to `invalid` with that reason, or to `active` when it had none |
-| `invalid` | Ploeg cannot use it: `grant_revoked`, `installation_suspended`, `connection_unusable`, `repository_gone` or `repository_moved`. A rename is never followed |
+| `invalid` | Ploeg cannot use it: `grant_revoked`, `installation_suspended`, `connection_unusable`, `repository_gone`, `repository_moved` or `excluded`. A rename is never followed |
 
 A GitHub `installation` or `installation_repositories` delivery, verified with the App's own secret from the store, marks targets `invalid` at once and restores them only after a passing probe (`work_target.restored`). An hourly pass probes every target through its connection. Each replica rebuilds within 30 seconds, and the claim reads the target's row before anything is minted, so a removed or invalid target never gets a Run's credential. A Run on a runtime target is minted a token through the target's own connection, by the repository id stored at registration, so it can never land on a same-named repository of another account. A GitHub App connection mints an installation token. A GitLab `gitlab_service_account` connection, or a GitLab `token` connection whose probe found `api` scope and Maintainer reach (`canMint: true`), mints a project access token on the target's project by its id ([ADR-0203](../adrs/0203-a-gitlab-forge-connection-is-a-group-service-account-that-mints-a-project-token-per-run.md)): Developer with `api` and `write_repository` for a writing Run, Reporter with `read_api` and `read_repository` for a reading one, named `ploeg-run-<first 12 characters of the Run token>`, expiring at 00:00 UTC two days after the mint and revoked when the Run settles. The connection must be a Maintainer of the project, the least role that may create a project access token, so a Developer grant answers `422 grant_insufficient`. A GitLab OAuth connection acts as a person and a Forgejo OAuth connection mints nothing yet; both are refused with `422 capability_missing`.
 
