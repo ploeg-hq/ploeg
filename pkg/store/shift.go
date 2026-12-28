@@ -779,6 +779,19 @@ func (s *Store) RecordReaderForgeToken(ctx context.Context, runToken, tokenID st
 	return nil
 }
 
+// RunningForgeTokens names the forge credentials running Runs hold whose id
+// starts with prefix.
+func (s *Store) RunningForgeTokens(ctx context.Context, prefix string) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT forge_token_id FROM agent_runs WHERE state = 'running' AND starts_with(forge_token_id, $1)
+		UNION SELECT forge_token_id FROM leases WHERE starts_with(forge_token_id, $1)
+		ORDER BY 1`, prefix)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // SwapReaderForgeToken replaces a running reading Run's read credential and
 // returns the one it replaced, for the caller to revoke.
 func (s *Store) SwapReaderForgeToken(ctx context.Context, runToken, tokenID string) (string, error) {

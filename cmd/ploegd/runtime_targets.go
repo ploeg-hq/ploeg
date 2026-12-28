@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/ploeg-hq/ploeg/pkg/config"
 	"github.com/ploeg-hq/ploeg/pkg/connection"
@@ -163,6 +165,39 @@ func targetProjects(svc *worktarget.Service) func(string) []string {
 			}
 		}
 		return out
+	}
+}
+
+// targetConnectionIDs names the connections of the live runtime targets.
+func targetConnectionIDs(svc *worktarget.Service) func() []string {
+	return func() []string {
+		var out []string
+		for _, t := range svc.Live() {
+			out = append(out, t.Connection)
+		}
+		slices.Sort(out)
+		return slices.Compact(out)
+	}
+}
+
+// revokeMinted ends what running Runs hold of a connection that is being
+// removed. One GitLab does not let Ploeg revoke, as with a connection whose
+// own token already died, is named for a person and ends at its expiry.
+func revokeMinted(log *slog.Logger, running func(ctx context.Context, prefix string) ([]string, error), broker forgebroker.Broker) func(context.Context, string) ([]connection.Left, error) {
+	return func(ctx context.Context, id string) ([]connection.Left, error) {
+		prefix := forgebroker.ConnectionIDPrefix + id + "|"
+		held, err := running(ctx, prefix)
+		if err != nil {
+			return nil, err
+		}
+		var left []connection.Left
+		for _, credential := range held {
+			if err := broker.Revoke(ctx, forgebroker.Credential{ID: credential}); err != nil {
+				log.Error("a running Run's forge credential could not be revoked before its connection was removed", "connection", id, "err", err)
+				left = append(left, connection.Left{Kind: "run_token", ID: strings.TrimPrefix(credential, prefix)})
+			}
+		}
+		return left, nil
 	}
 }
 

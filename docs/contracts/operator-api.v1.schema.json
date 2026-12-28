@@ -9226,9 +9226,10 @@
             "grant",
             "app",
             "service_account",
-            "token"
+            "token",
+            "run_token"
           ],
-          "description": "What a removal left at the vendor: a webhook, an App installation, a grant, an App, or for a gitlab_service_account connection the service account and its membership (service_account), which only a group Owner can delete, and a token GitLab refused to revoke (token)."
+          "description": "What a removal left at the vendor: a webhook, an App installation, a grant, an App, the token of a Run that was still working (run_token, <project>/<token id>), which ends at its expiry within two days, or for a gitlab_service_account connection the service account and its membership (service_account), which only a group Owner can delete, and a token GitLab refused to revoke (token)."
         },
         "id": {
           "type": "string"

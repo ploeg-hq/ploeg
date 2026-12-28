@@ -48,6 +48,10 @@ type Service struct {
 	// Users lists the bindings and runtime targets that name a connection.
 	// Nil means nothing can use one yet.
 	Users func(ctx context.Context, id string) ([]Use, error)
+	// RevokeMinted ends the credentials running Runs were minted through a
+	// forge connection, before the connection's own credential is revoked:
+	// afterwards nothing could. It names those it could not end.
+	RevokeMinted func(ctx context.Context, id string) ([]Left, error)
 	// OnChange is told the id of a connection that was reconnected,
 	// removed or changed state, so what holds its credential lets it go.
 	OnChange func(id string)
