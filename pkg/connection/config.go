@@ -85,6 +85,10 @@ type Instance struct {
 	// ServiceAccountTokenDays is how many days a service account's token
 	// is made for (ADR-0203); 0 is DefaultServiceAccountTokenDays.
 	ServiceAccountTokenDays int `yaml:"serviceAccountTokenDays"`
+	// RunTokensWithoutMail keeps GitLab from mailing a project's
+	// Maintainers about the tokens of working Runs, by giving those tokens
+	// an expiry of 65 days instead of two (ADR-0203).
+	RunTokensWithoutMail bool `yaml:"runTokensWithoutMail"`
 }
 
 // DefaultServiceAccountTokenDays is one day under GitLab's longest token

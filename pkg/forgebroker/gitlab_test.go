@@ -257,6 +257,27 @@ func TestSettlingAGitLabWriterEndsItsPushRightAndKeepsItsPipelinesRunning(t *tes
 	}
 }
 
+func TestARunTokenWithoutExpiryMailStaysClearOfGitLabsNoticesAndIsStillRetired(t *testing.T) {
+	api := newProjectTokensAPI(t)
+	g := api.broker(time.Date(2026, 12, 24, 23, 59, 0, 0, time.UTC))
+	g.WithoutExpiryMail = true
+	ctx := context.Background()
+	cred, err := g.Mint(ctx, MintRequest{RunToken: strings.Repeat("a", 12), RepositoryID: "500"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const daysGitLabMailsAhead, longestRunDays = 60, 2
+	if notice := api.now.AddDate(0, 0, longestRunDays+daysGitLabMailsAhead); !cred.ExpiresAt.After(notice) {
+		t.Fatalf("expires %v; GitLab mails about it before %v", cred.ExpiresAt, notice)
+	}
+	if n, err := g.SweepOrphans(ctx, allEndedBut(strings.Repeat("a", 12))); err != nil || n != 0 || api.tokens[0].Revoked {
+		t.Fatalf("sweep = %d, %v; the Run still works", n, err)
+	}
+	if err := g.Revoke(ctx, cred); err != nil || !api.tokens[0].Revoked || len(api.tokens) != 2 || api.botIsBlocked(api.tokens[0].family) {
+		t.Fatalf("revoke = %v with %d tokens; the writer's token must be retired, not taken for a retired one", err, len(api.tokens))
+	}
+}
+
 func TestAGitLabThatCannotRotateStillEndsTheWritersPushRight(t *testing.T) {
 	api := newProjectTokensAPI(t)
 	api.refuseRotate = http.StatusNotFound

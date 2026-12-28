@@ -142,7 +142,8 @@ func gitlabConnectionBroker(ctx context.Context, conns *connection.Service, info
 	}
 	id := info.ID
 	return &forgebroker.GitLab{APIURL: gitlab.ConnectionAPIURL(conns.Instances[info.Instance]), Token: cred.Token,
-		HC: watchConnection(httpclient.New(vendorTimeout), conns, id),
+		WithoutExpiryMail: conns.Config != nil && conns.Config.Instances[info.Instance].RunTokensWithoutMail,
+		HC:                watchConnection(httpclient.New(vendorTimeout), conns, id),
 		Projects: func(context.Context) ([]string, error) {
 			if projects == nil {
 				return nil, nil

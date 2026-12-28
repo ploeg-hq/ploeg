@@ -86,11 +86,17 @@ A `token` connection for GitLab takes a service account's token an administrator
 
 Read connections with `GET /api/v1/operator/tracker-connections` and `/forge-connections`, probe one with `POST .../{id}/probe`, reconnect by starting a flow with `connection: <id>` (a GitLab service account connection keeps its own account), and remove one with `DELETE .../{id}`. The full contract is in [the operator API schema](../contracts/operator-api.v1.schema.json).
 
+### Keep GitLab from mailing Maintainers
+
+GitLab mails the direct Maintainers and Owners of a project every night at 01:00 UTC about project access tokens that expire within 60 days. The token of a Run lives two days at most, so an agent that works at that hour causes the mail "Your resource access tokens will expire in 7 days or less", although nobody has to do anything. When a group makes GitLab notify inherited members too, they get it as well. Connecting, disconnecting and ordinary Runs mail nobody.
+
+Set `connections.instances.<id>.runTokensWithoutMail: true` to stop it. Tokens then expire after 65 days. Ploeg still revokes them at the outcome, after a crash and when the connection goes, so the difference shows only when Ploeg itself stays away: a token whose revocation was lost then lives up to 65 days instead of two. The harness never holds that token.
+
 ### Stop everything at once
 
 Remove the runtime targets that use the connection, then the connection. Before it revokes the connection's own credential, Ploeg revokes the token of every Run that is still working through it, so an agent loses the repository in the middle of its work. A token Ploeg could not revoke is named in `leftAtVendor` as `run_token` (`<project>/<token id>` at GitLab) and ends at its expiry. For GitLab an Owner then deletes the service account, which `leftAtVendor` names too.
 
-When Ploeg itself cannot be trusted or reached, delete the service account at GitLab first: no new token can be minted from that moment. Then revoke the active `ploeg-run-` tokens under **Settings, Access tokens** of the projects; they end by themselves within 48 hours.
+When Ploeg itself cannot be trusted or reached, delete the service account at GitLab first: no new token can be minted from that moment. Then revoke the active `ploeg-run-` tokens under **Settings, Access tokens** of the projects; they end by themselves within 48 hours, or within 65 days with `runTokensWithoutMail`.
 
 ## Hand work over by assigning the connection's own account
 
