@@ -457,6 +457,13 @@ transactionToken: {}
 #     name: ploeg-transaction-token
 #     key: retired-keys.pem
 
+# ADR-0212 (proposed): keep Work Item Notes in Ploeg's own database, so later
+# Runs of the same work read what earlier ones learned without another
+# server. Notes a knowledgeGraph.notesGraph already holds are taken over at
+# the first start. Set this or knowledgeGraph.notesGraph, not both.
+notes:
+  enabled: false
+
 # ADR-0087/0088 (proposed): the Tenant's graphs on an Omnigraph server. With
 # notesGraph, ploegd writes each learning a Run keeps as a Work Item Note and
 # serves later Runs of the same root Work Item their notes. With
@@ -682,8 +689,9 @@ executor:
   # "proxy" keeps a Run's forge token inside ploeg-worker: git and the forge
   # API reach only the Run's own repository through a loopback proxy that adds
   # the token, and the harness sees a placeholder. Required: every Role runs
-  # with it on, on a qualified harness without DinD (openhands, acp profile
-  # openhands or opencode, claude-code, exec;
+  # with it on, on a qualified harness without DinD (openhands,
+  # openhands-agent-server, claude-code, exec, acp profile openhands, opencode,
+  # qwen-code, goose, pi, codex or hermes;
   # docs/research/2026-10-04-isolation-qualification.md), and the render fails
   # with credential_isolation_required otherwise (ADR-0034, amended
   # 2026-11-18). A team's or Role's harness.credentialIsolation overrides both
@@ -719,7 +727,7 @@ executor:
   # Global harness defaults; a team's optional `harness:` block overrides
   # these field-by-field (see teams below).
   harness:
-    name: openhands # openhands | exec | claude-code | acp | claude-environment (PLOEG_HARNESS)
+    name: openhands # openhands | openhands-agent-server | exec | claude-code | acp | claude-environment (PLOEG_HARNESS)
     # Agent image. REQUIRED with the executor enabled, here, in runnerImage or
     # per team: the chart names no default agent image yet, so the render fails
     # without one. Each release publishes ghcr.io/ploeg-hq/agent-runner (ADR-0200);
@@ -731,6 +739,10 @@ executor:
     entrypoint: ""  # binary override (PLOEG_HARNESS_ENTRYPOINT); "" = adapter default
     args: []        # exec harness only: argv template with {taskspec}/{taskfile}
     outcomeFile: "" # exec harness only: OutcomeReport JSON path override
+    # Whether opencode, qwen-code and claude-code keep their own tool for reading
+    # a web page (PLOEG_HARNESS_WEB_FETCH). Off: a worker has no route to the web
+    # unless you give it one, and each call would only wait for its timeout.
+    webFetch: false
     # false (the default) is the strict profile: no privileged sidecar, both
     # credential proxies on for a qualified harness. true adds the privileged
     # docker:dind sidecar and DOCKER_* wiring for gate builds inside a
@@ -814,18 +826,26 @@ executor:
       permissions: {}
       #   allow: ["Bash(go test *)", "Bash(go vet *)"]
       #   deny: ["Bash(curl *)"]
+    # openhands-agent-server harness only (ADR-0211).
+    agentServer:
+      # Whether the agent sends the model its reasoning of earlier steps, as
+      # every other agent does: send | drop; "" = send. How hard the model
+      # thinks is not set here: the gateway's name for the model decides it.
+      earlierReasoning: ""
     # acp harness only. One adapter speaks Zed's Agent CLIENT Protocol (stdio
     # JSON-RPC, wire version 1) to any ACP-capable agent. Unrelated to IBM's
     # former Agent COMMUNICATION Protocol, which merged into A2A — see ADR-0007.
     acp:
-      profile: opencode  # opencode | qwen-code | goose | openhands | custom (PLOEG_ACP_PROFILE)
+      profile: opencode  # opencode | qwen-code | goose | pi | codex | hermes | openhands | custom (PLOEG_ACP_PROFILE)
       argv: []           # whole launch command; REQUIRED when profile is custom
       permissionMode: "" # allow_always (default) | allow_read_only | deny_all
       promptTimeout: ""  # Go duration; "" = adapter default (45m)
       idleTimeout: ""    # Go duration; "" = adapter default (10m) with no protocol traffic
       # Replaces the profile's generated agent config (opencode, qwen-code)
       # wholesale, so a wrong provider block is a values edit rather than an
-      # agent image rebuild. goose is configured by environment and refuses it.
+      # agent image rebuild. openhands takes only
+      # {"llm": {"model_canonical_name": "<model>"}}, the model behind a gateway
+      # alias. goose, pi, codex and hermes refuse it.
       configJson: ""
     # claude-environment harness only (ADR-0084): the Run executes as a Claude
     # Code session in the Team's self-hosted environment, paid by the Team's

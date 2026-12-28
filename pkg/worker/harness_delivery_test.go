@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -22,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
+	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/agentserver"
 	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/claudecode"
 	"github.com/ploeg-hq/ploeg/pkg/llmbroker"
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -54,12 +56,16 @@ var deliveryBinaries = map[string]string{
 	"opencode":        "opencode",
 	"goose":           "goose",
 	"qwen-code":       "qwen",
+	"pi":              "pi-acp",
+	"codex":           "codex-acp",
+	"hermes":          "ploeg-hermes-acp",
 	claudeCodeProfile: claudecode.DefaultBin,
+	agentserver.Name:  agentserver.DefaultBin,
 }
 
 func deliveryHarness(profile string, limits deliveryLimits) HarnessConfig {
-	if profile == claudeCodeProfile {
-		return HarnessConfig{Name: claudeCodeProfile}
+	if profile == claudeCodeProfile || profile == agentserver.Name {
+		return HarnessConfig{Name: profile}
 	}
 	return HarnessConfig{Name: "acp", ACP: ACPConfig{Profile: profile, PromptTimeout: limits.run, IdleTimeout: limits.idle}}
 }
@@ -90,7 +96,7 @@ func deliveryProfiles(t *testing.T) []string {
 	return list
 }
 
-var shellToolNames = []string{"bash", "Bash", "terminal", "execute_bash", "run_shell_command", "shell", "developer__shell"}
+var shellToolNames = []string{"bash", "Bash", "terminal", "execute_bash", "run_shell_command", "shell", "developer__shell", "shell_command", "exec_command"}
 
 type offeredTool struct {
 	Name       string `json:"name"`
@@ -101,12 +107,30 @@ type offeredTool struct {
 
 func (o offeredTool) arguments(command string) map[string]any {
 	args := map[string]any{"command": command}
+	if _, takes := o.Parameters.Properties["cmd"]; takes {
+		args = map[string]any{"cmd": command}
+	}
 	for name, value := range map[string]any{"description": "Deliver the Work Item", "security_risk": "LOW", "is_background": false} {
 		if _, takes := o.Parameters.Properties[name]; takes {
 			args[name] = value
 		}
 	}
 	return args
+}
+
+var readToolNames = []string{"read", "Read", "read_file", "file_editor", "developer__text_editor", "text_editor"}
+
+func (o offeredTool) readArguments(path string) (map[string]any, bool) {
+	if !slices.Contains(readToolNames, o.Name) {
+		return nil, false
+	}
+	args := map[string]any{}
+	for name, value := range map[string]any{"filePath": path, "file_path": path, "path": path, "command": "view", "security_risk": "LOW"} {
+		if _, takes := o.Parameters.Properties[name]; takes {
+			args[name] = value
+		}
+	}
+	return args, true
 }
 
 type scriptedModel struct {
@@ -117,20 +141,27 @@ type scriptedModel struct {
 	toolResults  []string
 	instructed   bool
 	sideCalls    []string
+	readFirst    string
+	workDir      string
+	received     strings.Builder
 }
 
 type deliveryCall struct {
+	model      string
 	stream     bool
 	tools      []offeredTool
 	prompt     string
 	answers    []string
 	instructed bool
+	received   string
 }
 
 type deliveryReply struct {
 	tool      string
 	arguments map[string]any
 }
+
+const deliveryModelName = "delivery"
 
 const workIsDone = "The work is done."
 
@@ -173,16 +204,42 @@ func (m *scriptedModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(r.URL.Path, "/chat/completions"):
 	case strings.HasSuffix(r.URL.Path, "/v1/messages"):
 		read, answer = readMessages, answerMessages
+	case strings.HasSuffix(r.URL.Path, "/v1/responses"):
+		read, answer = readResponses, answerResponses
 	default:
 		http.NotFound(w, r)
 		return
 	}
-	call, err := read(r.Body)
+	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	call, err := read(bytes.NewReader(body))
+	call.received = string(body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	// codex-acp asks an OpenAI model it names itself for a session title. The
+	// per-Run key reaches the Role's model only, so a gateway refuses the call.
+	if call.model != "" && call.model != deliveryModelName {
+		http.Error(w, `{"error":{"message":"key not allowed to access model"}}`, http.StatusForbidden)
+		return
+	}
 	answer(w, call.stream, m.reply(call))
+}
+
+func (m *scriptedModel) absolute(file string) string {
+	found := file
+	_ = filepath.WalkDir(m.workDir, func(path string, _ os.DirEntry, _ error) error {
+		if strings.HasSuffix(path, "/"+file) {
+			found = path
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
 }
 
 func (m *scriptedModel) reply(call deliveryCall) deliveryReply {
@@ -198,6 +255,18 @@ func (m *scriptedModel) reply(call deliveryCall) deliveryReply {
 	defer m.mu.Unlock()
 	m.toolResults = append(m.toolResults, call.answers...)
 	m.instructed = m.instructed || call.instructed
+	m.received.WriteString(call.received + "\n")
+	if m.readFirst != "" {
+		for _, tool := range call.tools {
+			if args, reads := tool.readArguments(m.absolute(m.readFirst)); reads && len(call.answers) == 0 {
+				return deliveryReply{tool: tool.Name, arguments: args}
+			}
+		}
+		if len(call.answers) == 1 && shell.Name != "" {
+			m.commands++
+			return deliveryReply{tool: shell.Name, arguments: shell.arguments(m.command(call.prompt))}
+		}
+	}
 	if len(offered) > 0 {
 		m.offeredTools = offered
 	} else {
@@ -278,7 +347,7 @@ func answerChat(w http.ResponseWriter, stream bool, reply deliveryReply) {
 	if reply.tool != "" {
 		args, _ := json.Marshal(reply.arguments)
 		message, finish = map[string]any{"role": "assistant", "content": nil, "tool_calls": []map[string]any{{
-			"index": 0, "id": "call_deliver", "type": "function",
+			"index": 0, "id": "call_" + reply.tool, "type": "function",
 			"function": map[string]any{"name": reply.tool, "arguments": string(args)},
 		}}}, "tool_calls"
 	}
@@ -309,8 +378,8 @@ func answerMessages(w http.ResponseWriter, stream bool, reply deliveryReply) {
 	opened, delta := map[string]any{"type": "text", "text": ""}, map[string]any{"type": "text_delta", "text": workIsDone}
 	if reply.tool != "" {
 		args, _ := json.Marshal(reply.arguments)
-		block, stop = map[string]any{"type": "tool_use", "id": "toolu_deliver", "name": reply.tool, "input": reply.arguments}, "tool_use"
-		opened = map[string]any{"type": "tool_use", "id": "toolu_deliver", "name": reply.tool, "input": map[string]any{}}
+		block, stop = map[string]any{"type": "tool_use", "id": "toolu_" + reply.tool, "name": reply.tool, "input": reply.arguments}, "tool_use"
+		opened = map[string]any{"type": "tool_use", "id": "toolu_" + reply.tool, "name": reply.tool, "input": map[string]any{}}
 		delta = map[string]any{"type": "input_json_delta", "partial_json": string(args)}
 	}
 	message := map[string]any{
@@ -333,6 +402,75 @@ func answerMessages(w http.ResponseWriter, stream bool, reply deliveryReply) {
 		{"type": "message_delta", "delta": map[string]any{"stop_reason": stop, "stop_sequence": nil}, "usage": map[string]any{"output_tokens": 5}},
 		{"type": "message_stop"},
 	} {
+		b, _ := json.Marshal(event)
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event["type"], b)
+	}
+}
+
+func readResponses(body io.Reader) (deliveryCall, error) {
+	var req struct {
+		Model        string `json:"model"`
+		Stream       bool   `json:"stream"`
+		Instructions string `json:"instructions"`
+		Input        []struct {
+			Type    string          `json:"type"`
+			Role    string          `json:"role"`
+			Content json.RawMessage `json:"content"`
+			Output  json.RawMessage `json:"output"`
+		} `json:"input"`
+		Tools []offeredTool `json:"tools"`
+	}
+	if err := json.NewDecoder(body).Decode(&req); err != nil {
+		return deliveryCall{}, err
+	}
+	call := deliveryCall{model: req.Model, stream: req.Stream, tools: req.Tools, instructed: strings.Contains(req.Instructions, fixtureInstruction)}
+	for _, item := range req.Input {
+		if item.Type == "function_call_output" {
+			call.answers = append(call.answers, contentText(item.Output))
+			continue
+		}
+		text := contentText(item.Content)
+		call.instructed = call.instructed || strings.Contains(text, fixtureInstruction)
+		if item.Role == "user" {
+			call.prompt += text
+		}
+	}
+	return call, nil
+}
+
+func answerResponses(w http.ResponseWriter, stream bool, reply deliveryReply) {
+	item := map[string]any{
+		"type": "message", "id": "msg_delivery", "role": "assistant", "status": "completed",
+		"content": []map[string]any{{"type": "output_text", "text": workIsDone, "annotations": []any{}}},
+	}
+	if reply.tool != "" {
+		args, _ := json.Marshal(reply.arguments)
+		item = map[string]any{
+			"type": "function_call", "id": "fc_" + reply.tool, "call_id": "call_" + reply.tool,
+			"name": reply.tool, "arguments": string(args), "status": "completed",
+		}
+	}
+	response := map[string]any{
+		"id": "resp_delivery", "object": "response", "created_at": 1, "status": "completed", "model": "delivery",
+		"output": []map[string]any{item},
+		"usage": map[string]any{
+			"input_tokens": 10, "output_tokens": 5, "total_tokens": 15,
+			"input_tokens_details": map[string]any{"cached_tokens": 0}, "output_tokens_details": map[string]any{"reasoning_tokens": 0},
+		},
+	}
+	if !stream {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(response)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	for i, event := range []map[string]any{
+		{"type": "response.created", "response": map[string]any{"id": "resp_delivery", "status": "in_progress", "output": []any{}}},
+		{"type": "response.output_item.added", "output_index": 0, "item": item},
+		{"type": "response.output_item.done", "output_index": 0, "item": item},
+		{"type": "response.completed", "response": response},
+	} {
+		event["sequence_number"] = i
 		b, _ := json.Marshal(event)
 		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event["type"], b)
 	}
@@ -520,7 +658,7 @@ func modelThatRuns(t *testing.T, command func(prompt string) string) deliveryMod
 	script := &scriptedModel{command: command}
 	gateway := httptest.NewServer(script)
 	t.Cleanup(gateway.Close)
-	model := modelBehindFront(t, "delivery", deliveryModelKey, gateway.URL+"/v1")
+	model := modelBehindFront(t, deliveryModelName, deliveryModelKey, gateway.URL+"/v1")
 	model.script = script
 	return model
 }
@@ -553,6 +691,11 @@ type deliveryRun struct {
 
 func runProfile(t *testing.T, profile string, claimed *ClaimResponse, model deliveryModel, limits deliveryLimits) deliveryRun {
 	t.Helper()
+	return runProfileWith(t, profile, claimed, model, limits, nil)
+}
+
+func runProfileWith(t *testing.T, profile string, claimed *ClaimResponse, model deliveryModel, limits deliveryLimits, files map[string]string) deliveryRun {
+	t.Helper()
 	adapter, err := NewAdapter(deliveryHarness(profile, limits))
 	if err != nil {
 		t.Fatal(err)
@@ -568,6 +711,10 @@ func runProfile(t *testing.T, profile string, claimed *ClaimResponse, model deli
 	t.Cleanup(api.Close)
 
 	run := deliveryRun{model: model, resolver: newDeadEndResolver(t), forge: newAuthenticatedForge(t, !claimed.Writes), workDir: t.TempDir()}
+	model.script.workDir = run.workDir
+	if files != nil {
+		addToFixture(t, run.forge.bare, files)
+	}
 	token, access := deliveryForgeToken, ""
 	if !claimed.Writes {
 		token, access = deliveryReadToken, ForgeTokenReadOnly
@@ -577,7 +724,7 @@ func runProfile(t *testing.T, profile string, claimed *ClaimResponse, model deli
 	w := New(Config{
 		APIURL: api.URL, ForgeURL: run.forge.url, DefaultForge: harness.ForgeForgejo, BuilderToken: token, ForgeTokenAccess: access,
 		RepoOwner: "webgrip", RepoName: "example", BaseBranch: "development", WorkDir: run.workDir,
-		LLMBaseURL: model.url, LLMModel: model.name,
+		LLMBaseURL: model.url, LLMModel: model.name, PathRulesLoaded: LoadsPathRules(deliveryHarness(profile, limits)),
 		LLMKeyIsolation: KeyIsolationProxy, ForgeTokenIsolation: ForgeTokenIsolationProxy,
 		Transcript: true, HarnessTimeout: limits.run, HarnessIdleTimeout: limits.idle,
 	}, recordedLaunches{Adapter: adapter, recorder: recorder}, llmbroker.Static{Key: model.key}, slog.New(slog.NewJSONHandler(logs, nil)))
@@ -731,6 +878,53 @@ func TestHarnessDelivery_AReviewerReturnsItsVerdictWithoutAForgeToken(t *testing
 	}
 }
 
+const (
+	offeredSkill   = "Fixture skill the model must be offered"
+	ruleForPHP     = "Fixture rule for PHP files under app"
+	ruleForPHPFile = ".claude/rules/php.md"
+	readPHPFile    = "app/Models/User.php"
+)
+
+func repositoryWithSkillsAndRules() map[string]string {
+	skill := "---\nname: fixture-skill\ndescription: " + offeredSkill + "\n---\nDo it.\n"
+	return map[string]string{
+		"CLAUDE.md":                             "@AGENTS.md\n",
+		".agents/skills/fixture-skill/SKILL.md": skill,
+		".claude/skills/fixture-skill/SKILL.md": skill,
+		ruleForPHPFile:                          "---\npaths:\n  - \"app/**/*.php\"\n---\n" + ruleForPHP + "\n",
+		readPHPFile:                             "<?php\n",
+	}
+}
+
+func TestHarnessDelivery_TheModelGetsTheRepositorysSkillsAndRules(t *testing.T) {
+	for _, profile := range scriptedDeliveryProfiles(t) {
+		t.Run(profile, func(t *testing.T) {
+			model := modelThatRuns(t, writerCommand)
+			model.script.readFirst = readPHPFile
+			run := runProfileWith(t, profile, claimForDeliveredFile(), model, scriptedModelLimits, repositoryWithSkillsAndRules())
+			defer run.diagnose(t)
+			run.assertModelGotTheRepositorysInstructions(t)
+			received := model.script.received.String()
+			if !strings.Contains(received, offeredSkill) {
+				t.Error("the agent never offered the model the repository's skills")
+			}
+			for _, tool := range []string{"webfetch", "web_fetch", "WebFetch"} {
+				if strings.Contains(received, `"name":"`+tool+`"`) {
+					t.Errorf("the agent offers the model %s, and a worker has no route to the web", tool)
+				}
+			}
+			switch {
+			case LoadsPathRules(deliveryHarness(profile, scriptedModelLimits)):
+				if !strings.Contains(received, ruleForPHP) {
+					t.Errorf("the agent opened %s and its rule did not reach the model, so Ploeg must name the rules in the prompt", readPHPFile)
+				}
+			case !strings.Contains(received, ruleForPHPFile):
+				t.Errorf("neither the agent nor the prompt told the model about %s", ruleForPHPFile)
+			}
+		})
+	}
+}
+
 func TestLiveHarnessDelivery_AModelOpensItsPullRequestThroughBothProxies(t *testing.T) {
 	name, key, upstream := requireLiveModel(t)
 	for _, profile := range deliveryProfiles(t) {
@@ -741,5 +935,23 @@ func TestLiveHarnessDelivery_AModelOpensItsPullRequestThroughBothProxies(t *test
 			run.assertNothingEscapedTheWorker(t)
 			run.assertPullRequestDelivered(t)
 		})
+	}
+}
+
+func addToFixture(t *testing.T, bare string, files map[string]string) {
+	t.Helper()
+	clone := t.TempDir()
+	if out, err := exec.Command("git", "clone", "-q", bare, clone).CombinedOutput(); err != nil {
+		t.Fatalf("clone the fixture: %v\n%s", err, out)
+	}
+	writeTree(t, clone, files)
+	for _, args := range [][]string{
+		{"add", "-A"},
+		{"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "add files"},
+		{"push", "-q", "origin", "HEAD:development"},
+	} {
+		if out, err := exec.Command("git", append([]string{"-C", clone}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
 	}
 }

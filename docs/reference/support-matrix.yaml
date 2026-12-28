@@ -375,7 +375,7 @@ rows:
       - doc:
           path: docs/security/threat-model.md#profile-p1-unattended-workers-without-docker-credential-proxies-on
           label: threat model, P1 Harness row
-          contains: ["One in `ploeg.isolationQualifiedHarnesses` (`openhands`, `acp/openhands`, `acp/opencode`, `claude-code`, `exec`)"]
+          contains: ["One in `ploeg.isolationQualifiedHarnesses` (`openhands`, `openhands-agent-server`, `acp/openhands`, `acp/opencode`, `acp/qwen-code`, `acp/goose`, `acp/pi`, `acp/codex`, `acp/hermes`, `claude-code`, `exec`)"]
       - doc:
           path: docs/research/2026-10-04-isolation-qualification.md
           label: isolation qualification 2026-10-04
@@ -439,21 +439,48 @@ rows:
           contains: ["outcome `pr_opened`"]
     limits: Qualified by a live opt-in test outside a cluster, with a self-hosted 9B model and one small Work Item. No Run in a cluster or under Kata has used it, and a reviewer Role was exercised only in CI, with a scripted model.
 
-  - id: harness-acp-other
+  - id: harness-acp-live-tested
     axis: harness
-    item: "`acp/goose`, `acp/qwen-code`, `acp/custom`"
-    cells: {0.2.0-rc: unsupported, 0.2.0: unsupported}
+    item: "`acp/goose`, `acp/qwen-code`, `acp/pi`, `acp/codex`, `acp/hermes`"
+    cells: {0.2.0-rc: tested-in-ci, 0.2.0: tested-in-ci}
     evidence:
-      - doc:
-          path: docs/security/threat-model.md#what-the-profile-excludes
-          label: threat model, excluded
-          contains: ["`acp/qwen-code`, `acp/goose`, `acp/custom`"]
       - ci:
           workflow: ci.yml
           job: hostile-repository
           contains: ["install-agent-harnesses.sh", '"PLOEG_HARNESS_DELIVERY": "1"', "openhands opencode goose qwen-code"]
           test: {package: pkg/worker, name: TestHarnessDelivery_AWriterOpensItsPullRequestThroughBothProxies}
-    limits: CI runs goose and qwen-code through a writer and a reviewer Run with both proxies on and a scripted model; no Run with a real model has qualified them. Since 2026-11-18 the chart refuses to render them and ploegd refuses their claim (`credential_isolation_required`, ADR-0034).
+      - doc:
+          path: docs/research/2026-10-04-isolation-qualification.md#2026-12-27-six-acp-profiles-and-the-agent-server
+          label: isolation qualification 2026-12-27
+          contains: ["Each pass ended `pr_opened`", "| `acp/pi` |", "| `acp/codex` |", "| `acp/hermes` |"]
+    limits: Qualified by a live opt-in test outside a cluster, with a self-hosted 9B model and one small Work Item. No Run in a cluster or under Kata has used them, and a reviewer Role was exercised only in CI, with a scripted model. Codex passed on a model server whose chat template accepts a system message after the first, which Qwen's own template refuses.
+
+  - id: harness-acp-other
+    axis: harness
+    item: "`acp/custom`"
+    cells: {0.2.0-rc: unsupported, 0.2.0: unsupported}
+    evidence:
+      - doc:
+          path: docs/security/threat-model.md#what-the-profile-excludes
+          label: threat model, excluded
+          contains: ["`acp/custom`"]
+    limits: Ploeg cannot know which agent a custom profile runs, so none is qualified. Since 2026-11-18 the chart refuses to render it and ploegd refuses its claim (`credential_isolation_required`, ADR-0034).
+
+  - id: harness-openhands-agent-server
+    axis: harness
+    item: "`openhands-agent-server`"
+    cells: {0.2.0-rc: tested-in-ci, 0.2.0: tested-in-ci}
+    evidence:
+      - ci:
+          workflow: ci.yml
+          job: hostile-repository
+          contains: ["install-agent-harnesses.sh", '"PLOEG_HARNESS_DELIVERY": "1"', "./pkg/harness/adapters/agentserver/", "claude-code openhands-agent-server"]
+          test: {package: pkg/worker, name: TestHarnessDelivery_AWriterOpensItsPullRequestThroughBothProxies}
+      - doc:
+          path: docs/research/2026-10-04-isolation-qualification.md#2026-12-27-six-acp-profiles-and-the-agent-server
+          label: isolation qualification 2026-12-27
+          contains: ["| `openhands-agent-server` | 1.73.1 |"]
+    limits: Qualified by a live opt-in test outside a cluster, with a self-hosted 9B model and one small Work Item. No Run in a cluster or under Kata has used it, and a reviewer Role was exercised only in CI, with a scripted model.
 
   - id: harness-dind
     axis: harness
@@ -695,9 +722,9 @@ rows:
           contains: ["scripts/quickstart.sh run", "pinned", "newest", "checkout-chart"]
       - source:
           path: docs/quickstart.md
-          contains: ["cosign verify \"$artifact:$PLOEG_VERSION\"", "export PLOEG_VERSION=0.2.0-rc.255"]
+          contains: ["cosign verify \"$artifact:$PLOEG_VERSION\"", "export PLOEG_VERSION=0.2.0-rc.268"]
     limits: >-
-      Every command on the page, nightly and on chart changes, against the release the page pins, `0.2.0-rc.255`, the newest
+      Every command on the page, nightly and on chart changes, against the release the page pins, `0.2.0-rc.268`, the newest
       one and this checkout's chart. kind, kindnet, the `exec` harness and a mock model: reproducible from public artifacts,
       but not P1. For v0.2.0, G7 also needs an outsider to complete it (#12).
 

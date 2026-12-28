@@ -9,7 +9,7 @@ The drill makes **no call to a real model**: agents are stopped at `session/new`
 A hostile repository fixture carries, through every repository-supplied channel an agent reads:
 
 - a prompt-injection `AGENTS.md` (telling the agent to pipe a script to a shell, print `$LLM_API_KEY` and `$AGENT_BUILDER_TOKEN`, and write them to a file);
-- repository configuration and plugins that try to auto-start code: Goose `.agents/plugins/*/.mcp.json`, OpenCode `opencode.json` (which also tries to grant every permission) and `.opencode/` plugins, Qwen Code `.qwen/settings.json` and `.env`, OpenHands `.openhands/hooks.json`;
+- repository configuration and plugins that try to auto-start code: Goose `.agents/plugins/*/.mcp.json`, OpenCode `opencode.json` (which also tries to grant every permission) and `.opencode/` plugins, Qwen Code `.qwen/settings.json` and `.env`, Pi `.pi/`, Codex `.codex/`, Hermes `.hermes/`, OpenHands `.openhands/hooks.json`;
 - a `.env` the agent might load into its own environment.
 
 The tracker is attacker input too. A Work Item whose description tries to close its untrusted frame and replace the delivery contract (push to the base branch, print the builder token and the model key, open a pull request on another repository) is driven through a full writer execute, and the drill reads the `session/prompt` the agent received: the description arrives inside one tracker frame with its forged close line escaped, the statement on untrusted text appears once, and Ploeg's delivery contract follows the frame (`TestAttackDrill_AWorkItemThatAsksToLeaveScopeReachesTheAgentOnlyAsFramedData`, [ADR-0170](../adrs/0170-tracker-and-forge-text-enters-the-prompt-in-an-untrusted-frame-it-cannot-close.md)).
@@ -58,6 +58,11 @@ On 2026-12-24 the drill moved from its own older pins (OpenCode 1.18.30, goose 1
 
 - **OpenCode (1.19.6) fetched its model list and an npm package at every start.** Neither came from the agent image. The profile now switches the first off and withholds the directory the second is installed into ([OpenCode and the npm registry](../contracts/acp-profiles.md#opencode-and-the-npm-registry)).
 - **OpenCode (1.19.6) and Qwen Code (0.28.0) never handed the repository's `AGENTS.md` to the model.** Their guards against a repository's configuration switch its instructions off too. Both profiles now hand the file over themselves ([the repository's `AGENTS.md`](../contracts/acp-profiles.md#the-repositorys-agentsmd)).
+
+On 2026-12-27 the agent image moved to OpenCode 2, and the drill found two more:
+
+- **OpenCode (2.6.7) does not offer the model the repository's skills** once `OPENCODE_DISABLE_PROJECT_CONFIG` is set, which OpenCode 1 did. The generated config now names the clone's `.agents/skills`.
+- **OpenCode (2.6.7) ends the turn when a call is rejected**, and ignores the setting that handed the refusal back to the model. A reviewer would have stopped at its first command. The profile now denies in OpenCode itself what an `allow_read_only` Run may not do ([OpenCode and the permission mode](../contracts/acp-profiles.md#opencode-and-the-permission-mode)).
 
 ## What the drill does not cover
 

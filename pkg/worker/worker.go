@@ -104,6 +104,9 @@ type Config struct {
 	// is verified with afterwards (PLOEG_VERIFY_COMMANDS).
 	VerifyCommands []string
 	VerifyTimeout  time.Duration // PLOEG_VERIFY_TIMEOUT; 0 = DefaultVerifyTimeout
+	// PathRulesLoaded is set when the harness loads the repository's rules for
+	// parts of the code itself, so the prompt does not list them.
+	PathRulesLoaded bool
 	// SkillDirs are the directories under the Run's HOME where the harness
 	// discovers skills, besides skills.CanonicalDir.
 	SkillDirs []string
@@ -412,7 +415,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	if err != nil {
 		return stuckReport("invalid forge URL", err.Error())
 	}
-	if out, err := runGit(ctx, "", cloneURL, forgeToken, cloneArgs(ref.BaseBranch, cloneURL, cloneDir)...); err != nil {
+	if out, err := w.clone(ctx, ref.BaseBranch, cloneURL, cloneDir, forgeToken); err != nil {
 		return cloneFailedReport(out)
 	}
 	identity := claimedCommitIdentity(claimed, w.Log)
@@ -692,6 +695,14 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	var support string
 	if !planner {
 		support = runSupportSection(skillPaths, w.Cfg.Toolchains, verifyCommands, writes) + fastCheckSection(fastCheck)
+		if !w.Cfg.PathRulesLoaded {
+			rules, err := readPathRules(cloneDir)
+			if err != nil {
+				w.Log.Warn("could not list the repository's rules for parts of the code", "err", err)
+			}
+			support += pathRulesSection(rules, writes)
+			w.Log.Info("listed the repository's rules for parts of the code", "rules", len(rules))
+		}
 		if w.Cfg.KnowledgeOutbox != "" || graphs.on {
 			mode := learningsReviewed
 			switch {
@@ -702,6 +713,9 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 			}
 			var invitation strings.Builder
 			writeLearningsInvitation(&invitation, mode)
+			if writes {
+				writeLastingLessonRule(&invitation)
+			}
 			support += invitation.String()
 		}
 	}

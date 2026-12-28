@@ -47,7 +47,7 @@ func TestPrepare_ArgvAndEnvMapping(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{DefaultBin, "-p", "# Ticket VIK-596\n", "--output-format", "json", "--permission-mode", DefaultPermissionMode,
-		"--settings", `{"disableAllHooks":true}`, "--disallowedTools", strings.Join(ToolsWithoutUse, ","), "--strict-mcp-config"}
+		"--settings", `{"disableAllHooks":true}`, "--disallowedTools", strings.Join(ToolsWithoutUse, ",") + ",WebFetch", "--strict-mcp-config"}
 	if !slices.Equal(inv.Argv, want) {
 		t.Errorf("argv = %v, want %v", inv.Argv, want)
 	}
@@ -176,6 +176,16 @@ func TestPrepare_ClaudeCodeSendsNothingButModelCalls(t *testing.T) {
 	}
 	if !slices.Contains(inv.ExtraEnv, OwnTrafficOff) {
 		t.Errorf("Claude Code sends metrics and an uncredentialed probe during a Run, got %v", inv.ExtraEnv)
+	}
+}
+
+func TestPrepare_ClaudeCodeSendsItsWholeToolList(t *testing.T) {
+	inv, err := New("", "").Prepare(harness.TaskSpec{}, testEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(inv.ExtraEnv, WholeToolList) {
+		t.Errorf("Claude Code defers tools that a model behind the gateway cannot load, got %v", inv.ExtraEnv)
 	}
 }
 
@@ -702,7 +712,7 @@ func TestPrepare_TeamPluginsLoadWithoutTheClonesSettings(t *testing.T) {
 	want := []string{DefaultBin, "-p", "# Ticket VIK-596\n", "--output-format", "json", "--permission-mode", DefaultPermissionMode,
 		"--setting-sources", "user", "--add-dir", "/work/clone",
 		"--plugin-dir", "/scratch/claude-plugins/one", "--plugin-dir", "/scratch/claude-plugins/two",
-		"--disallowedTools", strings.Join(ToolsWithoutUse, ","), "--strict-mcp-config"}
+		"--disallowedTools", strings.Join(ToolsWithoutUse, ",") + ",WebFetch", "--strict-mcp-config"}
 	if !slices.Equal(inv.Argv, want) {
 		t.Errorf("argv = %v, want %v", inv.Argv, want)
 	}

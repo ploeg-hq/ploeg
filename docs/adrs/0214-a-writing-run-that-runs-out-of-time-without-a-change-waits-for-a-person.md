@@ -16,7 +16,7 @@ The code gave the engine nothing to decide on:
 
 * `PLOEG_HARNESS_TIMEOUT` ended a Run as `failed` with `timeout`, but the ACP adapter's own prompt limit ended it with `agent_error`, the reason a crash has.
 * Neither said whether the Run had changed anything. The worker compares a writer's checkout with its starting commit, but only for a Run that ended by itself.
-* A retry in the same Round is not told about the attempt before it. The briefing holds earlier Rounds only, and the worker's stop note ([ADR-0122](0122-every-note-carries-its-provenance-untrusted-text-is-quoted-and-a-wider-level-needs-evidence-or-a-person.md)) needs a notes graph.
+* A retry in the same Round is not told about the attempt before it. The briefing holds earlier Rounds only. The worker's stop note ([ADR-0122](0122-every-note-carries-its-provenance-untrusted-text-is-quoted-and-a-wider-level-needs-evidence-or-a-person.md)) says it, but only where Work Item Notes are on, which is not the default, and it does not add the missing fact.
 
 What does Ploeg do with a writing Run that reached its time limit and changed nothing?
 

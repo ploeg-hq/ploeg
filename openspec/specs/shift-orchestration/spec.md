@@ -87,7 +87,7 @@ in the Round, not held in a counter.
 
 A writing Run that reached its time limit without changing anything SHALL NOT
 be retried: the worker SHALL report it `stuck` with failure reason `timeout`
-(ADR-0211). When the worker cannot tell whether the Run changed anything, the
+(ADR-0214). When the worker cannot tell whether the Run changed anything, the
 Run SHALL stay `failed`.
 
 A writing Run's failure costs the work. Advancing over it means every later

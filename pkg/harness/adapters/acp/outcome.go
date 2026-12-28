@@ -90,7 +90,7 @@ func Build(s *sessionState, r result) harness.OutcomeReport {
 	// A watchdog fired: the agent stopped producing events or ran past its
 	// wall. Retryable — a wedged process says nothing about the ticket. The
 	// worker decides otherwise for a writer that ran out of time without a
-	// change (ADR-0211).
+	// change (ADR-0214).
 	if w := r.watchdog; w != nil {
 		rep.Outcome = work.OutcomeFailed
 		rep.Summary = "acp " + w.name() + " stopped the agent: " + w.cause()

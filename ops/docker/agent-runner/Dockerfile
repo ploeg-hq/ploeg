@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 ARG REGISTRY_CHAINGUARD=cgr.dev
 ARG REGISTRY_GHCR=ghcr.io
-ARG GOOSE_VERSION=1.60.1
-ARG GOOSE_SHA256_AMD64=15478c207e7ad9196d3671b158c6c8559833ab5712fcea24f972773fbbf05cd5
-ARG GOOSE_SHA256_ARM64=9cf89d2f549631021b9faac6ef2cc464d60e20516ee40a4077b47b759743ad94
+ARG GOOSE_VERSION=1.64.0
+ARG GOOSE_SHA256_AMD64=b5e60faa5ba4a90d146ecd2dd49d10a4d87155a0ef87bf12e0069ddae095e5f2
+ARG GOOSE_SHA256_ARM64=be89e888a0bdf0ec098246b33a3ba35acc5dc96b09b78f109340d1f1796e0775
 
 FROM ${REGISTRY_GHCR}/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d AS uv
 
@@ -13,12 +13,15 @@ RUN printf 'https://packages.wolfi.dev/os\n' > /etc/apk/repositories \
 COPY ops/docker/agent-runner/tools/moon/package.json ops/docker/agent-runner/tools/moon/package-lock.json /opt/moon/
 COPY ops/docker/agent-runner/tools/openspec/package.json ops/docker/agent-runner/tools/openspec/package-lock.json /opt/openspec/
 COPY ops/docker/agent-runner/tools/qwen-code/package.json ops/docker/agent-runner/tools/qwen-code/package-lock.json /opt/qwen-code/
+COPY ops/docker/agent-runner/tools/pi/package.json ops/docker/agent-runner/tools/pi/package-lock.json /opt/pi/
+COPY ops/docker/agent-runner/tools/codex/package.json ops/docker/agent-runner/tools/codex/package-lock.json /opt/codex/
 COPY ops/docker/agent-runner/tools/opencode/package.json ops/docker/agent-runner/tools/opencode/package-lock.json /opt/opencode/
-RUN for tool in moon openspec qwen-code opencode; do \
+RUN for tool in moon openspec qwen-code opencode pi codex; do \
       npm ci --prefix "/opt/${tool}" --omit=dev --no-audit --no-fund || exit 1; \
     done \
- && (cd /opt/opencode/node_modules/opencode-ai && node postinstall.mjs) \
- && rm -rf /opt/qwen-code/node_modules/@lydell /opt/qwen-code/node_modules/@qwen-code/qwen-code/node_modules/@lydell
+ && (cd /opt/opencode/node_modules/@opencode/cli && node postinstall.mjs) \
+ && rm -rf /opt/qwen-code/node_modules/@lydell /opt/qwen-code/node_modules/@qwen-code/qwen-code/node_modules/@lydell \
+ && rm -rf /opt/codex/node_modules/@openai/codex-linux-*/vendor/*/codex-resources/voice
 
 FROM scratch AS goose-archives
 ARG GOOSE_VERSION
@@ -50,10 +53,11 @@ ENV PYTHONUNBUFFERED=1 \
 RUN printf 'https://packages.wolfi.dev/os\n' > /etc/apk/repositories \
  && sed -i 's/[<>=~].*//' /etc/apk/world \
  && apk upgrade --no-cache \
- && apk add --no-cache bash ca-certificates-bundle curl git nodejs-26 python-3.12 \
+ && apk add --no-cache bash ca-certificates-bundle curl git grep nodejs-26 python-3.12 python-3.14-base ripgrep \
  && install -d /usr/local/bin \
  && ln -sf /usr/bin/python3.12 /usr/local/bin/python3 \
- && python3 --version && node --version | grep "^v26\." && curl --version
+ && python3 --version && node --version | grep "^v26\." && curl --version \
+ && grep -rq --include=repositories wolfi /etc/apk
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 COPY ops/docker/agent-runner/openhands-${OPENHANDS_VERSION}.constraints.txt /tmp/openhands.constraints.txt
@@ -76,10 +80,21 @@ RUN AGENT_STORE="$(find /opt/uv/tools/openhands -name agent_store.py -path '*/op
 RUN MODEL_FEATURES="$(find /opt/uv/tools/openhands -name model_features.py -path '*/openhands/sdk/llm/utils/*')" \
  && test -n "${MODEL_FEATURES}" \
  && grep -q '^SEND_REASONING_CONTENT_MODELS: list\[str\] = \[$' "${MODEL_FEATURES}" \
- && sed -i 's/^SEND_REASONING_CONTENT_MODELS: list\[str\] = \[$/& "qwen3.6", "qwen3.7", "qwen3.8",/' "${MODEL_FEATURES}" \
- && /opt/uv/tools/openhands/bin/python -c "from openhands.sdk.llm import Message, TextContent; from openhands.sdk.llm.utils.model_features import get_features; sent = lambda model: Message(role='assistant', content=[TextContent(text='ok')], reasoning_content='kept').to_chat_dict(cache_enabled=False, vision_enabled=False, function_calling_enabled=True, force_string_serializer=False, send_reasoning_content=get_features(model).send_reasoning_content).get('reasoning_content'); assert sent('litellm_proxy/qwen3.8-27b') == 'kept', 'OpenHands drops the reasoning of Qwen 3.8 between steps'; assert sent('litellm_proxy/qwen3-32b') is None, 'OpenHands sends the reasoning of a Qwen that does not keep it'"
+ && sed -i 's/^SEND_REASONING_CONTENT_MODELS: list\[str\] = \[$/& "qwen3.6", "qwen3.7", "qwen3.8", "qwen4",/' "${MODEL_FEATURES}" \
+ && /opt/uv/tools/openhands/bin/python -c "from openhands.sdk.llm import Message, TextContent; from openhands.sdk.llm.utils.model_features import get_features; sent = lambda model: Message(role='assistant', content=[TextContent(text='ok')], reasoning_content='kept').to_chat_dict(cache_enabled=False, vision_enabled=False, function_calling_enabled=True, force_string_serializer=False, send_reasoning_content=get_features(model).send_reasoning_content).get('reasoning_content'); assert sent('litellm_proxy/qwen3.8-27b') == 'kept', 'OpenHands drops the reasoning of Qwen 3.8 between steps'; assert sent('qwen4-35b-a3b') == 'kept', 'OpenHands drops the reasoning of Qwen 4 between steps'; assert sent('litellm_proxy/qwen3-32b') is None, 'OpenHands sends the reasoning of a Qwen that does not keep it'"
 
 ENV LITELLM_LOCAL_MODEL_COST_MAP=True
+
+COPY ops/docker/agent-runner/tools/openhands-agent-server /opt/openhands-agent-server
+RUN uv sync --project /opt/openhands-agent-server --frozen --no-dev --compile-bytecode \
+ && ln -s /opt/openhands-agent-server/.venv/bin/agent-server /usr/local/bin/agent-server \
+ && HOME=/tmp /opt/openhands-agent-server/.venv/bin/python -c "import os, shutil; os.setgid(1000); os.setuid(1000); assert shutil.which('agent-server'), 'agent-server is not executable as uid 1000'; import openhands.agent_server.api, openhands.tools.terminal"
+
+COPY ops/docker/agent-runner/tools/hermes /tmp/hermes
+RUN /tmp/hermes/install.sh /opt/hermes \
+ && ln -s /opt/hermes/bin/ploeg-hermes-acp /usr/local/bin/ploeg-hermes-acp \
+ && HERMES_HOME=/tmp/hermes-home HOME=/tmp /opt/hermes/.venv/bin/python -c "import os, shutil; os.setgid(1000); os.setuid(1000); assert shutil.which('ploeg-hermes-acp'), 'ploeg-hermes-acp is not executable as uid 1000'; import run_agent, acp_adapter.server" \
+ && rm -rf /tmp/hermes /tmp/hermes-home
 
 COPY --from=node /opt/moon /opt/moon
 COPY --from=node /opt/openspec /opt/openspec
@@ -101,8 +116,20 @@ RUN ln -s /opt/qwen-code/node_modules/.bin/qwen /usr/local/bin/qwen \
 
 COPY --from=node /opt/opencode /opt/opencode
 RUN ln -s /opt/opencode/node_modules/.bin/opencode /usr/local/bin/opencode \
- && test "$(opencode --version)" = "$(node -p 'require("/opt/opencode/package.json").dependencies["opencode-ai"]')" \
- && opencode acp --help >/dev/null
+ && test "$(opencode --version)" = "opencode v$(node -p 'require("/opt/opencode/package.json").dependencies["@opencode/cli"]')" \
+ && opencode acp --help >/dev/null \
+ && rg --version
+
+COPY --from=node /opt/pi /opt/pi
+RUN ln -s /opt/pi/node_modules/.bin/pi /usr/local/bin/pi \
+ && ln -s /opt/pi/node_modules/.bin/pi-acp /usr/local/bin/pi-acp \
+ && test "$(PI_OFFLINE=1 HOME=/tmp pi --version)" = "$(node -p 'require("/opt/pi/package.json").dependencies["@earendil-works/pi-coding-agent"]')" \
+ && rm -rf /tmp/.pi
+
+COPY --from=node /opt/codex /opt/codex
+RUN ln -s /opt/codex/node_modules/.bin/codex-acp /usr/local/bin/codex-acp \
+ && codex-acp --version | grep -F "$(node -p 'require("/opt/codex/package.json").dependencies["@agentclientprotocol/codex-acp"]')" \
+ && /opt/codex/node_modules/.bin/codex --version
 
 RUN --mount=type=bind,from=goose-archives,target=/tmp/goose \
     tar -xzf "/tmp/goose/${TARGETARCH}.tar.gz" -C /usr/local/bin ./goose \
@@ -121,7 +148,7 @@ RUN if litellm-key mint 2>/dev/null; then echo "litellm-key mint succeeded with 
 WORKDIR /workspace
 
 LABEL org.opencontainers.image.title="agent-runner" \
-      org.opencontainers.image.description="Ploeg agent image: the OpenHands, OpenCode, Qwen Code and goose harnesses with git, moon and openspec" \
+      org.opencontainers.image.description="Ploeg agent image: the OpenHands, OpenCode, Qwen Code, goose, Pi and Codex harnesses with git, moon and openspec" \
       org.opencontainers.image.source="https://github.com/ploeg-hq/ploeg" \
       org.opencontainers.image.url="https://github.com/ploeg-hq/ploeg" \
       org.opencontainers.image.documentation="https://github.com/ploeg-hq/ploeg/blob/development/ops/docker/agent-runner/README.md" \

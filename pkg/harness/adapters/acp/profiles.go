@@ -2,6 +2,7 @@ package acp
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -54,6 +55,10 @@ type ProfileOverrides struct {
 	// ConfigJSON replaces a profile's generated config wholesale, so a
 	// provider-block change does not need an image rebuild.
 	ConfigJSON string
+	// WebFetch keeps the agent's own tool for reading a web page, for workers
+	// that can reach the web (PLOEG_HARNESS_WEB_FETCH). A ConfigJSON decides
+	// for itself.
+	WebFetch bool
 }
 
 // Prepare resolves the launch command and environment for one run under the
@@ -84,26 +89,42 @@ func Lookup(name string, o ProfileOverrides) (Profile, error) {
 	var p Profile
 	switch normalise(name) {
 	case "opencode", "":
-		p = opencodeProfile(o.ConfigJSON)
+		p = opencodeProfile(o)
 	case "qwen_code":
-		p = qwenCodeProfile(o.ConfigJSON)
+		p = qwenCodeProfile(o)
 	case "goose":
 		if o.ConfigJSON != "" {
 			return Profile{}, fmt.Errorf("acp profile \"goose\" is configured by environment only and takes no config JSON")
 		}
 		p = gooseProfile()
-	case "openhands":
+	case "pi":
 		if o.ConfigJSON != "" {
-			return Profile{}, fmt.Errorf("acp profile \"openhands\" writes its own agent settings and takes no config JSON")
+			return Profile{}, fmt.Errorf("acp profile \"pi\" writes its own settings and takes no config JSON")
 		}
-		p = openhandsProfile()
+		p = piProfile()
+	case "codex":
+		if o.ConfigJSON != "" {
+			return Profile{}, fmt.Errorf("acp profile \"codex\" writes its own settings and takes no config JSON")
+		}
+		p = codexProfile()
+	case "hermes":
+		if o.ConfigJSON != "" {
+			return Profile{}, fmt.Errorf("acp profile \"hermes\" writes its own settings and takes no config JSON")
+		}
+		p = hermesProfile()
+	case "openhands":
+		named, err := openhandsCanonicalModel(o.ConfigJSON)
+		if err != nil {
+			return Profile{}, err
+		}
+		p = openhandsProfile(named)
 	case "custom":
 		if len(o.Argv) == 0 {
 			return Profile{}, fmt.Errorf("acp profile \"custom\" requires an explicit argv")
 		}
 		p = Profile{Name: "custom", Argv: o.Argv, Env: openAICompatEnv}
 	default:
-		return Profile{}, fmt.Errorf("unknown acp profile %q (known: opencode, qwen-code, goose, openhands, custom)", name)
+		return Profile{}, fmt.Errorf("unknown acp profile %q (known: opencode, qwen-code, goose, pi, codex, hermes, openhands, custom)", name)
 	}
 	if len(o.Argv) > 0 {
 		p.Argv = o.Argv
@@ -122,20 +143,20 @@ func Lookup(name string, o ProfileOverrides) (Profile, error) {
 // verified against a real binary; that is what the //go:build manual probe is
 // for. Until then PLOEG_ACP_CONFIG_JSON overrides the whole document without an
 // image rebuild, so a key-name surprise is a values edit rather than a release.
-func opencodeProfile(configJSON string) Profile {
+func opencodeProfile(o ProfileOverrides) Profile {
 	return Profile{
 		Name: "opencode",
 		Argv: []string{"opencode", "acp"},
 		Env:  openAICompatEnv,
 		Configure: func(spec harness.TaskSpec, env harness.RunEnv, mode PermissionMode) ([]string, error) {
-			doc := configJSON
+			doc := o.ConfigJSON
 			if doc == "" {
 				var err error
-				if doc, err = opencodeConfigDoc(env.LLM, env.RepoDir); err != nil {
+				if doc, err = opencodeConfigDoc(env.LLM, env.RepoDir, o.WebFetch); err != nil {
 					return nil, err
 				}
 			}
-			doc, err := withOpencodePermission(doc, mode)
+			doc, err := withOpencodePermission(doc, mode, o.WebFetch)
 			if err != nil {
 				return nil, err
 			}
@@ -154,8 +175,8 @@ func opencodeProfile(configJSON string) Profile {
 			// without this and neither ran with it, and session/new still
 			// succeeds. The gateway wiring comes from OPENCODE_CONFIG above, not
 			// the project config, so it is unaffected. It also stops opencode
-			// from loading the root AGENTS.md, so the generated config names
-			// that file itself. ADR-0126.
+			// from loading the root AGENTS.md and the repository's skills, so
+			// the generated config names both itself. ADR-0126.
 			return append([]string{"OPENCODE_CONFIG=" + path, "OPENCODE_DISABLE_PROJECT_CONFIG=true"}, opencodeStaysOnTheGateway...), nil
 		},
 	}
@@ -184,7 +205,11 @@ func withholdOpencodePluginInstall(baseEnv []string) error {
 	return nil
 }
 
-func opencodeConfigDoc(l harness.LLMEnv, repoDir string) (string, error) {
+func opencodeConfigDoc(l harness.LLMEnv, repoDir string, webFetch bool) (string, error) {
+	permission := map[string]any{"websearch": "deny"}
+	if !webFetch {
+		permission["webfetch"] = "deny"
+	}
 	model := l.Model
 	if model == "" {
 		model = "default"
@@ -206,6 +231,8 @@ func opencodeConfigDoc(l harness.LLMEnv, repoDir string) (string, error) {
 		"model":             "litellm/" + model,
 		"enabled_providers": []string{"litellm"},
 		"instructions":      []string{filepath.Join(repoDir, "AGENTS.md")},
+		"skills":            map[string]any{"paths": []string{filepath.Join(repoDir, ".agents", "skills")}},
+		"permission":        permission,
 		"agent":             map[string]any{"title": map[string]any{"disable": true}},
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
@@ -214,7 +241,7 @@ func opencodeConfigDoc(l harness.LLMEnv, repoDir string) (string, error) {
 
 // opencodeRule is one entry of an opencode permission block. opencode turns the
 // block into an ordered ruleset and the LAST rule that matches a tool decides
-// (permission/index.ts at 1.18.30), so the order is part of the meaning and a
+// (permission/policy.ts at 2.6.7), so the order is part of the meaning and a
 // Go map, which marshals in key order, cannot carry it.
 type opencodeRule struct {
 	permission string
@@ -246,29 +273,36 @@ func (rs opencodeRules) MarshalJSON() ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// opencodeReadOnlyTools are the opencode permissions that only read the
-// working tree. Under allow_read_only the profile grants them in opencode
-// itself, because the adapter's policy grants ToolRead and ToolSearch anyway
-// and a reviewer reads far more often than the permission caps allow requests.
-// A read outside the working directory still asks: opencode checks it as the
-// separate external_directory permission, which stays "ask".
-var opencodeReadOnlyTools = []string{"read", "grep", "glob"}
-
 // opencodePermission is the permission block for a Run's mode, or nil when the
-// mode leaves opencode's own defaults in place. opencode's default ruleset is
-// "*": "allow" and it asks over ACP only for paths outside the working
-// directory, .env reads and doom loops, so without this block an
-// allow_read_only or deny_all Run would edit files and run commands that the
-// adapter's PermissionPolicy never sees. "*": "ask" as the first rule makes
-// every other tool call a session/request_permission the policy answers.
-func opencodePermission(mode PermissionMode) opencodeRules {
+// mode leaves opencode's own defaults in place. opencode allows every call by
+// default, so without this block an allow_read_only or deny_all Run would edit
+// files and run commands that the adapter's PermissionPolicy never sees.
+//
+// allow_read_only refuses in opencode itself what the policy would refuse. A
+// call that asks and is rejected ends the turn in opencode 2, so a reviewer
+// would stop at its first command; a tool that is denied is not offered to the
+// model at all. What the policy grants stays open: the read tools and the
+// repository's skills without a request, because a reviewer reads far more
+// often than the permission caps allow requests, and a fetch or a read outside
+// the working directory (external_directory) with one. Subagents are denied
+// because opencode's own explore agent may run commands.
+//
+// deny_all asks for everything, and the turn ends at the first refusal.
+func opencodePermission(mode PermissionMode, webFetch bool) opencodeRules {
 	switch mode {
 	case PermissionAllowAll:
 		return nil
 	case PermissionReadOnly:
-		rules := opencodeRules{{permission: "*", action: "ask"}}
-		for _, tool := range opencodeReadOnlyTools {
-			rules = append(rules, opencodeRule{permission: tool, action: "allow"})
+		rules := opencodeRules{
+			{permission: "*", action: "deny"},
+			{permission: "read", action: "allow"},
+			{permission: "grep", action: "allow"},
+			{permission: "glob", action: "allow"},
+			{permission: "skill", action: "allow"},
+			{permission: "external_directory", action: "ask"},
+		}
+		if webFetch {
+			rules = append(rules, opencodeRule{permission: "webfetch", action: "ask"})
 		}
 		return rules
 	default:
@@ -277,15 +311,12 @@ func opencodePermission(mode PermissionMode) opencodeRules {
 }
 
 // withOpencodePermission writes the mode's permission block into an opencode
-// config document, replacing any block the document carries, including an
+// config document, replacing any block the document carries in either of the
+// two forms opencode reads (permission and permissions), including an
 // operator's configJson override: under a mode other than allow_always the
-// Run's permission mode decides, not the document. Under allow_read_only it
-// also sets experimental.continue_loop_on_deny, so a rejected edit or command
-// reaches the model as a failed tool call and the review continues, instead of
-// opencode ending the turn at the first rejection. A deny_all Run keeps
-// opencode's default and stops at its first rejected call.
-func withOpencodePermission(doc string, mode PermissionMode) (string, error) {
-	rules := opencodePermission(mode)
+// Run's permission mode decides, not the document.
+func withOpencodePermission(doc string, mode PermissionMode, webFetch bool) (string, error) {
+	rules := opencodePermission(mode, webFetch)
 	if rules == nil {
 		return doc, nil
 	}
@@ -296,20 +327,13 @@ func withOpencodePermission(doc string, mode PermissionMode) (string, error) {
 	if cfg == nil {
 		cfg = map[string]any{}
 	}
+	delete(cfg, "permissions")
 	cfg["permission"] = rules
-	if mode == PermissionReadOnly {
-		experimental, _ := cfg["experimental"].(map[string]any)
-		if experimental == nil {
-			experimental = map[string]any{}
-		}
-		experimental["continue_loop_on_deny"] = true
-		cfg["experimental"] = experimental
-	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	return string(b), err
 }
 
-func qwenCodeProfile(configJSON string) Profile {
+func qwenCodeProfile(o ProfileOverrides) Profile {
 	return Profile{
 		Name: "qwen-code",
 		Argv: []string{"qwen", "--acp", "--auth-type=openai"},
@@ -322,10 +346,10 @@ func qwenCodeProfile(configJSON string) Profile {
 			if err := copyRootInstructions(env.RepoDir, home); err != nil {
 				return nil, fmt.Errorf("hand qwen-code the repository's instructions: %w", err)
 			}
-			doc := configJSON
+			doc := o.ConfigJSON
 			if doc == "" {
 				var err error
-				if doc, err = qwenCodeSettingsDoc(env.LLM, mode); err != nil {
+				if doc, err = qwenCodeSettingsDoc(env.LLM, mode, o.WebFetch); err != nil {
 					return nil, err
 				}
 			}
@@ -409,21 +433,32 @@ func qwenCodeEnv(l harness.LLMEnv) []string {
 	return append(out, "QWEN_USAGE_STATISTICS_ENABLED=false", "QWEN_CODE_NO_RELAUNCH=true")
 }
 
-func qwenCodeSettingsDoc(l harness.LLMEnv, mode PermissionMode) (string, error) {
+func qwenCodeSettingsDoc(l harness.LLMEnv, mode PermissionMode, webFetch bool) (string, error) {
 	approval := "default"
 	if mode == PermissionAllowAll {
 		approval = "yolo"
 	}
 	cfg := map[string]any{
 		"security": map[string]any{"auth": map[string]any{"selectedType": "openai"}},
-		"model":    map[string]any{"name": l.Model},
-		"context":  map[string]any{"fileName": []string{"AGENTS.md"}},
+		// Qwen Code gives a call two minutes until its first byte, and starts
+		// it again after that: on a busy server the retries never end.
+		"model": map[string]any{"name": l.Model, "generationConfig": map[string]any{
+			"timeout":             modelCallTimeout.Milliseconds(),
+			"streamIdleTimeoutMs": modelCallTimeout.Milliseconds(),
+		}},
+		"context": map[string]any{"fileName": []string{"AGENTS.md"}},
 		"tools": map[string]any{
 			"approvalMode": approval,
 			"webSearch":    map[string]any{"enabled": false},
 		},
 		"general": map[string]any{"enableAutoUpdate": false},
 		"privacy": map[string]any{"usageStatisticsEnabled": false},
+		// Qwen Code otherwise asks the model once more after the work, to
+		// write memories that end with the Run.
+		"memory": map[string]any{"enableManagedAutoMemory": false, "enableManagedAutoDream": false},
+	}
+	if !webFetch {
+		cfg["permissions"] = map[string]any{"deny": []string{"WebFetch"}}
 	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	return string(b), err
@@ -468,6 +503,246 @@ func gooseProfile() Profile {
 			return out, nil
 		},
 	}
+}
+
+// piProfile runs Pi (MIT) through pi-acp, which starts `pi --mode rpc`.
+// docs/contracts/acp-profiles.md records why it writes these files.
+func piProfile() Profile {
+	return Profile{
+		Name: "pi",
+		Argv: []string{"pi-acp"},
+		Env:  openAICompatEnv,
+		Configure: func(spec harness.TaskSpec, env harness.RunEnv, mode PermissionMode) ([]string, error) {
+			dir := filepath.Join(env.ScratchDir, "pi-"+safeSuffix(spec.TraceID))
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return nil, fmt.Errorf("create pi agent directory: %w", err)
+			}
+			for name, doc := range map[string]map[string]any{
+				"models.json":   piModels(env.LLM),
+				"settings.json": piSettings(env.LLM, env.RepoDir, mode),
+			} {
+				b, err := json.MarshalIndent(doc, "", "  ")
+				if err != nil {
+					return nil, err
+				}
+				if err := os.WriteFile(filepath.Join(dir, name), b, 0o600); err != nil {
+					return nil, fmt.Errorf("write pi %s: %w", name, err)
+				}
+			}
+			return []string{"PI_CODING_AGENT_DIR=" + dir, "PI_OFFLINE=1"}, nil
+		},
+	}
+}
+
+func piModels(l harness.LLMEnv) map[string]any {
+	return map[string]any{"providers": map[string]any{"gateway": map[string]any{
+		"baseUrl": l.BaseURL,
+		"api":     "openai-completions",
+		"apiKey":  "$LLM_API_KEY",
+		// The gateway's name for the model decides how hard it thinks, so Pi
+		// sends no effort of its own; reasoning makes it return the model's
+		// earlier reasoning.
+		"compat": map[string]any{
+			"supportsStore": false, "supportsDeveloperRole": false,
+			"supportsReasoningEffort": false, "maxTokensField": "max_tokens",
+		},
+		"models": []map[string]any{{"id": l.Model, "reasoning": true, "maxTokens": 32000}},
+	}}}
+}
+
+// piSettings holds Pi to the permission mode by the tools it is given: Pi never
+// asks before a call, so the adapter's PermissionPolicy would not hear of one.
+func piSettings(l harness.LLMEnv, repoDir string, mode PermissionMode) map[string]any {
+	tools := []string{"read", "bash", "edit", "write"}
+	switch mode {
+	case PermissionAllowAll:
+	case PermissionReadOnly:
+		tools = []string{"read", "ls"}
+	default:
+		tools = []string{}
+	}
+	return map[string]any{
+		"defaultProvider":     "gateway",
+		"defaultModel":        l.Model,
+		"defaultTools":        tools,
+		"defaultProjectTrust": "never",
+		"skills":              []string{filepath.Join(repoDir, ".agents", "skills")},
+		"quietStartup":        true,
+		"cacheWarming":        "off",
+		"httpIdleTimeoutMs":   modelCallTimeout.Milliseconds(),
+	}
+}
+
+// hermesProfile runs Nous Research's Hermes Agent (MIT) through the launcher in
+// ops/docker/agent-runner/tools/hermes, because `hermes acp` starts a daemon
+// that outlives it.
+func hermesProfile() Profile {
+	return Profile{
+		Name: "hermes",
+		Argv: []string{"ploeg-hermes-acp"},
+		Env:  openAICompatEnv,
+		Configure: func(spec harness.TaskSpec, env harness.RunEnv, mode PermissionMode) ([]string, error) {
+			home := filepath.Join(env.ScratchDir, "hermes-"+safeSuffix(spec.TraceID))
+			if err := os.MkdirAll(home, 0o700); err != nil {
+				return nil, fmt.Errorf("create hermes home: %w", err)
+			}
+			b, err := json.MarshalIndent(hermesConfig(env.LLM, env.RepoDir, mode), "", "  ")
+			if err != nil {
+				return nil, err
+			}
+			if err := os.WriteFile(filepath.Join(home, "config.yaml"), b, 0o600); err != nil {
+				return nil, fmt.Errorf("write hermes config: %w", err)
+			}
+			return []string{"HERMES_HOME=" + home}, nil
+		},
+	}
+}
+
+// hermesToolsets leaves the shell out of every mode but allow_always: Hermes
+// asks before an edit, and before a command only when it looks dangerous.
+func hermesToolsets(mode PermissionMode) []string {
+	switch mode {
+	case PermissionAllowAll:
+		return []string{"file", "terminal", "skills", "todo"}
+	case PermissionReadOnly:
+		return []string{"file", "skills", "todo"}
+	default:
+		return []string{"todo"}
+	}
+}
+
+func hermesConfig(l harness.LLMEnv, repoDir string, mode PermissionMode) map[string]any {
+	off := map[string]any{"enabled": false}
+	return map[string]any{
+		"model": map[string]any{
+			"provider": "custom", "default": l.Model,
+			"base_url": l.BaseURL, "api_key": "${LLM_API_KEY}",
+			// Hermes' own guess for a model it does not know. Without a number
+			// it asks openrouter.ai and probes the gateway for a local server.
+			"context_length": 256000,
+		},
+		// The gateway's name for the model decides how hard it thinks. Hermes
+		// sends effort "medium" unless the model is marked as not taking one.
+		"model_overrides":   map[string]any{"custom": map[string]any{l.Model: map[string]any{"supports_reasoning": false}}},
+		"platform_toolsets": map[string]any{"acp": hermesToolsets(mode)},
+		"agent":             map[string]any{"max_turns": 10000},
+		"memory":            map[string]any{"memory_enabled": false, "user_profile_enabled": false, "nudge_interval": 0},
+		"skills": map[string]any{
+			"external_dirs":           []string{filepath.Join(repoDir, ".agents", "skills")},
+			"creation_nudge_interval": 0,
+		},
+		"auxiliary":     map[string]any{"title_generation": off},
+		"approvals":     map[string]any{"mode": "manual"},
+		"security":      map[string]any{"tirith_enabled": false},
+		"curator":       off,
+		"model_catalog": off,
+		// The model registry has a URL and no switch; nothing listens here.
+		"models_dev": map[string]any{"url": "http://127.0.0.1:9/"},
+	}
+}
+
+// codexProfile runs OpenAI's Codex CLI (Apache-2.0) through codex-acp. Codex
+// speaks only the Responses API, so the gateway must serve /v1/responses for
+// the Role's model.
+func codexProfile() Profile {
+	return Profile{
+		Name: "codex",
+		Argv: []string{"codex-acp"},
+		Env:  openAICompatEnv,
+		Configure: func(spec harness.TaskSpec, env harness.RunEnv, mode PermissionMode) ([]string, error) {
+			home := filepath.Join(env.ScratchDir, "codex-"+safeSuffix(spec.TraceID))
+			if err := os.MkdirAll(home, 0o700); err != nil {
+				return nil, fmt.Errorf("create codex home: %w", err)
+			}
+			if err := copyRootInstructions(env.RepoDir, home); err != nil {
+				return nil, fmt.Errorf("hand codex the repository's instructions: %w", err)
+			}
+			if err := linkRepositorySkills(env.RepoDir, filepath.Join(home, "skills")); err != nil {
+				return nil, fmt.Errorf("hand codex the repository's skills: %w", err)
+			}
+			if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(codexConfig(env.LLM, env.RepoDir)), 0o600); err != nil {
+				return nil, fmt.Errorf("write codex config: %w", err)
+			}
+			agentMode := "read-only"
+			if mode == PermissionAllowAll {
+				agentMode = "agent-full-access"
+			}
+			return []string{
+				"CODEX_HOME=" + home,
+				"MODEL_PROVIDER=gateway",
+				"INITIAL_AGENT_MODE=" + agentMode,
+				"NO_BROWSER=1",
+			}, nil
+		},
+	}
+}
+
+// linkRepositorySkills links each skill directory of the clone's .agents/skills
+// into dir, because Codex skips the skills of an untrusted project. Codex keeps
+// its own skills in dir too, so dir itself is never a link into the clone.
+func linkRepositorySkills(repoDir, dir string) error {
+	shipped := filepath.Join(repoDir, ".agents", "skills")
+	entries, err := os.ReadDir(shipped)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		if err := os.Symlink(filepath.Join(shipped, entry.Name()), filepath.Join(dir, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// codexConfig marks the clone untrusted, so Codex loads neither its
+// .codex/config.toml nor the hooks and MCP servers that names. A JSON string is
+// a valid TOML basic string.
+func codexConfig(l harness.LLMEnv, repoDir string) string {
+	q := func(s string) string {
+		b, _ := json.Marshal(s)
+		return string(b)
+	}
+	return strings.Join([]string{
+		"model = " + q(l.Model),
+		`model_provider = "gateway"`,
+		`web_search = "disabled"`,
+		"check_for_update_on_startup = false",
+		// Codex otherwise lists the skills by name alone.
+		"[features]",
+		"omit_skill_descriptions = false",
+		// Tools a Run has no use for, of kinds other gateways than OpenAI's
+		// may refuse.
+		"goals = false",
+		"multi_agent = false",
+		// These fetch from chatgpt.com and github.com at every start.
+		"apps = false",
+		"plugins = false",
+		"remote_plugin = false",
+		"statsig_gates = false",
+		"[skills.bundled]",
+		"enabled = false",
+		"[analytics]",
+		"enabled = false",
+		"[model_providers.gateway]",
+		`name = "gateway"`,
+		"base_url = " + q(l.BaseURL),
+		`env_key = "LLM_API_KEY"`,
+		`wire_api = "responses"`,
+		"requires_openai_auth = false",
+		fmt.Sprintf("stream_idle_timeout_ms = %d", modelCallTimeout.Milliseconds()),
+		"[projects." + q(repoDir) + "]",
+		`trust_level = "untrusted"`,
+		"",
+	}, "\n")
 }
 
 // disableRepositoryGoosePlugins marks every plugin the repository ships under
@@ -520,7 +795,7 @@ func disableRepositoryGoosePlugins(root, repoDir string) error {
 
 // openhandsProfile runs the OpenHands CLI (MIT) as an ACP agent.
 // docs/contracts/acp-profiles.md records why it writes agent_settings.json.
-func openhandsProfile() Profile {
+func openhandsProfile(canonicalModel string) Profile {
 	return Profile{
 		Name: "openhands",
 		Argv: []string{"openhands", "acp", "--override-with-envs"},
@@ -548,7 +823,7 @@ func openhandsProfile() Profile {
 			if err := os.MkdirAll(dir, 0o700); err != nil {
 				return nil, fmt.Errorf("create openhands persistence directory: %w", err)
 			}
-			doc, err := openhandsAgentSettingsDoc(env.LLM)
+			doc, err := openhandsAgentSettingsDoc(env.LLM, canonicalModel)
 			if err != nil {
 				return nil, err
 			}
@@ -569,7 +844,31 @@ func openhandsModel(model string) string {
 	return "litellm_proxy/" + model
 }
 
-func openhandsAgentSettingsDoc(l harness.LLMEnv) (string, error) {
+// openhandsCanonicalModel reads the one setting a team may give this profile:
+// {"llm": {"model_canonical_name": "<model>"}}. OpenHands looks up what a model
+// can do, and whether it gets its earlier reasoning back, by a match on the
+// model's name, so behind a gateway alias it needs the model's own name.
+func openhandsCanonicalModel(configJSON string) (string, error) {
+	if configJSON == "" {
+		return "", nil
+	}
+	var doc struct {
+		LLM struct {
+			CanonicalModel string `json:"model_canonical_name"`
+		} `json:"llm"`
+	}
+	dec := json.NewDecoder(strings.NewReader(configJSON))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&doc); err != nil {
+		return "", fmt.Errorf("acp profile \"openhands\" writes its own agent settings and takes only llm.model_canonical_name as config JSON: %w", err)
+	}
+	if doc.LLM.CanonicalModel == "" {
+		return "", fmt.Errorf("acp profile \"openhands\" got a config JSON without llm.model_canonical_name, the only setting it takes")
+	}
+	return doc.LLM.CanonicalModel, nil
+}
+
+func openhandsAgentSettingsDoc(l harness.LLMEnv, canonicalModel string) (string, error) {
 	llm := map[string]any{
 		"model":    openhandsModel(l.Model),
 		"usage_id": "agent",
@@ -577,6 +876,9 @@ func openhandsAgentSettingsDoc(l harness.LLMEnv) (string, error) {
 	}
 	if l.BaseURL != "" {
 		llm["base_url"] = l.BaseURL
+	}
+	if canonicalModel != "" {
+		llm["model_canonical_name"] = canonicalModel
 	}
 	b, err := json.MarshalIndent(map[string]any{"llm": llm}, "", "  ")
 	return string(b), err

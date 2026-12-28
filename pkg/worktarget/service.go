@@ -286,7 +286,10 @@ func (s *Service) Rebuild(ctx context.Context) error {
 func (s *Service) stateOf(ctx context.Context, t store.WorkTarget) (store.WorkTargetStateChange, string, bool) {
 	usable, known := s.connectionUsable(ctx, t.Connection)
 	reason := t.InvalidReason
-	if known && !usable && reason == "" {
+	switch {
+	case s.Config.Excludes(t.Repository):
+		reason = store.WorkTargetExcluded
+	case known && !usable && reason == "":
 		reason = store.WorkTargetConnectionUnusable
 	}
 	if entry := s.staticConflict(t); entry != nil {
@@ -304,7 +307,7 @@ func (s *Service) stateOf(ctx context.Context, t store.WorkTarget) (store.WorkTa
 		return store.WorkTargetStateChange{State: store.WorkTargetInvalid, InvalidReason: reason}, store.AuditWorkTargetUnshadowed, true
 	case t.State == store.WorkTargetShadowed:
 		return store.WorkTargetStateChange{State: store.WorkTargetActive}, store.AuditWorkTargetUnshadowed, true
-	case t.State == store.WorkTargetActive && reason != "":
+	case t.State != store.WorkTargetShadowed && reason != t.InvalidReason:
 		return store.WorkTargetStateChange{State: store.WorkTargetInvalid, InvalidReason: reason}, store.AuditWorkTargetInvalid, true
 	}
 	return store.WorkTargetStateChange{}, "", false

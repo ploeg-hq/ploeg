@@ -205,7 +205,7 @@ func guardUnpublishedWork(ctx context.Context, report harness.OutcomeReport, c d
 
 // parkUnchangedTimeout hands a writing Run that used up its time without
 // changing anything to a person instead of starting it again: the next Run
-// gets the same task and stops at the same point (ADR-0211). A Run of which
+// gets the same task and stops at the same point (ADR-0214). A Run of which
 // Ploeg cannot tell what it changed keeps its retry.
 func parkUnchangedTimeout(ctx context.Context, report harness.OutcomeReport, c deliveryCheck, saidLast string) harness.OutcomeReport {
 	if !c.writes || report.Outcome != work.OutcomeFailed || report.FailureReason != string(work.FailureTimeout) {

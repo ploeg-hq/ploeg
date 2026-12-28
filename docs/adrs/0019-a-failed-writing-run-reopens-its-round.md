@@ -174,7 +174,7 @@ Shift stops). Both are red against the unfixed code.
   budget; its Shift closes `credential_leak` at `needs_human`. Every other
   failure reason is retried as this record decided.
 * 2026-12-26 — refined by
-  [ADR-0211](0211-a-writing-run-that-runs-out-of-time-without-a-change-waits-for-a-person.md):
+  [ADR-0214](0214-a-writing-run-that-runs-out-of-time-without-a-change-waits-for-a-person.md):
   a writing Run that reached its time limit without changing anything ends
   `stuck`, so it waits for a person and is not retried.
 * Evidence: `docs/research/2026-08-08-benchmarking-the-loop.md`, and the

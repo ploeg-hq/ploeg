@@ -212,7 +212,7 @@ ORDER BY r.finished_at DESC LIMIT 10;
 
 `sum by (team) (growth(ploeg_runs_finished_total{outcome="failed",reason=~"idle|timeout"}[window])) >= kills`, with [growth](#counters-across-a-restart) by `team, role, reason`. Default: 2 kills in `2h`, `for: 0m`, warning.
 
-At least two Runs of the team were stopped by the harness watchdog: `idle` is `PLOEG_HARNESS_IDLE_TIMEOUT` (no output and no model call), `timeout` is `PLOEG_HARNESS_TIMEOUT` or the ACP prompt limit (total time). Each kill throws away the Run's work and its spend, and the Round retries the Role. A writing Run that timed out without changing anything is not counted here: it ends `stuck` and its Work Item waits for a person ([ADR-0211](../adrs/0211-a-writing-run-that-runs-out-of-time-without-a-change-waits-for-a-person.md)). In [Work Item 138](../research/2026-09-29-incident-work-item-138.md), a harness that printed nothing while it worked died at every attempt.
+At least two Runs of the team were stopped by the harness watchdog: `idle` is `PLOEG_HARNESS_IDLE_TIMEOUT` (no output and no model call), `timeout` is `PLOEG_HARNESS_TIMEOUT` or the ACP prompt limit (total time). Each kill throws away the Run's work and its spend, and the Round retries the Role. A writing Run that timed out without changing anything is not counted here: it ends `stuck` and its Work Item waits for a person ([ADR-0214](../adrs/0214-a-writing-run-that-runs-out-of-time-without-a-change-waits-for-a-person.md)). In [Work Item 138](../research/2026-09-29-incident-work-item-138.md), a harness that printed nothing while it worked died at every attempt.
 
 **Check first:** whether the killed Runs were busy or hung. Their model calls in the gateway's spend logs (the alias is the Run's trace) show a busy Run. Then decide between a longer timeout for that Team and Role, and pausing the Team.
 
@@ -305,7 +305,7 @@ Fix the gateway first; the sweep then clears the backlog itself. When the gatewa
 
 `max(ploeg_work_item_note_oldest_unwritten_seconds) > 86400`. Default: `for: 15m`, warning.
 
-A learning a Run kept has waited more than a day to be written to the Tenant's notes graph (ADR-0088, proposed), so later Runs of its work cannot read it. The Run's outcome is unaffected: the note waits in `work_item_note_outbox`, and ploegd retries it with a growing delay up to an hour. A backlog means ploegd cannot reach Omnigraph, the run actor's token was refused, or the graph lacks the `add_note` stored query. `ploeg_work_item_notes_unwritten` counts the waiting notes.
+A learning a Run kept has waited more than a day to be settled in Ploeg's database (`PLOEG_NOTES=on`) or written to the Tenant's notes graph, so later Runs of its work cannot read it. The Run's outcome is unaffected: the note waits in `work_item_note_outbox`, and ploegd retries it with a growing delay up to an hour. With notes in the database, a backlog means the note is invalid or ploegd's note loop stopped. With a notes graph, it means ploegd cannot reach Omnigraph, the run actor's token was refused, or the graph lacks the `add_note` stored query. `ploeg_work_item_notes_unwritten` counts the waiting notes.
 
 **Check first:** ploegd's logs for `work item note not written`, then the rows:
 
@@ -314,7 +314,7 @@ SELECT note_key, attempts, next_attempt_at, last_error
 FROM work_item_note_outbox WHERE written_at IS NULL ORDER BY created_at;
 ```
 
-`last_error` holds the graph's answer. An HTTP 404 from a stored query means the actor may not invoke it or the bundle does not declare it.
+`last_error` holds the reason or the graph's answer. An HTTP 404 from a stored query means the actor may not invoke it or the bundle does not declare it.
 
 ## PloegHarnessOutsideAllowlist
 

@@ -30,6 +30,9 @@ type finding struct {
 // grant still reaches the repository it was registered for (ADR-0193
 // section 7). A rename or transfer is repository_moved and never followed.
 func (s *Service) check(ctx context.Context, t store.WorkTarget) finding {
+	if s.Config.Excludes(t.Repository) {
+		return finding{state: store.WorkTargetInvalid, reason: store.WorkTargetExcluded}
+	}
 	grants, inst, cred, e := s.grantsOf(ctx, t.Connection)
 	if e != nil {
 		if e.Code == "capability_missing" || e.Status >= 500 {
@@ -267,6 +270,8 @@ func (s *Service) claimRow(ctx context.Context, forge, repository string) (Claim
 	c := Claim{Runtime: true, Key: row.Key, Connection: row.Connection, RepositoryID: row.RepositoryID}
 	usable, known := s.connectionUsable(ctx, row.Connection)
 	switch {
+	case row.RemovedAt == nil && s.Config.Excludes(row.Repository):
+		c.Refusal, c.Reason = "target_invalid", "this installation keeps agents out of "+row.Repository+" (targetRegistration.exclude)"
 	case row.RemovedAt == nil && (row.State == store.WorkTargetActive && (!known || !usable) ||
 		row.State == store.WorkTargetInvalid && row.InvalidReason == store.WorkTargetConnectionUnusable):
 		c.Refusal, c.Reason = RefusalConnectionUnusable, "the connection "+row.Connection+" no longer gets into "+row.Repository+"; reconnect it and this work goes on by itself"

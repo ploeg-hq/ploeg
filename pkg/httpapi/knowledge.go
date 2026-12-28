@@ -10,12 +10,11 @@ import (
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/notes"
-	"github.com/ploeg-hq/ploeg/pkg/omnigraph"
 	"github.com/ploeg-hq/ploeg/pkg/store"
 )
 
-// NoteGraph is the Tenant's notes graph as ploegd reaches it with the run
-// actor (ADR-0087, ADR-0088, ADR-0122).
+// NoteGraph is where ploegd keeps Work Item Notes: its own database
+// (store.Notebook, ADR-0212) or a Tenant's notes graph (ADR-0088, ADR-0122).
 type NoteGraph interface {
 	ScopeNotes(ctx context.Context, rootWorkItemID int64, repository string) ([]notes.Note, string, error)
 	SubjectNotes(ctx context.Context, subject string) ([]notes.Note, string, error)
@@ -210,15 +209,15 @@ func (s *Server) writeNote(ctx context.Context, pending store.PendingNote) {
 	}
 	var commit string
 	var decision notes.Decision
-	err := omnigraph.ErrPreconditionFailed
-	for race := 0; race < noteWriteRaces && errors.Is(err, omnigraph.ErrPreconditionFailed); race++ {
+	err := notes.ErrMoved
+	for race := 0; race < noteWriteRaces && errors.Is(err, notes.ErrMoved); race++ {
 		var existing []notes.Note
 		var basedOn string
 		existing, basedOn, err = s.Notes.SubjectNotes(ctx, note.Subject)
 		if err != nil {
 			break
 		}
-		decision = noteDecision(note, existing, pending.RunStartedAt)
+		decision = notes.Decide(note, existing, pending.RunStartedAt)
 		commit, err = s.Notes.Write(ctx, note, decision, basedOn)
 	}
 	if err != nil {
@@ -234,15 +233,6 @@ func (s *Server) writeNote(ctx context.Context, pending store.PendingNote) {
 	if err := s.Store.MarkNoteWritten(ctx, pending.ID, commit); err != nil {
 		log.Error("work item note written but not marked; the sweep reads it back", "err", err)
 	}
-}
-
-// noteDecision is what note does to the notes on its subject. A retraction
-// replaces exactly the note a person decided against.
-func noteDecision(note notes.Note, existing []notes.Note, briefedAt time.Time) notes.Decision {
-	if note.Type == notes.TypeRetraction {
-		return notes.Decision{Supersedes: note.Supersedes}
-	}
-	return notes.Reconcile(note, existing, briefedAt)
 }
 
 func (s *Server) deferNote(ctx context.Context, log interface{ Warn(string, ...any) }, note store.PendingNote, cause error) {

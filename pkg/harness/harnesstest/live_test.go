@@ -16,6 +16,7 @@ import (
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/acp"
+	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/agentserver"
 	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/claudecode"
 	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/openhands"
 	"github.com/ploeg-hq/ploeg/pkg/harness/harnesstest"
@@ -120,6 +121,46 @@ var liveHarnessTable = []liveHarness{
 		bin:  "openhands",
 		adapter: func(bin string) (harness.Adapter, error) {
 			return acp.New("openhands", acp.ProfileOverrides{Entrypoint: bin}, acp.Options{})
+		},
+		claims: []canaryExpectation{
+			{harnesstest.LayoutAgentsOnly, loads, unmeasured},
+		},
+	},
+	{
+		name: "acp-pi",
+		bin:  "pi-acp",
+		adapter: func(bin string) (harness.Adapter, error) {
+			return acp.New("pi", acp.ProfileOverrides{Entrypoint: bin}, acp.Options{})
+		},
+		claims: []canaryExpectation{
+			{harnesstest.LayoutAgentsOnly, loads, unmeasured},
+		},
+	},
+	{
+		name: "acp-codex",
+		bin:  "codex-acp",
+		adapter: func(bin string) (harness.Adapter, error) {
+			return acp.New("codex", acp.ProfileOverrides{Entrypoint: bin}, acp.Options{})
+		},
+		claims: []canaryExpectation{
+			{harnesstest.LayoutAgentsOnly, loads, unmeasured},
+		},
+	},
+	{
+		name: "acp-hermes",
+		bin:  "ploeg-hermes-acp",
+		adapter: func(bin string) (harness.Adapter, error) {
+			return acp.New("hermes", acp.ProfileOverrides{Entrypoint: bin}, acp.Options{})
+		},
+		claims: []canaryExpectation{
+			{harnesstest.LayoutAgentsOnly, loads, unmeasured},
+		},
+	},
+	{
+		name: "openhands-agent-server",
+		bin:  agentserver.DefaultBin,
+		adapter: func(bin string) (harness.Adapter, error) {
+			return agentserver.New(bin, agentserver.ReasoningSent), nil
 		},
 		claims: []canaryExpectation{
 			{harnesstest.LayoutAgentsOnly, loads, unmeasured},

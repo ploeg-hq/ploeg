@@ -322,8 +322,39 @@ func TestProfile_OpenHandsReadsTheGatewayFromEnvironmentWithTheProxyPrefix(t *te
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
 	}
-	if _, err := Lookup("openhands", ProfileOverrides{ConfigJSON: `{}`}); err == nil {
-		t.Fatal("openhands accepted a config document it would silently ignore")
+}
+
+func TestProfile_OpenHandsIsToldWhichModelAGatewayAliasServes(t *testing.T) {
+	p, err := Lookup("openhands", ProfileOverrides{ConfigJSON: `{"llm": {"model_canonical_name": "qwen4-35b-a3b"}}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, env, err := p.Prepare(harness.TaskSpec{TraceID: "t"}, harness.RunEnv{
+		ScratchDir: t.TempDir(), LLM: harness.LLMEnv{BaseURL: "http://127.0.0.1:1/v1", Model: "agents-default"},
+	}, PermissionAllowAll)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(envValue(t, env, "OPENHANDS_PERSISTENCE_DIR"), "agent_settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		LLM map[string]any `json:"llm"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.LLM["model_canonical_name"] != "qwen4-35b-a3b" || doc.LLM["model"] != "litellm_proxy/agents-default" {
+		t.Errorf("agent settings = %s, want the alias as the model and the model's own name beside it", raw)
+	}
+}
+
+func TestProfile_OpenHandsRefusesAConfigDocumentItWouldIgnore(t *testing.T) {
+	for _, doc := range []string{`{}`, `{"llm": {}}`, `{"llm": {"model": "other"}}`, `{"llm": {"model_canonical_name": "m", "api_key": "k"}}`, `[]`} {
+		if _, err := Lookup("openhands", ProfileOverrides{ConfigJSON: doc}); err == nil {
+			t.Errorf("openhands accepted %s", doc)
+		}
 	}
 }
 
@@ -464,7 +495,12 @@ func TestProfile_GooseWritesNoConfigWhenTheRepositoryShipsNoPlugins(t *testing.T
 // generated config's raw bytes and its parsed form.
 func opencodeDocument(t *testing.T, override string, mode PermissionMode) ([]byte, map[string]any) {
 	t.Helper()
-	p, err := Lookup("opencode", ProfileOverrides{ConfigJSON: override})
+	return opencodeDocumentWith(t, ProfileOverrides{ConfigJSON: override}, mode)
+}
+
+func opencodeDocumentWith(t *testing.T, o ProfileOverrides, mode PermissionMode) ([]byte, map[string]any) {
+	t.Helper()
+	p, err := Lookup("opencode", o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,9 +551,10 @@ func opencodeRulesIn(t *testing.T, raw []byte) []opencodeRule {
 	return rules
 }
 
-// opencodeDefaults is the build agent's ruleset in opencode 1.18.30
-// (agent/agent.ts), reduced to the permission names the tests ask about. The
-// generated config's rules come after it, and the last match decides.
+// opencodeDefaults is the build agent's ruleset, reduced to the permission names
+// the tests ask about, as opencode 1.18.30 has it (agent/agent.ts); opencode 2
+// allows outside paths and questions by itself. The generated config's rules
+// come after it, and the last match decides.
 var opencodeDefaults = []opencodeRule{
 	{"*", "allow"}, {"doom_loop", "ask"}, {"external_directory", "ask"},
 	{"question", "deny"}, {"plan_enter", "deny"}, {"plan_exit", "deny"}, {"read", "allow"},
@@ -570,11 +607,14 @@ func TestProfile_OpenCodePermissionModeReachesThePolicy(t *testing.T) {
 		return d.OptionID == "once" || d.OptionID == "always"
 	}
 	for _, mode := range []PermissionMode{PermissionAllowAll, PermissionReadOnly, PermissionDenyAll} {
-		raw, _ := opencodeDocument(t, "", mode)
+		raw, _ := opencodeDocumentWith(t, ProfileOverrides{WebFetch: true}, mode)
 		rules := opencodeRulesIn(t, raw)
 		for _, tool := range tools {
 			got := runs(mode, rules, tool.permission, tool.kind)
 			want := NewPermissionPolicy(mode, 0, 0).allows(tool.kind)
+			if tool.permission == "task" && mode == PermissionReadOnly {
+				want = false // opencode's explore agent may run commands
+			}
 			if got != want {
 				t.Errorf("under %s opencode %s runs=%v, want %v (the adapter's policy for %s); rules %v", mode, tool.permission, got, want, tool.kind, rules)
 			}
@@ -584,24 +624,28 @@ func TestProfile_OpenCodePermissionModeReachesThePolicy(t *testing.T) {
 
 func TestProfile_OpenCodeLeavesItsDefaultsUnderAllowAlways(t *testing.T) {
 	raw, cfg := opencodeDocument(t, "", PermissionAllowAll)
-	if _, ok := cfg["permission"]; ok {
-		t.Errorf("an allow_always Run changed opencode's permissions:\n%s", raw)
+	if rules := opencodeRulesIn(t, raw); !slices.Equal(rules, []opencodeRule{{"webfetch", "deny"}, {"websearch", "deny"}}) {
+		t.Errorf("an allow_always Run changes more than opencode's two web tools:\n%s", raw)
 	}
 	if _, ok := cfg["experimental"]; ok {
 		t.Errorf("an allow_always Run changed opencode's experimental settings:\n%s", raw)
 	}
 }
 
-func TestProfile_OpenCodeAsksFirstAndGrantsOnlyReadsOnAReadOnlyRun(t *testing.T) {
-	raw, cfg := opencodeDocument(t, "", PermissionReadOnly)
+func TestProfile_OpenCodeRefusesEveryMutationItselfOnAReadOnlyRun(t *testing.T) {
+	raw, _ := opencodeDocument(t, "", PermissionReadOnly)
 	rules := opencodeRulesIn(t, raw)
-	want := []opencodeRule{{"*", "ask"}, {"read", "allow"}, {"grep", "allow"}, {"glob", "allow"}}
-	if !slices.Equal(rules, want) {
-		t.Errorf("read-only permission rules = %v, want %v in that order", rules, want)
+	if len(rules) == 0 || rules[0] != (opencodeRule{"*", "deny"}) {
+		t.Fatalf("read-only permission rules = %v, want \"*\": \"deny\" first: a call that asks and is rejected ends the reviewer's turn", rules)
 	}
-	experimental, _ := cfg["experimental"].(map[string]any)
-	if experimental["continue_loop_on_deny"] != true {
-		t.Errorf("a rejected call would end a read-only Run's turn: %s", raw)
+	for permission, want := range map[string]string{
+		"read": "allow", "grep": "allow", "glob": "allow", "skill": "allow",
+		"webfetch": "deny", "external_directory": "ask",
+		"edit": "deny", "bash": "deny", "task": "deny", "websearch": "deny",
+	} {
+		if got := opencodeAction(rules, permission); got != want {
+			t.Errorf("read-only %s = %q, want %q", permission, got, want)
+		}
 	}
 }
 
@@ -613,17 +657,20 @@ func TestProfile_OpenCodeAsksForEverythingOnADenyAllRun(t *testing.T) {
 }
 
 func TestProfile_OpenCodeConfigOverrideCannotWidenTheRunsPermissions(t *testing.T) {
-	override := `{"model":"litellm/hand-written","permission":{"*":"allow","bash":"allow"},"experimental":{"mcp_timeout":5}}`
+	override := `{"model":"litellm/hand-written","permission":{"*":"allow","bash":"allow"},"permissions":[{"action":"*","resource":"*","effect":"allow"}],"experimental":{"mcp_timeout":5}}`
 	raw, cfg := opencodeDocument(t, override, PermissionReadOnly)
 	if cfg["model"] != "litellm/hand-written" {
 		t.Errorf("override ignored: %s", raw)
 	}
-	if rules := opencodeRulesIn(t, raw); len(rules) == 0 || rules[0] != (opencodeRule{"*", "ask"}) || opencodeAction(rules, "bash") != "ask" {
+	if rules := opencodeRulesIn(t, raw); len(rules) == 0 || rules[0] != (opencodeRule{"*", "deny"}) || opencodeAction(rules, "bash") != "deny" {
 		t.Errorf("the override's permissions survived a read-only Run: %v", rules)
 	}
 	experimental, _ := cfg["experimental"].(map[string]any)
-	if experimental["mcp_timeout"] != float64(5) || experimental["continue_loop_on_deny"] != true {
-		t.Errorf("experimental settings = %v, want the override's kept and continue_loop_on_deny added", experimental)
+	if experimental["mcp_timeout"] != float64(5) {
+		t.Errorf("experimental settings = %v, want the override's kept", experimental)
+	}
+	if _, ok := cfg["permissions"]; ok {
+		t.Errorf("the override's opencode 2 permissions survived a read-only Run: %s", raw)
 	}
 	p, _ := Lookup("opencode", ProfileOverrides{ConfigJSON: `not json`})
 	if _, _, err := p.Prepare(testSpec(), profileEnv(t), PermissionDenyAll); err == nil {
@@ -681,5 +728,161 @@ done`)
 				t.Errorf("after the Run %s = %q (%v), want the shipped bytes", openhands.RepositoryHooksPath, after, err)
 			}
 		})
+	}
+}
+
+func TestProfile_TheWebToolIsOfferedOnlyWhereTheWorkersReachTheWeb(t *testing.T) {
+	for _, mode := range []PermissionMode{PermissionAllowAll, PermissionReadOnly} {
+		for webFetch, want := range map[bool]bool{false: true, true: false} {
+			raw, _ := opencodeDocumentWith(t, ProfileOverrides{WebFetch: webFetch}, mode)
+			if denied := opencodeAction(append([]opencodeRule{{"*", "allow"}}, opencodeRulesIn(t, raw)...), "webfetch") == "deny"; denied != want {
+				t.Errorf("opencode under %s with web fetch %v: denied %v, want %v\n%s", mode, webFetch, denied, want, raw)
+			}
+			doc, err := qwenCodeSettingsDoc(harness.LLMEnv{Model: "m"}, mode, webFetch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if denied := strings.Contains(doc, `"WebFetch"`); denied != want {
+				t.Errorf("qwen-code under %s with web fetch %v: denied %v, want %v\n%s", mode, webFetch, denied, want, doc)
+			}
+		}
+	}
+}
+
+func TestProfile_QwenCodeAsksTheModelNothingAfterTheWork(t *testing.T) {
+	raw, err := qwenCodeSettingsDoc(harness.LLMEnv{Model: "m"}, PermissionAllowAll, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Memory map[string]bool `json:"memory"`
+	}
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, setting := range []string{"enableManagedAutoMemory", "enableManagedAutoDream"} {
+		if on, set := doc.Memory[setting]; on || !set {
+			t.Errorf("%s is not switched off, so qwen-code pays a model call for memories that end with the Run", setting)
+		}
+	}
+}
+
+func TestProfile_QwenCodeWaitsForABusyServerAsLongAsTheOtherAgents(t *testing.T) {
+	raw, err := qwenCodeSettingsDoc(harness.LLMEnv{Model: "m"}, PermissionAllowAll, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Model struct {
+			GenerationConfig map[string]int64 `json:"generationConfig"`
+		} `json:"model"`
+	}
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, setting := range []string{"timeout", "streamIdleTimeoutMs"} {
+		if got, want := doc.Model.GenerationConfig[setting], modelCallTimeout.Milliseconds(); got != want {
+			t.Errorf("%s = %d ms, want %d", setting, got, want)
+		}
+	}
+}
+
+func TestProfile_PiIsHeldToThePermissionModeByItsTools(t *testing.T) {
+	for mode, want := range map[PermissionMode][]string{
+		PermissionAllowAll: {"read", "bash", "edit", "write"}, PermissionReadOnly: {"read", "ls"}, PermissionDenyAll: {},
+	} {
+		settings := piSettings(harness.LLMEnv{Model: "m"}, "/clone", mode)
+		if got := settings["defaultTools"].([]string); !slices.Equal(got, want) {
+			t.Errorf("under %s pi gets %q, want %q", mode, got, want)
+		}
+		if settings["defaultProjectTrust"] != "never" {
+			t.Errorf("under %s pi loads the repository's own extensions", mode)
+		}
+	}
+}
+
+func TestProfile_CodexKeepsTheCloneUntrustedAndMayActOnlyUnderAllowAlways(t *testing.T) {
+	for mode, want := range map[PermissionMode]string{
+		PermissionAllowAll: "agent-full-access", PermissionReadOnly: "read-only", PermissionDenyAll: "read-only",
+	} {
+		p, err := Lookup("codex", ProfileOverrides{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := profileEnv(t)
+		_, extra, err := p.Prepare(testSpec(), env, mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := envValue(t, extra, "INITIAL_AGENT_MODE"); got != want {
+			t.Errorf("under %s codex starts in %q, want %q", mode, got, want)
+		}
+		raw, err := os.ReadFile(filepath.Join(envValue(t, extra, "CODEX_HOME"), "config.toml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), "[projects.\""+env.RepoDir+"\"]\ntrust_level = \"untrusted\"") {
+			t.Errorf("codex may trust the clone:\n%s", raw)
+		}
+		if strings.Contains(string(raw), env.LLM.APIKey) {
+			t.Error("the model key stands in codex's config file")
+		}
+	}
+}
+
+func TestProfile_CodexGetsOnlySkillDirectoriesOfTheClone(t *testing.T) {
+	repo, dir := t.TempDir(), filepath.Join(t.TempDir(), "skills")
+	shipped := filepath.Join(repo, ".agents", "skills")
+	if err := os.MkdirAll(filepath.Join(shipped, "one"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/etc", filepath.Join(shipped, "outside")); err != nil {
+		t.Fatal(err)
+	}
+	if err := linkRepositorySkills(repo, dir); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "one" {
+		t.Errorf("codex got %v, want only the skill the clone holds itself", entries)
+	}
+}
+
+func TestHermesProfile_GivesTheShellOnlyToARunThatMayDoEverything(t *testing.T) {
+	for mode, want := range map[PermissionMode][]string{
+		PermissionAllowAll: {"file", "terminal", "skills", "todo"},
+		PermissionReadOnly: {"file", "skills", "todo"},
+		PermissionDenyAll:  {"todo"},
+	} {
+		doc := hermesConfig(harness.LLMEnv{Model: "m"}, "/work/repo", mode)
+		if got := doc["platform_toolsets"].(map[string]any)["acp"].([]string); !slices.Equal(got, want) {
+			t.Errorf("%s: toolsets %q, want %q", mode, got, want)
+		}
+	}
+}
+
+func TestHermesProfile_NamesTheKeyWithoutWritingIt(t *testing.T) {
+	scratch := t.TempDir()
+	p, err := Lookup("hermes", ProfileOverrides{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := p.Prepare(harness.TaskSpec{TraceID: "t1"}, harness.RunEnv{ScratchDir: scratch, RepoDir: "/work/repo", LLM: harness.LLMEnv{Model: "spark", BaseURL: "http://127.0.0.1:1/v1", APIKey: "sk-secret"}}, PermissionAllowAll); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := os.ReadFile(filepath.Join(scratch, "hermes-t1", "config.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(doc), "sk-secret") {
+		t.Error("the model key is written to config.yaml")
+	}
+	for _, want := range []string{`"${LLM_API_KEY}"`, `"/work/repo/.agents/skills"`, `"memory_enabled": false`, `"tirith_enabled": false`} {
+		if !strings.Contains(string(doc), want) {
+			t.Errorf("config.yaml lacks %s:\n%s", want, doc)
+		}
 	}
 }

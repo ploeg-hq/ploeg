@@ -179,7 +179,7 @@ const (
 	// FailureTimeout is written when PLOEG_HARNESS_TIMEOUT or the prompt
 	// limit of an ACP harness (PLOEG_ACP_PROMPT_TIMEOUT) stopped the harness:
 	// it was still working when its wall-clock limit ran out. A writing Run
-	// that had changed nothing by then ends stuck, not failed (ADR-0211).
+	// that had changed nothing by then ends stuck, not failed (ADR-0214).
 	FailureTimeout FailureReason = "timeout"
 	// FailureIdle is written when PLOEG_HARNESS_IDLE_TIMEOUT stopped the
 	// harness: it printed nothing and made no model call for that long.

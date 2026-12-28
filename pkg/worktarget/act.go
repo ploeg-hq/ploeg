@@ -38,6 +38,9 @@ func (s *Service) ActingToken(ctx context.Context, forge, repository string) (st
 // ActingConnection names the connection the active runtime target of
 // repository on forge was granted through, and "" when there is none.
 func (s *Service) ActingConnection(forge, repository string) string {
+	if s.Config.Excludes(repository) {
+		return ""
+	}
 	for _, t := range s.Live() {
 		if t.State == store.WorkTargetActive && t.Forge == forge && strings.EqualFold(t.Repository, repository) {
 			return t.Connection

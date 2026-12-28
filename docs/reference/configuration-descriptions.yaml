@@ -143,7 +143,8 @@ env:
   REPO_NAME: Fallback repository name for a team that pins one. The repository normally comes from the claimed Work Item.
   PLOEG_BASE_BRANCH: Fallback branch the worker clones, branches from and targets. Unset means the repository default branch.
   PLOEG_TARGET_SOURCE: "`env` ignores the claim's target and uses the fallback repository. A worker of a multi-forge release holds no forge of its own, so the chart refuses `env` there (ADR-0192)."
-  PLOEG_HARNESS: "Harness adapter: `openhands`, `exec`, `claude-code` or `acp` (chart `executor.harness.name`)."
+  PLOEG_HARNESS: "Harness adapter: `openhands`, `openhands-agent-server`, `exec`, `claude-code` or `acp` (chart `executor.harness.name`)."
+  PLOEG_HARNESS_WEB_FETCH: "`true` leaves `opencode`, `qwen-code` and `claude-code` their own tool for reading a web page (chart `executor.harness.webFetch`). Off by default: without a route to the web each call only waits for its timeout. A Claude Code allow rule that names `WebFetch` keeps the tool too, and an `acp.configJson` override decides for itself."
   PLOEG_HARNESS_ENTRYPOINT: Harness binary override (chart `executor.harness.entrypoint`). Empty means the adapter default.
   PLOEG_HARNESS_ARGS: "`exec` harness only: JSON argv template with `{taskspec}` and `{taskfile}` (chart `executor.harness.args`)."
   PLOEG_OUTCOME_FILE: "`exec` harness only: OutcomeReport JSON path override (chart `executor.harness.outcomeFile`)."
@@ -160,20 +161,22 @@ env:
   PLOEG_TELEMETRY: "JSON `{endpoint, protocol, signals, resourceAttributes, logPrompts, logToolDetails, allowHarnesses}`: the OpenTelemetry collector the harness exports to. claude-code receives the variables (`OTEL_*` plus `CLAUDE_CODE_*`); openhands and acp/openhands receive the standard `OTEL_*` only when `allowHarnesses` lists `openhands`; every other harness gets none. Resource attributes carry `ploeg.team`, `ploeg.role` and `ploeg.run.alias`, and the worker logs at startup what it exports or why it withholds (chart `executor.harness.telemetry`)."
   PLOEG_VERIFY_COMMANDS: "JSON array of shell command lines. The harness gets them as the script `$PLOEG_VERIFY_SCRIPT`; after a writing Run opens or updates a pull request the worker runs them itself and posts the result (chart `executor.harness.verify`)."
   PLOEG_VERIFY_TIMEOUT: "Bounds the worker's own run of `PLOEG_VERIFY_COMMANDS`. Empty means 15m (chart `executor.harness.verifyTimeout`)."
-  PLOEG_ACP_PROFILE: "`acp` harness only: `opencode`, `qwen-code`, `goose`, `openhands` or `custom` (chart `executor.harness.acp.profile`). See [ACP profiles](../contracts/acp-profiles.md)."
+  PLOEG_ACP_PROFILE: "`acp` harness only: `opencode`, `qwen-code`, `goose`, `pi`, `codex`, `hermes`, `openhands` or `custom` (chart `executor.harness.acp.profile`). See [ACP profiles](../contracts/acp-profiles.md)."
+  PLOEG_AGENT_SERVER_EARLIER_REASONING: "`openhands-agent-server` harness only: `send` (default) returns the model's reasoning of earlier steps to it on every call, `drop` leaves it out."
   PLOEG_ACP_ARGV: "`acp` harness only: the whole launch command as a JSON array; required when the profile is `custom`."
   PLOEG_ACP_PERMISSION_MODE: "`acp` harness only: `allow_always` (default), `allow_read_only` or `deny_all`."
   PLOEG_ACP_PROMPT_TIMEOUT: "`acp` harness only: prompt timeout as a Go duration. Empty means the adapter default (45m). A Run that reaches it ends with failure reason `timeout`. The Run's prompt states the earlier of it and `PLOEG_HARNESS_TIMEOUT` (ADR-0133)."
   PLOEG_ACP_IDLE_TIMEOUT: "`acp` harness only: timeout without protocol traffic. Empty means the adapter default (10m). The Run's prompt states it (ADR-0133)."
-  PLOEG_ACP_CONFIG_JSON: "`acp` harness only: replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale. The `goose` and `openhands` profiles refuse it at startup."
+  PLOEG_ACP_CONFIG_JSON: "`acp` harness only: replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale. `openhands` takes only `llm.model_canonical_name`; the `goose`, `pi`, `codex` and `hermes` profiles refuse it at startup."
   KUBECONFIG: Administrative configuration. The worker refuses to start when it is set.
   PATH: "Passed to the worker's `git` subprocesses. The harness, its verification commands and the `openspec` CLI take `PATH` from the container the harness runs in (ADR-0138)."
   PLOEG_OMNIGRAPH_URL: "Base URL of the Omnigraph server that holds the Tenant's graphs, for example `http://omnigraph.ai.svc.cluster.local:8080` (ADR-0087, ADR-0088, proposed). It needs `PLOEG_OMNIGRAPH_RUN_TOKEN` and at least one of `PLOEG_NOTES_GRAPH` and `PLOEG_KNOWLEDGE_GRAPH`; any other partial setting is a startup error. Unset = no Tenant knowledge."
   PLOEG_KNOWLEDGE_GRAPH: "Id of the Tenant's reviewed knowledge graph on `PLOEG_OMNIGRAPH_URL`, which declares the `tenant-knowledge` stored queries `tenant_concepts`, `client_concepts` and `repository_concepts`. Each Run is served the concepts of its Tenant, Client and repository; a repository's own `knowledge/` file wins over the same graph concept."
+  PLOEG_NOTES: "`on` keeps Work Item Notes in Ploeg's own database and serves later Runs of the same work from it (ADR-0212, proposed). Notes a notes graph already holds are taken over at the first start. Together with `PLOEG_NOTES_GRAPH` it is a startup error. Default off."
   PLOEG_NOTES_GRAPH: "Id of the Tenant's notes graph on `PLOEG_OMNIGRAPH_URL`, which declares the `tenant-notes` stored queries `add_note`, `add_note_superseding`, `note_by_key`, `root_notes`, `repository_notes`, `subject_notes`, `client_note_count` and `delete_client_notes`, and serves the conditional `if-graph-commit` route (Omnigraph 0.11 or later). A bundle from before ADR-0122 makes every note wait: ploegd never writes a note unconditionally."
   PLOEG_OMNIGRAPH_REVIEW_TOKEN: "Bearer token of the Tenant's review actor, the only actor that may change the reviewed knowledge graph. With it, ploegd writes the Client and Tenant promotions a person accepted as concepts (ADR-0122). Unset leaves accepted promotions waiting; Runs are unaffected."
   PLOEG_OMNIGRAPH_RUN_TOKEN: "Bearer token of the Tenant's run actor: read both graphs, write only notes `main`. Only ploegd holds it; worker pods never see it (ADR-0087, proposed)."
-  PLOEG_NOTES_WRITE_INTERVAL: "How often ploegd writes waiting Work Item Notes to the notes graph. Default 15s."
+  PLOEG_NOTES_WRITE_INTERVAL: "How often ploegd settles waiting Work Item Notes, in its own database or the notes graph. Default 15s."
   PLOEG_RUN_TRANSCRIPTS:
     ploegd: "`off` refuses Run transcripts: `POST /api/v1/runs/{token}/transcript` answers 404 and workers stop sending (ADR-0090). Transcripts already stored stay readable. Default on."
     ploeg-worker: "`off` records no transcript of the agent's session (ADR-0090). Default on: the worker sends the ACP session as typed entries every two seconds, and a transcript that cannot be delivered never changes the Run."
@@ -265,11 +268,11 @@ helm:
   harness.timeout: Stops a harness that runs longer than this.
   harness.idleTimeout: Stops a harness that is silent for this long.
   harness.acp: "`acp` harness settings."
-  acp.profile: "`opencode`, `qwen-code`, `goose` or `custom`."
+  acp.profile: "`opencode`, `qwen-code`, `goose`, `pi`, `codex`, `hermes`, `openhands` or `custom`."
   acp.argv: Whole launch command; required when the profile is `custom`.
   acp.permissionMode: "`allow_always` (default), `allow_read_only` or `deny_all`."
   acp.promptTimeout: Go duration. Empty means the adapter default (45m).
   acp.idleTimeout: Go duration without protocol traffic. Empty means the adapter default (10m).
-  acp.configJson: Replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale; `goose` refuses it.
+  acp.configJson: Replaces the generated agent configuration of the `opencode` or `qwen-code` profile wholesale; `openhands` takes only `llm.model_canonical_name`; `goose`, `pi`, `codex` and `hermes` refuse it.
   secretRef.name: Kubernetes Secret name.
   secretRef.key: Key within that Secret.

@@ -1,0 +1,11 @@
+{
+  "name": "agent-runner-pi",
+  "private": true,
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.12.0",
+    "pi-acp": "0.0.36"
+  },
+  "overrides": {
+    "zod": "4.6.7"
+  }
+}

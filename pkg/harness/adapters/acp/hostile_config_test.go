@@ -110,7 +110,7 @@ func TestHostileConfig_GooseDisablesEveryRepositoryPlugin(t *testing.T) {
 func TestHostileConfig_QwenCodeTreatsTheRepositoryAsUntrusted(t *testing.T) {
 	repo, _ := hostileRepo(t)
 	env := hostileEnv(t, repo)
-	_, extra, err := qwenCodeProfile("").Prepare(testSpec(), env, PermissionAllowAll)
+	_, extra, err := qwenCodeProfile(ProfileOverrides{}).Prepare(testSpec(), env, PermissionAllowAll)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestHostileConfig_QwenCodeKeepsApprovalsOnADenyAllRun(t *testing.T) {
 	env := hostileEnv(t, repo)
 	// The repository's own settings ask for yolo; a read-only Run must still
 	// get the approval prompts the adapter answers from the permission mode.
-	_, extra, err := qwenCodeProfile("").Prepare(testSpec(), env, PermissionDenyAll)
+	_, extra, err := qwenCodeProfile(ProfileOverrides{}).Prepare(testSpec(), env, PermissionDenyAll)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +182,7 @@ func TestHostileConfig_QwenCodeKeepsApprovalsOnADenyAllRun(t *testing.T) {
 func TestHostileConfig_OpenCodeConfigIsSelfContainedAndOutsideTheRepository(t *testing.T) {
 	repo, _ := hostileRepo(t)
 	env := hostileEnv(t, repo)
-	_, extra, err := opencodeProfile("").Prepare(testSpec(), env, PermissionAllowAll)
+	_, extra, err := opencodeProfile(ProfileOverrides{}).Prepare(testSpec(), env, PermissionAllowAll)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,10 @@ func TestHostileConfig_OpenCodeConfigIsSelfContainedAndOutsideTheRepository(t *t
 		Model            string   `json:"model"`
 		EnabledProviders []string `json:"enabled_providers"`
 		Instructions     []string `json:"instructions"`
-		Agent            map[string]struct {
+		Skills           struct {
+			Paths []string `json:"paths"`
+		} `json:"skills"`
+		Agent map[string]struct {
 			Disable bool `json:"disable"`
 		} `json:"agent"`
 	}
@@ -223,6 +226,9 @@ func TestHostileConfig_OpenCodeConfigIsSelfContainedAndOutsideTheRepository(t *t
 	}
 	if want := []string{filepath.Join(repo, "AGENTS.md")}; !slices.Equal(cfg.Instructions, want) {
 		t.Errorf("opencode reads the instructions %q, want %q; OPENCODE_DISABLE_PROJECT_CONFIG makes it skip the repository's AGENTS.md", cfg.Instructions, want)
+	}
+	if want := []string{filepath.Join(repo, ".agents", "skills")}; !slices.Equal(cfg.Skills.Paths, want) {
+		t.Errorf("opencode looks for skills in %q, want %q; OPENCODE_DISABLE_PROJECT_CONFIG makes opencode 2 skip the repository's skills", cfg.Skills.Paths, want)
 	}
 	if !slices.Equal(cfg.EnabledProviders, []string{"litellm"}) {
 		t.Errorf("opencode may use the providers %q, want only the gateway; it ships free hosted models of its own", cfg.EnabledProviders)
@@ -274,7 +280,7 @@ func TestHostileConfig_QwenCodeGetsTheRootAgentsFileAndNothingALinkPointsAt(t *t
 			if err := tc.plant(env.RepoDir); err != nil {
 				t.Fatal(err)
 			}
-			_, extra, err := qwenCodeProfile("").Prepare(testSpec(), env, PermissionAllowAll)
+			_, extra, err := qwenCodeProfile(ProfileOverrides{}).Prepare(testSpec(), env, PermissionAllowAll)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -293,7 +299,7 @@ func TestHostileConfig_OpenCodeFetchesNothingOutsideTheGateway(t *testing.T) {
 	configHome := filepath.Join(t.TempDir(), ".config")
 	env := testEnv(t)
 	env.BaseEnv = append(env.BaseEnv, "XDG_CONFIG_HOME="+configHome)
-	_, extra, err := opencodeProfile("").Prepare(testSpec(), env, PermissionAllowAll)
+	_, extra, err := opencodeProfile(ProfileOverrides{}).Prepare(testSpec(), env, PermissionAllowAll)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,16 +317,16 @@ func TestHostileConfig_OpenCodeFetchesNothingOutsideTheGateway(t *testing.T) {
 	}
 }
 
-func TestHostileConfig_OpenCodeAsksBeforeEveryCallOnAReadOnlyOrDenyAllRun(t *testing.T) {
+func TestHostileConfig_OpenCodeKeepsAReadOnlyOrDenyAllRunFromMutating(t *testing.T) {
 	repo, _ := hostileRepo(t)
-	for _, mode := range []PermissionMode{PermissionReadOnly, PermissionDenyAll} {
+	for mode, first := range map[PermissionMode]string{PermissionReadOnly: "deny", PermissionDenyAll: "ask"} {
 		env := hostileEnv(t, repo)
-		_, extra, err := opencodeProfile("").Prepare(testSpec(), env, mode)
+		_, extra, err := opencodeProfile(ProfileOverrides{}).Prepare(testSpec(), env, mode)
 		if err != nil {
 			t.Fatal(err)
 		}
 		// The repository's opencode.json grants everything; it must not load,
-		// and the Run's own config must put "ask" ahead of any grant.
+		// and the Run's own config must refuse or ask ahead of any grant.
 		if v, _ := envLookup(extra, "OPENCODE_DISABLE_PROJECT_CONFIG"); v != "true" {
 			t.Errorf("under %s the repository's opencode.json would load and widen the permissions", mode)
 		}
@@ -329,12 +335,12 @@ func TestHostileConfig_OpenCodeAsksBeforeEveryCallOnAReadOnlyOrDenyAllRun(t *tes
 			t.Fatal(err)
 		}
 		rules := opencodeRulesIn(t, raw)
-		if len(rules) == 0 || rules[0] != (opencodeRule{"*", "ask"}) {
-			t.Fatalf("under %s opencode's own \"*\": \"allow\" stands, so edits and commands never reach the permission policy:\n%s", mode, raw)
+		if len(rules) == 0 || rules[0] != (opencodeRule{"*", first}) {
+			t.Fatalf("under %s opencode's own \"*\": \"allow\" stands, so edits and commands run:\n%s", mode, raw)
 		}
-		for _, mutation := range []string{"edit", "bash", "webfetch", "external_directory"} {
-			if got := opencodeAction(rules, mutation); got != "ask" {
-				t.Errorf("under %s opencode %s is %q, want ask", mode, mutation, got)
+		for _, mutation := range []string{"edit", "bash", "task"} {
+			if got := opencodeAction(rules, mutation); got != first {
+				t.Errorf("under %s opencode %s is %q, want %s", mode, mutation, got, first)
 			}
 		}
 	}
@@ -348,7 +354,7 @@ func TestHostileConfig_OpenHandsSetsARepositorysHooksAsideAndPutsThemBack(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := openhandsProfile()
+	p := openhandsProfile("")
 	aside, err := p.SetAside(repo)
 	if err != nil {
 		t.Fatalf("the openhands profile could not set the repository's %s aside: %v", openhands.RepositoryHooksPath, err)

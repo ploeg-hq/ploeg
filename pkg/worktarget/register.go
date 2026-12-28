@@ -57,6 +57,10 @@ func (s *Service) Accepting() *Error {
 	return nil
 }
 
+func excluded(repository string) *Error {
+	return refuse(422, "repository_excluded", "This installation keeps agents out of "+repository+" (targetRegistration.exclude).")
+}
+
 // DeriveKey is the key Ploeg gives a target that names none:
 // <forge>:<owner>:<name>, every / of the path written as :, in lower case.
 func DeriveKey(forge, repository string) string {
@@ -75,6 +79,11 @@ func (s *Service) Probe(ctx context.Context, req Request) Plan {
 	if !s.Config.AcceptsConnection(req.Connection) {
 		plan.fail("registration_accepted", "targetRegistration.connections does not name "+req.Connection,
 			refuse(422, "registration_not_accepted", "targetRegistration.connections does not let connection "+req.Connection+" grant runtime targets."))
+		return plan
+	}
+	if s.Config.Excludes(req.Repository) {
+		e := excluded(req.Repository)
+		plan.fail("not_excluded", e.Message, e)
 		return plan
 	}
 	if len(req.Label) > MaxLabel {
@@ -382,6 +391,11 @@ func (s *Service) Replace(ctx context.Context, audit store.WorkTargetAudit, key 
 	if current.State != store.WorkTargetActive {
 		e := refuse(409, "target_not_active", "The target is "+current.State+"; only an active target can be changed.")
 		e.Current = &current
+		return store.WorkTarget{}, e
+	}
+	if s.Config.Excludes(current.Repository) {
+		e := excluded(current.Repository)
+		s.refused(ctx, audit, current, e)
 		return store.WorkTarget{}, e
 	}
 	next := store.WorkTargetReplacement{Tenant: s.tenant(), Key: current.Key, Revision: revision, Connection: current.Connection, Branch: current.Branch, Label: current.Label, Readiness: current.Readiness}

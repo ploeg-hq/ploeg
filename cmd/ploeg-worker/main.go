@@ -187,6 +187,9 @@ func run(log *slog.Logger) error {
 		Entrypoint:     os.Getenv("PLOEG_HARNESS_ENTRYPOINT"),
 		OutcomeFile:    os.Getenv("PLOEG_OUTCOME_FILE"),
 		PermissionMode: os.Getenv("PLOEG_CLAUDE_PERMISSION_MODE"),
+
+		EarlierReasoning: os.Getenv("PLOEG_AGENT_SERVER_EARLIER_REASONING"),
+		WebFetch:         os.Getenv("PLOEG_HARNESS_WEB_FETCH") == "true",
 		ACP: worker.ACPConfig{
 			Profile:        os.Getenv("PLOEG_ACP_PROFILE"),
 			ConfigJSON:     os.Getenv("PLOEG_ACP_CONFIG_JSON"),
@@ -245,6 +248,7 @@ func run(log *slog.Logger) error {
 	}
 	cfg.HarnessVersion = worker.HarnessVersion(hc, lookPath, worker.SpawnedVersionProbe(side.spawner, side.environ, side.scratch(cfg.WorkDir)))
 	cfg.SkillDirs = worker.SkillDirectories(hc)
+	cfg.PathRulesLoaded = worker.LoadsPathRules(hc)
 	cfg.KnowledgeDirs = filepath.SplitList(os.Getenv("PLOEG_KNOWLEDGE_DIRS"))
 	cfg.RepoKnowledgeDir = os.Getenv("PLOEG_REPO_KNOWLEDGE_DIR")
 	cfg.KnowledgeOutbox = os.Getenv("PLOEG_KNOWLEDGE_OUTBOX")

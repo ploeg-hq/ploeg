@@ -310,7 +310,7 @@ Context: (dict "root" $ "team" <team> "role" <role>).
 {{- end -}}
 
 {{- define "ploeg.isolationQualifiedHarnesses" -}}
-{{- list "openhands" "acp/openhands" "acp/opencode" "claude-code" "exec" | toJson -}}
+{{- list "openhands" "openhands-agent-server" "acp/openhands" "acp/opencode" "acp/qwen-code" "acp/goose" "acp/pi" "acp/codex" "acp/hermes" "claude-code" "exec" | toJson -}}
 {{- end -}}
 
 {{/*
@@ -354,7 +354,7 @@ supportProfile (ADR-0034, amended 2026-11-18). Context: (dict "root" $
 {{- end -}}
 
 {{- define "ploeg.qualifiedHarnesses" -}}
-{{- list "openhands" "acp/openhands" "acp/opencode" "claude-code" "exec" | toJson -}}
+{{- list "openhands" "openhands-agent-server" "acp/openhands" "acp/opencode" "acp/qwen-code" "acp/goose" "acp/pi" "acp/codex" "acp/hermes" "claude-code" "exec" | toJson -}}
 {{- end -}}
 
 {{/*
@@ -766,6 +766,9 @@ global executor.harness defaults field-by-field (explicit hasKey checks, so
 {{- $acpPrompt := $ra.promptTimeout | default ($ta.promptTimeout | default $ga.promptTimeout) }}
 {{- $acpIdle := $ra.idleTimeout | default ($ta.idleTimeout | default $ga.idleTimeout) }}
 {{- $acpConfig := $ra.configJson | default ($ta.configJson | default $ga.configJson) }}
+{{- $hWebFetch := false }}
+{{- if hasKey $rh "webFetch" }}{{- $hWebFetch = $rh.webFetch }}{{- else if hasKey $th "webFetch" }}{{- $hWebFetch = $th.webFetch }}{{- else if hasKey $gh "webFetch" }}{{- $hWebFetch = $gh.webFetch }}{{- end }}
+{{- $earlierReasoning := ($rh.agentServer | default dict).earlierReasoning | default (($th.agentServer | default dict).earlierReasoning | default ($gh.agentServer | default dict).earlierReasoning) }}
 {{- $who := $team.name }}{{- if $role.name }}{{- $who = printf "%s/%s" $team.name $role.name }}{{- end }}
 {{- $isolationOverride := dict }}
 {{- if hasKey $rh "credentialIsolation" }}{{- $isolationOverride = dict "value" $rh.credentialIsolation }}{{- else if hasKey $th "credentialIsolation" }}{{- $isolationOverride = dict "value" $th.credentialIsolation }}{{- else if hasKey $gh "credentialIsolation" }}{{- $isolationOverride = dict "value" $gh.credentialIsolation }}{{- end }}
@@ -948,6 +951,10 @@ spec:
         - name: PLOEG_HARNESS_ENTRYPOINT
           value: {{ $hEntrypoint | quote }}
         {{- end }}
+        {{- if $hWebFetch }}
+        - name: PLOEG_HARNESS_WEB_FETCH
+          value: "true"
+        {{- end }}
         {{- if $hArgs }}
         - name: PLOEG_HARNESS_ARGS
           value: {{ toJson $hArgs | quote }}
@@ -999,6 +1006,10 @@ spec:
         - name: PLOEG_CLAUDE_PERMISSIONS
           value: {{ toJson . | replace "$(" "$$(" | quote }}
         {{- end }}
+        {{- end }}
+        {{- if and (eq $hName "openhands-agent-server") $earlierReasoning }}
+        - name: PLOEG_AGENT_SERVER_EARLIER_REASONING
+          value: {{ $earlierReasoning | quote }}
         {{- end }}
         {{- if eq $hName "acp" }}
         {{- if $acpProfile }}
