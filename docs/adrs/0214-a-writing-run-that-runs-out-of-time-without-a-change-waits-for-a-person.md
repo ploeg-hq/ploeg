@@ -67,6 +67,8 @@ Reading Runs are unchanged ([ADR-0043](0043-a-failed-reading-run-is-retried-and-
 
 `go test ./pkg/harness/adapters/acp/` pins `timeout` for the prompt limit and `agent_error` for the idle watchdog, in `TestBuild_StopReasonMatrix` and `TestRun_HungAgentNamesTheWatchdogThatStoppedIt`.
 
+`go test ./pkg/harness/adapters/agentserver/` pins that a stopped conversation leaves the agent's last words, in `TestRun_AStoppedAgentLeavesItsLastWords`.
+
 `go test ./pkg/shiftengine/` already pins that a stuck writer closes its Shift for a person: `TestStuckWriterWithoutAPullRequest_SaysItIsStuck`.
 
 ## Pros and Cons of the Options

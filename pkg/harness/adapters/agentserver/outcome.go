@@ -39,7 +39,7 @@ func outcome(ctx context.Context, s *session, end ending, output []byte) harness
 	case errors.Is(end.err, harness.ErrYielded), errors.Is(end.err, harness.ErrIdle):
 		return report
 	case ctx.Err() != nil:
-		return failed("the agent run was cancelled: the lease was lost", work.FailureLeaseLost, "")
+		return failed("the agent run was cancelled: the lease was lost", work.FailureLeaseLost, clip(s.lastMessage, 400))
 	case s.id == "" && end.err != nil:
 		return failed("the OpenHands Agent Server did not take the conversation", work.FailureInfraNode, withOutput(end.err.Error(), output))
 	case end.err != nil:
