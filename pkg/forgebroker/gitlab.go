@@ -41,6 +41,12 @@ var (
 // hours; D+1 would leave a Run minted just before midnight seconds.
 const gitLabLifetimeDays = 2
 
+// gitLabQuietLifetimeDays is the lifetime under WithoutExpiryMail. GitLab
+// mails a project's direct Maintainers and Owners at 01:00 UTC about every
+// live project access token that expires within 60 days, so a token of two
+// days is mailed about when its Run works at that hour.
+const gitLabQuietLifetimeDays = 65
+
 // A writing Run's token is retired, not deleted: rotated, with the answer
 // thrown away. GitLab blocks a project access token's bot user when its last
 // active token goes, and fails every pipeline that user started, so deleting
@@ -52,6 +58,9 @@ const gitLabLifetimeDays = 2
 const (
 	gitLabRetiredLifetimeDays = 90
 	gitLabRetiredFor          = 24 * time.Hour
+	// gitLabRetiredMinDays lies between the longest life a Run's token is
+	// minted with and the one a retired token gets.
+	gitLabRetiredMinDays = (gitLabQuietLifetimeDays + gitLabRetiredLifetimeDays) / 2
 )
 
 // GitLab mints a project access token per Run through POST
@@ -68,6 +77,10 @@ type GitLab struct {
 	// Token is the service account's personal access token, with api scope.
 	// It lives only in ploegd, never in a worker pod.
 	Token string
+	// WithoutExpiryMail mints tokens whose expiry lies beyond the 60 days in
+	// which GitLab mails the project's Maintainers. Ploeg revokes them at the
+	// outcome either way; one whose revocation was lost lives longer.
+	WithoutExpiryMail bool
 	// Projects returns the projects the sweep lists, by id or full path, as
 	// the Work Targets of the broker's connection or forge name them.
 	Projects func(ctx context.Context) ([]string, error)
@@ -187,7 +200,11 @@ func (g *GitLab) Mint(ctx context.Context, req MintRequest) (Credential, error) 
 	if req.Read {
 		level, scopes = gitLabReporter, gitLabReaderScopes
 	}
-	expires := gitLabExpiry(g.now(), gitLabLifetimeDays)
+	days := gitLabLifetimeDays
+	if g.WithoutExpiryMail {
+		days = gitLabQuietLifetimeDays
+	}
+	expires := gitLabExpiry(g.now(), days)
 	body := map[string]any{"name": name, "description": "Ploeg Run " + runPrefix(req.RunToken), "scopes": scopes,
 		"access_level": level, "expires_at": expires.Format(time.DateOnly)}
 	var out struct {
@@ -237,7 +254,7 @@ func (h gitLabHeld) retiredAt() (time.Time, bool) {
 		return time.Time{}, false
 	}
 	expires, err := time.Parse(time.DateOnly, h.ExpiresAt)
-	return created, err == nil && expires.Sub(created) > gitLabRetiredLifetimeDays/2*24*time.Hour
+	return created, err == nil && expires.Sub(created) > gitLabRetiredMinDays*24*time.Hour
 }
 
 func (h gitLabHeld) stillRunsPipelines(now time.Time) bool {
