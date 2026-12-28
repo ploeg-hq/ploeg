@@ -519,7 +519,8 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 		engine.Selections = httpapi.RunSelections{Harnesses: operator.TeamHarnesses, LLM: llmControl, Runtime: runtimeTeams.Harness}
 	}
 	if workTargets != nil {
-		withConnections := &forgebroker.WithConnections{Base: forgeCreds, BaseSweeper: forgeSweeper, Resolve: connectionBroker(runtimeConns, targetProjects(workTargets))}
+		withConnections := &forgebroker.WithConnections{Base: forgeCreds, BaseSweeper: forgeSweeper, Resolve: connectionBroker(runtimeConns, targetProjects(workTargets)), Connections: targetConnectionIDs(workTargets)}
+		runtimeConns.RevokeMinted = revokeMinted(log, st.RunningForgeTokens, withConnections)
 		forgeCreds, forgeSweeper = withConnections, withConnections
 		runtimeConns.OnChange = func(id string) {
 			withConnections.Forget(id)

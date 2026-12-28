@@ -29,6 +29,10 @@ type WithConnections struct {
 	Base        Broker
 	BaseSweeper Sweeper
 	Resolve     ConnectionResolver
+	// Connections names the connections SweepOrphans covers besides those
+	// that minted since ploegd started, so the token of a Run that ended
+	// while ploegd was down is still revoked.
+	Connections func() []string
 
 	mu      sync.Mutex
 	brokers map[string]Broker
@@ -99,14 +103,18 @@ func splitConnectionID(id string) (connection, inner string, ok bool) {
 	return strings.Cut(rest, "|")
 }
 
-// Revoke implements Broker.
+// Revoke implements Broker. A credential minted through a connection is
+// revoked through it also when no broker is held for it, as after a restart
+// or a reconnect. A connection that was removed revokes nothing: its removal
+// already revoked what its Runs held.
 func (w *WithConnections) Revoke(ctx context.Context, cred Credential) error {
 	if connection, inner, ok := splitConnectionID(cred.ID); ok {
-		w.mu.Lock()
-		b, held := w.brokers[connection]
-		w.mu.Unlock()
-		if !held {
+		b, err := w.broker(ctx, connection)
+		if errors.Is(err, ErrConnectionCannotMint) {
 			return nil
+		}
+		if err != nil {
+			return err
 		}
 		cred.ID = inner
 		return b.Revoke(ctx, cred)
@@ -137,6 +145,13 @@ func (w *WithConnections) SweepOrphans(ctx context.Context, ended EndedRuns) (in
 		n, err := w.BaseSweeper.SweepOrphans(ctx, ended)
 		total += n
 		errs = append(errs, err)
+	}
+	if w.Connections != nil {
+		for _, connection := range w.Connections() {
+			if _, err := w.broker(ctx, connection); err != nil && !errors.Is(err, ErrConnectionCannotMint) {
+				errs = append(errs, err)
+			}
+		}
 	}
 	w.mu.Lock()
 	brokers := make([]Broker, 0, len(w.brokers))

@@ -77,3 +77,45 @@ func TestForgettingAConnectionResolvesItsBrokerAgain(t *testing.T) {
 		t.Fatalf("resolved %d times, want 2: a reconnected connection must not mint with its old credential", resolved)
 	}
 }
+
+type sweepingBroker struct {
+	countingBroker
+	swept int
+}
+
+func (b *sweepingBroker) RevokeByID(context.Context, string) error { return nil }
+
+func (b *sweepingBroker) SweepOrphans(context.Context, EndedRuns) (int, error) {
+	b.swept++
+	return 1, nil
+}
+
+func TestACredentialIsRevokedThroughAConnectionNoMintWasAskedOfSinceTheStart(t *testing.T) {
+	acme := &countingBroker{name: "acme"}
+	w := &WithConnections{Resolve: func(_ context.Context, id string) (Broker, error) {
+		if id != "gl-acme" {
+			return nil, ErrConnectionCannotMint
+		}
+		return acme, nil
+	}}
+	ctx := context.Background()
+	if err := w.Revoke(ctx, Credential{ID: "connection:gl-acme|gitlab:1/7"}); err != nil || len(acme.revoked) != 1 || acme.revoked[0] != "gitlab:1/7" {
+		t.Fatalf("revoked %v, %v; a Run that outlived a restart kept its token", acme.revoked, err)
+	}
+	if err := w.Revoke(ctx, Credential{ID: "connection:gone|gitlab:1/8"}); err != nil {
+		t.Fatalf("a removed connection has nothing left to revoke: %v", err)
+	}
+}
+
+func TestTheSweepCoversAConnectionThatMintedOnlyBeforeTheStart(t *testing.T) {
+	acme := &sweepingBroker{}
+	w := &WithConnections{Resolve: func(_ context.Context, id string) (Broker, error) {
+		if id != "gl-acme" {
+			return nil, ErrConnectionCannotMint
+		}
+		return acme, nil
+	}, Connections: func() []string { return []string{"gl-acme", "gl-person"} }}
+	if n, err := w.SweepOrphans(context.Background(), nil); err != nil || n != 1 || acme.swept != 1 {
+		t.Fatalf("swept %d of %d, %v", acme.swept, n, err)
+	}
+}

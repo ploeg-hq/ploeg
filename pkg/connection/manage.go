@@ -235,12 +235,16 @@ func (s *Service) Remove(ctx context.Context, caller Caller, port, id string) ([
 	}
 	record := func() { _ = s.Store.RecordRemoval(ctx, s.tenant(), id, mustJSON(done)) }
 	if !done.Revoked {
+		held, e := s.revokeMinted(ctx, row)
+		if e != nil {
+			return nil, e
+		}
 		left, err := s.revokeGrant(ctx, row)
 		if err != nil {
 			record()
 			return nil, s.vendorUnavailable("Retry to continue; the vendor could not be reached to revoke the grant", row.Kind, row.Instance, err)
 		}
-		done.LeftAtVendor = append(done.LeftAtVendor, left...)
+		done.LeftAtVendor = append(append(done.LeftAtVendor, held...), left...)
 		done.Revoked = true
 		record()
 	}
@@ -263,6 +267,17 @@ func (s *Service) Remove(ctx context.Context, caller Caller, port, id string) ([
 		return nil, refuse(503, "unavailable", "Ploeg could not record the removal; retry to continue.")
 	}
 	return done.LeftAtVendor, nil
+}
+
+func (s *Service) revokeMinted(ctx context.Context, row store.ConnectionRow) ([]Left, *Error) {
+	if s.RevokeMinted == nil || row.Port != PortForge {
+		return nil, nil
+	}
+	left, err := s.RevokeMinted(ctx, row.ID)
+	if err != nil {
+		return nil, refuse(503, "unavailable", "Ploeg could not read which Runs hold a credential of the connection; retry to continue.")
+	}
+	return left, nil
 }
 
 func (s *Service) revokeGrant(ctx context.Context, row store.ConnectionRow) ([]Left, error) {

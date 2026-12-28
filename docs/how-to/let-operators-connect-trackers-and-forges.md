@@ -86,6 +86,12 @@ A `token` connection for GitLab takes a service account's token an administrator
 
 Read connections with `GET /api/v1/operator/tracker-connections` and `/forge-connections`, probe one with `POST .../{id}/probe`, reconnect by starting a flow with `connection: <id>` (a GitLab service account connection keeps its own account), and remove one with `DELETE .../{id}`. The full contract is in [the operator API schema](../contracts/operator-api.v1.schema.json).
 
+### Stop everything at once
+
+Remove the runtime targets that use the connection, then the connection. Before it revokes the connection's own credential, Ploeg revokes the token of every Run that is still working through it, so an agent loses the repository in the middle of its work. A token Ploeg could not revoke is named in `leftAtVendor` as `run_token` (`<project>/<token id>` at GitLab) and ends at its expiry. For GitLab an Owner then deletes the service account, which `leftAtVendor` names too.
+
+When Ploeg itself cannot be trusted or reached, delete the service account at GitLab first: no new token can be minted from that moment. Then revoke the active `ploeg-run-` tokens under **Settings, Access tokens** of the projects; they end by themselves within 48 hours.
+
 ## Hand work over by assigning the connection's own account
 
 A ClickUp connection's own account is how work is handed to Ploeg: there is nothing to switch on ([ADR-0207](../adrs/0207-a-tracker-connections-own-account-always-hands-work-over.md)). Connect it with a dedicated tracker member, never a person's own account, because assigning that account starts paid work. Other tracker kinds do not recognise such an assignment yet.

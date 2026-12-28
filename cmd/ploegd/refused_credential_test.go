@@ -160,3 +160,55 @@ func TestAGitLabTokenRevokedInUseMarksItsConnectionAtOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestRemovingAConnectionEndsTheTokenOfARunThatIsStillWorking(t *testing.T) {
+	ctx := context.Background()
+	gitlab := newStandInGitLab(t)
+	svc, id := connectedWithToken(t, connection.PortForge, "gitlab",
+		connection.Instance{Kind: "gitlab", URL: gitlab.srv.URL, AllowInsecureHTTP: true}, "glpat-owner-standin-1")
+	broker := &forgebroker.WithConnections{Resolve: connectionBroker(svc, nil)}
+	svc.OnChange = broker.Forget
+	mint := func(run string) forgebroker.Credential {
+		cred, err := broker.Mint(ctx, forgebroker.MintRequest{RunToken: run, Owner: standInGroup, Repo: "app", Connection: id, RepositoryID: "300"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cred
+	}
+	works := func(token string) bool {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, gitlab.srv.URL+"/api/v4/projects/300", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("PRIVATE-TOKEN", token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode == http.StatusOK
+	}
+	working := mint("run-working")
+	if !works(working.Token) {
+		t.Fatal("the Run's token does not work before the removal")
+	}
+	broker.Forget(id)
+	unknown := forgebroker.ConnectionIDPrefix + id + "|not-a-gitlab-credential"
+	svc.RevokeMinted = revokeMinted(slog.New(slog.DiscardHandler), func(_ context.Context, prefix string) ([]string, error) {
+		if prefix != forgebroker.ConnectionIDPrefix+id+"|" {
+			t.Fatalf("asked for %q", prefix)
+		}
+		return []string{working.ID, unknown}, nil
+	}, broker)
+
+	left, refused := svc.Remove(ctx, connection.Caller{Consumer: "workbench", Person: "person-1", Via: "test"}, connection.PortForge, id)
+	if refused != nil {
+		t.Fatalf("remove: %+v", refused)
+	}
+	if works(working.Token) {
+		t.Fatal("a Run still writes to the repository after its connection was removed")
+	}
+	if len(left) != 1 || left[0].Kind != "run_token" || left[0].ID != "not-a-gitlab-credential" {
+		t.Fatalf("left = %+v; want the one token Ploeg could not revoke", left)
+	}
+}

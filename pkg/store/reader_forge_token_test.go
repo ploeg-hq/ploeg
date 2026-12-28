@@ -81,3 +81,23 @@ func TestTheSweepsSpareAFinishedRunUntilItsLeaseIsGone(t *testing.T) {
 		t.Fatalf("the sweeps revoke for %v, %v once the Lease is gone; want the Run", ended, err)
 	}
 }
+
+func TestRunningForgeTokensNamesOnlyWhatRunningRunsHoldOfOneConnection(t *testing.T) {
+	resetTables(t)
+	ctx := context.Background()
+	run := claimReader(t)
+	if err := testStore.RecordReaderForgeToken(ctx, run.RunToken, "connection:gl_acme|gitlab:1/7"); err != nil {
+		t.Fatal(err)
+	}
+	for prefix, want := range map[string]int{"connection:gl_acme|": 1, "connection:glXacme|": 0, "connection:gl_acme2|": 0} {
+		if held, err := testStore.RunningForgeTokens(ctx, prefix); err != nil || len(held) != want {
+			t.Fatalf("%s holds %v, %v; want %d", prefix, held, err, want)
+		}
+	}
+	if _, err := testStore.pool.Exec(ctx, `UPDATE agent_runs SET state = 'finished', finished_at = now() WHERE run_token = $1`, run.RunToken); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := testStore.RunningForgeTokens(ctx, "connection:gl_acme|"); err != nil || len(held) != 0 {
+		t.Fatalf("a finished Run still holds %v, %v", held, err)
+	}
+}
