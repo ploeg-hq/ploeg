@@ -599,7 +599,18 @@ terms:
       real work (Ploeg ADR-0096).
     context: Dispatch
     synonyms: [shadow reader, shadow reviewer]
-    see_also: [Role, Verdict, Round]
+    see_also: [Role, Verdict, Round, Trial]
+
+  - name: Trial
+    definition: >
+      A number of tasks that an agent does as well, next to the one that
+      stands on a Role, so that people can compare the two (ADR-0224,
+      proposed). Beside a reading Role it is a Run that shadows, beside a
+      writing Role another Version of the task. A task is tried once, and
+      the trial ends when it had its tasks.
+    context: Dispatch
+    avoid: [bake-off, experiment]
+    see_also: [Role, Shadow Role, Version]
 
   - name: Admission
     definition: >
