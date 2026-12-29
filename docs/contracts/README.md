@@ -797,6 +797,16 @@ Each Role in the Teams read says what there is to choose from: `round` and
 A Ploeg whose Teams read has no `skills` on its Roles refuses these fields with
 400 `invalid_command`. A claim gives the worker `instructions` and `maxMinutes`.
 
+An entry can also say who goes on when a Run of its Role ends `stuck`
+([ADR-0222](../adrs/0222-a-role-whose-run-ends-stuck-goes-on-once-with-the-agent-a-person-chose-for-that.md),
+proposed): `whenStuck` holds the same parts, without a `role` and without a
+`whenStuck` of its own, and is refused for the same reasons. Ploeg then opens
+the Round again for that Role once, with `whenStuck` as the Work Item's choice,
+and the next agent reads why the one before it stopped. Reads give the stuck
+Run as it ended; a later Run of the same Role in the same Round shows that it
+was handed over. A Ploeg whose Teams read has no `handOver` refuses the field
+with 400 `invalid_command`.
+
 Execution requests additionally require `X-Ploeg-Actor`, the stable session
 owner identity asserted by the authenticated consumer.
 

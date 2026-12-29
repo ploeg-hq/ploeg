@@ -428,6 +428,11 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 		return err
 	}
 
+	reports = withoutHandedOver(reports)
+	if e.handOver(ctx, si, reports) {
+		return nil
+	}
+
 	for _, r := range reports {
 		if r.Outcome == string(work.OutcomeStuck) && !r.Shadow {
 			if closed, err := e.closeForCILeftUnfixed(ctx, si, reports); closed || err != nil {

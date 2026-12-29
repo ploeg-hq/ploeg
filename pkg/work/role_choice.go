@@ -32,13 +32,24 @@ type RoleChoice struct {
 	// it may work. Zero leaves the Role's own limit.
 	MaxBudgetUSD float64 `json:"maxBudgetUsd,omitempty"`
 	MaxMinutes   int     `json:"maxMinutes,omitempty"`
+	// WhenStuck is what the Role goes on with, once, when a Run of it ends
+	// stuck (ADR-0222). It has no WhenStuck of its own, and nil leaves a stuck
+	// Run to a person.
+	WhenStuck *RoleChoice `json:"whenStuck,omitempty"`
 }
 
 // Equal reports whether two choices ask for the same.
 func (c RoleChoice) Equal(o RoleChoice) bool {
 	return c.Role == o.Role && c.Harness == o.Harness && c.Model == o.Model && c.Agent == o.Agent &&
 		c.Instructions == o.Instructions && c.MaxBudgetUSD == o.MaxBudgetUSD && c.MaxMinutes == o.MaxMinutes &&
-		sameList(c.Skills, o.Skills) && sameList(c.Tools, o.Tools)
+		sameList(c.Skills, o.Skills) && sameList(c.Tools, o.Tools) && sameNext(c.WhenStuck, o.WhenStuck)
+}
+
+func sameNext(a, b *RoleChoice) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
 }
 
 func sameList(a, b []string) bool { return (a == nil) == (b == nil) && slices.Equal(a, b) }
@@ -89,8 +100,26 @@ func (c RoleChoices) WithoutInstructions() RoleChoices {
 	out := slices.Clone(c)
 	for i := range out {
 		out[i].Instructions = ""
+		if out[i].WhenStuck != nil {
+			next := *out[i].WhenStuck
+			next.Instructions = ""
+			out[i].WhenStuck = &next
+		}
 	}
 	return out
+}
+
+// HandOver returns the choices after the agent that role goes on with took
+// over, and false when nobody was chosen to.
+func (c RoleChoices) HandOver(role string) (RoleChoices, bool) {
+	out := slices.Clone(c)
+	for i := range out {
+		if out[i].Role == role && out[i].WhenStuck != nil {
+			out[i] = *out[i].WhenStuck
+			return out, true
+		}
+	}
+	return c, false
 }
 
 // Sorted returns the choices ordered by Role.

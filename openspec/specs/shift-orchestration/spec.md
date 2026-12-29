@@ -299,8 +299,22 @@ release the item's live-Shift slot so a later re-mandate can open a fresh one.
 #### Scenario: A stuck Outcome freezes the plan
 
 - **GIVEN** any Run reports `stuck` with a reason (R4)
+- **AND** nobody was chosen to go on with its Role
 - **THEN** the Shift closes, no further Round opens, and the item goes
   `needs_human` carrying that reason
+
+#### Scenario: Another agent goes on with a stuck Role
+
+- **GIVEN** a finished Round in which each Run that ended `stuck` did so after
+  an agent worked on it, and has a Role whose choice names `whenStuck`
+  (ADR-0222)
+- **WHEN** the orchestrator evaluates the Shift
+- **THEN** the same Round re-opens with those Roles, and `whenStuck` becomes the
+  Work Item's choice for each of them
+- **AND** the next Run works on the same branch and is briefed with why the one
+  before it stopped
+- **AND** the stuck Run no longer decides how the Shift goes on
+- **AND** when the next Run ends `stuck` too, the Shift closes at `needs_human`
 
 #### Scenario: A person closes the task while a Run works
 

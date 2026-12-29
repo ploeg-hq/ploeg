@@ -281,7 +281,7 @@ type OperatorVersion struct {
 }
 
 func operatorVersions(ctx context.Context, tx pgx.Tx, id int64, teams []string) ([]OperatorVersion, error) {
-	rows, err := tx.Query(ctx, `SELECT w.id::text, w.harness_requested, w.state, `+roleChoicesFrom+"w.role_instructions"+roleChoicesOf+"w.role_choices"+roleChoicesTo+` FROM work_items me
+	rows, err := tx.Query(ctx, `SELECT w.id::text, w.harness_requested, w.state, `+roleChoicesSQL("w.role_instructions", "w.role_choices")+` FROM work_items me
 		JOIN work_items w ON w.id = COALESCE(me.version_of, me.id) OR w.version_of = COALESCE(me.version_of, me.id)
 		WHERE me.id = $1 AND ($2::text[] IS NULL OR w.team = ANY($2)) ORDER BY w.id`, id, teams)
 	if err != nil {

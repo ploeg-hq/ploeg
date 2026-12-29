@@ -89,7 +89,7 @@ A pending cancellation remains pending until confirmed cancelled; interruption, 
 ### R4
 *Context: Dispatch*
 
-A stuck Outcome carries a mandatory reason and transitions the Work Item to needs_human.
+A stuck Outcome carries a mandatory reason and transitions the Work Item to needs_human, unless a person chose another agent to go on with that Role (ADR-0222). That agent goes on once, reads the reason, and its own stuck Outcome transitions the Work Item.
 
 **Why:** Silent stalls are the most expensive failure mode of unattended agents; stuck must always surface to a human with context.
 
