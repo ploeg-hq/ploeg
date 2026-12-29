@@ -1,0 +1,79 @@
+package shiftengine
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+
+	"github.com/ploeg-hq/ploeg/pkg/provider"
+	"github.com/ploeg-hq/ploeg/pkg/store"
+	"github.com/ploeg-hq/ploeg/pkg/untrusted"
+	"github.com/ploeg-hq/ploeg/pkg/work"
+)
+
+// VersionSettler withdraws the versions of a task that is decided (ADR-0215).
+type VersionSettler interface {
+	SettleVersions(ctx context.Context)
+}
+
+// toldAbout returns the Work Item whose tracker task hears about item: item
+// itself, or for a version the first version of its task, because only that
+// one has a task on the tracker.
+func toldAbout(ctx context.Context, st *store.Store, item work.WorkItem) (work.WorkItem, error) {
+	if item.VersionOf == "" {
+		return item, nil
+	}
+	first, err := strconv.ParseInt(item.VersionOf, 10, 64)
+	if err != nil {
+		return item, err
+	}
+	return st.WorkItem(ctx, first)
+}
+
+// versionBy names the agent a version was built by, for a person.
+func versionBy(item work.WorkItem) string {
+	if item.Harness == "" {
+		return "the Team's own agent"
+	}
+	return "`" + untrusted.PlainText(item.Harness) + "`"
+}
+
+// CloseSupersededPullRequest closes the pull request of a version Ploeg
+// withdrew because a person merged another version of the same task. Its
+// branch stays.
+func (e *Engine) CloseSupersededPullRequest(ctx context.Context, workItemID, mergedID int64) store.VersionSuperseded {
+	c := e.closeDelivered(ctx, workItemID, "superseded version", e.supersededComment(ctx, mergedID))
+	return store.VersionSuperseded{WorkItemID: workItemID, MergedID: mergedID, Repository: c.repository,
+		PullRequest: c.number, PullRequestURL: c.url, Closed: c.closed, Error: c.err}
+}
+
+func (e *Engine) supersededComment(ctx context.Context, mergedID int64) string {
+	merged := "another version of the same task was merged"
+	if item, err := e.Store.WorkItem(ctx, mergedID); err == nil && item.Target != nil {
+		if reports, err := e.Store.LastDelivery(ctx, mergedID, 0); err == nil {
+			if link, _ := e.deliveredPullRequest(item, reports); link != "" {
+				merged += ": " + link
+			}
+		}
+	}
+	return fmt.Sprintf("Ploeg closed this pull request because %s\n\nIts branch is kept. Reopen the pull request if you still need something from it.\n", merged)
+}
+
+// trackerTask is the tracker task that hears about a pull request: the item's
+// own, or for a version that of the first version of its task.
+func (w *ReviewWatch) trackerTask(ctx context.Context, t reviewTarget) (tp provider.TrackerProvider, externalID string, version, ok bool) {
+	if tp, ok := w.Trackers[t.item.Provider]; ok {
+		return tp, t.item.ExternalID, false, true
+	}
+	item, err := w.Store.WorkItem(ctx, t.item.WorkItemID)
+	if err != nil || item.VersionOf == "" {
+		return nil, "", false, false
+	}
+	first, err := toldAbout(ctx, w.Store, item)
+	if err != nil {
+		w.log().Error("tracker write-back skipped: first version read failed", "work_item", t.item.WorkItemID, "err", err)
+		return nil, "", false, false
+	}
+	tp, ok = w.Trackers[first.Provider]
+	return tp, first.ExternalID, true, ok
+}

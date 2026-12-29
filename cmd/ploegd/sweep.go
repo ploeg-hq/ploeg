@@ -156,6 +156,7 @@ func expiryPass(ctx context.Context, log *slog.Logger, st *store.Store, sweeper 
 		// to push, not just its right to.
 		revokeForgeToken(ctx, log, forgeSweeper, e.ForgeTokenID)
 	}
+	server.SettleVersions(ctx)
 }
 
 func shiftPass(ctx context.Context, log *slog.Logger, st *store.Store, engine *shiftengine.Engine) {

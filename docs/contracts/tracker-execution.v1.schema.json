@@ -278,6 +278,22 @@
             }
           ],
           "description": "The Run of this Work Item that waits for the person it acts for to start it from their own Claude Code (ADR-0112); null when none waits. While one waits the Work Item is needs_human and no worker claims the Run. Optional: absent from older Ploeg releases."
+        },
+        "harness": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "The Harness the Work Item's Runs ask for (ADR-0098), as its admission or its tracker binding named it; null leaves each Role its default. A Role that does not admit it uses its own. Absent from Ploeg releases that predate the field."
+        },
+        "versionOf": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[1-9][0-9]{0,18}$",
+          "description": "The Work Item this one is another version of (ADR-0215): the same task by another agent, with its own branch and pull request. It names the first version of the task; null for a first or only version. Absent from Ploeg releases that predate the field."
         }
       }
     },

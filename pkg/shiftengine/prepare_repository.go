@@ -63,49 +63,66 @@ const preparePullRequestCancelledComment = "Ploeg closed this pull request: %s c
 // when the Work Item never opened one; Closed is false and Error says why
 // when the forge could not close it.
 func (e *Engine) ClosePreparePullRequest(ctx context.Context, workItemID int64, actor string) store.PrepareCancelled {
-	out := store.PrepareCancelled{WorkItemID: workItemID, Actor: actor}
+	c := e.closeDelivered(ctx, workItemID, "cancelled prepare", preparedCancelledComment(actor))
+	return store.PrepareCancelled{WorkItemID: workItemID, Actor: actor, Repository: c.repository,
+		PullRequest: c.number, PullRequestURL: c.url, Closed: c.closed, Error: c.err}
+}
+
+// closedDelivery is what closing a Work Item's pull request did. number is
+// zero when it never opened one; closed is false and err says why when the
+// forge could not close it.
+type closedDelivery struct {
+	repository, url, err string
+	number               int
+	closed               bool
+}
+
+// closeDelivered closes the pull request a Work Item delivered, keeps its
+// branch and comments why. why names the occasion in the log.
+func (e *Engine) closeDelivered(ctx context.Context, workItemID int64, why, comment string) closedDelivery {
+	var out closedDelivery
 	item, err := e.Store.WorkItem(ctx, workItemID)
 	if err != nil || item.Target == nil {
 		return out
 	}
-	out.Repository = item.Target.Owner + "/" + item.Target.Repo
+	out.repository = item.Target.Owner + "/" + item.Target.Repo
 	if reports, err := e.Store.LastDelivery(ctx, workItemID, 0); err == nil {
-		out.PullRequestURL, out.PullRequest = pullRequest(reports, out.Repository)
+		out.url, out.number = pullRequest(reports, out.repository)
 	}
 	fp, skip := e.forgeOf(*item.Target)
 	var closer provider.PullRequestCloser
 	if skip == "" {
 		closer, _ = fp.(provider.PullRequestCloser)
 	}
-	if closer != nil && out.PullRequest == 0 {
-		if open, err := closer.OpenPullRequests(ctx, out.Repository, work.Branch(item)); err == nil && len(open) > 0 {
-			out.PullRequest = open[0]
+	if closer != nil && out.number == 0 {
+		if open, err := closer.OpenPullRequests(ctx, out.repository, work.Branch(item)); err == nil && len(open) > 0 {
+			out.number = open[0]
 		}
 	}
 	switch {
-	case out.PullRequest == 0:
+	case out.number == 0:
 		return out
 	case skip != "":
-		out.Error = skip
+		out.err = skip
 		return out
 	case closer == nil:
-		out.Error = "forge provider " + fp.Name() + " cannot close pull requests"
+		out.err = "forge provider " + fp.Name() + " cannot close pull requests"
 		return out
 	}
-	if state, err := fp.PullRequestState(ctx, out.Repository, out.PullRequest); err == nil && state != provider.PullRequestOpen {
-		out.Closed = true
+	if state, err := fp.PullRequestState(ctx, out.repository, out.number); err == nil && state != provider.PullRequestOpen {
+		out.closed = true
 		return out
 	}
-	if err := closer.ClosePullRequest(ctx, out.Repository, out.PullRequest); err != nil {
-		out.Error = err.Error()
-		e.Log.Error("cancelled prepare: its pull request could not be closed and stays open",
-			"work_item", workItemID, "repo", out.Repository, "pr", out.PullRequest, "err", err)
+	if err := closer.ClosePullRequest(ctx, out.repository, out.number); err != nil {
+		out.err = err.Error()
+		e.Log.Error(why+": its pull request could not be closed and stays open",
+			"work_item", workItemID, "repo", out.repository, "pr", out.number, "err", err)
 		return out
 	}
-	out.Closed = true
-	e.Log.Info("cancelled prepare: closed its pull request", "work_item", workItemID, "repo", out.Repository, "pr", out.PullRequest)
-	if err := fp.Comment(ctx, out.Repository, out.PullRequest, preparedCancelledComment(actor)); err != nil {
-		e.Log.Warn("cancelled prepare: pull request closed but its comment failed", "work_item", workItemID, "pr", out.PullRequest, "err", err)
+	out.closed = true
+	e.Log.Info(why+": closed its pull request", "work_item", workItemID, "repo", out.repository, "pr", out.number)
+	if err := fp.Comment(ctx, out.repository, out.number, comment); err != nil {
+		e.Log.Warn(why+": pull request closed but its comment failed", "work_item", workItemID, "pr", out.number, "err", err)
 	}
 	return out
 }

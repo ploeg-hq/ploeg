@@ -85,7 +85,10 @@ func (s *Server) trackerUnassigned(ctx context.Context, name string, ev provider
 			"provider", name, "external_id", ev.ExternalID)
 		return nil
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return s.withdrawVersions(ctx, id, "webhook:"+name, store.CloseReasonWithdrawnUnassigned)
 }
 
 // trackerClosed withdraws a Work Item whose tracker task was closed before any

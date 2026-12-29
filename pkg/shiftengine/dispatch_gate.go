@@ -39,8 +39,13 @@ type sweepAllowance struct{ premiseChecks int }
 
 // admit decides whether a queued Work Item without a live Shift may get one
 // now: none of its tracker dependencies is open, and its Team's premise
-// check, when it has one, has a verdict (ADR-0123).
+// check, when it has one, has a verdict (ADR-0123). A version waits until the
+// first version of its task passed both, and is not asked again (ADR-0215).
 func (e *Engine) admit(ctx context.Context, workItemID int64, item work.WorkItem, sweep *sweepAllowance) (bool, error) {
+	if item.VersionOf != "" {
+		waits, err := e.Store.FirstVersionWaits(ctx, workItemID)
+		return err == nil && !waits, err
+	}
 	held, err := e.heldForDependencies(ctx, workItemID, item)
 	if err != nil || held {
 		return false, err

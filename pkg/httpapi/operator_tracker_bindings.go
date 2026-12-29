@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -95,6 +96,7 @@ type bindingFieldsRequest struct {
 	Statuses map[string]string `json:"statuses,omitempty"`
 	Label    string            `json:"label,omitempty"`
 	Harness  string            `json:"harness,omitempty"`
+	Versions []string          `json:"versions,omitempty"`
 }
 
 type createBindingRequest struct {
@@ -238,21 +240,34 @@ func (f bindingFieldsRequest) fields() (store.TrackerBindingFields, string) {
 	if len(f.Label) > maxBindingLabel {
 		return out, "label is at most 200 characters."
 	}
+	for _, key := range f.Versions {
+		if key == "" || !admissionHarness.MatchString(key) {
+			return out, "versions must hold harness keys from the Teams read."
+		}
+		out.Versions = append(out.Versions, normalHarnessKey(key))
+	}
+	slices.Sort(out.Versions)
+	if len(out.Versions) >= store.MaxVersions || len(slices.Compact(slices.Clone(out.Versions))) != len(out.Versions) || slices.Contains(out.Versions, out.Harness) {
+		return out, fmt.Sprintf("versions names at most %d further harnesses, each once and none of them the binding's own harness.", store.MaxVersions-1)
+	}
 	return out, ""
 }
 
-// bindingHarness reports whether the Team admits the Harness a binding asks
-// for, by the rule of an operator admission (ADR-0098), and answers the
-// refusal itself. An empty key is each Role's default.
-func (s *Server) bindingHarness(w http.ResponseWriter, team, harness string) bool {
-	if harness == "" {
-		return true
-	}
+// bindingHarnesses reports whether the Team admits every Harness a binding
+// asks for, its versions' included, by the rule of an operator admission
+// (ADR-0098), and answers the refusal itself. An empty key is each Role's
+// default.
+func (s *Server) bindingHarnesses(w http.ResponseWriter, team string, fields store.TrackerBindingFields) bool {
 	var roles []string
 	if s.Engine != nil {
 		roles, _ = s.Engine.PlanRoles(team)
 	}
-	return s.admitsTeamHarness(w, team, roles, harness)
+	for _, key := range append([]string{fields.Harness}, fields.Versions...) {
+		if key != "" && !s.admitsTeamHarness(w, team, roles, key) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Server) bindingConnection(ctx context.Context, w http.ResponseWriter, team, id string) (trackerbinding.Connection, bool) {
@@ -321,7 +336,7 @@ func (s *Server) handleCreateTrackerBinding(w http.ResponseWriter, r *http.Reque
 		operatorError(w, 400, "invalid_request", bad)
 		return
 	}
-	if !s.bindingHarness(w, team, fields.Harness) {
+	if !s.bindingHarnesses(w, team, fields) {
 		return
 	}
 	conn, ok := s.bindingConnection(r.Context(), w, team, in.Connection)
@@ -546,7 +561,7 @@ func (s *Server) handleReplaceTrackerBinding(w http.ResponseWriter, r *http.Requ
 		operatorError(w, 400, "invalid_request", bad)
 		return
 	}
-	if !s.bindingHarness(w, team, fields.Harness) {
+	if !s.bindingHarnesses(w, team, fields) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), bindingTimeout)
@@ -731,7 +746,7 @@ func bindingJSON(b store.TrackerBinding) map[string]any {
 		"id": id, "source": "runtime", "entry": nil, "team": b.Team, "connection": b.Connection,
 		"scope":   map[string]any{"id": nullString(b.ScopeID), "name": nullString(b.ScopeName)},
 		"default": nullString(b.Default), "allow": nonNil(b.Allow), "repository": nil,
-		"statuses": statuses, "label": nullString(b.Label), "harness": nullString(b.Harness), "state": b.State,
+		"statuses": statuses, "label": nullString(b.Label), "harness": nullString(b.Harness), "versions": nonNil(b.Versions), "state": b.State,
 		"shadowedBy": shadowed, "invalidReason": nullString(b.InvalidReason), "invalidDetail": invalid,
 		"webhook": map[string]any{"state": webhookState, "id": nullString(b.Webhook.ID),
 			"createdByBinding": b.Webhook.Source == store.BindingWebhookRegistered},
@@ -754,7 +769,7 @@ func staticBindingJSON(route trackerbinding.StaticRoute) map[string]any {
 		"id": nil, "source": "static", "entry": route.Entry.Entry, "team": nullString(rule.Team), "connection": nullString(rule.Tracker),
 		"scope":   map[string]any{"id": rule.Scope, "name": nil},
 		"default": nullString(rule.Default), "allow": nonNil(rule.Allow), "repository": nullString(route.Entry.Repository),
-		"statuses": nil, "label": nil, "harness": nil, "state": store.BindingActive,
+		"statuses": nil, "label": nil, "harness": nil, "versions": []string{}, "state": store.BindingActive,
 		"shadowedBy": nil, "invalidReason": nil, "invalidDetail": nil, "webhook": nil,
 		"revision": nil, "createdBy": nil, "updatedBy": nil, "createdAt": nil, "updatedAt": nil,
 		"paused": false, "pausedAt": nil, "pausedBy": nil,

@@ -379,13 +379,22 @@ Evidence reported by an explicitly authorized verifier for one Delivery Candidat
 
 **See also:** [Delivery Candidate](#delivery-candidate), [Operator Consumer](#operator-consumer)  
 
+## Version
+*Context: Dispatch*
+
+One of several Work Items for the same task, each built by another Harness with its own branch, Shift, Budget and pull request (ADR-0215, proposed). The first version is the Work Item of the task itself; the others name it, and on a tracker only the first is tied to the Tracker Item. Versions share the Team, repository and base branch, and no Run is told about another version. A person chooses by merging one: Ploeg then withdraws the others and closes their pull requests.
+
+**Do not use:** attempt, variant, bake-off  
+**Not to be confused with** [Shift](#shift): A Shift is one attempt on a Work Item. A second attempt by the same Work Item is a new Shift, not a version.  
+**See also:** [Work Item](#work-item), [Harness](#harness), [Admission](#admission), [Assignment](#assignment)  
+
 ## Work Item
 *Context: Dispatch*
 
 A unit of work: something we have decided to do, or a problem described well enough that a solution can be formulated or at least conceived. It comes from a Tracker Item, from an Admission for an Operator Consumer (a manual-origin Work Item, or the one an Operator Execution links), from other work (a Follow-Up), or from a pull request someone else opened that a Team reads (a Pull Request Reading). Ploeg keeps one record per Work Item and runs Shifts against it; a failed Shift leaves it in place. Tracker-originated content remains owned by the Tracker Item. Manual-origin content is registered by an authenticated Operator Consumer and never silently creates a Tracker Item.
 
 **Do not use:** task, ticket  
-**See also:** [Tracker Item](#tracker-item), [Lease](#lease), [Follow-Up](#follow-up), [Work Target](#work-target)  
+**See also:** [Tracker Item](#tracker-item), [Lease](#lease), [Follow-Up](#follow-up), [Work Target](#work-target), [Version](#version)  
 
 ## Work Item Note
 *Context: Dispatch*

@@ -34,6 +34,9 @@ type AdmitOperatorWorkItem struct {
 	// work.KindChange. A prepare_repository Admission carries no title or
 	// description: Ploeg sets both.
 	Kind work.Kind `json:"kind,omitempty"`
+	// VersionOf names the Work Item this admission makes another version of
+	// (ADR-0215); empty admits work of its own.
+	VersionOf string `json:"versionOf,omitempty"`
 }
 
 // OperatorWorkAdmission is an admitted Work Item as its consumer reads it.
@@ -64,7 +67,8 @@ func (in AdmitOperatorWorkItem) fingerprint() string {
 // AdmitOperatorWorkItem records an Admission and its queued, not
 // operator-owned Work Item in one transaction. A replay with the same actor
 // and payload returns the admitted Work Item without changing it; any other
-// reuse of the request identity is ErrRequestConflict.
+// reuse of the request identity is ErrRequestConflict. A version it cannot
+// make is ErrVersionSourceNotFound, ErrVersionMismatch or ErrVersionLimit.
 func (s *Store) AdmitOperatorWorkItem(ctx context.Context, consumer, actor string, input AdmitOperatorWorkItem, target work.Target, budgetUSD float64) (OperatorWorkAdmission, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -100,14 +104,22 @@ func (s *Store) AdmitOperatorWorkItem(ctx context.Context, consumer, actor strin
 			return OperatorWorkAdmission{}, err
 		}
 	}
+	var first *int64
+	if input.VersionOf != "" {
+		id, err := firstVersionFor(ctx, tx, input.VersionOf, input.Team, target)
+		if err != nil {
+			return OperatorWorkAdmission{}, err
+		}
+		first = &id
+	}
 	person, proof, act := ActingPersonProof(ctx, actor)
 	err = tx.QueryRow(ctx, `INSERT INTO work_items(provider,external_id,revision,team,state,origin,title,description,
-		target_forge,target_owner,target_repo,target_base_branch,route_rule,budget_usd,harness_requested,model_requested,acts_for,acts_for_proof,acts_for_act,kind)
-	VALUES('manual',$1,$2,$3,'queued','operator',$4,$5,$6,$7,$8,$9,$10,$11,NULLIF($12,''),NULLIF($13,''),$14,$15,$16,$17)
+		target_forge,target_owner,target_repo,target_base_branch,route_rule,budget_usd,harness_requested,model_requested,acts_for,acts_for_proof,acts_for_act,kind,version_of)
+	VALUES('manual',$1,$2,$3,'queued','operator',$4,$5,$6,$7,$8,$9,$10,$11,NULLIF($12,''),NULLIF($13,''),$14,$15,$16,$17,$18)
 	ON CONFLICT (provider,external_id) DO NOTHING RETURNING id`,
 		key, fingerprint, input.Team, input.Title, input.Description,
 		target.Forge, target.Owner, target.Repo, target.BaseBranch, OperatorWorkAdmissionRouteRule, budgetUSD, input.Harness, input.Model,
-		person, proof, act, string(kind)).Scan(&itemID)
+		person, proof, act, string(kind), first).Scan(&itemID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return OperatorWorkAdmission{}, ErrRequestConflict
 	}
@@ -130,6 +142,9 @@ func (s *Store) AdmitOperatorWorkItem(ctx context.Context, consumer, actor strin
 	}
 	if kind != work.KindChange {
 		details["kind"] = string(kind)
+	}
+	if first != nil {
+		details["version_of"] = *first
 	}
 	if err = audit(ctx, tx, "operator:"+consumer+":"+actor, "operator.work_item.admitted", &itemID, details); err != nil {
 		return OperatorWorkAdmission{}, err

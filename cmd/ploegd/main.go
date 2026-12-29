@@ -607,6 +607,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 		engine.OutcomeNotes = srv.Notes != nil
 		srv.WorkItemLink = engine.PrivateWorkItemLink
 		srv.Engine = engine
+		engine.Versions = srv
 	}
 	var reviews *shiftengine.ReviewWatch
 	if len(forges) > 0 {
@@ -622,7 +623,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 			ClaimFor:        reviewClaim(reviewEvery),
 			Log:             log,
 		}
-		reviews.Conflicts, reviews.Requests = srv, srv
+		reviews.Conflicts, reviews.Requests, reviews.Versions = srv, srv, srv
 		if readiness != nil {
 			reviews.Readiness = readiness
 		}

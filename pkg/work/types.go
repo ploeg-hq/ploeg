@@ -285,6 +285,13 @@ type WorkItem struct {
 	// Harness is the Harness key the board that routed this item asks for,
 	// stored as the item's requested Harness. Empty is each Role's default.
 	Harness string `json:"-"`
+	// Versions are the further Harness keys the board asks a version with
+	// (ADR-0215). Read at ingest and never stored on this item.
+	Versions []string `json:"-"`
+	// VersionOf names the Work Item this one is a version of: the same task,
+	// worked by another Harness (ADR-0215). Empty for the first version and
+	// for work without versions.
+	VersionOf string `json:"-"`
 	// Labels are the tracker item's label titles, read from the authoritative
 	// item at ingest for routing and never stored.
 	Labels []string `json:"-"`

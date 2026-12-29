@@ -245,8 +245,14 @@ func (s *Store) IngestAssigned(ctx context.Context, item work.WorkItem) (int64, 
 	if err != nil {
 		return 0, "", err
 	}
+	before := state
 	if state, err = queueAssigned(ctx, tx, id, state); err != nil {
 		return 0, "", err
+	}
+	if state == string(work.StateQueued) {
+		if err := ingestVersions(ctx, tx, id, item, before != state); err != nil {
+			return 0, "", err
+		}
 	}
 	action := "work_item.refreshed"
 	if state == string(work.StateQueued) {
@@ -905,12 +911,13 @@ func (s *Store) WorkItem(ctx context.Context, id int64) (work.WorkItem, error) {
 	err := s.pool.QueryRow(ctx, `
 		SELECT provider, external_id, revision, team, state, origin, priority, title, description, url,
 			external_scope, target_forge, target_owner, target_repo, target_base_branch, route_rule, route_hint,
-			COALESCE(source_work_item_id::text, ''), source_branch, source_pr, kind
+			COALESCE(source_work_item_id::text, ''), source_branch, source_pr, kind, COALESCE(harness_requested, ''),
+			COALESCE(version_of::text, '')
 		FROM work_items WHERE id = $1`, id).
 		Scan(&it.Provider, &it.ExternalID, &it.Revision, &it.Team, &it.State, &it.Origin,
 			&it.Priority, &it.Title, &it.Description, &it.URL,
 			&it.ExternalScope, &t.Forge, &t.Owner, &t.Repo, &t.BaseBranch, &it.RouteRule, &it.RouteHint,
-			&it.SourceWorkItemID, &it.SourceBranch, &it.SourcePR, &it.Kind)
+			&it.SourceWorkItemID, &it.SourceBranch, &it.SourcePR, &it.Kind, &it.Harness, &it.VersionOf)
 	if err != nil {
 		return work.WorkItem{}, err
 	}

@@ -743,15 +743,21 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 		e.notifySourceOfEmptyPullRequest(ctx, si, item)
 		return
 	}
-	if item.Provider == work.ProviderPloeg {
+	task, err := toldAbout(ctx, e.Store, item)
+	if err != nil {
+		e.Log.Error("tracker write-back skipped: first version read failed", "shift", si.ID, "err", err)
+		return
+	}
+	if task.Provider == work.ProviderPloeg {
 		e.Log.Info("tracker write-back skipped: the work item exists only in Ploeg", "shift", si.ID)
 		return
 	}
-	tp, ok := e.Trackers[item.Provider]
+	tp, ok := e.Trackers[task.Provider]
 	if !ok {
-		e.Log.Warn("tracker write-back skipped: no provider", "provider", item.Provider, "shift", si.ID)
+		e.Log.Warn("tracker write-back skipped: no provider", "provider", task.Provider, "shift", si.ID)
 		return
 	}
+	version := item.VersionOf != ""
 
 	reports, err := e.Store.RoundReports(ctx, si.ID)
 	if err != nil {
@@ -774,6 +780,11 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	if closeReason == reasonCINotPassed {
 		notice.stuck = nil
 	}
+	if several, err := e.Store.HasVersions(ctx, si.WorkItemID); err != nil {
+		e.Log.Error("tracker write-back: versions read failed", "shift", si.ID, "err", err)
+	} else if several {
+		notice.versionBy = versionBy(item)
+	}
 	notice.takenBack = settled == work.StateAwaitingReview && link != "" && e.takenBack(ctx, si, reports)
 	if settled == work.StateAwaitingReview {
 		e.describeHandover(ctx, si, delivered, &notice)
@@ -783,10 +794,17 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	}
 	if closeReason == reasonQuestionForPerson {
 		notice.questions = questions
-		_, notice.answerHere = tp.(provider.ReplyReader)
+		_, reads := tp.(provider.ReplyReader)
+		notice.answerHere = reads && !version
 	}
 	if _, byPerson := settledByPerson(closeReason); byPerson {
-		tellTrackerSettled(ctx, e.Log.With("shift", si.ID), tp, item.ExternalID,
+		if version && settled != work.StateDone {
+			return
+		}
+		if settled == work.StateDone && e.Versions != nil {
+			e.Versions.SettleVersions(ctx)
+		}
+		tellTrackerSettled(ctx, e.Log.With("shift", si.ID), tp, task.ExternalID,
 			settledNotice{next: settled, link: link, markDone: e.TrackerDoneOnMerge, rejection: notice.rejection})
 		return
 	}
@@ -794,8 +812,8 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	// Write-back failure is logged, never propagated: the Work Item state and
 	// the audit rows are already correct, and losing them to a tracker outage
 	// would be the worse trade (blackboard spec).
-	if err := tp.Comment(ctx, item.ExternalID, trackerMessage(notice)); err != nil {
-		e.Log.Error("tracker comment failed", "shift", si.ID, "external_id", item.ExternalID, "err", err)
+	if err := tp.Comment(ctx, task.ExternalID, trackerMessage(notice)); err != nil {
+		e.Log.Error("tracker comment failed", "shift", si.ID, "external_id", task.ExternalID, "err", err)
 	}
 	// Ploeg NEVER reports an item done, whatever its own state says.
 	//
@@ -817,8 +835,13 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	if settled == work.StateAwaitingReview {
 		status = work.StateAwaitingReview
 	}
-	if err := tp.SetStatus(ctx, item.ExternalID, status); err != nil {
-		e.Log.Error("tracker status write failed", "shift", si.ID, "external_id", item.ExternalID, "err", err)
+	// A version that stopped says nothing about the task: another one may
+	// still finish it.
+	if version && status == work.StateNeedsHuman {
+		return
+	}
+	if err := tp.SetStatus(ctx, task.ExternalID, status); err != nil {
+		e.Log.Error("tracker status write failed", "shift", si.ID, "external_id", task.ExternalID, "err", err)
 	}
 }
 
@@ -857,6 +880,9 @@ func (e *Engine) commentOnSource(ctx context.Context, si store.ShiftInfo, follow
 		return
 	}
 	source, err := e.Store.WorkItem(ctx, sourceID)
+	if err == nil {
+		source, err = toldAbout(ctx, e.Store, source)
+	}
 	if err != nil {
 		e.Log.Error("follow-up write-back skipped: source work item read failed", "shift", si.ID, "source", sourceID, "err", err)
 		return
@@ -913,6 +939,8 @@ type trackerNotice struct {
 	readCommit, newerCommit string
 	// draft is a pull request the forge lets nobody merge yet.
 	draft bool
+	// versionBy names the agent of this version, when the task has several.
+	versionBy string
 	// account is what the last author says changed for the people who use the
 	// product (ADR-0042). Someone who works in the tracker reads it there.
 	account string
@@ -952,6 +980,15 @@ func (n trackerNotice) showsAccount() bool {
 // trackerMessage is what the board is told, per terminal state. Pure so the
 // wording is table-testable without an embedded Postgres.
 func trackerMessage(n trackerNotice) string {
+	if n.versionBy != "" {
+		by := n.versionBy
+		n.versionBy = ""
+		message := "**This is the version by " + by + ".** Several agents work on this task.\n\n" + trackerMessage(n)
+		if n.settled == work.StateAwaitingReview && n.link != "" && !n.takenBack {
+			message += "\nMerge the version you want. Ploeg then stops the other versions and closes their pull requests.\n"
+		}
+		return message
+	}
 	if n.answer != nil {
 		return answerMessage(*n.answer) + runsFooter(n, "")
 	}

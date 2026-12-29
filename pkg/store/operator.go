@@ -64,6 +64,9 @@ type OperatorTeam struct {
 	// PrepareRepository is the team's bound on prepare_repository Work
 	// Items (ADR-0194); ploegd fills it from its configuration.
 	PrepareRepository *OperatorPrepareRepository `json:"prepareRepository,omitempty"`
+	// MaxVersions is how many versions a task of the team can have, the first
+	// included (ADR-0215); ploegd fills it.
+	MaxVersions int `json:"maxVersions,omitempty"`
 }
 
 // OperatorPrepareRepository is a Team's prepare cap as the Teams read shows
@@ -237,6 +240,11 @@ type OperatorItem struct {
 	// WaitingForClient is the Run that waits for its person to start it from
 	// their own Claude Code (ADR-0112), nil when none waits.
 	WaitingForClient *OperatorClientWait `json:"waitingForClient"`
+	// Harness is the Harness the Work Item's Runs ask for (ADR-0098), nil
+	// for each Role's default, and VersionOf the Work Item it is a version of
+	// (ADR-0215), nil for a first or only version.
+	Harness   *string `json:"harness"`
+	VersionOf *string `json:"versionOf"`
 }
 
 // OperatorClientWait is a client-carried Run that waits for the person it
@@ -413,6 +421,9 @@ type OperatorDetail struct {
 	// TakeOver is the Work Item's newest take-over by a person (ADR-0142);
 	// nil when nobody took it over.
 	TakeOver *OperatorTakeOver `json:"takeOver"`
+	// Versions are all versions of the Work Item's task, this one included,
+	// oldest first (ADR-0215); empty when it has only one.
+	Versions []OperatorVersion `json:"versions"`
 }
 
 // OperatorTakeOver is a take-over as the Work Item detail shows it (ADR-0142).
@@ -487,6 +498,7 @@ const operatorItemJSON = `jsonb_build_object(
 	'team', i.team, 'state', i.state, 'kind', i.kind, 'title', left(i.title, 4096), 'description', left(i.description, 16384),
 	'url', left(i.url, 4096), 'priority', i.priority, 'attempts', i.attempts, 'infraFailures', i.infra_failures,
 	'nextEligibleAt', i.next_eligible_at, 'createdAt', i.created_at, 'updatedAt', i.updated_at,
+	'harness', i.harness_requested, 'versionOf', i.version_of::text,
 	'target', CASE WHEN i.target_forge <> '' AND i.target_owner <> '' AND i.target_repo <> '' THEN
 		jsonb_build_object('forge', i.target_forge, 'owner', i.target_owner, 'repo', i.target_repo, 'baseBranch', i.target_base_branch) ELSE NULL END,
 	'latestShift', (SELECT ` + operatorShiftJSON + ` FROM shifts sh WHERE sh.work_item_id = i.id ORDER BY sh.id DESC LIMIT 1),
@@ -861,6 +873,9 @@ func (s *Store) OperatorItem(ctx context.Context, id int64, teams []string) (Ope
 		return detail, err
 	}
 	if detail.EarlierAnswers, err = operatorEarlierAnswers(ctx, tx, id); err != nil {
+		return detail, err
+	}
+	if detail.Versions, err = operatorVersions(ctx, tx, id, teams); err != nil {
 		return detail, err
 	}
 	return detail, tx.Commit(ctx)

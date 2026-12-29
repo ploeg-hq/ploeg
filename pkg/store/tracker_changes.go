@@ -61,6 +61,9 @@ func (s *Store) RefreshFromTracker(ctx context.Context, item work.WorkItem) (boo
 	if err != nil {
 		return false, err
 	}
+	if err := refreshVersions(ctx, tx, id, item); err != nil {
+		return false, err
+	}
 	if err := audit(ctx, tx, "webhook:"+item.Provider, "work_item.refreshed", &id, map[string]any{
 		"external_id": item.ExternalID, "title": item.Title, "state": state}); err != nil {
 		return false, err

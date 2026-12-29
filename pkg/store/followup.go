@@ -162,7 +162,7 @@ func pushedByAPerson(ctx context.Context, q querier, repo, branch, head string) 
 
 // CreateRepairFollowUp creates a queued Follow-Up Work Item that repairs the
 // source Work Item's pull request branch, routed to the source's Team and
-// carrying its Work Target. Only a source awaiting review is repaired, and a
+// carrying its Work Target, Harness and model. Only a source awaiting review is repaired, and a
 // failed check only on a commit a Run delivered or a person's rebase of one. At most
 // one repair Follow-Up per pull request is
 // open at a time, and at most req.Cap are ever created for it. The returned
@@ -180,12 +180,14 @@ func (s *Store) CreateRepairFollowUp(ctx context.Context, req RepairRequest) (in
 	var src work.WorkItem
 	var t work.Target
 	var operatorOwned bool
+	var model string
 	if err := tx.QueryRow(ctx, `
 		SELECT provider, external_id, team, state, priority, title, description, url,
-			external_scope, target_forge, target_owner, target_repo, target_base_branch, route_rule, route_hint, operator_owned
+			external_scope, target_forge, target_owner, target_repo, target_base_branch, route_rule, route_hint, operator_owned,
+			COALESCE(harness_requested, ''), COALESCE(model_requested, '')
 		FROM work_items WHERE id = $1 FOR UPDATE`, req.SourceWorkItemID).
 		Scan(&src.Provider, &src.ExternalID, &src.Team, &src.State, &src.Priority, &src.Title, &src.Description, &src.URL,
-			&src.ExternalScope, &t.Forge, &t.Owner, &t.Repo, &t.BaseBranch, &src.RouteRule, &src.RouteHint, &operatorOwned); err != nil {
+			&src.ExternalScope, &t.Forge, &t.Owner, &t.Repo, &t.BaseBranch, &src.RouteRule, &src.RouteHint, &operatorOwned, &src.Harness, &model); err != nil {
 		return 0, work.WorkItem{}, "", err
 	}
 	src.ID = fmt.Sprint(req.SourceWorkItemID)
@@ -261,12 +263,12 @@ func (s *Store) CreateRepairFollowUp(ctx context.Context, req RepairRequest) (in
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO work_items (provider, external_id, team, state, origin, priority, title, description, url,
 			external_scope, target_forge, target_owner, target_repo, target_base_branch, route_rule, route_hint,
-			source_work_item_id, source_branch, source_pr)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+			source_work_item_id, source_branch, source_pr, harness_requested, model_requested)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
 		RETURNING id`,
 		item.Provider, item.ExternalID, item.Team, string(item.State), string(item.Origin), item.Priority,
 		item.Title, item.Description, item.URL, item.ExternalScope, t.Forge, t.Owner, t.Repo, t.BaseBranch,
-		item.RouteRule, item.RouteHint, req.SourceWorkItemID, req.Branch, req.PR).Scan(&id); err != nil {
+		item.RouteRule, item.RouteHint, req.SourceWorkItemID, req.Branch, req.PR, nullable(src.Harness), nullable(model)).Scan(&id); err != nil {
 		return 0, work.WorkItem{}, "", err
 	}
 	item.ID = fmt.Sprint(id)

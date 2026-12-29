@@ -77,6 +77,9 @@ type Engine struct {
 	// (PLOEG_TRACKER_DONE_ON_MERGE, ReviewWatch.MarkTrackerDone), so the
 	// tracker comment of a finished Shift can say so.
 	TrackerDoneOnMerge bool
+	// Versions withdraws the other versions of a task once a person merged
+	// one of them (ADR-0215). Nil leaves it to the sweep.
+	Versions VersionSettler
 	// OutcomeNotes records a pull request a person merged or closed during a
 	// Shift as a repository-level note, as ReviewWatch.OutcomeNotes does for
 	// one in review.

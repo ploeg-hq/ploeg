@@ -222,8 +222,8 @@ func (s *Store) ClaimStoppedTrackerChecks(ctx context.Context, providers []strin
 // team. An item with nothing live (already settled or withdrawn) is left as
 // it is and reported with Withdrawn false. An item that waits on a person or
 // its review is settled by closing its tracker task; one that no tracker holds
-// has no task to close, so it is withdrawn here. Operator-owned items return
-// ErrOperatorOwned.
+// has no task to close, so it is withdrawn here, and so is one whose task
+// another version settled. Operator-owned items return ErrOperatorOwned.
 func (s *Store) WithdrawWorkItem(ctx context.Context, workItemID int64, teams []string, actor, closeReason string) (Withdrawal, error) {
 	return s.WithdrawWorkItemGuarded(ctx, workItemID, teams, actor, closeReason, WithdrawGuard{})
 }
@@ -288,6 +288,11 @@ func (s *Store) WithdrawWorkItemGuarded(ctx context.Context, workItemID int64, t
 		return out, ErrShiftMismatch
 	}
 	live := out.ShiftID != 0
+	switch out.State {
+	case work.StateDone, work.StateWithdrawn:
+	default:
+		live = live || closeReason == CloseReasonAnotherVersionMerged
+	}
 	switch out.State {
 	case work.StateIngested, work.StateQueued, work.StateActive:
 		live = true
