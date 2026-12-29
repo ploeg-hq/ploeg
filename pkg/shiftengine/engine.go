@@ -507,7 +507,7 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 			return e.close(ctx, si, reason, message, synthesized, reports)
 		}
 		next = loopRound
-		if err := e.addRedCIToRequestedChanges(ctx, si, next, reports); err != nil {
+		if held, err := e.addRedCIToRequestedChanges(ctx, si, next, reports); err != nil || held {
 			return err
 		}
 	}
