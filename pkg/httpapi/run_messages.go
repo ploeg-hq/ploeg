@@ -56,7 +56,7 @@ func (s *Server) handleRunMessages(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	var overlaps []work.BoardChange
+	var beside []work.BoardChange
 	if writes {
 		if req.PlannedPaths != nil {
 			if _, err := s.Store.RecordPlannedPaths(r.Context(), token, req.PlannedPaths); err != nil {
@@ -64,9 +64,12 @@ func (s *Server) handleRunMessages(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		overlaps = s.overlaps(r.Context(), workItemID)
+		beside = s.overlaps(r.Context(), workItemID)
+		if req.Changed {
+			beside = append(beside, s.tellOthers(r.Context(), token)...)
+		}
 	}
-	changes, err := s.Store.WhileWorking(r.Context(), token, req.Told, overlaps)
+	changes, err := s.Store.WhileWorking(r.Context(), token, req.Told, beside)
 	switch {
 	case errors.Is(err, store.ErrNoBoardVersions):
 		http.Error(w, "this Run recorded no board versions", http.StatusConflict)
@@ -116,6 +119,29 @@ func (s *Server) overlaps(ctx context.Context, workItemID int64) []work.BoardCha
 		out = append(out, overlapChange(other, time.Now().UTC()))
 	}
 	return out
+}
+
+// tellOthers asks the agent of a Run that has changes and said nothing yet to
+// say what the agents beside it need to know. Prompts ask for it before the
+// work starts, when an agent has nothing to say yet; the first change is when
+// it chose a name or a format that others wait for. Failing to read who else
+// is at work never fails the exchange.
+func (s *Server) tellOthers(ctx context.Context, runToken string) []work.BoardChange {
+	others, err := s.Store.OthersBesideSilentRun(ctx, runToken)
+	if err != nil {
+		s.logger().Warn("other work not read; the agent is not asked to say what others need", "err", err)
+		return nil
+	}
+	if len(others) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(others))
+	for _, other := range others {
+		names = append(names, work.Reference(other)+" "+strings.Join(strings.Fields(other.Title), " "))
+	}
+	return []work.BoardChange{{Source: work.SourcePloeg, Kind: work.BoardTellOthers, Cite: store.TellOthersCite,
+		Summary:   "Other agents work on the Work Items below right now and cannot see your checkout. Did you choose a name, a format or an interface that one of them may need or may choose differently? Then say now what it is, with an example, in one command: printf '%s\n' '{\"text\":\"<what they need to know>\"}' >> \"$" + work.OutboxFileEnv + "\"",
+		Untrusted: strings.Join(names, "\n")}}
 }
 
 func overlapChange(other activework.Shift, now time.Time) work.BoardChange {

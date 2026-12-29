@@ -662,7 +662,11 @@
           "type": "array",
           "maxItems": 100,
           "items": { "type": "string" },
-          "description": "The files and directories (ending in /) a writing Run plans to change, replacing what its Shift planned before (ADR-0123); empty takes the plan back. Absent = nothing new. Ignored for a reading Run."
+          "description": "The files and directories (ending in /) a writing Run plans to change or changed in its checkout, replacing what its Shift planned before (ADR-0123); empty takes the plan back. Absent = nothing new. Ignored for a reading Run."
+        },
+        "changed": {
+          "type": "boolean",
+          "description": "The checkout of a writing Run holds changes. ploegd then answers once with a change of kind tell_others, when other Work Items are at work in the same Team or repository and the agent said nothing to them yet. Absent = false."
         },
         "told": {
           "type": "array",
@@ -674,7 +678,7 @@
       "additionalProperties": false
     },
     "runMessagesResponse": {
-      "description": "HTTP 200 body of POST /api/v1/runs/{token}/messages: what the agent should be told now and was not told yet, oldest first. It holds instructions people left and answers they gave since the Run's briefing, and for a writing Run each other active Work Item that changes or plans to change a file it does too.",
+      "description": "HTTP 200 body of POST /api/v1/runs/{token}/messages: what the agent should be told now and was not told yet, oldest first. It holds instructions people left and answers they gave since the Run's briefing, for a writing Run each other active Work Item that changes or plans to change a file it does too, and once the question to say what others need to know (kind tell_others).",
       "type": "object",
       "properties": {
         "changes": { "type": "array", "items": { "$ref": "#/$defs/boardChange" } }
