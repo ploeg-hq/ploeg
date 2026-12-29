@@ -21,10 +21,10 @@ import (
 // request to a person waits until the forge's CI on the pull request's head
 // passed. The wait does not block anything: the Shift stays open, and the
 // sweeper's next evaluation reads the CI again. A red check the change caused
-// opens a fix round; a cancelled one, or one that also fails on the base
-// commit, is not the writer's to fix and gets one re-run before a person is
-// asked. A forge that cannot re-run CI waits for someone to re-run a
-// cancelled check in the forge instead.
+// opens a fix round once the other checks ended too; a cancelled one, or one
+// that also fails on the base commit, is not the writer's to fix and gets one
+// re-run before a person is asked. A forge that cannot re-run CI waits for
+// someone to re-run a cancelled check in the forge instead.
 
 // DefaultCIWaitTimeout is how long a Shift waits for the forge's CI when its
 // route sets no ci.waitTimeout.
@@ -70,6 +70,12 @@ type ciReading struct {
 	pending []provider.CommitCheck
 	failing []provider.CommitCheck
 	excused []excusedCheck
+}
+
+// unreported are the checks whose failure a fix round would still have to
+// repair: those that run and are not allowed to fail.
+func (r ciReading) unreported() []provider.CommitCheck {
+	return slices.DeleteFunc(slices.Clone(r.pending), func(c provider.CommitCheck) bool { return c.AllowedToFail })
 }
 
 // readForgeCI reads the head of pull request pr from the forge, never from an
@@ -231,6 +237,25 @@ func (g ciGate) hold(ctx context.Context, shiftID int64, reading ciReading, time
 	return ciStep{kind: ciPark, reason: reasonCINotFinished, reading: reading, message: fmt.Sprintf(
 		"the forge's CI on the pull request's head did not finish within %s, so the pull request is not ready for review: %s. The pull request stays open and a person is asked to take over",
 		timeout, waitingFor)}, nil
+}
+
+// awaitsOtherChecks reports whether the fix round for the failing checks of
+// reading waits because others still run. The fix rounds of a Shift are
+// capped, so a round that opened at the first failure would leave the next
+// failures of the same commit to rounds the Shift may not have. After timeout
+// the writer gets what failed until then.
+func (g ciGate) awaitsOtherChecks(ctx context.Context, shiftID int64, reading ciReading, timeout time.Duration) (bool, error) {
+	running := reading.unreported()
+	if len(running) == 0 {
+		return false, nil
+	}
+	wait, err := g.store.WaitForCI(ctx, shiftID, reading.headSHA)
+	if err != nil || wait.Waited() >= timeout {
+		return false, err
+	}
+	g.log.Debug("forge CI gate: the fix round waits for the other checks", "shift", shiftID, "head", reading.headSHA,
+		"failing", checkList(reading.failing), "running", checkList(running))
+	return true, nil
 }
 
 func (g ciGate) reRunOnce(ctx context.Context, shiftID int64, fp provider.ForgeProvider, repo string, pr int, reading ciReading, timeout time.Duration) (ciStep, error) {
@@ -444,15 +469,15 @@ func (e *Engine) gateOnForgeCI(ctx context.Context, si store.ShiftInfo, tp plan.
 			return true, e.close(ctx, si, reasonCINotPassed, "the forge's CI failed on a commit a person pushed while the agents worked: "+
 				checkList(step.reading.failing)+". No agent works on it, so whoever pushed it can finish it", false, reports)
 		}
-		return true, e.forgeCIFixRound(ctx, si, tp, reports, step.reading)
+		return true, e.forgeCIFixRound(ctx, si, tp, reports, step.reading, e.CIWaits.timeout(gated.target))
 	}
 	return false, nil
 }
 
 // forgeCIFixRound re-opens the writing Round with the failing checks in its
-// briefing, under the same pool and cap as any fix round (ADR-0017). A reviewer's
-// approval does not override it.
-func (e *Engine) forgeCIFixRound(ctx context.Context, si store.ShiftInfo, tp plan.TeamPlan, reports []store.RunReport, reading ciReading) error {
+// briefing, under the same pool and cap as any fix round (ADR-0017), once no
+// other check runs any more. A reviewer's approval does not override it.
+func (e *Engine) forgeCIFixRound(ctx context.Context, si store.ShiftInfo, tp plan.TeamPlan, reports []store.RunReport, reading ciReading, timeout time.Duration) error {
 	writerIdx, hasWriter := tp.WriterRound()
 	reason := reasonFixCap
 	allowed := hasWriter && tp.MaxFixRounds > 0
@@ -461,6 +486,9 @@ func (e *Engine) forgeCIFixRound(ctx context.Context, si store.ShiftInfo, tp pla
 	}
 	if !allowed {
 		return e.close(ctx, si, reason, ciFixLoopMessage(reason, reading.failing), false, reports)
+	}
+	if held, err := e.heldForOtherChecks(ctx, si, reading, timeout); err != nil || held {
+		return err
 	}
 	if err := e.Store.RecordCIFixRound(ctx, si.ID, reading.headSHA, si.Round+1, ciFailures(reading.failing)); err != nil {
 		return err
@@ -473,6 +501,14 @@ func (e *Engine) forgeCIFixRound(ctx context.Context, si store.ShiftInfo, tp pla
 	e.Log.Info("fix round opening: forge CI failed", "shift", si.ID, "work_item", si.WorkItemID, "round", round,
 		"head", reading.headSHA, "checks", checkList(reading.failing))
 	return nil
+}
+
+func (e *Engine) heldForOtherChecks(ctx context.Context, si store.ShiftInfo, reading ciReading, timeout time.Duration) (bool, error) {
+	waits, err := ciGate{store: e.Store, log: e.Log}.awaitsOtherChecks(ctx, si.ID, reading, timeout)
+	if err != nil || !waits {
+		return false, err
+	}
+	return true, e.Store.MarkCIHeld(ctx, si.ID, reading.headSHA, si.Round)
 }
 
 // startCIDuringReview starts CI that never started as soon as the review of a
@@ -511,32 +547,36 @@ func (e *Engine) startCIDuringReview(ctx context.Context, si store.ShiftInfo, tp
 
 // addRedCIToRequestedChanges hands the writer of a fix round that a review asked
 // for the checks that fail on the same commit too, so that one round repairs
-// both. CI that a person's commit broke stays theirs.
-func (e *Engine) addRedCIToRequestedChanges(ctx context.Context, si store.ShiftInfo, next plan.Round, reports []store.RunReport) error {
+// both. It reports whether it holds that round because a check failed and
+// others still run. CI that a person's commit broke stays theirs.
+func (e *Engine) addRedCIToRequestedChanges(ctx context.Context, si store.ShiftInfo, next plan.Round, reports []store.RunReport) (held bool, err error) {
 	if !slices.ContainsFunc(next.Roles, func(r plan.Role) bool { return r.Writes }) {
-		return nil
+		return false, nil
 	}
 	g, found, err := e.gatedPullRequest(ctx, si, reports)
 	if err != nil || !found {
-		return err
+		return false, err
 	}
 	reading, err := readForgeCI(ctx, g.forge, g.repo, g.pr)
 	if err != nil || reading.verdict != ciWritersToFix {
 		e.Log.Debug("forge CI gate: the fix round names no failing check", "shift", si.ID, "head", reading.headSHA, "err", err)
-		return nil
+		return false, nil
 	}
 	if aPersons, err := aPersonsChange(ctx, e.Store, g.forge, g.repo, si.Branch, g.pr, reading.headSHA); err != nil || aPersons {
 		e.Log.Debug("forge CI gate: the failing CI may be a person's", "shift", si.ID, "head", reading.headSHA, "err", err)
-		return nil
+		return false, nil
 	}
-	return e.Store.RecordCIFixRound(ctx, si.ID, reading.headSHA, si.Round+1, ciFailures(reading.failing))
+	if held, err := e.heldForOtherChecks(ctx, si, reading, e.CIWaits.timeout(g.target)); err != nil || held {
+		return held, err
+	}
+	return false, e.Store.RecordCIFixRound(ctx, si.ID, reading.headSHA, si.Round+1, ciFailures(reading.failing))
 }
 
 // fixRedCIBeforeReview opens the fix round for a failing forge CI while the
 // review still waits for a worker. The writer has to change that commit anyway,
 // so a review of it is paid for and thrown away. A review that a worker claimed
-// goes on, and so does one that waits while CI runs: the gate reads CI again
-// before the Shift settles.
+// goes on, and so does one that waits while a check runs, whatever failed
+// before: the gate reads CI again before the Shift settles.
 func (e *Engine) fixRedCIBeforeReview(ctx context.Context, si store.ShiftInfo, tp plan.TeamPlan) error {
 	if !reviewsTheWriting(si.Round, tp) || fixRoundsRun(si.Round, tp) >= tp.MaxFixRounds {
 		return nil
@@ -567,6 +607,9 @@ func (e *Engine) fixRedCIBeforeReview(ctx context.Context, si store.ShiftInfo, t
 	}
 	if _, allowed := e.fixRoundBounds(ctx, si, tp); !allowed {
 		return nil
+	}
+	if waits, err := (ciGate{store: e.Store, log: e.Log}).awaitsOtherChecks(ctx, si.ID, reading, e.CIWaits.timeout(g.target)); err != nil || waits {
+		return err
 	}
 	if err := e.Store.RecordCIFixRound(ctx, si.ID, reading.headSHA, si.Round+1, ciFailures(reading.failing)); err != nil {
 		return err

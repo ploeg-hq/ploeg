@@ -104,7 +104,7 @@ func (e *Engine) nextFixRound(ctx context.Context, si store.ShiftInfo, tp plan.T
 		return plan.Round{}, reason, false
 	}
 
-	e.Log.Info("fix round opening", "shift", si.ID, "from_round", si.Round,
+	e.Log.Debug("fix round wanted", "shift", si.ID, "from_round", si.Round,
 		"writer_round", writerIdx+1, "fix_rounds_run", fixRoundsRun(si.Round, tp))
 	return tp.Rounds[writerIdx], "", true
 }
