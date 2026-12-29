@@ -366,6 +366,8 @@ spec:
               value: "proxy"
             - name: PLOEG_TARGET_FORGE
               value: "gitlab"
+            - name: PLOEG_CHANGE_PROOF_JOB
+              value: ""
             - name: PLOEG_DEFAULT_TEAM
               value: "default"
             - name: PLOEG_LEASE_TTL

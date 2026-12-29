@@ -534,6 +534,12 @@ env:
   # configuration includes. That pipeline runs an agent's code with what
   # Ploeg's account may read, so it is off by default.
   PLOEG_START_CI: "false"
+  # The GitLab CI job that films a change. A Shift waits for it after CI
+  # passed and before a person is asked to review, at most
+  # PLOEG_CHANGE_PROOF_WAIT (20m), and starts it when it is manual, with
+  # Ploeg's own account. A repository without a job of this name is not
+  # affected. Empty waits for nothing.
+  PLOEG_CHANGE_PROOF_JOB: ""
   # The usage and evidence report Ploeg posts on every agent pull request
   # (PLOEG_USAGE_REPORT). Default on; "false" is the kill switch. The four
   # link templates are where its "Where to dig deeper" links point; Ploeg

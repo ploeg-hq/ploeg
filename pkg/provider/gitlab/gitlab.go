@@ -69,6 +69,10 @@ type Provider struct {
 	// delivery whose URL names it (ADR-0203). held is false for a
 	// connection Ploeg does not hold. Nil refuses every such delivery.
 	HookSecret func(ctx context.Context, connection string) (secret string, held bool, err error)
+	// ProofJobName is the CI job that shows a change (ADR-0217). It says
+	// nothing about whether the change is right, so CommitStatus leaves it
+	// out. Empty leaves no job out and starts none.
+	ProofJobName string
 	// Now is the clock a signed delivery's timestamp is checked against.
 	Now func() time.Time
 	// HC is optional; nil gets a 30s client.
@@ -442,9 +446,9 @@ func changesCount(raw *string) *int {
 // GitLab's own combined pipeline status is not used, because a commit may
 // carry external statuses outside any pipeline. Every page is read, and when
 // a check name repeats its newest status counts. Skipped and manual jobs are
-// left out. A job with allow_failure that ended red is reported red and does
-// not count against the combined state, as in GitLab's own pipeline status. A
-// commit whose newest pipeline failed without making a job is red, also when
+// left out, and so is the job that only shows the change (ProofJobName). A job
+// with allow_failure that ended red is reported red and does not count against
+// the combined state, as in GitLab's own pipeline status. A commit whose newest pipeline failed without making a job is red, also when
 // every check that reported from outside GitLab CI passed. The head of a merge
 // request that no pipeline ran on takes the checks of its merged result, and so
 // does one whose own pipeline made no job once the merged result ran one. A failed
@@ -510,7 +514,7 @@ func (p *Provider) readCommit(ctx context.Context, repo, sha string) (commitRead
 	var states []provider.CommitState
 	for _, st := range latest {
 		state, known := pipelineState(st.Status)
-		if !known {
+		if !known || st.Name == p.ProofJobName && st.Name != "" {
 			continue
 		}
 		check := provider.CommitCheck{Context: st.Name, State: state, Description: st.Description,

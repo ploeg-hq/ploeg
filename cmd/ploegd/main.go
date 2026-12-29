@@ -365,6 +365,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 			UsageReport:        usageReport,
 			CIWaits:            ciWaits(cfg),
 			StartsCI:           startsCIFromEnv(),
+			ChangeProofWait:    durationOr("PLOEG_CHANGE_PROOF_WAIT", shiftengine.DefaultChangeProofWait),
 			ReworkCaps:         reworkCaps(cfg),
 			SentBackByReview:   sentBackByReview(cfg),
 			TrackerDoneOnMerge: trackerDoneOnMerge,
@@ -491,6 +492,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 	bindings := trackerBindings(log, st, cfg, staticTable, targets, readiness, trackers, forgeID, secrets, runtimeConns)
 	workTargets := runtimeTargets(ctx, log, cfg, st, runtimeConns, staticTable, readiness, bindings, forgeID, release.directory())
 	release.runtime = runtimeForges(log, runtimeConns, forges, workTargets)
+	showChangesThrough(forges, os.Getenv("PLOEG_CHANGE_PROOF_JOB"), log)
 	tools := toolRegistry(ctx, log, cfg, st, secrets, teams)
 	runtimeTeams, err := runtimeTeamService(ctx, log, cfg, st, teams, func(key string) bool {
 		if _, ok := staticTable.Targets[key]; ok {
@@ -859,6 +861,28 @@ func sentBackByReview(cfg *config.File) func(team string) bool {
 // Ploeg starts runs an agent's code with what Ploeg's account may read.
 func startsCIFromEnv() bool {
 	return envOr("PLOEG_START_CI", "false") == "true"
+}
+
+// showChangesThrough names the CI job that shows a change (ADR-0217) to every
+// forge that can start one, so runtimeForges has to add its forges first. Empty
+// shows a change with what its writer wrote.
+func showChangesThrough(forges map[string]provider.ForgeProvider, job string, log *slog.Logger) {
+	job = strings.TrimSpace(job)
+	if job == "" {
+		return
+	}
+	named := 0
+	for _, fp := range forges {
+		if gl, can := fp.(*gitlab.Provider); can {
+			gl.ProofJobName = job
+			named++
+		}
+	}
+	if named == 0 {
+		log.Warn("PLOEG_CHANGE_PROOF_JOB is set, but only a GitLab forge can start a CI job; changes are shown with what their writer wrote", "job", job)
+		return
+	}
+	log.Info("changes are shown by a CI job before a person is asked", "job", job)
 }
 
 func ciWaits(cfg *config.File) shiftengine.CIWaits {
