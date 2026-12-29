@@ -55,7 +55,10 @@ type ReviewWatch struct {
 	// Readiness re-inspects a target as soon as a prepare_repository pull
 	// request on it merged (ADR-0194). Nil leaves it to the next inspection.
 	Readiness ReadinessRecheck
-	Log       *slog.Logger
+	// Versions withdraws the other versions of a task once a person merged
+	// one of them (ADR-0215). Nil leaves it to the sweep.
+	Versions VersionSettler
+	Log      *slog.Logger
 }
 
 // ReadinessRecheck inspects a registered target again and returns the
@@ -296,7 +299,7 @@ func (w *ReviewWatch) returnAfterCI(ctx context.Context, t reviewTarget, facts p
 	w.log().Info("review re-entered: forge CI passed after the CI gate parked the item", "work_item", t.item.WorkItemID,
 		"repo", t.repo, "pr", t.pr, "head", facts.HeadSHA)
 	requestReviewAgain(ctx, w.Store, w.log().With("shift", t.item.ShiftID, "work_item", t.item.WorkItemID), t.item.ShiftID, t.forge, t.repo, t.pr)
-	tp, ok := w.Trackers[t.item.Provider]
+	tp, externalID, _, ok := w.trackerTask(ctx, t)
 	if !ok {
 		return
 	}
@@ -306,16 +309,16 @@ func (w *ReviewWatch) returnAfterCI(ctx context.Context, t reviewTarget, facts p
 		fmt.Fprintf(&b, "**Pull request:** %s\n\n", t.link)
 	}
 	b.WriteString("This task waits for a review again. Please review and merge; the agents never merge their own work.\n")
-	if err := tp.Comment(ctx, t.item.ExternalID, b.String()); err != nil {
-		w.log().Error("tracker comment failed", "work_item", t.item.WorkItemID, "external_id", t.item.ExternalID, "err", err)
+	if err := tp.Comment(ctx, externalID, b.String()); err != nil {
+		w.log().Error("tracker comment failed", "work_item", t.item.WorkItemID, "external_id", externalID, "err", err)
 	}
-	if err := tp.SetStatus(ctx, t.item.ExternalID, work.StateAwaitingReview); err != nil {
-		w.log().Error("tracker status write failed", "work_item", t.item.WorkItemID, "external_id", t.item.ExternalID, "err", err)
+	if err := tp.SetStatus(ctx, externalID, work.StateAwaitingReview); err != nil {
+		w.log().Error("tracker status write failed", "work_item", t.item.WorkItemID, "external_id", externalID, "err", err)
 	}
 }
 
 func (w *ReviewWatch) notifyCI(ctx context.Context, t reviewTarget, message string) {
-	tp, ok := w.Trackers[t.item.Provider]
+	tp, externalID, version, ok := w.trackerTask(ctx, t)
 	if !ok {
 		return
 	}
@@ -325,11 +328,14 @@ func (w *ReviewWatch) notifyCI(ctx context.Context, t reviewTarget, message stri
 		fmt.Fprintf(&b, "**Pull request:** %s\n\n", t.link)
 	}
 	b.WriteString("This task now waits for a person. To start a new attempt, take Ploeg's account off it and assign it again.\n")
-	if err := tp.Comment(ctx, t.item.ExternalID, b.String()); err != nil {
-		w.log().Error("tracker comment failed", "work_item", t.item.WorkItemID, "external_id", t.item.ExternalID, "err", err)
+	if err := tp.Comment(ctx, externalID, b.String()); err != nil {
+		w.log().Error("tracker comment failed", "work_item", t.item.WorkItemID, "external_id", externalID, "err", err)
 	}
-	if err := tp.SetStatus(ctx, t.item.ExternalID, work.StateNeedsHuman); err != nil {
-		w.log().Error("tracker status write failed", "work_item", t.item.WorkItemID, "external_id", t.item.ExternalID, "err", err)
+	if version {
+		return
+	}
+	if err := tp.SetStatus(ctx, externalID, work.StateNeedsHuman); err != nil {
+		w.log().Error("tracker status write failed", "work_item", t.item.WorkItemID, "external_id", externalID, "err", err)
 	}
 }
 
@@ -365,6 +371,9 @@ func (w *ReviewWatch) settle(ctx context.Context, t reviewTarget, next work.Stat
 		if err := w.Store.ReviewOutcomeNote(ctx, t.item.WorkItemID, t.pr, next == work.StateDone, time.Now()); err != nil {
 			w.log().Error("review outcome note not recorded; later Runs miss it", "work_item", t.item.WorkItemID, "pr", t.pr, "err", err)
 		}
+	}
+	if next == work.StateDone && w.Versions != nil {
+		w.Versions.SettleVersions(ctx)
 	}
 	w.notify(ctx, t, next)
 	if next == work.StateDone && t.item.Kind == work.KindPrepareRepository {
@@ -402,11 +411,11 @@ func readinessWord(r target.Readiness, seen bool) string {
 }
 
 func (w *ReviewWatch) notify(ctx context.Context, t reviewTarget, next work.State) {
-	tp, ok := w.Trackers[t.item.Provider]
-	if !ok {
+	tp, externalID, version, ok := w.trackerTask(ctx, t)
+	if !ok || version && next != work.StateDone {
 		return
 	}
-	tellTrackerSettled(ctx, w.log().With("work_item", t.item.WorkItemID), tp, t.item.ExternalID, settledNotice{next: next, link: t.link, markDone: w.MarkTrackerDone})
+	tellTrackerSettled(ctx, w.log().With("work_item", t.item.WorkItemID), tp, externalID, settledNotice{next: next, link: t.link, markDone: w.MarkTrackerDone})
 }
 
 // settledNotice is what the tracker hears once a person merged or closed a

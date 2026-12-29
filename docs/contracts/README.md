@@ -684,6 +684,20 @@ stops before opening it, the sweeper does. Follow the Work Item with `GET
 notes as above. Its cancel calls no tracker, and a withdrawn admitted Work
 Item stays withdrawn: admit new work with a new `requestId`.
 
+With `versionOf` the Admission makes another version of a Work Item's task
+([ADR-0215](../adrs/0215-each-agent-that-builds-a-task-gets-a-work-item-of-its-own-and-they-are-versions-of-one-task.md),
+proposed): the same task by another agent, with a branch, Shift, budget and
+pull request of its own. It names any version of the task. The Team, the
+repository and the base branch must be those of that Work Item (422
+`version_mismatch`), a session, a Follow-Up and a `prepare_repository` cannot
+have versions (422 `version_source_not_found`), and a task has at most the
+Teams read's `maxVersions` (409 `version_limit`). A Ploeg without
+`maxVersions` refuses the field with 400 `invalid_command`. Each version is
+allotted its own `budgetUsd`, so a consumer shows the sum before it admits
+them. Every Work Item read carries `harness` and `versionOf`, and the detail
+lists all `versions`. A merge of one withdraws the others and closes their
+pull requests.
+
 The body may also name a `harness` and a `model`
 ([ADR-0098](../adrs/0098-an-operator-admission-may-choose-each-runs-harness-from-its-teams-allowlist.md),
 [ADR-0103](../adrs/0103-an-operator-admission-may-choose-each-runs-model-from-the-models-its-roles-policy-lists.md)).

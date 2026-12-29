@@ -123,11 +123,12 @@ func (s *Store) ClaimClientCarriedRunVia(ctx context.Context, workItemID int64, 
 
 // RecordHandedBy records the tracker user who handed a tracker Work Item to
 // Ploeg and the person configuration maps them to, empty when it maps them
-// to none. The Work Item's client-carried Runs act for that person.
+// to none. The Work Item's client-carried Runs act for that person, and so do
+// those of its versions.
 func (s *Store) RecordHandedBy(ctx context.Context, workItemID int64, trackerUser, person string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE work_items SET handed_by = $2, acts_for = $3,
 			acts_for_proof = CASE WHEN $3 = '' THEN '' ELSE 'asserted' END, acts_for_act = ''
-		WHERE id = $1 AND NOT operator_owned AND origin <> 'operator'`, workItemID, trackerUser, person)
+		WHERE (id = $1 OR version_of = $1) AND NOT operator_owned AND origin <> 'operator'`, workItemID, trackerUser, person)
 	return err
 }
 

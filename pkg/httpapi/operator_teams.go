@@ -160,6 +160,7 @@ func (s *Server) decorateTeams(teams []store.OperatorTeam) {
 			sort.Strings(teams[i].PinnedScopes)
 		}
 		teams[i].PrepareRepository = &store.OperatorPrepareRepository{MaxBudgetUSD: s.prepareCap(teams[i].ID)}
+		teams[i].MaxVersions = store.MaxVersions
 	}
 }
 

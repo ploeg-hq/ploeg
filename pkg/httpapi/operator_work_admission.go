@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"regexp"
@@ -20,6 +21,8 @@ const maxAdmissionDescription = 110000
 var (
 	admissionHarness = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}(/[a-z0-9][a-z0-9._-]{0,63})?$`)
 	admissionModel   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@+-]{0,127}$`)
+
+	admissionVersionOf = regexp.MustCompile(`^[1-9][0-9]{0,17}$`)
 )
 
 func (s *Server) registerOperatorWorkAdmission(mux *http.ServeMux) {
@@ -36,7 +39,7 @@ func (s *Server) handleAdmitWorkItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validAdmission(input) {
-		operatorError(w, 400, "invalid_admission", "Supply a requestId, team, registered target key, a title of 1 to 200 characters, a description of 1 to 110000 characters, an optional positive budgetUsd, an optional harness key and an optional model alias. A kind of prepare_repository takes no title or description.")
+		operatorError(w, 400, "invalid_admission", "Supply a requestId, team, registered target key, a title of 1 to 200 characters, a description of 1 to 110000 characters, an optional positive budgetUsd, an optional harness key, an optional model alias and an optional versionOf, the id of a Work Item. A kind of prepare_repository takes no title or description.")
 		return
 	}
 	prepare := input.Kind == work.KindPrepareRepository
@@ -98,6 +101,15 @@ func (s *Server) handleAdmitWorkItem(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &inProgress):
 		refusePrepareInProgress(w, inProgress)
 		return
+	case errors.Is(err, store.ErrVersionSourceNotFound):
+		operatorError(w, 422, "version_source_not_found", "versionOf names no Work Item that can have another version: it must be work a person asked for, outside a session.")
+		return
+	case errors.Is(err, store.ErrVersionMismatch):
+		operatorError(w, 422, "version_mismatch", "A version has the team, the repository and the base branch of the Work Item versionOf names.")
+		return
+	case errors.Is(err, store.ErrVersionLimit):
+		operatorError(w, 409, "version_limit", fmt.Sprintf("This task already has %d versions, the most Ploeg makes.", store.MaxVersions))
+		return
 	case err != nil:
 		s.operatorUnavailable(w, "unavailable", "Ploeg could not confirm the admission.", err)
 		return
@@ -144,6 +156,9 @@ func validAdmission(in store.AdmitOperatorWorkItem) bool {
 		return false
 	}
 	if in.Harness != "" && !admissionHarness.MatchString(in.Harness) {
+		return false
+	}
+	if in.VersionOf != "" && (!admissionVersionOf.MatchString(in.VersionOf) || kind == work.KindPrepareRepository) {
 		return false
 	}
 	return in.Model == "" || admissionModel.MatchString(in.Model)

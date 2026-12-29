@@ -2,6 +2,7 @@ package target
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -101,7 +102,7 @@ func TestRouteRefusesWithoutFallingBack(t *testing.T) {
 			if !errors.As(err, &refusal) {
 				t.Fatalf("Route(%+v) err = %v, want a refusal", c.req, err)
 			}
-			if ok || got != (Route{}) {
+			if ok || !reflect.DeepEqual(got, Route{}) {
 				t.Errorf("a refusal must carry no target, got ok %v route %+v", ok, got)
 			}
 			if !strings.Contains(refusal.Reason, c.reason) {
@@ -114,7 +115,7 @@ func TestRouteRefusesWithoutFallingBack(t *testing.T) {
 func TestRouteLeavesAnUncoveredUnlabelledItemUnresolved(t *testing.T) {
 	r := registryResolver(t)
 	got, ok, err := r.Route(Request{Scope: "99", Labels: []string{"do-next"}, LabelsRead: true})
-	if err != nil || ok || got != (Route{}) {
+	if err != nil || ok || !reflect.DeepEqual(got, Route{}) {
 		t.Errorf("Route = %+v ok %v err %v; an uncovered scope without a repo label keeps today's unresolved result", got, ok, err)
 	}
 }
