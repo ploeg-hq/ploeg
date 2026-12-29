@@ -114,6 +114,9 @@ type OperatorRunConfig struct {
 	// Harness it ran (ADR-0097); nil is unknown.
 	HarnessVersion *string               `json:"harnessVersion"`
 	HarnessAgent   *OperatorHarnessAgent `json:"harnessAgent"`
+	// Agent is the consumer's own agent whose settings the Run was started
+	// with (ADR-0218); nil when its Role's choice named none.
+	Agent *OperatorChosenAgent `json:"agent"`
 	// ModelMismatch is true when a gateway model group (alias) other than
 	// ConfiguredModel served the Run, such as a fallback, and nil while
 	// either side is unknown.
@@ -129,6 +132,7 @@ type OperatorRunConfig struct {
 const operatorRunConfigJSON = `'configuredModel', r.configured_model, 'harness', r.harness,
 	'harnessProfile', r.harness_profile, 'planHash', r.plan_hash, 'ploegdVersion', r.ploegd_version,
 	'harnessVersion', r.harness_version, 'harnessAgent', r.harness_agent,
+	'agent', CASE WHEN r.chosen_agent IS NOT NULL THEN jsonb_build_object('ref', r.chosen_agent->'ref', 'name', r.chosen_agent->'name') END,
 	'modelMismatch', CASE WHEN r.configured_model IS NOT NULL AND jsonb_typeof(r.usage->'modelGroups') = 'array'
 		AND jsonb_array_length(r.usage->'modelGroups') > 0
 		THEN EXISTS (SELECT 1 FROM jsonb_array_elements(r.usage->'modelGroups') g WHERE g.value <> to_jsonb(r.configured_model)) END,

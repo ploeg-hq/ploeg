@@ -1481,6 +1481,17 @@
           ],
           "description": "The agent's own name and version as the worker reported them in the Outcome Report, such as an ACP agent's agentInfo from initialize (ADR-0097, proposed), written once. Null when the agent did not identify itself, the Run did not report, or it is unknown."
         },
+        "agent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/chosenAgent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The consumer's own agent the Run was started with (ADR-0218), kept when the choice for its Role changes later. harness and configuredModel say what the Run used. Null when nobody chose an agent for its Role, while the Run is pending, and for a Run started before migration 0117. Absent from Ploeg releases that predate the field."
+        },
         "modelMismatch": {
           "anyOf": [
             {
@@ -3072,6 +3083,17 @@
             }
           ],
           "description": "The agent's own name and version as the worker reported them in the Outcome Report, such as an ACP agent's agentInfo from initialize (ADR-0097, proposed), written once. Null when the agent did not identify itself, the Run did not report, or it is unknown."
+        },
+        "agent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/chosenAgent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The consumer's own agent the Run was started with (ADR-0218), kept when the choice for its Role changes later. harness and configuredModel say what the Run used. Null when nobody chose an agent for its Role, while the Run is pending, and for a Run started before migration 0117. Absent from Ploeg releases that predate the field."
         },
         "modelMismatch": {
           "anyOf": [

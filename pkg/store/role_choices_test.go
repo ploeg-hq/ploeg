@@ -183,3 +183,43 @@ func TestAClaimAppliesEveryPartOfTheChoiceForItsRole(t *testing.T) {
 		t.Errorf("an unknown Run reads %v, want ErrUnknownRun", err)
 	}
 }
+
+func TestARunKeepsTheAgentItWasStartedWith(t *testing.T) {
+	ctx := context.Background()
+	resetTables(t)
+	item := versionedItem("955")
+	item.RoleChoices = work.RoleChoices{{Role: "reviewer", Harness: "claude-code", Agent: work.ChosenAgent{Ref: "agt_1@2", Name: "Rosa"}}}
+	itemID, shiftID := chosenItem(t, item)
+	if _, err := testStore.OpenRound(ctx, shiftID, 0, []Role{{Name: "builder", Cap: 1}, {Name: "reviewer", Cap: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	agents := func() map[string]*OperatorChosenAgent {
+		t.Helper()
+		runs, _, err := testStore.OperatorRuns(ctx, OperatorRunFilter{Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]*OperatorChosenAgent{}
+		for _, run := range runs {
+			out[run.Role] = run.Agent
+		}
+		return out
+	}
+	if got := agents(); len(got) != 2 || got["reviewer"] != nil {
+		t.Fatalf("waiting Runs name %+v, want nobody before a Run starts", got)
+	}
+	for _, role := range []string{"builder", "reviewer"} {
+		if _, err := testStore.ClaimRole(ctx, "bronze", role, time.Minute, 1); err != nil {
+			t.Fatalf("%s: %v", role, err)
+		}
+	}
+	mustExec(t, `UPDATE work_items SET role_choices = '{"reviewer": {"agent": {"ref": "agt_1@3", "name": "Rosa the second"}}}' WHERE id = $1`, itemID)
+
+	got := agents()
+	if got["builder"] != nil {
+		t.Errorf("the builder names %+v, want nobody", got["builder"])
+	}
+	if a := got["reviewer"]; a == nil || str(a.Ref) != "agt_1@2" || str(a.Name) != "Rosa" {
+		t.Errorf("the reviewer names %+v, want the agent it was started with", a)
+	}
+}
