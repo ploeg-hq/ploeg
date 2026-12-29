@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
@@ -95,5 +96,41 @@ func TestCheckoutEdits_FindWhatTheRunChanged(t *testing.T) {
 	shows("a rebase onto what others landed", edited...)
 	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), workerGitDirPattern)); len(left) != 0 {
 		t.Errorf("the worker left repositories behind: %v", left)
+	}
+}
+
+// A change that keeps a file's size, made in the second in which git last wrote
+// the index, is found however long afterwards the worker looks.
+func TestCheckoutEdits_FindAChangeMadeInTheSecondOfTheIndex(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := runGit(context.Background(), dir, "", "", append([]string{"-c", "user.name=agent", "-c", "user.email=agent@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	file, second := filepath.Join(dir, "price.py"), time.Now().Add(-time.Hour).Truncate(time.Second)
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(file, second, second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q", "-b", "main")
+	write("one\n")
+	git("add", ".")
+	git("commit", "-qm", "start")
+	write("two\n")
+	if err := os.Chtimes(filepath.Join(dir, ".git", "index"), second, second); err != nil {
+		t.Fatal(err)
+	}
+	got, err := checkoutEdits{dir: dir, base: "main", start: git("rev-parse", "HEAD")}.files(context.Background())
+	if err != nil || !slices.Equal(got, []string{"price.py"}) {
+		t.Errorf("changed files: %q, %v, want price.py", got, err)
 	}
 }

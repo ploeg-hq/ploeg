@@ -54,8 +54,9 @@ type Engine struct {
 	// ReworkCaps is each Team's cap on re-queues by requests for changes per
 	// Work Item (F-36). Nil applies work.DefaultMaxReworks to every Team.
 	ReworkCaps store.ReworkCaps
-	// SentBackByReview reports whether a request for changes on a pull
-	// request puts a Team's agents to work again. Nil means none.
+	// SentBackByReview reports whether a review of a pull request, with
+	// comments or a request for changes, puts a Team's agents to work again.
+	// Nil means none.
 	SentBackByReview func(team string) bool
 	// Trackers asks a person to merge when a Shift closes. Keyed by provider
 	// name, matching the Work Item's. Nil = no write-back.
@@ -194,9 +195,14 @@ func (e *Engine) ensureShift(ctx context.Context, workItemID int64, item work.Wo
 // that maps the active state moves the item to its started status, and when
 // the deployment names where a Work Item is followed (ReportLinks.WorkItem)
 // the item gets a comment with that link, so a person can open the work from
-// the card instead of hearing nothing until the Shift closes. A failed write
-// is logged; the Shift goes on.
+// the card instead of hearing nothing until the Shift closes. A version moves
+// the task it is a version of and says nothing. A failed write is logged; the
+// Shift goes on.
 func (e *Engine) markStarted(ctx context.Context, workItemID int64, item work.WorkItem) {
+	if item.VersionOf != "" {
+		e.moveTaskToStarted(ctx, item)
+		return
+	}
 	tp, ok := e.Trackers[item.Provider]
 	if !ok || item.ExternalID == "" {
 		return
@@ -208,6 +214,19 @@ func (e *Engine) markStarted(ctx context.Context, workItemID int64, item work.Wo
 	}
 	if err := tp.Comment(ctx, item.ExternalID, body); err != nil {
 		e.Log.Warn("tracker comment failed; the Shift goes on", "external_id", item.ExternalID, "work_item", workItemID, "err", err)
+	}
+}
+
+// moveTaskToStarted moves the tracker task of a Work Item an agent works on
+// again to its started status: its own task, or that of the first version.
+func (e *Engine) moveTaskToStarted(ctx context.Context, item work.WorkItem) {
+	task, err := toldAbout(ctx, e.Store, item)
+	if err != nil {
+		e.Log.Warn("tracker status not written: first version read failed; the Shift goes on", "version_of", item.VersionOf, "err", err)
+		return
+	}
+	if tp, ok := e.Trackers[task.Provider]; ok && task.ExternalID != "" {
+		e.moveToStarted(ctx, tp, task)
 	}
 }
 
@@ -409,6 +428,11 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 		return err
 	}
 
+	reports = withoutHandedOver(reports)
+	if e.handOver(ctx, si, reports) {
+		return nil
+	}
+
 	for _, r := range reports {
 		if r.Outcome == string(work.OutcomeStuck) && !r.Shadow {
 			if closed, err := e.closeForCILeftUnfixed(ctx, si, reports); closed || err != nil {
@@ -488,7 +512,7 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 			return e.close(ctx, si, reason, message, synthesized, reports)
 		}
 		next = loopRound
-		if err := e.addRedCIToRequestedChanges(ctx, si, next, reports); err != nil {
+		if held, err := e.addRedCIToRequestedChanges(ctx, si, next, reports); err != nil || held {
 			return err
 		}
 	}

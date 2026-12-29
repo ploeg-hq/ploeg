@@ -1133,7 +1133,7 @@ func (s *Server) respondClaimedRun(w http.ResponseWriter, r *http.Request, req c
 // findings by id with the questions that reach the Run. A read that fails is
 // logged and the Run proceeds without it.
 func (s *Server) runBriefing(ctx context.Context, run *store.ClaimedRun) ([]harness.Finding, []harness.BriefedFinding, []harness.BriefedQuestion) {
-	var in store.ReplayInputs
+	in := store.ReplayInputs{Role: run.Role}
 	reports, err := s.Store.RoundReports(ctx, run.ShiftID)
 	if err != nil {
 		s.Log.Error("briefing read failed; run proceeds without it", "shift", run.ShiftID, "err", err)

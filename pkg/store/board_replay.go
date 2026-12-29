@@ -97,6 +97,8 @@ func (s *Store) OperatorBriefing(ctx context.Context, runID int64, teams []strin
 // ReplayInputs are the records a Run's findings briefing was assembled from,
 // read as of its claim.
 type ReplayInputs struct {
+	// Role is the Role of the briefed Run.
+	Role     string
 	Reports  []RunReport
 	Reviews  []ReviewNote
 	Restart  *RestartBrief
@@ -106,21 +108,21 @@ type ReplayInputs struct {
 }
 
 // BriefingReplayInputs reads the records rec's claim briefed it from: the
-// earlier Rounds' reports finished by the claim, the reviews received by it,
+// reports finished by the claim up to its Round, the reviews received by it,
 // the Shift's restart, the pull requests merged or closed before the Shift,
 // the catch-ups left for the next Round by then, and the people's notes left
 // by then. These records are append-only, so what is read now is what
 // the claim read, except that a closed pull request someone reopened since is
 // left out.
 func (s *Store) BriefingReplayInputs(ctx context.Context, rec BriefingRecord) (ReplayInputs, error) {
-	var in ReplayInputs
+	in := ReplayInputs{Role: rec.Role}
 	if rec.ClaimedAt == nil {
 		return in, ErrNoBoardVersions
 	}
 	at := *rec.ClaimedAt
 	if rec.ShiftID != 0 {
 		rows, err := s.pool.Query(ctx, `SELECT `+runReportColumns+` FROM agent_runs
-			WHERE shift_id = $1 AND state = 'finished' AND round < $2 AND finished_at <= $3
+			WHERE shift_id = $1 AND state = 'finished' AND round <= $2 AND finished_at <= $3
 			ORDER BY round, id`, rec.ShiftID, rec.Round, at)
 		if err != nil {
 			return in, err

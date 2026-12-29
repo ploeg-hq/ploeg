@@ -134,7 +134,7 @@ A harness that loops on requests its credential proxies refuse shows it in the w
 | `wrong_placeholder` | A credential that is not the Run's placeholder, including the real token or key |
 | `forbidden_route` | A request to the model gateway that is not inference, such as `/v1/files` or `/anthropic/*`; the list is in the [credential gateway contract](../contracts/credential-gateway.md#route-families) |
 | `outside_repository` | A path outside the Run's repository |
-| `forbidden_endpoint` | An endpoint or method in the repository that the Run's Role does not need, such as a merge |
+| `forbidden_endpoint` | An endpoint or method in the repository that the Run's Role does not need, such as a merge or, on GitLab, a pipeline or a job log. The writer of a fix round gets the failing checks and the end of their logs in its briefing ([the forge's CI](give-runs-a-toolchain-and-checks.md#the-forges-ci)) |
 | `unsafe_path` | Dot segments, encoded separators or control characters in the path |
 | `not_the_runs_pull_request` | An edit of, or a comment on, a pull request whose head is not the Run's branch in the Run's repository, or an issue |
 | `unverified_pull_request` | The same, when the forge gave no usable answer about whose pull request it is; the agent can try again |

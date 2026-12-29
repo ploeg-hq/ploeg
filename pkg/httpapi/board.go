@@ -103,7 +103,10 @@ func shiftBriefing(in store.ReplayInputs, round int) []harness.Finding {
 	}
 	newest := newestAccount(in.Reports, round)
 	for _, rep := range in.Reports {
-		if rep.Round >= round || rep.Shadow {
+		if rep.HandedOver && rep.Round == round && rep.Role == in.Role {
+			out = append(out, takeOverBriefing(rep))
+		}
+		if rep.Round >= round || rep.Shadow || rep.HandedOver {
 			continue
 		}
 		findings := rep.Findings
@@ -120,6 +123,29 @@ func shiftBriefing(in store.ReplayInputs, round int) []harness.Finding {
 	}
 	return out
 }
+
+// takeOverBriefing tells an agent why the one before it on the same step
+// stopped (ADR-0222), and what that one found and left behind.
+func takeOverBriefing(rep store.RunReport) harness.Finding {
+	var b strings.Builder
+	b.WriteString("Another agent worked on this step before you and stopped. You take over.")
+	if rep.Writes {
+		b.WriteString(" What it pushed is on your branch. Check it, and keep only what is right.")
+	}
+	for _, part := range []struct{ title, text string }{{"Why it stopped", rep.StuckReason}, {"What it says it did", rep.Summary}, {"What it found", rep.Findings}} {
+		if text := []rune(strings.TrimSpace(part.text)); len(text) > 0 {
+			if len(text) > takeOverLimit {
+				text = append(text[:takeOverLimit], '…')
+			}
+			fmt.Fprintf(&b, "\n\n**%s**\n\n%s", part.title, string(text))
+		}
+	}
+	return harness.Finding{Role: rep.Role, Round: rep.Round, Findings: b.String()}
+}
+
+// takeOverLimit bounds each part of what an agent that stopped left for the
+// next one, in characters.
+const takeOverLimit = 3000
 
 // newestAccount is the report of the last writing Run before round that said
 // what it changed, or nil. A fix Round replaces the account (ADR-0042).

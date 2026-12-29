@@ -308,6 +308,9 @@ const (
 	// ReviewRepeated means the request starts nobody, as the one the same
 	// person made less than sameReviewWithin before it, and says nothing new.
 	ReviewRepeated ReviewAction = "repeated"
+	// ReviewAsksNothing means a review without a verdict says nothing an agent
+	// did not already get, so it is no request for changes.
+	ReviewAsksNothing ReviewAction = "asks_nothing"
 )
 
 // ReworkRefusal says why a request for changes did not send work back.
@@ -370,6 +373,12 @@ type ChangesRequested struct {
 	// CommentID is the forge's own id for the comment the request was made
 	// in, whose text is stored as a ReviewComment. Empty for a review.
 	CommentID string
+	// WithoutVerdict is set for a review its author submitted with comments
+	// only. It asks for changes when no agent got one of its comments yet.
+	WithoutVerdict bool
+	// AsksIn are the forge's ids of the comments that can make a review
+	// without a verdict a request. Nil means any comment of the reviewer.
+	AsksIn []string
 	// MaxReworks caps how many times requests for changes queue the Work
 	// Item again. Zero means work.DefaultMaxReworks.
 	MaxReworks int
@@ -378,6 +387,10 @@ type ChangesRequested struct {
 // CommentRequestPrefix starts the ReviewID of a request for changes made in a
 // comment, so it is not taken for the comment itself.
 const CommentRequestPrefix = "comment-"
+
+// SubmittedReviewPrefix starts the ReviewID of a review without a verdict, so
+// it is not taken for the comment that holds its summary.
+const SubmittedReviewPrefix = "review-"
 
 // sameReviewWithin is how long after a person's request for changes another one
 // without words of its own still belongs to it. A forge delivers the comments
@@ -404,18 +417,31 @@ func (s *Store) RecordChangesRequested(ctx context.Context, cr ChangesRequested)
 		FROM work_items WHERE id = $1 FOR UPDATE`, cr.WorkItemID).Scan(&state, &operatorOwned, &liveShift); err != nil {
 		return "", err
 	}
+	asks := !cr.WithoutVerdict
+	if !asks {
+		if asks, err = saysSomethingNew(ctx, tx, cr); err != nil {
+			return "", err
+		}
+	}
+	storedAs := "changes_requested"
+	if !asks {
+		storedAs = "commented"
+	}
 	var reviewID int64
 	err = tx.QueryRow(ctx, `
 		INSERT INTO work_item_reviews (work_item_id, provider, repo, pr, reviewer, body, state, head_sha, review_key)
-		VALUES ($1, $2, $3, $4, $5, $6, 'changes_requested', NULLIF(left($7, 128), ''), $8)
+		VALUES ($1, $2, $3, $4, $5, $6, $9, NULLIF(left($7, 128), ''), $8)
 		ON CONFLICT (work_item_id, provider, repo, pr, review_key) WHERE review_key IS NOT NULL DO NOTHING
 		RETURNING id`,
-		cr.WorkItemID, cr.Provider, cr.Repo, cr.PR, cr.Reviewer, cr.Body, cr.HeadSHA, cr.reviewKey()).Scan(&reviewID)
+		cr.WorkItemID, cr.Provider, cr.Repo, cr.PR, cr.Reviewer, cr.Body, cr.HeadSHA, cr.reviewKey(), storedAs).Scan(&reviewID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ReviewDuplicate, nil
 	}
 	if err != nil {
 		return "", err
+	}
+	if !asks {
+		return ReviewAsksNothing, tx.Commit(ctx)
 	}
 	joined := false
 	if !operatorOwned {
@@ -460,6 +486,39 @@ func (s *Store) RecordChangesRequested(ctx context.Context, cr ChangesRequested)
 		return "", err
 	}
 	return action, tx.Commit(ctx)
+}
+
+// saysSomethingNew reports whether a review without a verdict holds a comment
+// that no writing Round has received yet, each as its author last edited it.
+func saysSomethingNew(ctx context.Context, tx pgx.Tx, cr ChangesRequested) (bool, error) {
+	var asksIn []string
+	if cr.AsksIn != nil {
+		asksIn = make([]string, len(cr.AsksIn))
+		for i, id := range cr.AsksIn {
+			asksIn[i] = forgeReviewKey + id
+		}
+	}
+	var says bool
+	err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM work_item_reviews c
+			WHERE c.work_item_id = $1 AND c.provider = $2 AND c.repo = $3 AND c.pr = $4 AND c.reviewer = $5
+			  AND c.state = 'commented' AND c.shift_id IS NULL AND btrim(c.body) <> ''
+			  AND ($6::text[] IS NULL OR split_part(c.review_key, '`+commentEdit+`', 1) = ANY ($6))
+			  AND NOT EXISTS (SELECT 1 FROM agent_runs r
+			      WHERE r.work_item_id = c.work_item_id AND r.writes AND r.shift_id IS NOT NULL AND r.started_at >= c.received_at))`,
+		cr.WorkItemID, cr.Provider, cr.Repo, cr.PR, cr.Reviewer, asksIn).Scan(&says)
+	return says, err
+}
+
+// ReviewStored reports whether the review the forge numbers reviewID is stored
+// for a Work Item, as a request for changes or as one that asks nothing.
+func (s *Store) ReviewStored(ctx context.Context, workItemID int64, provider, repo string, pr int, reviewID string) (bool, error) {
+	var stored bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM work_item_reviews
+			WHERE work_item_id = $1 AND provider = $2 AND repo = $3 AND pr = $4 AND review_key = $5)`,
+		workItemID, provider, repo, pr, ChangesRequested{ReviewID: reviewID}.reviewKey()).Scan(&stored)
+	return stored, err
 }
 
 // joinWritingRun gives the stored request reviewID to a writing Run that is
@@ -817,18 +876,23 @@ type ReviewNote struct {
 	Comment bool
 	// InComment is set on a request for changes a person made in a comment,
 	// which is a ReviewNote of its own.
-	InComment  bool
-	ReceivedAt time.Time
+	InComment bool
+	// WithoutVerdict is set on a request for changes a person made with a
+	// review that has comments only, each a ReviewNote of its own.
+	WithoutVerdict bool
+	ReceivedAt     time.Time
 }
 
 // reviewsBriefedToRun selects what people wrote that a Run of Shift $1 at
 // round $2 is briefed with, oldest first: those received by $3, or by now
-// without it, each comment as its author last edited it by then. A request an earlier Shift received stays open until a writing
-// Run finished on it: one that ended stuck, failed or yielded left it for the
-// next Shift. A request its reviewer took back by approving is left out, and so
-// is a comment whose newest text is empty, which a person took back. The
-// round it reports does not depend on a request being bound after the claim,
-// so the claim and its replay read the same.
+// without it, each comment as its author last edited it by then. What an
+// earlier Shift received stays open until a writing Run finished on it: one
+// that ended stuck, failed or yielded left it for the next Shift. A Run that
+// started after a comment arrived was briefed with it, also when the comment
+// came too late to be bound to the Round. A request its reviewer took back by
+// approving is left out, and so is a comment whose newest text is empty, which
+// a person took back. The round it reports does not depend on a request being
+// bound after the claim, so the claim and its replay read the same.
 var reviewsBriefedToRun = `
 	SELECT rv.id, rv.provider, rv.repo,
 	       CASE WHEN rv.state = 'commented' AND starts_with(rv.review_key, '` + forgeReviewKey + `')
@@ -838,7 +902,8 @@ var reviewsBriefedToRun = `
 	            WHEN rv.shift_id = sh.id THEN LEAST(rv.round, $2::int)
 	            ELSE $2::int END,
 	       rv.body, rv.state = 'commented',
-	       rv.state = 'changes_requested' AND COALESCE(starts_with(rv.review_key, '` + forgeReviewKey + CommentRequestPrefix + `'), false), rv.received_at
+	       rv.state = 'changes_requested' AND COALESCE(starts_with(rv.review_key, '` + forgeReviewKey + CommentRequestPrefix + `'), false),
+	       rv.state = 'changes_requested' AND COALESCE(starts_with(rv.review_key, '` + forgeReviewKey + SubmittedReviewPrefix + `'), false), rv.received_at
 	FROM shifts sh
 	JOIN work_item_reviews rv ON rv.work_item_id = sh.work_item_id
 	WHERE sh.id = $1 AND rv.received_at <= COALESCE($3, now())
@@ -854,7 +919,7 @@ var reviewsBriefedToRun = `
 	      WHERE r.work_item_id = sh.work_item_id AND r.writes AND r.state = 'finished'
 	        AND r.outcome NOT IN ('stuck', 'failed', 'yielded')
 	        AND r.shift_id < sh.id
-	        AND (r.shift_id > rv.shift_id OR (r.shift_id = rv.shift_id AND r.round >= rv.round)))
+	        AND (r.shift_id > rv.shift_id OR (r.shift_id = rv.shift_id AND r.round >= rv.round) OR r.started_at >= rv.received_at))
 	ORDER BY rv.id`
 
 // ShiftReviews returns the requests for changes and the comments people made
@@ -871,7 +936,7 @@ func (s *Store) reviewsBriefedToRun(ctx context.Context, shiftID int64, round in
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ReviewNote, error) {
 		var n ReviewNote
-		err := row.Scan(&n.ID, &n.Provider, &n.Repo, &n.CommentID, &n.Reviewer, &n.PR, &n.Round, &n.Body, &n.Comment, &n.InComment, &n.ReceivedAt)
+		err := row.Scan(&n.ID, &n.Provider, &n.Repo, &n.CommentID, &n.Reviewer, &n.PR, &n.Round, &n.Body, &n.Comment, &n.InComment, &n.WithoutVerdict, &n.ReceivedAt)
 		return n, err
 	})
 }

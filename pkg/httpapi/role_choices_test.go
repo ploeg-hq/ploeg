@@ -69,6 +69,11 @@ func TestAChoiceItsRoleDoesNotAdmitIsRefusedAndNeverReplacedByTheDefault(t *test
 		"instructions over 4000 characters":  {[]map[string]any{{"role": "reviewer", "instructions": strings.Repeat("é", 4001)}}, 400, "invalid_admission"},
 		"instructions of white space":        {[]map[string]any{{"role": "reviewer", "instructions": " \n"}}, 400, "invalid_admission"},
 		"an agent name of two lines":         {[]map[string]any{{"role": "reviewer", "agent": map[string]any{"name": "Rosa\nadmin"}}}, 400, "invalid_admission"},
+		"a next agent on another's Harness":  {[]map[string]any{{"role": "reviewer", "whenStuck": map[string]any{"harness": "acp/openhands"}}}, 422, "harness_not_allowed"},
+		"a next agent above the Role's cap":  {[]map[string]any{{"role": "reviewer", "whenStuck": map[string]any{"maxBudgetUsd": 1.5}}}, 422, "role_budget_above_cap"},
+		"a next agent that chooses nothing":  {[]map[string]any{{"role": "reviewer", "whenStuck": map[string]any{}}}, 400, "invalid_admission"},
+		"a next agent for another Role":      {[]map[string]any{{"role": "reviewer", "whenStuck": map[string]any{"role": "builder", "model": "glm-4.7"}}}, 400, "invalid_admission"},
+		"a next agent with one of its own":   {[]map[string]any{{"role": "reviewer", "whenStuck": map[string]any{"model": "glm-4.7", "whenStuck": map[string]any{"model": "glm-4.7"}}}}, 400, "invalid_admission"},
 		"a malformed Harness":                {[]map[string]any{{"role": "builder", "harness": "Open Code"}}, 400, "invalid_admission"},
 	} {
 		w := operatorExecutionRequest(f.server, "POST", admissionPath, f.token, "alice", choose("req-refused", tc.roles...))
@@ -89,7 +94,7 @@ func TestATrackerBindingChoosesPerRole(t *testing.T) {
 	}
 	validateOperatorSchema(t, w.Body.Bytes())
 	created := bindingBody(t, w)["binding"].(map[string]any)
-	want := []any{map[string]any{"role": "reviewer", "harness": "openhands", "model": nil, "agent": nil, "instructions": nil, "skills": nil, "tools": nil, "maxBudgetUsd": nil, "maxMinutes": nil}}
+	want := []any{map[string]any{"role": "reviewer", "harness": "openhands", "model": nil, "agent": nil, "instructions": nil, "skills": nil, "tools": nil, "maxBudgetUsd": nil, "maxMinutes": nil, "whenStuck": nil}}
 	if !reflect.DeepEqual(created["roles"], want) {
 		t.Fatalf("created binding roles = %v, want %v", created["roles"], want)
 	}
@@ -138,12 +143,60 @@ func TestAnAdmissionGivesARoleWhatItsAgentBrings(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []map[string]any{{"role": "reviewer", "harness": nil, "model": nil, "agent": map[string]any{"ref": "agt_rosa@3", "name": "Rosa"},
-		"instructions": "Watch for missing tests.\nSay which file.", "skills": []any{"skl_static_review"}, "tools": []any{}, "maxBudgetUsd": 0.5, "maxMinutes": 20.0}}
+		"instructions": "Watch for missing tests.\nSay which file.", "skills": []any{"skl_static_review"}, "tools": []any{}, "maxBudgetUsd": 0.5, "maxMinutes": 20.0, "whenStuck": nil}}
 	if !reflect.DeepEqual(detail.Item.Roles, want) {
 		t.Fatalf("read back %v, want %v", detail.Item.Roles, want)
 	}
 	if n := countRows(t, `SELECT count(*) FROM audit_log WHERE detail::text LIKE '%missing tests%'`); n != 0 {
 		t.Fatalf("%d audit entries repeat a person's instructions", n)
+	}
+}
+
+func TestAChoiceNamesWhoGoesOnWhenItsRunIsStuck(t *testing.T) {
+	f := newSelectionFixture(t)
+	withRunTools(t, f.server)
+	body := func(instructions string) map[string]any {
+		return choose("req-next", map[string]any{"role": "reviewer", "model": "glm-4.7",
+			"whenStuck": map[string]any{"agent": map[string]any{"name": "Rosa"}, "instructions": instructions, "tools": []string{}}})
+	}
+	_, id := f.admitSelection(t, body("Watch for missing tests."), http.StatusCreated)
+	if _, again := f.admitSelection(t, body("Watch for missing tests."), http.StatusOK); again != id {
+		t.Fatalf("the same request admitted %d, want %d again", again, id)
+	}
+	if w, _ := f.admitSelection(t, body("Watch for slow queries."), http.StatusConflict); !strings.Contains(w.Body.String(), "request_conflict") {
+		t.Fatalf("another next agent under one requestId: %s", w.Body)
+	}
+	read := operatorSchemaGET(t, f.server, f.token, "work-items/"+decimalID(id))
+	validateOperatorSchema(t, read)
+	var detail struct {
+		Item struct{ Roles []map[string]any }
+	}
+	if err := json.Unmarshal(read, &detail); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"harness": nil, "model": nil, "agent": map[string]any{"ref": nil, "name": "Rosa"}, "instructions": "Watch for missing tests.",
+		"skills": nil, "tools": []any{}, "maxBudgetUsd": nil, "maxMinutes": nil}
+	if got := detail.Item.Roles[0]["whenStuck"]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("read back %v, want %v", got, want)
+	}
+	if n := countRows(t, `SELECT count(*) FROM audit_log WHERE detail::text LIKE '%missing tests%'`); n != 0 {
+		t.Fatalf("%d audit entries repeat a person's instructions", n)
+	}
+}
+
+func TestATrackerBindingNamesWhoGoesOnWhenARunIsStuck(t *testing.T) {
+	f := newHarnessBindingFixture(t)
+	w := f.do(t, "POST", bindingsPath, `{"connection":"clickup","scope":{"id":"901"},"default":"app","roles":[{"role":"reviewer","whenStuck":{"harness":"openhands","instructions":"Read it twice."}}]}`)
+	if w.Code != 201 {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	validateOperatorSchema(t, w.Body.Bytes())
+	f.assign(t, &pauseTracker{}, "T1")
+	want := work.RoleChoices{{Role: "reviewer", WhenStuck: &work.RoleChoice{Role: "reviewer", Harness: "openhands", Instructions: "Read it twice."}}}
+	for _, id := range versionRows(t, "T1") {
+		if item, err := testStore.WorkItem(context.Background(), id); err != nil || !item.RoleChoices.Equal(want) {
+			t.Errorf("a task of the List keeps %+v (%v), want %+v", item.RoleChoices, err, want)
+		}
 	}
 }
 

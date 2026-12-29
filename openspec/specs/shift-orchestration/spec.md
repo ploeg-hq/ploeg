@@ -299,8 +299,22 @@ release the item's live-Shift slot so a later re-mandate can open a fresh one.
 #### Scenario: A stuck Outcome freezes the plan
 
 - **GIVEN** any Run reports `stuck` with a reason (R4)
+- **AND** nobody was chosen to go on with its Role
 - **THEN** the Shift closes, no further Round opens, and the item goes
   `needs_human` carrying that reason
+
+#### Scenario: Another agent goes on with a stuck Role
+
+- **GIVEN** a finished Round in which each Run that ended `stuck` did so after
+  an agent worked on it, and has a Role whose choice names `whenStuck`
+  (ADR-0222)
+- **WHEN** the orchestrator evaluates the Shift
+- **THEN** the same Round re-opens with those Roles, and `whenStuck` becomes the
+  Work Item's choice for each of them
+- **AND** the next Run works on the same branch and is briefed with why the one
+  before it stopped
+- **AND** the stuck Run no longer decides how the Shift goes on
+- **AND** when the next Run ends `stuck` too, the Shift closes at `needs_human`
 
 #### Scenario: A person closes the task while a Run works
 
@@ -383,10 +397,12 @@ the route's `ci.waitTimeout` (default 60 minutes) has passed. A failing check
 the provider does not mark cancelled, and that does not also fail on the pull
 request's base commit, SHALL re-open the writing Round as a fix round within
 the fix-round cap and budget, whatever a reviewer's verdict, with each failing
-check in the writer's briefing. When such a check has failed while no worker
+check in the writer's briefing. That fix round SHALL NOT open while another
+check on that commit is still running, unless that check is allowed to fail or
+the route's `ci.waitTimeout` has passed. When such a check has failed while no worker
 has claimed a Run of the review Round yet, the fix round SHALL open first, in
 place of that Round, whose Runs finish as cancelled; a claimed review, and one
-that waits while CI is `pending`, SHALL go on. When the writer of that fix round changes
+that waits while a check is still running, SHALL go on. When the writer of that fix round changes
 nothing and the check still fails, the Shift SHALL close `ci_not_passed`. When
 a person pushed the head, and did more than rebase what a Run delivered, the
 Shift SHALL instead close `ci_not_passed`. A cancelled check, or one failing on the base commit too,
@@ -411,10 +427,23 @@ new Shift, when the forge's CI is `success` on the head it was delivered at.
 - **WHEN** a forge check on the pull request's head failed and is not cancelled
 - **THEN** the writing Round re-opens with that check in its briefing
 
+#### Scenario: Red forge CI while other checks still run
+
+- **GIVEN** a pull request's head on which one forge check failed because of the
+  change and two others still run
+- **WHEN** the sweeper reads CI
+- **THEN** no fix round opens yet
+- **WHEN** the two others fail too
+- **THEN** one fix round opens with all three checks in its briefing
+- **WHEN** instead the two others are still running after the route's
+  `ci.waitTimeout`
+- **THEN** the fix round opens with the check that failed
+
 #### Scenario: Red forge CI before the review started
 
 - **GIVEN** a review Round that waits for a free worker
 - **WHEN** a forge check on the pull request's head fails because of the change
+  and no other check runs any more
 - **THEN** the writing Round re-opens with that check in its briefing
 - **AND** the review runs once, on the repaired commit
 

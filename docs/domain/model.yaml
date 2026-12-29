@@ -1179,7 +1179,7 @@ rules:
     context: Execution
 
   - id: R4
-    statement: A stuck Outcome carries a mandatory reason and transitions the Work Item to needs_human.
+    statement: A stuck Outcome carries a mandatory reason and transitions the Work Item to needs_human, unless a person chose another agent to go on with that Role (ADR-0222). That agent goes on once, reads the reason, and its own stuck Outcome transitions the Work Item.
     rationale: Silent stalls are the most expensive failure mode of unattended agents; stuck must always surface to a human with context.
     applies_to: [Outcome, Work Item]
     context: Dispatch

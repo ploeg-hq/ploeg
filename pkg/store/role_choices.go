@@ -11,14 +11,38 @@ import (
 )
 
 type storedRoleChoice struct {
-	Harness      string           `json:"harness,omitempty"`
-	Model        string           `json:"model,omitempty"`
-	Agent        work.ChosenAgent `json:"agent,omitzero"`
-	Skills       []string         `json:"skills,omitzero"`
-	Tools        []string         `json:"tools,omitzero"`
-	MaxBudgetUSD float64          `json:"maxBudgetUsd,omitempty"`
-	MaxMinutes   int              `json:"maxMinutes,omitempty"`
+	Harness      string            `json:"harness,omitempty"`
+	Model        string            `json:"model,omitempty"`
+	Agent        work.ChosenAgent  `json:"agent,omitzero"`
+	Skills       []string          `json:"skills,omitzero"`
+	Tools        []string          `json:"tools,omitzero"`
+	MaxBudgetUSD float64           `json:"maxBudgetUsd,omitempty"`
+	MaxMinutes   int               `json:"maxMinutes,omitempty"`
+	WhenStuck    *storedRoleChoice `json:"whenStuck,omitempty"`
 }
+
+func storedChoiceOf(c work.RoleChoice) storedRoleChoice {
+	out := storedRoleChoice{Harness: c.Harness, Model: c.Model, Agent: c.Agent, Skills: c.Skills, Tools: c.Tools, MaxBudgetUSD: c.MaxBudgetUSD, MaxMinutes: c.MaxMinutes}
+	if c.WhenStuck != nil {
+		next := storedChoiceOf(*c.WhenStuck)
+		out.WhenStuck = &next
+	}
+	return out
+}
+
+func (c storedRoleChoice) choice(role string, instructions map[string]string, at string) work.RoleChoice {
+	out := work.RoleChoice{Role: role, Harness: c.Harness, Model: c.Model, Agent: c.Agent, Instructions: instructions[at],
+		Skills: c.Skills, Tools: c.Tools, MaxBudgetUSD: c.MaxBudgetUSD, MaxMinutes: c.MaxMinutes}
+	if c.WhenStuck != nil {
+		next := c.WhenStuck.choice(role, instructions, at+whenStuckInstructions)
+		out.WhenStuck = &next
+	}
+	return out
+}
+
+// whenStuckInstructions follows a Role in the key that holds the instructions
+// of the agent it goes on with when it is stuck. No Role has a slash in it.
+const whenStuckInstructions = "/whenStuck"
 
 // storedChoices are choices as two columns hold them, each an object with one
 // member per Role or NULL when there is none. Instructions are a person's own
@@ -34,9 +58,12 @@ func encodeRoleChoices(choices work.RoleChoices) (storedChoices, error) {
 	}
 	stored, instructions := make(map[string]storedRoleChoice, len(choices)), map[string]string{}
 	for _, c := range choices {
-		stored[c.Role] = storedRoleChoice{Harness: c.Harness, Model: c.Model, Agent: c.Agent, Skills: c.Skills, Tools: c.Tools, MaxBudgetUSD: c.MaxBudgetUSD, MaxMinutes: c.MaxMinutes}
+		stored[c.Role] = storedChoiceOf(c)
 		if c.Instructions != "" {
 			instructions[c.Role] = c.Instructions
+		}
+		if c.WhenStuck != nil && c.WhenStuck.Instructions != "" {
+			instructions[c.Role+whenStuckInstructions] = c.WhenStuck.Instructions
 		}
 	}
 	var err error
@@ -63,8 +90,7 @@ func (s storedChoices) decode() (work.RoleChoices, error) {
 	}
 	choices := make(work.RoleChoices, 0, len(stored))
 	for role, c := range stored {
-		choices = append(choices, work.RoleChoice{Role: role, Harness: c.Harness, Model: c.Model, Agent: c.Agent, Instructions: instructions[role],
-			Skills: c.Skills, Tools: c.Tools, MaxBudgetUSD: c.MaxBudgetUSD, MaxMinutes: c.MaxMinutes})
+		choices = append(choices, c.choice(role, instructions, role))
 	}
 	return choices.Sorted(), nil
 }
@@ -104,18 +130,20 @@ func (s *Store) RunChoice(ctx context.Context, token string) (work.RoleChoice, e
 	return choices.For(role), err
 }
 
-// roleChoicesFrom, roleChoicesOf and roleChoicesTo wrap the role_instructions
-// and role_choices columns in the SQL that reads them as a JSON list of
-// OperatorRoleChoice.
-const (
-	roleChoicesFrom = `COALESCE((SELECT jsonb_agg(jsonb_build_object('role', c.key, 'harness', c.value->'harness', 'model', c.value->'model',
-		'agent', CASE WHEN c.value ? 'agent' THEN jsonb_build_object('ref', c.value->'agent'->'ref', 'name', c.value->'agent'->'name') END,
-		'skills', c.value->'skills', 'tools', c.value->'tools', 'maxBudgetUsd', c.value->'maxBudgetUsd', 'maxMinutes', c.value->'maxMinutes',
-		'instructions', `
-	roleChoicesOf = `->>c.key) ORDER BY c.key)
-		FROM jsonb_each(`
-	roleChoicesTo = `) c), '[]'::jsonb)`
-)
+// roleChoicesSQL reads a role_instructions and a role_choices column as a JSON
+// list of OperatorRoleChoice.
+func roleChoicesSQL(instructions, choices string) string {
+	return `COALESCE((SELECT jsonb_agg(` + roleChoiceFields("c.value", instructions+`->>c.key`) + ` || jsonb_build_object('role', c.key, 'whenStuck',
+			CASE WHEN c.value ? 'whenStuck' THEN ` + roleChoiceFields("(c.value->'whenStuck')", instructions+`->>(c.key || '`+whenStuckInstructions+`')`) + ` END) ORDER BY c.key)
+		FROM jsonb_each(` + choices + `) c), '[]'::jsonb)`
+}
+
+func roleChoiceFields(choice, instructions string) string {
+	return `jsonb_build_object('harness', ` + choice + `->'harness', 'model', ` + choice + `->'model',
+		'agent', CASE WHEN ` + choice + ` ? 'agent' THEN jsonb_build_object('ref', ` + choice + `->'agent'->'ref', 'name', ` + choice + `->'agent'->'name') END,
+		'skills', ` + choice + `->'skills', 'tools', ` + choice + `->'tools', 'maxBudgetUsd', ` + choice + `->'maxBudgetUsd', 'maxMinutes', ` + choice + `->'maxMinutes',
+		'instructions', ` + instructions + `)`
+}
 
 // OperatorChosenAgent is the consumer's own agent a choice was made from.
 type OperatorChosenAgent struct {
@@ -127,7 +155,15 @@ type OperatorChosenAgent struct {
 // give it; null leaves that part to the Work Item's harness, the model its
 // admission named, and then the Role's own.
 type OperatorRoleChoice struct {
-	Role         string               `json:"role"`
+	Role string `json:"role"`
+	OperatorChosen
+	// WhenStuck is the agent the Role goes on with when a Run of it ends
+	// stuck (ADR-0222); null leaves that to a person.
+	WhenStuck *OperatorChosen `json:"whenStuck"`
+}
+
+// OperatorChosen is what one choice asks for.
+type OperatorChosen struct {
 	Harness      *string              `json:"harness"`
 	Model        *string              `json:"model"`
 	Agent        *OperatorChosenAgent `json:"agent"`

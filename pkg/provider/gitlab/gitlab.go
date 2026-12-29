@@ -711,10 +711,17 @@ type hookReviewer struct {
 	State    string `json:"state"`
 }
 
-// requestsChanges reports whether this delivery is its user's own request
-// for changes. GitLab sends no review object for one: the merge request is
-// updated and that reviewer's state becomes requested_changes.
-func (h hook) requestsChanges() bool {
+// The states GitLab gives a reviewer who submitted a review that asks for
+// changes, and one who submitted comments without a verdict.
+const (
+	reviewerRequestedChanges = "requested_changes"
+	reviewerCommented        = "reviewed"
+)
+
+// submits reports whether this delivery is its user's own review that ends in
+// state. GitLab sends no review object for one: the merge request is updated
+// and that reviewer's state changes.
+func (h hook) submits(state string) bool {
 	var reviewers struct {
 		Previous []hookReviewer `json:"previous"`
 		Current  []hookReviewer `json:"current"`
@@ -722,14 +729,15 @@ func (h hook) requestsChanges() bool {
 	if raw, changed := h.Changes["reviewers"]; !changed || json.Unmarshal(raw, &reviewers) != nil {
 		return false
 	}
-	return slices.Contains(reviewers.Current, h.ownRequest()) && !slices.Contains(reviewers.Previous, h.ownRequest())
+	own := hookReviewer{Username: h.User.Username, State: state}
+	return slices.Contains(reviewers.Current, own) && !slices.Contains(reviewers.Previous, own)
 }
 
-// mayRequestChangesAgain reports whether this delivery may be its user's
-// second request for changes. That reviewer's state already is
-// requested_changes, so GitLab names no change at all, just as when the same
-// person resolves a thread.
-func (h hook) mayRequestChangesAgain() bool {
+// maySubmitAgain reports whether this delivery may be its user's second review
+// with the same end. That reviewer's state already is what it becomes, so
+// GitLab names no change at all, just as when the same person resolves a
+// thread.
+func (h hook) maySubmitAgain() bool {
 	if h.ObjectAttributes.Action != "update" || h.ObjectAttributes.OldRev != "" {
 		return false
 	}
@@ -738,11 +746,9 @@ func (h hook) mayRequestChangesAgain() bool {
 			return false
 		}
 	}
-	return slices.Contains(h.Reviewers, h.ownRequest())
-}
-
-func (h hook) ownRequest() hookReviewer {
-	return hookReviewer{Username: h.User.Username, State: "requested_changes"}
+	return slices.ContainsFunc(h.Reviewers, func(r hookReviewer) bool {
+		return r.Username == h.User.Username && (r.State == reviewerRequestedChanges || r.State == reviewerCommented)
+	})
 }
 
 // projectBotUsername is the username GitLab gives the bot user of a
@@ -831,13 +837,19 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.ForgeEvent, error) 
 				Body: h.ObjectAttributes.Action, Actor: h.actor(), Review: approvalState(h.ObjectAttributes.Action),
 				PullRequest: provider.PullRequestFacts{HeadSHA: head},
 			}}, nil
-		case h.requestsChanges():
+		case h.submits(reviewerCommented):
+			return []provider.ForgeEvent{{
+				Kind: provider.ForgeReviewSubmitted, Repo: repo, PR: iid, Branch: branch,
+				Actor: h.actor(), Review: provider.ForgeReviewCommented, Submitted: true,
+				PullRequest: provider.PullRequestFacts{HeadSHA: head},
+			}}, nil
+		case h.submits(reviewerRequestedChanges):
 			return []provider.ForgeEvent{{
 				Kind: provider.ForgeReviewSubmitted, Repo: repo, PR: iid, Branch: branch,
 				Actor: h.actor(), Review: provider.ForgeReviewChangesRequested,
 				PullRequest: provider.PullRequestFacts{HeadSHA: head},
 			}}, nil
-		case h.mayRequestChangesAgain():
+		case h.maySubmitAgain():
 			return []provider.ForgeEvent{{
 				Kind: provider.ForgeReviewerUpdated, Repo: repo, PR: iid, Branch: branch,
 				Actor: h.actor(), PullRequest: provider.PullRequestFacts{HeadSHA: head},

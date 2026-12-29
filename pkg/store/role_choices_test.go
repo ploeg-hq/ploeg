@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -221,5 +222,91 @@ func TestARunKeepsTheAgentItWasStartedWith(t *testing.T) {
 	}
 	if a := got["reviewer"]; a == nil || str(a.Ref) != "agt_1@2" || str(a.Name) != "Rosa" {
 		t.Errorf("the reviewer names %+v, want the agent it was started with", a)
+	}
+}
+
+func whenStuckBuilder() work.RoleChoice {
+	return work.RoleChoice{Role: "builder", Harness: "acp/opencode", Model: "deepseek-v4", Agent: work.ChosenAgent{Ref: "agt_1@2", Name: "Quick"}, Instructions: "Keep it small.",
+		WhenStuck: &work.RoleChoice{Role: "builder", Harness: "openhands", Model: "kimi-k3", Agent: work.ChosenAgent{Ref: "agt_2@1", Name: "Strong"},
+			Instructions: "Read the whole module first.", Skills: []string{}, MaxBudgetUSD: 0.5, MaxMinutes: 40}}
+}
+
+func TestAStuckRoleGoesOnWithTheAgentChosenForIt(t *testing.T) {
+	ctx := context.Background()
+	resetTables(t)
+	reviewer := work.RoleChoice{Role: "reviewer", Instructions: "Watch for missing tests."}
+	item := versionedItem("956")
+	item.RoleChoices = work.RoleChoices{whenStuckBuilder(), reviewer}
+	itemID, shiftID := chosenItem(t, item)
+	if got := choicesOf(t, itemID); !got.Equal(item.RoleChoices) {
+		t.Fatalf("stored %+v, want %+v", got, item.RoleChoices)
+	}
+	detail, err := testStore.OperatorItem(ctx, itemID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next := detail.Item.Roles[0].WhenStuck; next == nil || *next.Agent.Name != "Strong" || *next.Instructions != "Read the whole module first." || next.Skills == nil || *next.MaxMinutes != 40 {
+		t.Fatalf("the operator reads %+v as who goes on", next)
+	}
+	if detail.Item.Roles[1].WhenStuck != nil || *detail.Item.Roles[1].Instructions != "Watch for missing tests." {
+		t.Fatalf("the reviewer reads %+v, want its own instructions and nobody to go on", detail.Item.Roles[1])
+	}
+
+	round := []Role{{Name: "builder", Writes: true, Cap: 1, Selection: builderSelection}}
+	if _, err := testStore.OpenRound(ctx, shiftID, 0, round); err != nil {
+		t.Fatal(err)
+	}
+	finishRuns(t, shiftID, "failed")
+	if _, err := testStore.ReopenRound(ctx, shiftID, 1, round); err != nil {
+		t.Fatal(err)
+	}
+	finishRuns(t, shiftID, "stuck")
+	wantHandOver := func(hands, handed bool) {
+		t.Helper()
+		reports, err := testStore.RoundReports(ctx, shiftID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first := reports[0]; first.HandsOver || first.HandedOver {
+			t.Fatalf("a failed Run reads as handed over: %+v", first)
+		}
+		if stuck := reports[1]; stuck.HandsOver != hands || stuck.HandedOver != handed {
+			t.Fatalf("the stuck Run hands over %v and was handed over %v, want %v and %v", stuck.HandsOver, stuck.HandedOver, hands, handed)
+		}
+	}
+	wantHandOver(false, false)
+	if _, err := testStore.pool.Exec(ctx, `UPDATE agent_runs SET harness_recorded_at = now() WHERE outcome = 'stuck'`); err != nil {
+		t.Fatal(err)
+	}
+	wantHandOver(true, false)
+
+	if err := testStore.HandOver(ctx, shiftID, 1, round); err != nil {
+		t.Fatal(err)
+	}
+	wantHandOver(false, true)
+	if want := (work.RoleChoices{*whenStuckBuilder().WhenStuck, reviewer}); !choicesOf(t, itemID).Equal(want) {
+		t.Fatalf("after the hand-over the Work Item keeps %+v, want %+v", choicesOf(t, itemID), want)
+	}
+	if err := testStore.HandOver(ctx, shiftID, 1, round); err == nil {
+		t.Fatal("a second evaluator handed the same Run over again")
+	}
+	run, err := testStore.ClaimRole(ctx, "bronze", "builder", time.Minute, 1)
+	if err != nil || run == nil {
+		t.Fatalf("claim after the hand-over: %v", err)
+	}
+	if run.Round != 1 || run.Authorized != 0.5 || !run.Choice.Equal(*whenStuckBuilder().WhenStuck) || run.Model != "kimi-k3" {
+		t.Fatalf("the next Run is round %d with US$ %v, model %q and %+v", run.Round, run.Authorized, run.Model, run.Choice)
+	}
+	finishRuns(t, shiftID, "failed")
+	failed, err := testStore.FailedRunsInRound(ctx, shiftID, 1)
+	if err != nil || len(failed) != 1 || failed[0].Attempts != 1 {
+		t.Fatalf("failed Roles = %+v (%v), want one attempt of the agent that took over", failed, err)
+	}
+	var detailText string
+	if err := testStore.pool.QueryRow(ctx, `SELECT string_agg(detail::text, ' ') FROM audit_log WHERE work_item_id = $1`, itemID).Scan(&detailText); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(detailText, `"Strong"`) || strings.Contains(detailText, "whole module") {
+		t.Fatalf("the audit log should name who took over and repeat nobody's instructions: %s", detailText)
 	}
 }
