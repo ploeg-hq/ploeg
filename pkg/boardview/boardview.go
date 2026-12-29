@@ -177,6 +177,9 @@ func writeChanges(b *strings.Builder, changes []work.BoardChange) {
 		if t := strings.TrimSpace(c.Untrusted); t != "" {
 			b.WriteString(notes.Quote(t))
 		}
+		for _, e := range c.Edits {
+			b.WriteString(notes.Quote(e.Patch))
+		}
 	}
 }
 

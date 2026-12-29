@@ -851,7 +851,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	defer closeTranscript(env.Transcript)
 
 	if writes {
-		messages.watchCheckout(checkoutEdits{dir: cloneDir, base: ref.BaseBranch, start: baseline.start}.files)
+		messages.watchCheckout(checkoutEdits{dir: cloneDir, base: ref.BaseBranch, start: baseline.start})
 	}
 	messages.start(env.Transcript)
 	started := time.Now()

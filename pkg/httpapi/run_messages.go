@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ const (
 	maxToldPerRequest    = 50
 	maxCiteLength        = 200
 	maxSharedShown       = 20
+	maxPathLength        = 1000
 )
 
 // handleRunMessages takes what the agent of a running Run says to other
@@ -57,6 +59,7 @@ func (s *Server) handleRunMessages(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var beside []work.BoardChange
+	var editsOf []string
 	if writes {
 		if req.PlannedPaths != nil {
 			if _, err := s.Store.RecordPlannedPaths(r.Context(), token, req.PlannedPaths); err != nil {
@@ -64,7 +67,13 @@ func (s *Server) handleRunMessages(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		beside = s.overlaps(r.Context(), workItemID)
+		if len(req.Edits) > 0 {
+			if err := s.Store.RecordFileEdits(r.Context(), token, req.Edits); err != nil {
+				s.runError(w, err)
+				return
+			}
+		}
+		beside, editsOf = s.overlaps(r.Context(), workItemID)
 		if req.Changed {
 			beside = append(beside, s.tellOthers(r.Context(), token)...)
 		}
@@ -78,7 +87,7 @@ func (s *Server) handleRunMessages(w http.ResponseWriter, r *http.Request) {
 		s.runError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, work.RunMessagesResponse{Changes: append([]work.BoardChange{}, changes...)})
+	writeJSON(w, http.StatusOK, work.RunMessagesResponse{Changes: append([]work.BoardChange{}, changes...), EditsOf: editsOf})
 }
 
 func refuseRunMessages(req work.RunMessagesRequest) string {
@@ -93,6 +102,14 @@ func refuseRunMessages(req work.RunMessagesRequest) string {
 	if len(req.PlannedPaths) > store.MaxPlannedPaths {
 		return fmt.Sprintf("plannedPaths takes at most %d paths", store.MaxPlannedPaths)
 	}
+	if len(req.Edits) > work.MaxFileEdits {
+		return fmt.Sprintf("edits takes at most %d files", work.MaxFileEdits)
+	}
+	for _, e := range req.Edits {
+		if e.Path == "" || len(e.Path) > maxPathLength {
+			return "each edit names a path of 1 to 1000 bytes"
+		}
+	}
 	if len(req.Told) > maxToldPerRequest {
 		return fmt.Sprintf("told takes at most %d cites", maxToldPerRequest)
 	}
@@ -105,20 +122,33 @@ func refuseRunMessages(req work.RunMessagesRequest) string {
 }
 
 // overlaps are the other active Shifts in the Work Item's repository that
-// change, or plan to change, a file this one does too, each cited by the
-// files they share, so that a wider overlap is told again. Failing to read
-// them never fails the exchange.
-func (s *Server) overlaps(ctx context.Context, workItemID int64) []work.BoardChange {
+// change, or plan to change, a file this one does too, with how they changed
+// it as far as they showed. Each is cited by the files they share and those
+// edits, so that a wider overlap and a newer edit are told again. editsOf are
+// the files whose edits this Run should show in turn. Failing to read them
+// never fails the exchange.
+func (s *Server) overlaps(ctx context.Context, workItemID int64) (changes []work.BoardChange, editsOf []string) {
 	report, err := activework.For(ctx, s.Store, workItemID)
 	if err != nil {
 		s.logger().Warn("active work not read; the agent is not told of shared files", "work_item", workItemID, "err", err)
-		return nil
+		return nil, nil
 	}
-	var out []work.BoardChange
 	for _, other := range report.Overlapping() {
-		out = append(out, overlapChange(other, time.Now().UTC()))
+		edits, err := s.Store.FileEditsOfShift(ctx, other.ShiftID)
+		if err != nil {
+			s.logger().Warn("edits not read; the agent is told of the shared files alone", "work_item", workItemID, "err", err)
+		}
+		edits = slices.DeleteFunc(edits, func(e work.FileEdit) bool {
+			return !slices.ContainsFunc(other.Shared, func(p string) bool { return activework.Covers(p, e.Path) })
+		})
+		changes = append(changes, overlapChange(other, edits, time.Now().UTC()))
+		for _, p := range other.Shared {
+			if !strings.HasSuffix(p, "/") && len(editsOf) < maxSharedShown && !slices.Contains(editsOf, p) {
+				editsOf = append(editsOf, p)
+			}
+		}
 	}
-	return out
+	return changes, editsOf
 }
 
 // tellOthers asks the agent of a Run that has changes and said nothing yet to
@@ -144,17 +174,25 @@ func (s *Server) tellOthers(ctx context.Context, runToken string) []work.BoardCh
 		Untrusted: strings.Join(names, "\n")}}
 }
 
-func overlapChange(other activework.Shift, now time.Time) work.BoardChange {
-	sum := sha256.Sum256([]byte(strings.Join(other.Shared, "\x00")))
+func overlapChange(other activework.Shift, edits []work.FileEdit, now time.Time) work.BoardChange {
+	shows := strings.Join(other.Shared, "\x00")
+	for _, e := range edits {
+		shows += "\x00" + e.Patch
+	}
+	sum := sha256.Sum256([]byte(shows))
 	summary := other.Ref + " (Team " + other.Team + ", branch " + other.Branch
 	if other.PullRequest > 0 {
 		summary += ", pull request #" + strconv.Itoa(other.PullRequest)
 	}
-	summary += ") is being worked on now and changes, or plans to change, files you do too. Keep your change to them small and expect a conflict. The files:"
+	summary += ") is being worked on now and changes, or plans to change, files you do too."
+	if len(edits) > 0 {
+		summary += " Its changes are not in your checkout. Below is what it changed in them so far, so there is nothing to fetch. Do not write again what it already wrote, and use the same names and formats where your work has to fit it."
+	}
+	summary += " Keep your change to them small and expect a conflict. The files:"
 	shown := other.Shared
 	if len(shown) > maxSharedShown {
 		shown = append(append([]string{}, shown[:maxSharedShown]...), fmt.Sprintf("and %d more", len(other.Shared)-maxSharedShown))
 	}
 	return work.BoardChange{Source: work.SourcePloeg, Kind: work.BoardOverlap, At: now,
-		Cite: "shared files with " + other.Ref + " " + hex.EncodeToString(sum[:4]), Summary: summary, Untrusted: strings.Join(shown, "\n")}
+		Cite: "shared files with " + other.Ref + " " + hex.EncodeToString(sum[:4]), Summary: summary, Untrusted: strings.Join(shown, "\n"), Edits: edits}
 }

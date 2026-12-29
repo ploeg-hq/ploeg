@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
 // The files a Run changed are found whether it committed them or not, without
@@ -58,6 +60,27 @@ func TestCheckoutEdits_FindWhatTheRunChanged(t *testing.T) {
 	write("shop/een bestand.py", "new\n")
 	write("shop/main.pyc", "ignored\n")
 	expect("changes nobody committed", "shop/een bestand.py", "shop/main.py")
+	write("shop/photo.png", "\x00\x01")
+	write("shop/long.py", strings.Repeat("line of code\n", work.MaxPatchRunes))
+	shows := func(when string, want ...work.FileEdit) {
+		t.Helper()
+		got, err := edits.patches(context.Background(), []string{"shop/main.py", "shop/een bestand.py", "shop/hours.py", "shop/photo.png", "shop/main.pyc", "gone.py"})
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s shows %+v, %v", when, got, err)
+		}
+	}
+	edited := []work.FileEdit{{Path: "shop/main.py", Patch: "--- a/shop/main.py\n+++ b/shop/main.py\n@@ -1 +1 @@\n-one\n+two\n"},
+		{Path: "shop/een bestand.py", Patch: "--- /dev/null\n+++ b/shop/een bestand.py\t\n@@ -0,0 +1 @@\n+new\n"},
+		{Path: "shop/hours.py"}, {Path: "shop/photo.png"}, {Path: "shop/main.pyc"}, {Path: "gone.py"}}
+	shows("a change nobody committed", edited...)
+	if long, err := edits.patches(context.Background(), []string{"shop/long.py"}); err != nil || len(long[0].Patch) > work.MaxPatchRunes || !strings.HasSuffix(long[0].Patch, "+line of code\n(the rest is not shown)") {
+		t.Errorf("a long file is shown as %d characters, %v", len(long[0].Patch), err)
+	}
+	for _, name := range []string{"shop/photo.png", "shop/long.py"} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	git("checkout", "-qb", "work")
 	git("add", ".")
 	git("commit", "-qm", "work")
@@ -70,6 +93,7 @@ func TestCheckoutEdits_FindWhatTheRunChanged(t *testing.T) {
 	git("checkout", "-q", "work")
 	git("rebase", "-q", "main")
 	expect("a rebase onto what others landed", "shop/een bestand.py", "shop/main.py")
+	shows("a rebase onto what others landed", edited...)
 	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(dir), workerGitDirPattern)); len(left) != 0 {
 		t.Errorf("the worker left repositories behind: %v", left)
 	}
