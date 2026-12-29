@@ -51,6 +51,10 @@ func ingestVersions(ctx context.Context, tx pgx.Tx, first int64, item work.WorkI
 	if item.Target != nil {
 		t = *item.Target
 	}
+	choices, err := encodeRoleChoices(item.RoleChoices)
+	if err != nil {
+		return err
+	}
 	for _, harness := range item.Versions {
 		externalID := versionExternalID(first, harness)
 		var id int64
@@ -59,8 +63,8 @@ func ingestVersions(ctx context.Context, tx pgx.Tx, first int64, item work.WorkI
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO work_items (provider, external_id, revision, team, state, origin, priority, title, description, url,
 				external_scope, target_forge, target_owner, target_repo, target_base_branch, route_rule, route_hint,
-				estimate_seconds, harness_requested, version_of)
-			VALUES ($1, $2, $3, $4, 'queued', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+				estimate_seconds, harness_requested, version_of, role_choices)
+			VALUES ($1, $2, $3, $4, 'queued', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 			ON CONFLICT (provider, external_id) DO UPDATE SET
 				revision = EXCLUDED.revision, team = EXCLUDED.team, priority = EXCLUDED.priority,
 				title = EXCLUDED.title, description = EXCLUDED.description, url = EXCLUDED.url,
@@ -69,11 +73,12 @@ func ingestVersions(ctx context.Context, tx pgx.Tx, first int64, item work.WorkI
 				target_owner       = CASE WHEN work_items.state = 'active' THEN work_items.target_owner       ELSE EXCLUDED.target_owner       END,
 				target_repo        = CASE WHEN work_items.state = 'active' THEN work_items.target_repo        ELSE EXCLUDED.target_repo        END,
 				target_base_branch = CASE WHEN work_items.state = 'active' THEN work_items.target_base_branch ELSE EXCLUDED.target_base_branch END,
+				role_choices       = CASE WHEN work_items.state = 'active' THEN work_items.role_choices       ELSE EXCLUDED.role_choices       END,
 				updated_at = now()
 			RETURNING id, state, xmax = 0`,
 			work.ProviderPloeg, externalID, item.Revision, item.Team, string(work.OriginAssignment), item.Priority,
 			item.Title, item.Description, item.URL, item.ExternalScope, t.Forge, t.Owner, t.Repo, t.BaseBranch,
-			item.RouteRule, item.RouteHint, trackerEstimate(item), harness, first).Scan(&id, &state, &created); err != nil {
+			item.RouteRule, item.RouteHint, trackerEstimate(item), harness, first, choices).Scan(&id, &state, &created); err != nil {
 			return err
 		}
 		queued := created
@@ -257,10 +262,13 @@ type OperatorVersion struct {
 	WorkItemID string  `json:"workItemId"`
 	Harness    *string `json:"harness"`
 	State      string  `json:"state"`
+	// Roles are the choices that go before Harness for one Role each
+	// (ADR-0216).
+	Roles []OperatorRoleChoice `json:"roles"`
 }
 
 func operatorVersions(ctx context.Context, tx pgx.Tx, id int64, teams []string) ([]OperatorVersion, error) {
-	rows, err := tx.Query(ctx, `SELECT w.id::text, w.harness_requested, w.state FROM work_items me
+	rows, err := tx.Query(ctx, `SELECT w.id::text, w.harness_requested, w.state, `+roleChoicesFrom+"w.role_choices"+roleChoicesTo+` FROM work_items me
 		JOIN work_items w ON w.id = COALESCE(me.version_of, me.id) OR w.version_of = COALESCE(me.version_of, me.id)
 		WHERE me.id = $1 AND ($2::text[] IS NULL OR w.team = ANY($2)) ORDER BY w.id`, id, teams)
 	if err != nil {

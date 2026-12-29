@@ -718,6 +718,17 @@ stores the requested Harness if its Role admits it and the requested model
 if its Role's policy lists it, else the Role's default for each. The
 response's `roles` lists what each Role's Runs store.
 
+With `roles` the body chooses per Role
+([ADR-0216](../adrs/0216-an-admission-or-a-tracker-binding-may-choose-a-harness-and-a-model-for-each-role.md),
+proposed): each entry names a Role of the plan, once, and a `harness`, a
+`model` or both, such as `[{"role": "reviewer", "harness": "codex"}]`. For its
+Role an entry goes before the body's `harness` and `model`, and what it leaves
+out follows them. An entry its own Role does not admit is refused with the
+codes above, also when another Role admits it, and a Role the plan does not
+have answers 422 `role_not_in_plan`. The order of the entries does not matter
+for a replay. Work Item reads give the choices as `roles`. A Ploeg whose Teams
+read has no `roleChoices` refuses the field with 400 `invalid_command`.
+
 Execution requests additionally require `X-Ploeg-Actor`, the stable session
 owner identity asserted by the authenticated consumer.
 

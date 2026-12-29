@@ -226,3 +226,20 @@ func TestASupersededPullRequestIsClosedAndNamesTheMergedOne(t *testing.T) {
 		t.Errorf("the comment does not say why: %s", last)
 	}
 }
+
+func TestATaskHearsWhichAgentWorkedOnWhichRole(t *testing.T) {
+	for name, tc := range map[string]struct {
+		item work.WorkItem
+		want string
+	}{
+		"nothing chosen":         {work.WorkItem{}, "the Team's own agent"},
+		"one agent for all":      {work.WorkItem{Harness: "acp/opencode"}, "`acp/opencode`"},
+		"another on one Role":    {work.WorkItem{Harness: "acp/opencode", RoleChoices: work.RoleChoices{{Role: "reviewer", Harness: "acp/codex"}}}, "`acp/opencode`, `acp/codex` as reviewer"},
+		"the same on one Role":   {work.WorkItem{Harness: "acp/opencode", RoleChoices: work.RoleChoices{{Role: "reviewer", Harness: "acp/opencode"}}}, "`acp/opencode`"},
+		"only a model on a Role": {work.WorkItem{RoleChoices: work.RoleChoices{{Role: "builder", Model: "kimi-k3"}}}, "the Team's own agent"},
+	} {
+		if got := versionBy(tc.item); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}

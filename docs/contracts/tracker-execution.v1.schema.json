@@ -287,6 +287,13 @@
           "minLength": 1,
           "description": "The Harness the Work Item's Runs ask for (ADR-0098), as its admission or its tracker binding named it; null leaves each Role its default. A Role that does not admit it uses its own. Absent from Ploeg releases that predate the field."
         },
+        "roles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/roleChoice"
+          },
+          "description": "The Harness and model a person chose for one Role each (ADR-0216), sorted by Role; they go before harness for that Role. Empty when nobody chose per Role. Absent from Ploeg releases that predate the field."
+        },
         "versionOf": {
           "type": [
             "string",
@@ -608,6 +615,36 @@
         },
         "writes": {
           "type": "boolean"
+        }
+      }
+    },
+    "roleChoice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "harness",
+        "model"
+      ],
+      "description": "What a person chose for one Role of a Work Item (ADR-0216). null leaves that part to the Work Item's harness or model and then to the Role's default. A Run's own harness and configuredModel say what it used.",
+      "properties": {
+        "role": {
+          "type": "string",
+          "minLength": 1
+        },
+        "harness": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
         }
       }
     }
