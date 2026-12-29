@@ -1,15 +1,71 @@
 package work
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
-// RoleChoice is the Harness key and model alias a person chose for one Role
-// of a Work Item (ADR-0216). An empty one leaves that part to the Work Item's
-// own request and then to the Role's default.
-type RoleChoice struct {
-	Role    string `json:"role"`
-	Harness string `json:"harness,omitempty"`
-	Model   string `json:"model,omitempty"`
+// ChosenAgent is the consumer's own agent a choice was made from (ADR-0217).
+// Ploeg shows Name to people and keeps Ref as it is.
+type ChosenAgent struct {
+	Ref  string `json:"ref,omitempty"`
+	Name string `json:"name,omitempty"`
 }
+
+// RoleChoice is what a person chose for one Role of a Work Item (ADR-0216,
+// ADR-0217). A part that is left out follows the Work Item's own request and
+// then the Role.
+type RoleChoice struct {
+	Role    string      `json:"role"`
+	Harness string      `json:"harness,omitempty"`
+	Model   string      `json:"model,omitempty"`
+	Agent   ChosenAgent `json:"agent,omitzero"`
+	// Instructions is what a person tells every Run of the Role, beside the
+	// Work Item's own text.
+	Instructions string `json:"instructions,omitempty"`
+	// Skills and Tools are the ids of the skill sources and MCP servers the
+	// Role keeps of those its Team was given (ADR-0199). Nil keeps all of
+	// them, an empty list none.
+	Skills []string `json:"skills,omitzero"`
+	Tools  []string `json:"tools,omitzero"`
+	// MaxBudgetUSD and MaxMinutes lower what one Run may spend and how long
+	// it may work. Zero leaves the Role's own limit.
+	MaxBudgetUSD float64 `json:"maxBudgetUsd,omitempty"`
+	MaxMinutes   int     `json:"maxMinutes,omitempty"`
+}
+
+// Equal reports whether two choices ask for the same.
+func (c RoleChoice) Equal(o RoleChoice) bool {
+	return c.Role == o.Role && c.Harness == o.Harness && c.Model == o.Model && c.Agent == o.Agent &&
+		c.Instructions == o.Instructions && c.MaxBudgetUSD == o.MaxBudgetUSD && c.MaxMinutes == o.MaxMinutes &&
+		sameList(c.Skills, o.Skills) && sameList(c.Tools, o.Tools)
+}
+
+func sameList(a, b []string) bool { return (a == nil) == (b == nil) && slices.Equal(a, b) }
+
+// Empty reports whether the choice names a Role and asks for nothing.
+func (c RoleChoice) Empty() bool { return c.Equal(RoleChoice{Role: c.Role}) }
+
+// CapUSD is what one Run of the Role may spend when its own cap is roleCap,
+// where zero is no cap: the choice only lowers it.
+func (c RoleChoice) CapUSD(roleCap float64) float64 { return lowered(roleCap, c.MaxBudgetUSD) }
+
+// Time is how long one Run of the Role may work when its own limit is
+// roleTime, where zero is no limit: the choice only lowers it.
+func (c RoleChoice) Time(roleTime time.Duration) time.Duration {
+	return lowered(roleTime, time.Duration(c.MaxMinutes)*time.Minute)
+}
+
+func lowered[T float64 | time.Duration](limit, chosen T) T {
+	if limit = max(limit, 0); chosen > 0 && (limit == 0 || chosen < limit) {
+		return chosen
+	}
+	return limit
+}
+
+// Keeps reports whether a Run of the Role is given what has this id, by the
+// list the choice names for its kind.
+func Keeps(chosen []string, id string) bool { return chosen == nil || slices.Contains(chosen, id) }
 
 // RoleChoices holds at most one choice per Role, sorted by Role.
 type RoleChoices []RoleChoice
@@ -22,6 +78,19 @@ func (c RoleChoices) For(role string) RoleChoice {
 		}
 	}
 	return RoleChoice{Role: role}
+}
+
+// Equal reports whether both hold the same choices in the same order.
+func (c RoleChoices) Equal(o RoleChoices) bool { return slices.EqualFunc(c, o, RoleChoice.Equal) }
+
+// WithoutInstructions returns the choices as a record of them keeps them: a
+// person's own words stay with the work.
+func (c RoleChoices) WithoutInstructions() RoleChoices {
+	out := slices.Clone(c)
+	for i := range out {
+		out[i].Instructions = ""
+	}
+	return out
 }
 
 // Sorted returns the choices ordered by Role.

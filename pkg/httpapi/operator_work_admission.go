@@ -39,7 +39,7 @@ func (s *Server) handleAdmitWorkItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validAdmission(input) {
-		operatorError(w, 400, "invalid_admission", "Supply a requestId, team, registered target key, a title of 1 to 200 characters, a description of 1 to 110000 characters, an optional positive budgetUsd, an optional harness key, an optional model alias, optional roles, each Role once with a harness key, a model alias or both, and an optional versionOf, the id of a Work Item. A kind of prepare_repository takes no title, description or roles.")
+		operatorError(w, 400, "invalid_admission", "Supply a requestId, team, registered target key, a title of 1 to 200 characters, a description of 1 to 110000 characters, an optional positive budgetUsd, an optional harness key, an optional model alias, optional roles, which "+roleChoiceRule+" It takes an optional versionOf, the id of a Work Item. A kind of prepare_repository takes no title, description or roles.")
 		return
 	}
 	prepare := input.Kind == work.KindPrepareRepository
@@ -79,7 +79,7 @@ func (s *Server) handleAdmitWorkItem(w http.ResponseWriter, r *http.Request) {
 		if target, ok = s.admissionTarget(r.Context(), w, input); !ok {
 			return
 		}
-		if !s.admissionSelection(w, input) {
+		if !s.admissionSelection(r.Context(), w, input) {
 			return
 		}
 		if reason := s.prepareUnsupported(input.Team, input.Harness); prepare && reason != "" {

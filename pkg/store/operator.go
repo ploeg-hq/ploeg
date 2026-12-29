@@ -110,6 +110,27 @@ type OperatorRole struct {
 	// policy lists and its default (ADR-0103); nil without a policy.
 	Models       []string `json:"models"`
 	DefaultModel *string  `json:"defaultModel"`
+	// Round is the first Round of the Team's plan the Role works in, counted
+	// from 1, and Writes whether it writes there (ADR-0217); nil for a Role
+	// outside the plan.
+	Round  *int  `json:"round"`
+	Writes *bool `json:"writes"`
+	// MaxBudgetUSD is what one Run of the Role may spend, nil without a cap.
+	MaxBudgetUSD *float64 `json:"maxBudgetUsd"`
+	// Skills and Tools are the skill sources and MCP servers the Role was
+	// given (ADR-0199), which a choice may narrow; nil without a registry.
+	Skills []OperatorRoleOffer `json:"skills"`
+	Tools  []OperatorRoleOffer `json:"tools"`
+}
+
+// OperatorRoleOffer is one skill source or MCP server a Role was given.
+type OperatorRoleOffer struct {
+	ID   string `json:"id"`
+	Key  string `json:"key"`
+	Name string `json:"name"`
+	// Contents are the skills of a source, or the tools of a server the Role
+	// may call.
+	Contents []string `json:"contents"`
 }
 
 // OperatorRoleHarness is a Role's configured Harness and agent profile.
@@ -243,6 +264,8 @@ type OperatorItem struct {
 	// WaitingForClient is the Run that waits for its person to start it from
 	// their own Claude Code (ADR-0112), nil when none waits.
 	WaitingForClient *OperatorClientWait `json:"waitingForClient"`
+	// Roles is what a person chose per Role (ADR-0216, ADR-0217).
+	Roles []OperatorRoleChoice `json:"roles"`
 	// Harness is the Harness the Work Item's Runs ask for (ADR-0098), nil
 	// for each Role's default, and VersionOf the Work Item it is a version of
 	// (ADR-0215), nil for a first or only version.
@@ -501,7 +524,7 @@ const operatorItemJSON = `jsonb_build_object(
 	'team', i.team, 'state', i.state, 'kind', i.kind, 'title', left(i.title, 4096), 'description', left(i.description, 16384),
 	'url', left(i.url, 4096), 'priority', i.priority, 'attempts', i.attempts, 'infraFailures', i.infra_failures,
 	'nextEligibleAt', i.next_eligible_at, 'createdAt', i.created_at, 'updatedAt', i.updated_at,
-	'harness', i.harness_requested, 'roles', ` + roleChoicesFrom + "i.role_choices" + roleChoicesTo + `, 'versionOf', i.version_of::text,
+	'harness', i.harness_requested, 'roles', ` + roleChoicesFrom + "i.role_instructions" + roleChoicesOf + "i.role_choices" + roleChoicesTo + `, 'versionOf', i.version_of::text,
 	'target', CASE WHEN i.target_forge <> '' AND i.target_owner <> '' AND i.target_repo <> '' THEN
 		jsonb_build_object('forge', i.target_forge, 'owner', i.target_owner, 'repo', i.target_repo, 'baseBranch', i.target_base_branch) ELSE NULL END,
 	'latestShift', (SELECT ` + operatorShiftJSON + ` FROM shifts sh WHERE sh.work_item_id = i.id ORDER BY sh.id DESC LIMIT 1),

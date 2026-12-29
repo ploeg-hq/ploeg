@@ -138,6 +138,11 @@ type ClaimResponse struct {
 	// Model is the model resolved for the Run (ADR-0103). The worker calls it
 	// instead of LLM_MODEL; empty keeps LLM_MODEL.
 	Model string `json:"model,omitempty"`
+	// Instructions is what a person tells the Runs of this Role, and
+	// MaxMinutes how long this one may work at most (ADR-0217). Zero from an
+	// older ploegd or when nobody chose them.
+	Instructions string `json:"instructions,omitempty"`
+	MaxMinutes   int    `json:"maxMinutes,omitempty"`
 	// Board is the half of the Run's version vector ploegd recorded at the
 	// claim (ADR-0124). Nil from an older ploegd: the Run then neither
 	// reports its briefing nor catches up.

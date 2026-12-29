@@ -572,6 +572,49 @@
             }
           ],
           "description": "The model a Run of the Role calls when its admission chose none (ADR-0103); the same value as model. Null without a policy. Absent from Ploeg releases that predate the field."
+        },
+        "round": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "The first Round of the Team's plan this Role works in, counted from 1; Roles with the same number work at the same time. Null for a Role outside the plan. Absent from Ploeg releases that predate the field."
+        },
+        "writes": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether the Role may change code in that Round. Null for a Role outside the plan. Absent from Ploeg releases that predate the field."
+        },
+        "maxBudgetUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "description": "What one Run of the Role may spend at most; a choice for the Role can only lower it (ADR-0217). Null without a cap of its own. Absent from Ploeg releases that predate the field."
+        },
+        "skills": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/roleOffer"
+          },
+          "description": "The skill sources the Role was given, which a choice for the Role may narrow (ADR-0217). Null when this installation keeps no such registry or it could not be read. Absent from Ploeg releases that predate the field."
+        },
+        "tools": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/roleOffer"
+          },
+          "description": "The MCP servers the Role was given, which a choice for the Role may narrow (ADR-0217). Null when this installation keeps no such registry or it could not be read. Absent from Ploeg releases that predate the field."
         }
       }
     },
@@ -696,7 +739,7 @@
         },
         "roleChoices": {
           "type": "boolean",
-          "description": "Whether an admission and a tracker binding may choose a Harness and a model per Role with roles (ADR-0216). Absent from Ploeg releases that predate the field; those refuse roles."
+          "description": "Whether an admission and a tracker binding may choose per Role with roles: a Harness and a model (ADR-0216) and, when the Team's roles carry skills, the other parts of a choice (ADR-0217). Absent from Ploeg releases that predate the field; those refuse roles."
         },
         "teamId": {
           "type": "string",
@@ -12354,7 +12397,7 @@
         "harness",
         "model"
       ],
-      "description": "What a person chose for one Role of a Work Item (ADR-0216). null leaves that part to the Work Item's harness or model and then to the Role's default. A Run's own harness and configuredModel say what it used.",
+      "description": "What a person chose for one Role of a Work Item (ADR-0216, ADR-0217). null leaves that part to the Work Item's harness or model and then to the Role. A Run's own harness and configuredModel say what it used.",
       "properties": {
         "role": {
           "type": "string",
@@ -12373,6 +12416,63 @@
             "null"
           ],
           "minLength": 1
+        },
+        "agent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/chosenAgent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The consumer's own agent the choice was made from (ADR-0217). Absent from Ploeg releases that predate the field."
+        },
+        "instructions": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "What a person tells every Run of the Role, beside the Work Item's own text (ADR-0217). Absent from Ploeg releases that predate the field."
+        },
+        "skills": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The ids of the skill sources the Role keeps of those it was given (ADR-0217); an empty list is none, null is all of them. Absent from Ploeg releases that predate the field."
+        },
+        "tools": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The ids of the MCP servers the Role keeps of those it was given (ADR-0217); an empty list is none, null is all of them. Absent from Ploeg releases that predate the field."
+        },
+        "maxBudgetUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "description": "What one Run of the Role may spend, when that is less than the Role's own cap (ADR-0217). Absent from Ploeg releases that predate the field."
+        },
+        "maxMinutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "How long one Run of the Role may work, when that is less than the installation's own limit (ADR-0217). Absent from Ploeg releases that predate the field."
         }
       }
     },
@@ -12392,6 +12492,36 @@
           "required": [
             "model"
           ]
+        },
+        {
+          "required": [
+            "agent"
+          ]
+        },
+        {
+          "required": [
+            "instructions"
+          ]
+        },
+        {
+          "required": [
+            "skills"
+          ]
+        },
+        {
+          "required": [
+            "tools"
+          ]
+        },
+        {
+          "required": [
+            "maxBudgetUsd"
+          ]
+        },
+        {
+          "required": [
+            "maxMinutes"
+          ]
         }
       ],
       "properties": {
@@ -12409,6 +12539,126 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@+-]{0,127}$",
           "description": "A model alias this Role's managed inference policy lists."
+        },
+        "agent": {
+          "type": "object",
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "ref"
+              ]
+            },
+            {
+              "required": [
+                "name"
+              ]
+            }
+          ],
+          "description": "The consumer's own agent this choice was made from (ADR-0217). Ploeg shows name to people and gives ref back as it got it; neither changes what a Run does.",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          }
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "What a person tells every Run of the Role, beside the Work Item's own text (ADR-0217). It cannot add work beyond the Work Item or change the delivery contract."
+        },
+        "skills": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "description": "The ids of the skill sources the Role keeps of those the Teams read gives for it (ADR-0217). An empty list keeps none; left out, the Role keeps all."
+        },
+        "tools": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "description": "The ids of the MCP servers the Role keeps of those the Teams read gives for it (ADR-0217). An empty list keeps none; left out, the Role keeps all."
+        },
+        "maxBudgetUsd": {
+          "type": "number",
+          "minimum": 0.1,
+          "description": "What one Run of the Role may spend, at most the Role's maxBudgetUsd in the Teams read (ADR-0217)."
+        },
+        "maxMinutes": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 1440,
+          "description": "How long one Run of the Role may work (ADR-0217). It only lowers the installation's own limit."
+        }
+      }
+    },
+    "chosenAgent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ref",
+        "name"
+      ],
+      "description": "The consumer's own agent a choice was made from (ADR-0217). Ploeg shows name to people and gives ref back as it got it.",
+      "properties": {
+        "ref": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        }
+      }
+    },
+    "roleOffer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "key",
+        "name",
+        "contents"
+      ],
+      "description": "One skill source or MCP server a Role was given (ADR-0199).",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string"
+        },
+        "contents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The skills of a source, or the tools of a server this Role may call."
         }
       }
     }

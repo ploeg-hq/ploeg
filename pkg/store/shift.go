@@ -458,6 +458,8 @@ type ClaimedRun struct {
 	// Model is the model resolved for the Run when its Round opened
 	// (ADR-0103); empty when it stores none.
 	Model string
+	// Choice is what a person chose for the Run's Role (ADR-0216, ADR-0217).
+	Choice work.RoleChoice
 }
 
 // ClaimRole takes the first pending Run for a team and role.
@@ -588,6 +590,12 @@ func startPendingRun(ctx context.Context, tx pgx.Tx, p pendingRun, ttl time.Dura
 		}
 	}
 
+	choice, err := workItemChoice(ctx, tx, workItemID, role)
+	if err != nil {
+		return nil, err
+	}
+	cap = choice.CapUSD(cap)
+
 	// Lock the Shift so the pool arithmetic below cannot race a sibling claim.
 	var budget, spent, branch = 0.0, 0.0, ""
 	if err := tx.QueryRow(ctx,
@@ -685,7 +693,7 @@ func startPendingRun(ctx context.Context, tx pgx.Tx, p pendingRun, ttl time.Dura
 	return &ClaimedRun{
 		Item: it, RunToken: token, Deadline: deadline, ShiftID: shiftID,
 		Role: role, Round: round, Writes: writes, Branch: branch, Authorized: authorized,
-		PreAuthor: preAuthor, Model: model,
+		PreAuthor: preAuthor, Model: model, Choice: choice,
 	}, nil
 }
 
