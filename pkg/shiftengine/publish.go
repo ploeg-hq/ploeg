@@ -432,8 +432,8 @@ func (e *Engine) writeUsageReport(ctx context.Context, si store.ShiftInfo, t prT
 	e.Log.Info("usage report published", "shift", si.ID, "repo", repo, "pr", pr)
 }
 
-// startsOnReview reports whether a request for changes on the thread's pull
-// request starts an agent.
+// startsOnReview reports whether a review with comments of the thread's pull
+// request, or a request for changes, starts an agent.
 func (e *Engine) startsOnReview(si store.ShiftInfo, t prThread) bool {
 	return e.SentBackByReview != nil && e.SentBackByReview(si.Team) && !t.waitsForPerson &&
 		si.Origin != work.OriginPullRequest && si.Kind != work.KindPrepareRepository
@@ -655,9 +655,9 @@ func unansweredComment(r store.RunReport, askedBy []string, heard bool) string {
 	asked := strings.Join(names, " and ")
 	happened := "The agent changed nothing for what " + asked + " asked for."
 	said := cmp.Or(strings.TrimSpace(r.Solution), strings.TrimSpace(r.Summary))
-	next := "Request changes again if this does not settle it."
+	next := "Submit another review if this does not settle it."
 	if heard {
-		next = "Start a comment with `/ploeg`, or request changes again, if this does not settle it."
+		next = "Submit another review, or start a comment with `/ploeg`, if this does not settle it."
 	}
 	if gaveUp(r) {
 		happened = "The agent could not finish what " + asked + " asked for and needs a person."
@@ -830,6 +830,7 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	}
 	if _, byPerson := settledByPerson(closeReason); byPerson {
 		if version && settled != work.StateDone {
+			e.settleTaskStatus(ctx, si, tp, task.ExternalID)
 			return
 		}
 		if settled == work.StateDone && e.Versions != nil {
@@ -862,17 +863,28 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	//
 	// A merge is the exception an operator may ask for (TrackerDoneOnMerge),
 	// and tellTrackerSettled above makes it.
-	status := work.StateNeedsHuman
-	if settled == work.StateAwaitingReview {
-		status = work.StateAwaitingReview
-	}
-	// A version that stopped says nothing about the task: another one may
-	// still finish it.
-	if version && status == work.StateNeedsHuman {
+	if settled != work.StateAwaitingReview {
+		e.settleTaskStatus(ctx, si, tp, task.ExternalID)
 		return
 	}
-	if err := tp.SetStatus(ctx, task.ExternalID, status); err != nil {
+	if err := tp.SetStatus(ctx, task.ExternalID, work.StateAwaitingReview); err != nil {
 		e.Log.Error("tracker status write failed", "shift", si.ID, "external_id", task.ExternalID, "err", err)
+	}
+}
+
+// settleTaskStatus moves the task of a Shift that stopped before a pull
+// request was ready to what the task now waits for.
+func (e *Engine) settleTaskStatus(ctx context.Context, si store.ShiftInfo, tp provider.TrackerProvider, externalID string) {
+	status, err := statusAfterStop(ctx, e.Store, si.WorkItemID)
+	if err != nil {
+		e.Log.Error("tracker status not written: versions read failed", "shift", si.ID, "err", err)
+		return
+	}
+	if status == work.StateActive {
+		return
+	}
+	if err := tp.SetStatus(ctx, externalID, status); err != nil {
+		e.Log.Error("tracker status write failed", "shift", si.ID, "external_id", externalID, "err", err)
 	}
 }
 

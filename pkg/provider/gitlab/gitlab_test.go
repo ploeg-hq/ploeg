@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -388,11 +389,17 @@ func TestAReviewersRequestForChangesIsAChangesRequestedReview(t *testing.T) {
 			evs[0].Actor != "sam" || evs[0].PR != 9 || evs[0].Branch != "agent/vik-1" || evs[0].PullRequest.HeadSHA != "1111aaaa" {
 			t.Errorf("%s: events = %+v", name, evs)
 		}
+		evs = delivered("can_be_merged", previous, []map[string]any{reviewer("anna", "unreviewed"), reviewer("sam", "reviewed")})
+		if len(evs) != 1 || evs[0].Kind != provider.ForgeReviewSubmitted || evs[0].Review != provider.ForgeReviewCommented || !evs[0].Submitted ||
+			evs[0].Actor != "sam" || evs[0].PR != 9 || evs[0].Branch != "agent/vik-1" || evs[0].PullRequest.HeadSHA != "1111aaaa" {
+			t.Errorf("%s, no verdict: events = %+v, want one submitted review by sam", name, evs)
+		}
 	}
 	for name, change := range map[string][2][]map[string]any{
 		"someone else's request stands": {{reviewer("anna", "requested_changes")}, {reviewer("anna", "requested_changes"), reviewer("sam", "unreviewed")}},
 		"the request was there before":  {{reviewer("sam", "requested_changes")}, {reviewer("sam", "requested_changes"), reviewer("anna", "unreviewed")}},
-		"a review without a verdict":    {{}, {reviewer("sam", "reviewed")}},
+		"someone else's review stands":  {{reviewer("anna", "reviewed")}, {reviewer("anna", "reviewed"), reviewer("sam", "unreviewed")}},
+		"a review is only started":      {{reviewer("sam", "unreviewed")}, {reviewer("sam", "review_started")}},
 	} {
 		if evs := delivered("can_be_merged", change[0], change[1]); len(evs) != 0 {
 			t.Errorf("%s: events = %+v, want none", name, evs)
@@ -400,7 +407,7 @@ func TestAReviewersRequestForChangesIsAChangesRequestedReview(t *testing.T) {
 	}
 }
 
-func TestASecondRequestForChangesIsToldApartFromOtherUpdates(t *testing.T) {
+func TestASecondReviewIsToldApartFromOtherUpdates(t *testing.T) {
 	const sam = "sam"
 	delivered := func(user, state, oldRev string, changes map[string]any) []provider.ForgeEvent {
 		t.Helper()
@@ -423,16 +430,18 @@ func TestASecondRequestForChangesIsToldApartFromOtherUpdates(t *testing.T) {
 		"nothing named":       {},
 		"only the time moved": {"updated_at": map[string]any{"previous": "a", "current": "b"}},
 	} {
-		evs := delivered(sam, "requested_changes", "", changes)
-		if len(evs) != 1 || evs[0].Kind != provider.ForgeReviewerUpdated || evs[0].Review != "" || evs[0].Actor != sam ||
-			evs[0].PR != 9 || evs[0].Branch != "agent/vik-1" || evs[0].PullRequest.HeadSHA != "1111aaaa" {
-			t.Errorf("%s: events = %+v, want one reviewer_updated by sam", name, evs)
+		for _, state := range []string{"requested_changes", "reviewed"} {
+			evs := delivered(sam, state, "", changes)
+			if len(evs) != 1 || evs[0].Kind != provider.ForgeReviewerUpdated || evs[0].Review != "" || evs[0].Actor != sam ||
+				evs[0].PR != 9 || evs[0].Branch != "agent/vik-1" || evs[0].PullRequest.HeadSHA != "1111aaaa" {
+				t.Errorf("%s, %s: events = %+v, want one reviewer_updated by sam", name, state, evs)
+			}
 		}
 	}
 	for name, evs := range map[string][]provider.ForgeEvent{
 		"a label":                delivered(sam, "requested_changes", "", map[string]any{"labels": map[string]any{}}),
 		"someone else":           delivered("anna", "requested_changes", "", nil),
-		"no request stands":      delivered(sam, "reviewed", "", nil),
+		"no review stands":       delivered(sam, "unreviewed", "", nil),
 		"their push, not review": delivered(sam, "requested_changes", "0000bbbb", nil),
 	} {
 		for _, ev := range evs {
@@ -775,5 +784,31 @@ func TestGitlabComments_SurfacesFailureWithoutLeakingTheToken(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "s3cret") {
 		t.Errorf("error leaked the token: %v", err)
+	}
+}
+
+func TestAReviewWithoutAVerdictIsReadBackNextToTheRequests(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `[
+			{"id":9,"system":true,"body":"left review comments","created_at":"2026-12-24T10:09:00.000Z","author":{"username":"sam"}},
+			{"id":8,"system":true,"body":"left review comments","created_at":"2026-12-24T10:08:00.000Z","author":{"username":"sam"}},
+			{"id":7,"system":true,"body":"requested changes","created_at":"2026-12-24T10:07:00.000Z","author":{"username":"sam"}},
+			{"id":6,"system":true,"body":"left review comments","created_at":"2026-12-24T10:06:00.000Z","author":{"username":"sam"}},
+			{"id":5,"system":true,"body":"approved this merge request","created_at":"2026-12-24T10:05:00.000Z","author":{"username":"dana"}},
+			{"id":4,"system":true,"body":"left review comments","created_at":"2026-12-24T10:04:00.000Z","author":{"username":"dana"}},
+			{"id":3,"system":false,"body":"left review comments","created_at":"2026-12-24T10:03:00.000Z","author":{"username":"anna"}}]`)
+	}))
+	defer srv.Close()
+
+	open, err := (&Provider{BaseURL: srv.URL, HC: srv.Client()}).OpenRequestsForChanges(context.Background(), "acme/app", 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range open {
+		got = append(got, r.ID+" "+r.Reviewer+" "+strconv.FormatBool(r.WithoutVerdict))
+	}
+	if want := []string{"7 sam false", "9 sam true"}; !slices.Equal(got, want) {
+		t.Errorf("open requests = %q, want %q", got, want)
 	}
 }

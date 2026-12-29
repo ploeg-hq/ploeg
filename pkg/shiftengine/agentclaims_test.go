@@ -175,7 +175,7 @@ func TestTheCommentOnAnUnansweredRequestSaysWhoAskedWhyAndWhatToDo(t *testing.T)
 	}{
 		"nothing changed": {
 			store.RunReport{RunID: 7, Role: "builder", Round: 2, Writes: true, Outcome: string(work.OutcomeNoChangeNeeded), Summary: "The brief says mail only."},
-			[]string{"<!-- ploeg:findings run=7 -->", "changed nothing for what `dana` and `sam` asked for", "> The brief says mail only.", "Request changes again"},
+			[]string{"<!-- ploeg:findings run=7 -->", "changed nothing for what `dana` and `sam` asked for", "> The brief says mail only.", "Submit another review if"},
 		},
 		"stuck": {
 			store.RunReport{RunID: 8, Role: "builder", Round: 2, Writes: true, Outcome: string(work.OutcomeStuck), StuckReason: "The price list is not in the repository."},
@@ -209,7 +209,7 @@ type commentHearingForge struct{ *ciForge }
 func (commentHearingForge) AcknowledgeComment(context.Context, string, int, string) error { return nil }
 
 func TestAPullRequestSaysWhatStartsAnAgentOnItsForge(t *testing.T) {
-	const command, notHeard = "start a comment with `/ploeg`", "A comment alone starts nobody"
+	const command, notHeard = "only when it begins with `/ploeg`", "A comment outside a review starts nobody"
 	for name, tc := range map[string]struct {
 		forge func(*ciForge) provider.ForgeProvider
 		want  string
@@ -236,13 +236,13 @@ func TestAPullRequestSaysWhatStartsAnAgentOnItsForge(t *testing.T) {
 		})
 	}
 	run := store.RunReport{RunID: 7, Role: "builder", Round: 2, Writes: true, Outcome: string(work.OutcomeNoChangeNeeded), Summary: "The brief says mail only."}
-	if got := unansweredComment(run, []string{"dana"}, true); !strings.Contains(got, "Start a comment with `/ploeg`") {
+	if got := unansweredComment(run, []string{"dana"}, true); !strings.Contains(got, "or start a comment with `/ploeg`") {
 		t.Errorf("comment on a request that changed nothing = %q, want how to go on in a comment", got)
 	}
 }
 
 func TestTheUsageReportSaysHowToSendTheWorkBack(t *testing.T) {
-	const howTo = "choose \"Request changes\" on this pull request"
+	const howTo = "submit it, with any choice but \"Approve\": an agent starts by itself"
 	for name, tc := range map[string]struct {
 		sentBack func(team string) bool
 		said     bool

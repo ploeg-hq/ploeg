@@ -35,6 +35,8 @@ func (s *Server) actOnForgeEvent(ctx context.Context, providerName string, ev pr
 			s.keepPersonsComment(ctx, providerName, ev)
 			if s.callsAgent(ctx, providerName, ev) {
 				s.reworkOnChangesRequested(ctx, providerName, requestInComment(ev))
+			} else if ev.Submitted {
+				s.reworkOnChangesRequested(ctx, providerName, ev)
 			}
 			s.HearRequestsForChanges(ctx, providerName, ev.Repo, ev.Branch, ev.PR, ev.PullRequest.HeadSHA)
 		}
@@ -167,6 +169,11 @@ func (s *Server) sayConflictIsLeft(ctx context.Context, owner store.BranchOwner,
 // the delivery of a webhook and clocks that differ.
 const sameRequestWithin = time.Minute
 
+// heardWithin is how long a review without a verdict still starts an agent
+// when no webhook named it. An older one was dealt with, or is too old to
+// surprise its author with an agent.
+const heardWithin = 24 * time.Hour
+
 // HearRequestsForChanges acts on the requests for changes that stand on a pull
 // request and that no webhook named, on a forge that lets Ploeg read them back.
 func (s *Server) HearRequestsForChanges(ctx context.Context, forge, repo, branch string, pr int, head string) {
@@ -189,6 +196,14 @@ func (s *Server) HearRequestsForChanges(ctx context.Context, forge, repo, branch
 		if s.isForgeBot(ctx, request.Reviewer) {
 			continue
 		}
+		if request.WithoutVerdict {
+			if time.Since(request.At) <= heardWithin {
+				s.hearSubmittedReview(ctx, forge, owner, provider.ForgeEvent{Kind: provider.ForgeReviewSubmitted,
+					Review: provider.ForgeReviewCommented, Submitted: true, ReviewID: request.ID, Repo: repo, PR: pr, Branch: branch,
+					Actor: request.Reviewer, PullRequest: provider.PullRequestFacts{HeadSHA: head}})
+			}
+			continue
+		}
 		recorded, owned, err := s.Store.LastChangesRequested(ctx, fp.Name(), repo, pr, request.Reviewer)
 		if err != nil {
 			s.Log.Error("last request for changes not read", "repo", repo, "pr", pr, "err", err)
@@ -205,6 +220,23 @@ func (s *Server) HearRequestsForChanges(ctx context.Context, forge, repo, branch
 	}
 }
 
+func (s *Server) hearSubmittedReview(ctx context.Context, forge string, owner store.BranchOwner, ev provider.ForgeEvent) {
+	heard, err := s.Store.ReviewStored(ctx, owner.WorkItemID, forge, ev.Repo, ev.PR, store.SubmittedReviewPrefix+ev.ReviewID)
+	if err != nil {
+		s.Log.Error("whether a review was heard is unknown; the next check looks again", "repo", ev.Repo, "pr", ev.PR, "err", err)
+		return
+	}
+	if heard {
+		return
+	}
+	if _, refused := s.reworkRefusal(ctx, forge, s.FollowUps[owner.Team], ev); refused {
+		return
+	}
+	if s.recordForgeEvent(ctx, s.Forges[forge], forge, ev) {
+		s.reworkOnChangesRequested(ctx, forge, ev)
+	}
+}
+
 // requestInComment is the request for changes a comment that calls an agent
 // stands for. The comment is stored by itself, so the request repeats none of
 // its text. A forge that gives a comment no id sends it once per head.
@@ -218,9 +250,43 @@ func requestInComment(ev provider.ForgeEvent) provider.ForgeEvent {
 	return ev
 }
 
+// asSubmitted is a review without a verdict as a request for changes. Its
+// summary is stored as a comment, so the request repeats none of its text.
+func asSubmitted(ev provider.ForgeEvent) provider.ForgeEvent {
+	id := ev.ReviewID
+	if id == "" {
+		sum := sha256.Sum256([]byte(ev.Actor + "\x00" + ev.PullRequest.HeadSHA + "\x00" + ev.Body))
+		id = hex.EncodeToString(sum[:])
+	}
+	ev.ReviewID, ev.Body = store.SubmittedReviewPrefix+id, ""
+	return ev
+}
+
+// asksIn are the comments that make a review without a verdict a request for
+// changes. A reply to somebody is part of a talk between people, unless it
+// calls an agent. Nil, for any comment of the reviewer, when the forge did not
+// say what the review holds or gave its summary no id.
+func (s *Server) asksIn(ctx context.Context, providerName string, ev provider.ForgeEvent, comments []provider.ReviewComment) []string {
+	if comments == nil || ev.ReviewID == "" && strings.TrimSpace(ev.Body) != "" {
+		return nil
+	}
+	ids := []string{}
+	if ev.ReviewID != "" {
+		ids = append(ids, ev.ReviewID)
+	}
+	for _, c := range comments {
+		said := ev
+		said.Body = c.Body
+		if !c.Reply || s.callsAgent(ctx, providerName, said) {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids
+}
+
 // reworkOnChangesRequested sends work back for a person who requested changes,
-// in a review or in a comment that calls an agent. Both take the same rights
-// and count towards the same cap.
+// in a review, with the comments of one, or in a comment that calls an agent.
+// All take the same rights and count towards the same cap.
 func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName string, ev provider.ForgeEvent) {
 	if ev.Actor == "" || s.isForgeBot(ctx, ev.Actor) {
 		return
@@ -250,16 +316,26 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 		return
 	}
 	comments := s.takeInRequestedChanges(ctx, providerName, owner.WorkItemID, ev)
+	inComment, called := strings.CutPrefix(ev.ReviewID, store.CommentRequestPrefix)
+	commentID := ""
+	if called && ev.Review == provider.ForgeReviewCommented {
+		commentID = inComment
+	}
+	withoutVerdict := ev.Submitted && !called
+	var asksIn []string
+	if withoutVerdict {
+		asksIn = s.asksIn(ctx, providerName, ev, comments)
+	}
 	if ev.ReviewID == "" {
 		ev.ReviewID = s.requestIDOnForge(ctx, providerName, ev)
 	}
-	commentID, _ := strings.CutPrefix(ev.ReviewID, store.CommentRequestPrefix)
-	if ev.Review != provider.ForgeReviewCommented {
-		commentID = ""
+	if withoutVerdict {
+		ev = asSubmitted(ev)
 	}
 	action, err := s.Store.RecordChangesRequested(ctx, store.ChangesRequested{
 		WorkItemID: owner.WorkItemID, Provider: providerName, Repo: ev.Repo, PR: ev.PR,
-		Reviewer: ev.Actor, Body: ev.Body, HeadSHA: ev.PullRequest.HeadSHA, ReviewID: ev.ReviewID, CommentID: commentID, MaxReworks: policy.ReworkCap(),
+		Reviewer: ev.Actor, Body: ev.Body, HeadSHA: ev.PullRequest.HeadSHA, ReviewID: ev.ReviewID, CommentID: commentID,
+		WithoutVerdict: withoutVerdict, AsksIn: asksIn, MaxReworks: policy.ReworkCap(),
 	})
 	if err != nil {
 		s.Log.Error("recording requested changes failed", "work_item", owner.WorkItemID, "pr", ev.PR, "err", err)
@@ -293,10 +369,14 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 	}
 	switch action {
 	case store.ReviewJoined, store.ReviewLiveShift, store.ReviewRequeued:
-		if commentID != "" {
-			comments = append(comments, commentID)
+		var ids []string
+		for _, c := range comments {
+			ids = append(ids, c.ID)
 		}
-		s.acknowledgeComments(ctx, providerName, ev, comments)
+		if commentID != "" {
+			ids = append(ids, commentID)
+		}
+		s.acknowledgeComments(ctx, providerName, ev, ids)
 	}
 }
 
@@ -328,8 +408,8 @@ func (s *Server) acknowledgeComments(ctx context.Context, providerName string, e
 	}
 }
 
-// requestIDOnForge is the forge's own id for the request for changes a webhook
-// reported without one. The same request read back from the forge carries that
+// requestIDOnForge is the forge's own id for the review a webhook reported
+// without one. The same request read back from the forge carries that
 // id, so whichever of the two comes second is known as the same request. Empty
 // when the forge has no such id or does not answer.
 func (s *Server) requestIDOnForge(ctx context.Context, providerName string, ev provider.ForgeEvent) string {
@@ -344,7 +424,7 @@ func (s *Server) requestIDOnForge(ctx context.Context, providerName string, ev p
 		return ""
 	}
 	for _, request := range requests {
-		if strings.EqualFold(request.Reviewer, ev.Actor) {
+		if strings.EqualFold(request.Reviewer, ev.Actor) && request.WithoutVerdict == ev.Submitted {
 			return request.ID
 		}
 	}
@@ -439,9 +519,10 @@ func (s *Server) recordComment(ctx context.Context, providerName string, workIte
 }
 
 // takeInRequestedChanges stores the comments a request for changes belongs
-// with before it starts an agent, and returns their ids, oldest first. Their
-// own webhooks may still be on the way.
-func (s *Server) takeInRequestedChanges(ctx context.Context, providerName string, workItemID int64, ev provider.ForgeEvent) []string {
+// with before it starts an agent, and returns them, oldest first. Their own
+// webhooks may still be on the way, or never come. Nil when the forge did not
+// tell.
+func (s *Server) takeInRequestedChanges(ctx context.Context, providerName string, workItemID int64, ev provider.ForgeEvent) []provider.ReviewComment {
 	reader, can := s.Forges[providerName].(provider.ReviewCommentReader)
 	if !can {
 		return nil
@@ -452,14 +533,14 @@ func (s *Server) takeInRequestedChanges(ctx context.Context, providerName string
 			"work_item", workItemID, "pr", ev.PR, "reviewer", ev.Actor, "err", err)
 		return nil
 	}
-	var ids []string
+	said := []provider.ReviewComment{}
 	for _, c := range comments {
 		if strings.TrimSpace(c.Body) != "" {
 			s.recordComment(ctx, providerName, workItemID, ev, c, true)
-			ids = append(ids, c.ID)
+			said = append(said, c)
 		}
 	}
-	return ids
+	return said
 }
 
 const takenBackTimeout = 10 * time.Second
@@ -581,12 +662,16 @@ func reviewBriefing(notes []store.ReviewNote) []harness.Finding {
 		if commented[n.Reviewer] {
 			body = "(the review requested changes without a summary; the reviewer's comments on the pull request are among these findings)"
 		}
-		if n.InComment {
+		if n.InComment || n.WithoutVerdict {
 			if called[n.Reviewer] {
 				continue
 			}
 			called[n.Reviewer] = true
-			body = calledInComment(n.Reviewer, commented[n.Reviewer], answerable)
+			how := "called on you in a comment on the pull request"
+			if n.WithoutVerdict {
+				how = "reviewed the pull request and left comments"
+			}
+			body = askedInComments(n.Reviewer, how, commented[n.Reviewer], answerable)
 		}
 		if text := strings.TrimSpace(transcript.WithoutKeys(n.Body)); text != "" {
 			body = untrusted.Frame(untrusted.SourceForgeReview, text)
@@ -615,17 +700,17 @@ func (s *Server) answerableOnly(notes []store.ReviewNote) []store.ReviewNote {
 	return notes
 }
 
-func calledInComment(person string, stands, answerable bool) string {
+func askedInComments(person, how string, stands, answerable bool) string {
 	if !stands {
-		return fmt.Sprintf("(%s called on you in a comment and took it back since. Change nothing for it.)", person)
+		return fmt.Sprintf("(%s %s and took that back since. Change nothing for it.)", person, how)
 	}
 	where := "in \"solution\""
 	if answerable {
 		where = "under that comment"
 	}
-	return fmt.Sprintf("(%s called on you in a comment on the pull request. What they wrote is among these findings. "+
+	return fmt.Sprintf("(%s %s. What they wrote is among these findings. "+
 		"Do what it asks. Where it asks a question, answer that %s and change nothing for it. "+
-		"When you cannot tell what they want changed, ask %s in \"questions\".)", person, where, person)
+		"When you cannot tell what they want changed, ask %s in \"questions\".)", person, how, where, person)
 }
 
 const (

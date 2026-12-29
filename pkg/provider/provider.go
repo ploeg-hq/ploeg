@@ -135,9 +135,10 @@ type ForgeEventKind string
 
 const (
 	ForgeReviewSubmitted ForgeEventKind = "review_submitted"
-	// ForgeReviewerUpdated reports that a reviewer whose last verdict asks for
-	// changes did something the forge does not name: asked again, or for
-	// example resolved a thread. OpenRequestsForChanges tells the two apart.
+	// ForgeReviewerUpdated reports that a reviewer who asked for changes, or
+	// who submitted comments, did something the forge does not name: submitted
+	// another review, or for example resolved a thread. OpenRequestsForChanges
+	// tells the two apart.
 	ForgeReviewerUpdated ForgeEventKind = "reviewer_updated"
 	ForgeCheckFailed     ForgeEventKind = "check_failed"
 	ForgeMergeStateDirty ForgeEventKind = "merge_state_dirty"
@@ -190,6 +191,10 @@ type ForgeEvent struct {
 	// ReviewID is the forge's own id for the review or comment of a
 	// ForgeReviewSubmitted event. Empty when the forge sends none.
 	ReviewID string
+	// Submitted is set on a ForgeReviewCommented event when its author
+	// submitted a review without a verdict, so what they wrote is complete. A
+	// forge that reports every loose comment leaves it out there.
+	Submitted bool
 	// Edited is set when Body replaces an earlier text of the same comment.
 	Edited bool
 	// Place is where on the change a comment was written, nil for one on the
@@ -383,13 +388,17 @@ type RequestForChanges struct {
 	ID       string
 	Reviewer string
 	At       time.Time
+	// WithoutVerdict is set for a review its author submitted with comments
+	// and no verdict. It asks for changes only when it says something.
+	WithoutVerdict bool
 }
 
 // ChangesRequestReader is implemented by a ForgeProvider whose webhooks do not
 // name every request for changes, so Ploeg reads them back.
 type ChangesRequestReader interface {
 	// OpenRequestsForChanges is each reviewer's newest request for changes on
-	// a pull request since somebody else last pushed to it, oldest first.
+	// a pull request, and their newest review without a verdict, since
+	// somebody else last pushed to it, oldest first.
 	OpenRequestsForChanges(ctx context.Context, repo string, pr int) ([]RequestForChanges, error)
 }
 
@@ -426,14 +435,17 @@ type ReviewComment struct {
 	ID    string
 	Body  string
 	Place *CommentPlace
+	// Reply is set on an answer to an earlier comment, on a forge that makes a
+	// review of its own out of each one.
+	Reply bool
 }
 
-// ReviewCommentReader is implemented by a ForgeProvider that delivers a
-// request for changes apart from the comments that say what must change, so
-// the request can arrive first.
+// ReviewCommentReader is implemented by a ForgeProvider whose webhook of a
+// review does not carry every comment that says what must change.
 type ReviewCommentReader interface {
 	// ReviewCommentsBy is what one person wrote on a pull request since
-	// somebody else last pushed to it and nobody resolved, oldest first.
+	// somebody else last pushed to it and nobody resolved, oldest first. A
+	// forge that carries the summary of a review in its webhook leaves that out.
 	ReviewCommentsBy(ctx context.Context, repo string, pr int, login string) ([]ReviewComment, error)
 }
 

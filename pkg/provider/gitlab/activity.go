@@ -150,40 +150,43 @@ notes:
 	return out, nil
 }
 
-// OpenRequestsForChanges reads the requests for changes from the system notes
-// on a merge request, back to the last push by somebody else. Only the notes
-// name them all: GitLab keeps one state per reviewer and not when it was given
-// again, and without multiple reviewers a second person's request changes no
-// reviewer. An approval takes back what the same person asked for before it.
+// OpenRequestsForChanges reads the requests for changes and the reviews
+// without a verdict from the system notes on a merge request, back to the last
+// push by somebody else. Only the notes name them all: GitLab keeps one state
+// per reviewer and not when it was given again, and without multiple reviewers
+// a second person's review changes no reviewer. An approval takes back what the
+// same person asked for before it.
 func (p *Provider) OpenRequestsForChanges(ctx context.Context, repo string, mr int) ([]provider.RequestForChanges, error) {
 	newestFirst, err := p.notesNobodyElsePushedOver(ctx, repo, mr)
 	if err != nil {
 		return nil, err
 	}
 	var open []provider.RequestForChanges
-	decided := map[string]bool{}
+	decided, commented := map[string]bool{}, map[string]bool{}
 	for _, n := range newestFirst {
-		if !n.System || decided[n.Author.Username] {
+		author := n.Author.Username
+		if !n.System || decided[author] {
 			continue
 		}
 		at := provider.ParseForgeTime(n.CreatedAt)
-		_, verdict, _ := systemNote(n.Body)
-		if verdict == provider.ForgeReviewApproved {
-			decided[n.Author.Username] = true
+		_, end, _ := systemNote(n.Body)
+		withoutVerdict := end == provider.ForgeReviewCommented
+		if end == provider.ForgeReviewApproved {
+			decided[author] = true
 		}
-		if verdict != provider.ForgeReviewChangesRequested || at == nil {
+		if at == nil || withoutVerdict && commented[author] || !withoutVerdict && end != provider.ForgeReviewChangesRequested {
 			continue
 		}
-		decided[n.Author.Username] = true
-		open = append(open, provider.RequestForChanges{ID: noteID(n.ID), Reviewer: n.Author.Username, At: *at})
+		commented[author], decided[author] = true, !withoutVerdict
+		open = append(open, provider.RequestForChanges{ID: noteID(n.ID), Reviewer: author, At: *at, WithoutVerdict: withoutVerdict})
 	}
 	slices.Reverse(open)
 	return open, nil
 }
 
 // ReviewCommentsBy reads what one person wrote on a merge request since the
-// last push by somebody else and nobody resolved. GitLab sends each comment and the request for
-// changes in deliveries of their own, in no fixed order.
+// last push by somebody else and nobody resolved. GitLab sends each comment
+// and the end of the review in deliveries of their own, in no fixed order.
 func (p *Provider) ReviewCommentsBy(ctx context.Context, repo string, mr int, login string) ([]provider.ReviewComment, error) {
 	newestFirst, err := p.notesNobodyElsePushedOver(ctx, repo, mr)
 	if err != nil {
@@ -312,6 +315,8 @@ func systemNote(body string) (provider.ActivityKind, provider.ForgeReviewState, 
 		return provider.ActivityReview, provider.ForgeReviewApproved, true
 	case strings.HasPrefix(text, "requested changes"):
 		return provider.ActivityReview, provider.ForgeReviewChangesRequested, true
+	case strings.HasPrefix(text, "left review comments"):
+		return provider.ActivityReview, provider.ForgeReviewCommented, true
 	case strings.Contains(text, "as **ready**"), strings.HasPrefix(text, "unmarked as a **work in progress**"):
 		return provider.ActivityReady, "", true
 	case strings.Contains(text, "as **draft**"), strings.HasPrefix(text, "marked as a **work in progress**"):
