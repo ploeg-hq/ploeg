@@ -127,6 +127,7 @@ func fullTaskSpec() TaskSpec {
 		Branch:  "agent/vik-596",
 		TraceID: "ploeg-1cd43e1dfd6c",
 		Briefing: []Finding{
+			{Role: "human comments on pull request #7", Round: 1, Findings: "dana, comment 1801:\n\n> why?", CommentIDs: []string{"1801"}},
 			{Role: "analyst", Round: 1, Findings: "## analyst\n- the retry loop is unbounded"},
 			{Role: "security", Round: 1, Findings: "## security\n- the token is logged at debug"},
 		},
@@ -291,6 +292,7 @@ func TestOutcomeReport_MatchesSchema(t *testing.T) {
 			{FindingID: "f12-2", Status: AnswerDisagree, Reason: "intended"}},
 		Questions:       []Question{{To: AskPerson, Text: "which locale?", Background: "a.go", Options: []QuestionOption{{Answer: "Dutch", Consequence: "as now", Advised: true}, {Answer: "English"}}}, {To: AskReviewer, Text: "cache?"}},
 		QuestionAnswers: []QuestionAnswer{{QuestionID: "q10-2", Answer: "yes"}},
+		CommentAnswers:  []CommentAnswer{{CommentID: "1801", Answer: "It is 9.50 now."}},
 	}
 	if err := ValidateBlackboard(full); err != nil {
 		t.Errorf("full OutcomeReport fails ValidateBlackboard: %v", err)
@@ -448,6 +450,9 @@ func TestOutcomeReport_SchemaRejectsInvalid(t *testing.T) {
 		"question to a team":      {"questions": []any{map[string]any{"to": "team", "text": "x"}}},
 		"question with an id":     {"questions": []any{map[string]any{"id": "q1-1", "to": "person", "text": "x"}}},
 		"empty question answer":   {"questionAnswers": []any{map[string]any{"questionId": "q1-1", "answer": ""}}},
+		"empty comment answer":    {"commentAnswers": []any{map[string]any{"commentId": "1801", "answer": " "}}},
+		"comment id with a space": {"commentAnswers": []any{map[string]any{"commentId": "18 01", "answer": "yes"}}},
+		"answer to no comment":    {"commentAnswers": []any{map[string]any{"answer": "yes"}}},
 	} {
 		body := map[string]any{"outcome": "no_change_needed", "summary": "x"}
 		for k, v := range extra {

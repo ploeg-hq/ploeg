@@ -51,6 +51,9 @@ type usageReportInput struct {
 	// SentBackByReview is set when a request for changes on this pull
 	// request starts its agents again.
 	SentBackByReview bool
+	// SentBackByComment is set when Ploeg hears every comment on this pull
+	// request, so one that starts with /ploeg starts its agents too.
+	SentBackByComment bool
 	// Task is the tracker's task this pull request was made for, as a link;
 	// "" when there is none a person can open.
 	Task string
@@ -231,11 +234,20 @@ func usageReport(in usageReportInput) string {
 	b.WriteString(evidenceSection(in.Evidence))
 	b.WriteString("\nAn agent's words about tests are its own claim. The lines above are what Ploeg read itself.\n")
 	if in.SentBackByReview {
-		b.WriteString("\nTo have something changed, choose \"Request changes\" on this pull request: an agent starts and gets your comments. A comment alone starts nobody and gets no answer.\n")
+		b.WriteString("\n" + howToSendBack(in.SentBackByComment) + "\n")
 	}
 	b.WriteString("\n" + spendSection(in))
 	b.WriteString("\n<sub>Posted by Ploeg and updated in place.</sub>\n")
 	return b.String()
+}
+
+// howToSendBack tells a reviewer what starts an agent on their feedback. A
+// forge that reports reviews only never tells Ploeg about a loose comment.
+func howToSendBack(byComment bool) string {
+	if byComment {
+		return "To have something changed or explained, start a comment with `/ploeg`, on a line or on the whole pull request, or choose \"Request changes\" on this pull request: an agent starts and gets everything you wrote. Any other comment starts nobody and gets no answer."
+	}
+	return "To have something changed, choose \"Request changes\" on this pull request: an agent starts and gets your comments. A comment alone starts nobody and gets no answer."
 }
 
 // spendSection folds the Runs, their cost and the links behind one line that

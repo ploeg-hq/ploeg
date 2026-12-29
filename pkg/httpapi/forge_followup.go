@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"maps"
 	"slices"
@@ -31,6 +33,9 @@ func (s *Server) actOnForgeEvent(ctx context.Context, providerName string, ev pr
 				return
 			}
 			s.keepPersonsComment(ctx, providerName, ev)
+			if s.callsAgent(ctx, providerName, ev) {
+				s.reworkOnChangesRequested(ctx, providerName, requestInComment(ev))
+			}
 			s.HearRequestsForChanges(ctx, providerName, ev.Repo, ev.Branch, ev.PR, ev.PullRequest.HeadSHA)
 		}
 	case provider.ForgeReviewerUpdated:
@@ -200,6 +205,22 @@ func (s *Server) HearRequestsForChanges(ctx context.Context, forge, repo, branch
 	}
 }
 
+// requestInComment is the request for changes a comment that calls an agent
+// stands for. The comment is stored by itself, so the request repeats none of
+// its text. A forge that gives a comment no id sends it once per head.
+func requestInComment(ev provider.ForgeEvent) provider.ForgeEvent {
+	id := ev.ReviewID
+	if id == "" {
+		sum := sha256.Sum256([]byte(ev.Actor + "\x00" + ev.PullRequest.HeadSHA + "\x00" + ev.Body))
+		id = hex.EncodeToString(sum[:])
+	}
+	ev.ReviewID, ev.Body = store.CommentRequestPrefix+id, ""
+	return ev
+}
+
+// reworkOnChangesRequested sends work back for a person who requested changes,
+// in a review or in a comment that calls an agent. Both take the same rights
+// and count towards the same cap.
 func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName string, ev provider.ForgeEvent) {
 	if ev.Actor == "" || s.isForgeBot(ctx, ev.Actor) {
 		return
@@ -228,13 +249,17 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 		}
 		return
 	}
-	s.takeInRequestedChanges(ctx, providerName, owner.WorkItemID, ev)
+	comments := s.takeInRequestedChanges(ctx, providerName, owner.WorkItemID, ev)
 	if ev.ReviewID == "" {
 		ev.ReviewID = s.requestIDOnForge(ctx, providerName, ev)
 	}
+	commentID, _ := strings.CutPrefix(ev.ReviewID, store.CommentRequestPrefix)
+	if ev.Review != provider.ForgeReviewCommented {
+		commentID = ""
+	}
 	action, err := s.Store.RecordChangesRequested(ctx, store.ChangesRequested{
 		WorkItemID: owner.WorkItemID, Provider: providerName, Repo: ev.Repo, PR: ev.PR,
-		Reviewer: ev.Actor, Body: ev.Body, HeadSHA: ev.PullRequest.HeadSHA, ReviewID: ev.ReviewID, MaxReworks: policy.ReworkCap(),
+		Reviewer: ev.Actor, Body: ev.Body, HeadSHA: ev.PullRequest.HeadSHA, ReviewID: ev.ReviewID, CommentID: commentID, MaxReworks: policy.ReworkCap(),
 	})
 	if err != nil {
 		s.Log.Error("recording requested changes failed", "work_item", owner.WorkItemID, "pr", ev.PR, "err", err)
@@ -264,6 +289,41 @@ func (s *Server) reworkOnChangesRequested(ctx context.Context, providerName stri
 		}
 		if err := s.Engine.EnsureShift(ctx, owner.WorkItemID, item); err != nil {
 			s.Log.Error("shift open failed; sweeper will repair", "work_item", owner.WorkItemID, "err", err)
+		}
+	}
+	switch action {
+	case store.ReviewJoined, store.ReviewLiveShift, store.ReviewRequeued:
+		if commentID != "" {
+			comments = append(comments, commentID)
+		}
+		s.acknowledgeComments(ctx, providerName, ev, comments)
+	}
+}
+
+const (
+	acknowledgedAtOnce   = 20
+	acknowledgeAllWithin = 5 * time.Second
+)
+
+// acknowledgeComments marks the comments an agent gets, so their author sees
+// at once that they were heard. An agent that answers takes minutes. Of many
+// comments the newest are marked: every one is in the agent's briefing.
+func (s *Server) acknowledgeComments(ctx context.Context, providerName string, ev provider.ForgeEvent, ids []string) {
+	fp, can := s.Forges[providerName].(provider.CommentAcknowledger)
+	if !can {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, acknowledgeAllWithin)
+	defer cancel()
+	slices.Reverse(ids)
+	marked := map[string]bool{}
+	for _, id := range ids {
+		if id == "" || marked[id] || len(marked) == acknowledgedAtOnce {
+			continue
+		}
+		marked[id] = true
+		if err := fp.AcknowledgeComment(ctx, ev.Repo, ev.PR, id); err != nil {
+			s.Log.Warn("a comment an agent gets was not marked as seen", "provider", providerName, "repo", ev.Repo, "pr", ev.PR, "comment", id, "err", err)
 		}
 	}
 }
@@ -379,23 +439,27 @@ func (s *Server) recordComment(ctx context.Context, providerName string, workIte
 }
 
 // takeInRequestedChanges stores the comments a request for changes belongs
-// with before it starts an agent. Their own webhooks may still be on the way.
-func (s *Server) takeInRequestedChanges(ctx context.Context, providerName string, workItemID int64, ev provider.ForgeEvent) {
+// with before it starts an agent, and returns their ids, oldest first. Their
+// own webhooks may still be on the way.
+func (s *Server) takeInRequestedChanges(ctx context.Context, providerName string, workItemID int64, ev provider.ForgeEvent) []string {
 	reader, can := s.Forges[providerName].(provider.ReviewCommentReader)
 	if !can {
-		return
+		return nil
 	}
 	comments, err := reader.ReviewCommentsBy(ctx, ev.Repo, ev.PR, ev.Actor)
 	if err != nil {
 		s.Log.Warn("comments of a request for changes not read; an agent that starts before their webhooks arrive misses them",
 			"work_item", workItemID, "pr", ev.PR, "reviewer", ev.Actor, "err", err)
-		return
+		return nil
 	}
+	var ids []string
 	for _, c := range comments {
 		if strings.TrimSpace(c.Body) != "" {
 			s.recordComment(ctx, providerName, workItemID, ev, c, true)
+			ids = append(ids, c.ID)
 		}
 	}
+	return ids
 }
 
 const takenBackTimeout = 10 * time.Second
@@ -501,19 +565,28 @@ func reviewBriefing(notes []store.ReviewNote) []harness.Finding {
 	out := make([]harness.Finding, 0, len(notes))
 	var comments []provider.BoardComment
 	var newest store.ReviewNote
-	commented := map[string]bool{}
+	commented, called := map[string]bool{}, map[string]bool{}
+	answerable := false
 	for _, n := range notes {
 		commented[n.Reviewer] = commented[n.Reviewer] || n.Comment
+		answerable = answerable || n.Comment && n.CommentID != ""
 	}
 	for _, n := range notes {
 		if n.Comment {
-			comments, newest = append(comments, provider.BoardComment{Author: n.Reviewer, At: n.ReceivedAt, Text: transcript.WithoutKeys(n.Body)}), n
+			comments, newest = append(comments, provider.BoardComment{ID: n.CommentID, Author: n.Reviewer, At: n.ReceivedAt, Text: transcript.WithoutKeys(n.Body)}), n
 			continue
 		}
 		body := fmt.Sprintf("(the review requested changes without a summary; read the pull request's review comments. "+
 			"When none says what must change, change nothing and ask %s in \"questions\".)", n.Reviewer)
 		if commented[n.Reviewer] {
 			body = "(the review requested changes without a summary; the reviewer's comments on the pull request are among these findings)"
+		}
+		if n.InComment {
+			if called[n.Reviewer] {
+				continue
+			}
+			called[n.Reviewer] = true
+			body = calledInComment(n.Reviewer, commented[n.Reviewer], answerable)
 		}
 		if text := strings.TrimSpace(transcript.WithoutKeys(n.Body)); text != "" {
 			body = untrusted.Frame(untrusted.SourceForgeReview, text)
@@ -524,11 +597,35 @@ func reviewBriefing(notes []store.ReviewNote) []harness.Finding {
 		}
 		out = append(out, harness.Finding{Role: role, Round: n.Round, Findings: body})
 	}
-	if quoted := quoteComments(comments, "What people wrote on the pull request, oldest first."); quoted != "" {
+	if quoted, ids := quoteAnswerableComments(comments, "What people wrote on the pull request, oldest first."); quoted != "" {
 		out = append(out, harness.Finding{Role: fmt.Sprintf("human comments on pull request #%d", newest.PR), Round: newest.Round,
-			Findings: untrusted.Frame(untrusted.SourceForgeReview, quoted)})
+			Findings: untrusted.Frame(untrusted.SourceForgeReview, quoted), CommentIDs: ids})
 	}
 	return out
+}
+
+// answerableOnly clears the id of each comment no answer can stand under: the
+// forge takes none, or its id is no id the outcome contract accepts.
+func (s *Server) answerableOnly(notes []store.ReviewNote) []store.ReviewNote {
+	for i, n := range notes {
+		if _, can := s.Forges[n.Provider].(provider.CommentAnswerer); !can || !harness.CommentIDPattern.MatchString(n.CommentID) {
+			notes[i].CommentID = ""
+		}
+	}
+	return notes
+}
+
+func calledInComment(person string, stands, answerable bool) string {
+	if !stands {
+		return fmt.Sprintf("(%s called on you in a comment and took it back since. Change nothing for it.)", person)
+	}
+	where := "in \"solution\""
+	if answerable {
+		where = "under that comment"
+	}
+	return fmt.Sprintf("(%s called on you in a comment on the pull request. What they wrote is among these findings. "+
+		"Do what it asks. Where it asks a question, answer that %s and change nothing for it. "+
+		"When you cannot tell what they want changed, ask %s in \"questions\".)", person, where, person)
 }
 
 const (

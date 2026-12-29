@@ -80,11 +80,12 @@ func (e *Engine) publishRound(ctx context.Context, si store.ShiftInfo, reports [
 	if len(e.Forges) == 0 {
 		return
 	}
+	answered := e.answerComments(ctx, si, reports, round)
 	var pending []store.RunReport
 	unanswered := map[int64][]string{}
 	for _, r := range reports {
 		if r.Round == round && (changedNothing(r) || gaveUp(r)) {
-			unanswered[r.RunID] = e.askedForChanges(ctx, si, reports, r)
+			unanswered[r.RunID] = e.askedForChanges(ctx, si, reports, r, answered)
 		}
 		if r.Round == round && !r.Shadow && (len(unanswered[r.RunID]) > 0 || worthAComment(r)) {
 			pending = append(pending, r)
@@ -121,7 +122,7 @@ func (e *Engine) publishRound(ctx context.Context, si store.ShiftInfo, reports [
 		}
 		comment := findingsComment(r)
 		if askedBy := unanswered[r.RunID]; len(askedBy) > 0 {
-			comment = unansweredComment(r, askedBy)
+			comment = unansweredComment(r, askedBy, hearsComments(fp))
 		}
 		if err := fp.Comment(ctx, repo, pr, comment); err != nil {
 			e.Log.Error("findings comment failed", "shift", si.ID, "role", r.Role,
@@ -391,16 +392,16 @@ func (e *Engine) writeUsageReport(ctx context.Context, si store.ShiftInfo, t prT
 		return
 	}
 	body := usageReport(usageReportInput{
-		Shift:    usage,
-		Ledger:   usage.Ledger,
-		TraceID:  traceAlias(usage.Runs),
-		Evidence: parseEvidence(reports),
-		Checks:   e.forgeChecks(ctx, si, t),
-		Links:    e.ReportLinks,
-		Task:     e.taskOf(ctx, si),
-		Follow:   e.followLink(ctx, si),
-		SentBackByReview: e.SentBackByReview != nil && e.SentBackByReview(usage.Team) && !t.waitsForPerson &&
-			si.Origin != work.OriginPullRequest && si.Kind != work.KindPrepareRepository,
+		Shift:             usage,
+		Ledger:            usage.Ledger,
+		TraceID:           traceAlias(usage.Runs),
+		Evidence:          parseEvidence(reports),
+		Checks:            e.forgeChecks(ctx, si, t),
+		Links:             e.ReportLinks,
+		Task:              e.taskOf(ctx, si),
+		Follow:            e.followLink(ctx, si),
+		SentBackByReview:  e.startsOnReview(si, t),
+		SentBackByComment: hearsComments(t.forge),
 	})
 
 	comments, err := fp.Comments(ctx, repo, pr)
@@ -426,6 +427,25 @@ func (e *Engine) writeUsageReport(ctx context.Context, si store.ShiftInfo, t prT
 		return
 	}
 	e.Log.Info("usage report published", "shift", si.ID, "repo", repo, "pr", pr)
+}
+
+// startsOnReview reports whether a request for changes on the thread's pull
+// request starts an agent.
+func (e *Engine) startsOnReview(si store.ShiftInfo, t prThread) bool {
+	return e.SentBackByReview != nil && e.SentBackByReview(si.Team) && !t.waitsForPerson &&
+		si.Origin != work.OriginPullRequest && si.Kind != work.KindPrepareRepository
+}
+
+// startsOnComment reports whether a comment that calls the agent starts one.
+func (e *Engine) startsOnComment(si store.ShiftInfo, t prThread) bool {
+	return hearsComments(t.forge) && e.startsOnReview(si, t)
+}
+
+// hearsComments reports whether the forge tells Ploeg about every comment on a
+// pull request, and not only about reviews.
+func hearsComments(fp provider.ForgeProvider) bool {
+	_, hears := fp.(provider.CommentAcknowledger)
+	return hears
 }
 
 func (e *Engine) forgeChecks(ctx context.Context, si store.ShiftInfo, t prThread) ForgeChecks {
@@ -594,8 +614,10 @@ func gaveUp(r store.RunReport) bool {
 }
 
 // askedForChanges names the people whose request for changes the writing Run r
-// was the first of its Shift to work on.
-func (e *Engine) askedForChanges(ctx context.Context, si store.ShiftInfo, reports []store.RunReport, r store.RunReport) []string {
+// was the first of its Shift to work on. A person who got an answer under each
+// of their comments is left out, unless r gave up: that stops the work, which
+// none of those answers says.
+func (e *Engine) askedForChanges(ctx context.Context, si store.ShiftInfo, reports []store.RunReport, r store.RunReport, answered answeredComments) []string {
 	notes, err := e.Store.ShiftReviews(ctx, si.ID, r.Round)
 	if err != nil {
 		e.Log.Error("people who asked for changes are not told that none were made: reviews read failed", "shift", si.ID, "round", r.Round, "err", err)
@@ -609,7 +631,10 @@ func (e *Engine) askedForChanges(ctx context.Context, si store.ShiftInfo, report
 	}
 	var people []string
 	for _, n := range notes {
-		if !n.Comment && n.Round > wroteBefore && !slices.Contains(people, n.Reviewer) {
+		if n.Comment || n.Round <= wroteBefore || slices.Contains(people, n.Reviewer) {
+			continue
+		}
+		if gaveUp(r) || !answered.allAnswered(notes, n.Reviewer) {
 			people = append(people, n.Reviewer)
 		}
 	}
@@ -619,7 +644,7 @@ func (e *Engine) askedForChanges(ctx context.Context, si store.ShiftInfo, report
 // unansweredComment tells the people whose request for changes a writing Run
 // did not follow that it stays undone, and why. The forge shows them no push,
 // and Ploeg counts their request as handled, so nothing else does.
-func unansweredComment(r store.RunReport, askedBy []string) string {
+func unansweredComment(r store.RunReport, askedBy []string, heard bool) string {
 	names := make([]string, len(askedBy))
 	for i, person := range askedBy {
 		names[i] = "`" + untrusted.PlainText(person) + "`"
@@ -628,6 +653,9 @@ func unansweredComment(r store.RunReport, askedBy []string) string {
 	happened := "The agent changed nothing for what " + asked + " asked for."
 	said := cmp.Or(strings.TrimSpace(r.Solution), strings.TrimSpace(r.Summary))
 	next := "Request changes again if this does not settle it."
+	if heard {
+		next = "Start a comment with `/ploeg`, or request changes again, if this does not settle it."
+	}
 	if gaveUp(r) {
 		happened = "The agent could not finish what " + asked + " asked for and needs a person."
 		said = cmp.Or(strings.TrimSpace(r.StuckReason), strings.TrimSpace(r.Summary))

@@ -1259,6 +1259,9 @@ type RunReport struct {
 	// answers to findings (ADR-0121), as stored; nil when it reported none.
 	FindingItems   []harness.ReviewFinding
 	FindingAnswers []harness.FindingAnswer
+	// CommentAnswers are a writing Run's answers to the comments people left
+	// on the pull request, by the forge's id of the comment (ADR-0219).
+	CommentAnswers []harness.CommentAnswer
 }
 
 // CurrentEvidenceVersion is the evidence_version ReportOutcome stores: the
@@ -1282,16 +1285,16 @@ func (s *Store) RoundReports(ctx context.Context, shiftID int64) ([]RunReport, e
 
 const runReportColumns = `id, role, round, writes, shadow, COALESCE(outcome, ''), summary, findings, links, verdict, verification,
 		       COALESCE(failure_reason, ''), COALESCE(evidence_version, 0), delivery, finding_items, finding_answers,
-		       COALESCE(stuck_reason, ''), problem, solution`
+		       COALESCE(stuck_reason, ''), problem, solution, comment_answers`
 
 func collectRunReports(rows pgx.Rows) ([]RunReport, error) {
 	defer rows.Close()
 	var out []RunReport
 	for rows.Next() {
 		var r RunReport
-		var verification, delivery, items, answers []byte
+		var verification, delivery, items, answers, commentAnswers []byte
 		if err := rows.Scan(&r.RunID, &r.Role, &r.Round, &r.Writes, &r.Shadow, &r.Outcome, &r.Summary, &r.Findings, &r.Links, &r.Verdict, &verification,
-			&r.FailureReason, &r.EvidenceVersion, &delivery, &items, &answers, &r.StuckReason, &r.Problem, &r.Solution); err != nil {
+			&r.FailureReason, &r.EvidenceVersion, &delivery, &items, &answers, &r.StuckReason, &r.Problem, &r.Solution, &commentAnswers); err != nil {
 			return nil, err
 		}
 		if items != nil {
@@ -1302,6 +1305,11 @@ func collectRunReports(rows pgx.Rows) ([]RunReport, error) {
 		if answers != nil {
 			if err := json.Unmarshal(answers, &r.FindingAnswers); err != nil {
 				return nil, fmt.Errorf("decode run finding answers: %w", err)
+			}
+		}
+		if commentAnswers != nil {
+			if err := json.Unmarshal(commentAnswers, &r.CommentAnswers); err != nil {
+				return nil, fmt.Errorf("decode run comment answers: %w", err)
 			}
 		}
 		if delivery != nil {
