@@ -194,9 +194,14 @@ func (e *Engine) ensureShift(ctx context.Context, workItemID int64, item work.Wo
 // that maps the active state moves the item to its started status, and when
 // the deployment names where a Work Item is followed (ReportLinks.WorkItem)
 // the item gets a comment with that link, so a person can open the work from
-// the card instead of hearing nothing until the Shift closes. A failed write
-// is logged; the Shift goes on.
+// the card instead of hearing nothing until the Shift closes. A version moves
+// the task it is a version of and says nothing. A failed write is logged; the
+// Shift goes on.
 func (e *Engine) markStarted(ctx context.Context, workItemID int64, item work.WorkItem) {
+	if item.VersionOf != "" {
+		e.moveTaskToStarted(ctx, item)
+		return
+	}
 	tp, ok := e.Trackers[item.Provider]
 	if !ok || item.ExternalID == "" {
 		return
@@ -208,6 +213,19 @@ func (e *Engine) markStarted(ctx context.Context, workItemID int64, item work.Wo
 	}
 	if err := tp.Comment(ctx, item.ExternalID, body); err != nil {
 		e.Log.Warn("tracker comment failed; the Shift goes on", "external_id", item.ExternalID, "work_item", workItemID, "err", err)
+	}
+}
+
+// moveTaskToStarted moves the tracker task of a Work Item an agent works on
+// again to its started status: its own task, or that of the first version.
+func (e *Engine) moveTaskToStarted(ctx context.Context, item work.WorkItem) {
+	task, err := toldAbout(ctx, e.Store, item)
+	if err != nil {
+		e.Log.Warn("tracker status not written: first version read failed; the Shift goes on", "version_of", item.VersionOf, "err", err)
+		return
+	}
+	if tp, ok := e.Trackers[task.Provider]; ok && task.ExternalID != "" {
+		e.moveToStarted(ctx, tp, task)
 	}
 }
 

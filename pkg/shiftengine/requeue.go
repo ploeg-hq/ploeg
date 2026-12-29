@@ -66,9 +66,7 @@ func (e *Engine) Requeue(ctx context.Context, workItemID int64, teams []string, 
 	e.Log.Info("work item requeued", "work_item", workItemID, "team", res.Team, "from_round", res.FromRound,
 		"pool", res.PoolUSD, "shift", res.ShiftID, "previous_shift", res.PreviousShiftID)
 	if res.ShiftID != 0 {
-		if tp, ok := e.Trackers[item.Provider]; ok && item.ExternalID != "" {
-			e.moveToStarted(ctx, tp, item)
-		}
+		e.moveTaskToStarted(ctx, item)
 		if err := e.EvaluateItem(ctx, workItemID); err != nil {
 			e.Log.Error("requeued shift evaluation failed; sweeper will repair", "work_item", workItemID, "shift", res.ShiftID, "err", err)
 		}

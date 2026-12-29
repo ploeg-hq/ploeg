@@ -2,6 +2,7 @@ package shiftengine
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,23 +123,57 @@ func TestTheTaskHearsOfEveryVersionByItsAgent(t *testing.T) {
 	}
 }
 
-func TestAVersionThatStoppedLeavesTheTasksStatusAlone(t *testing.T) {
+func TestTheTaskOfAVersionThatStoppedWaitsForWhatItsOtherVersionsWaitFor(t *testing.T) {
+	for name, tc := range map[string]struct {
+		first    work.Outcome
+		statuses []work.State
+	}{
+		"another one waits for a review": {work.OutcomePROpened, []work.State{work.StateActive, work.StateActive, work.StateAwaitingReview, work.StateAwaitingReview}},
+		"every one stopped":              {work.OutcomeStuck, []work.State{work.StateActive, work.StateActive, work.StateNeedsHuman}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resetTables(t)
+			e := uniformEngine(t)
+			tracker := &fakeTracker{}
+			e.Trackers = map[string]provider.TrackerProvider{"vikunja": tracker}
+			twoVersions(t, "702")
+			e.EvaluateAll(context.Background())
+			reportNextRun(t, e, tc.first, pullRequestLink("81"))
+			e.EvaluateAll(context.Background())
+			reportNextRun(t, e, work.OutcomeStuck)
+
+			if len(tracker.comments) != 2 || !strings.Contains(tracker.comments[1], versionHarness) {
+				t.Errorf("tracker comments = %q, want the stopped version named", tracker.comments)
+			}
+			if !slices.Equal(tracker.statuses, tc.statuses) {
+				t.Errorf("the task was moved to %v, want %v", tracker.statuses, tc.statuses)
+			}
+		})
+	}
+}
+
+func TestATaskIsWorkedOnAgainWhileAPersonsReviewOfOneVersionIsHandled(t *testing.T) {
+	ctx := context.Background()
 	resetTables(t)
 	e := uniformEngine(t)
 	tracker := &fakeTracker{}
 	e.Trackers = map[string]provider.TrackerProvider{"vikunja": tracker}
-	twoVersions(t, "702")
-	e.EvaluateAll(context.Background())
-	reportNextRun(t, e, work.OutcomePROpened, pullRequestLink("81"))
-	told := len(tracker.statuses)
-	e.EvaluateAll(context.Background())
-	reportNextRun(t, e, work.OutcomeStuck)
-
-	if len(tracker.comments) != 2 || !strings.Contains(tracker.comments[1], versionHarness) {
-		t.Errorf("tracker comments = %q, want the stopped version named", tracker.comments)
+	_, version := bothInReview(t, e, "703")
+	tracker.statuses = nil
+	action, err := testStore.RecordChangesRequested(ctx, store.ChangesRequested{WorkItemID: version, Provider: "webgrip", Repo: "webgrip/ploeg", PR: 82,
+		Reviewer: "dana", Body: "Make this 9.50.", ReviewID: "1"})
+	if err != nil || action != store.ReviewRequeued {
+		t.Fatalf("the review = %q (%v), want the version sent back", action, err)
 	}
-	if len(tracker.statuses) != told {
-		t.Errorf("a stopped version moved the task to %v", tracker.statuses[told:])
+
+	e.EvaluateAll(ctx)
+	if want := []work.State{work.StateActive}; !slices.Equal(tracker.statuses, want) {
+		t.Fatalf("the task was moved to %v when the version was sent back, want %v", tracker.statuses, want)
+	}
+	reportNextRun(t, e, work.OutcomePRUpdated, pullRequestLink("82"))
+
+	if want := []work.State{work.StateActive, work.StateAwaitingReview}; !slices.Equal(tracker.statuses, want) {
+		t.Errorf("the task was moved to %v, want %v", tracker.statuses, want)
 	}
 }
 
