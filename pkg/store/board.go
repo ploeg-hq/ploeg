@@ -174,8 +174,9 @@ const quietActions = `a.action NOT LIKE 'checkpoint.%' AND a.action NOT LIKE 'll
 // contradictions flagged on notes it was briefed with, the tracker task's
 // revision, the knowledge graph commit (conceptsCommit is the commit ploegd
 // read now, "" when unknown) and the forge head the worker read. Notes of the
-// Run's own Round are left out, so its siblings stay unobserved. A catch-up
-// with changes, and every before_finish, is recorded on the Run.
+// Run's own Round are left out, so its siblings stay unobserved. A
+// before_finish leaves out what the agent was told while it worked (ADR-0220).
+// A catch-up with changes, and every before_finish, is recorded on the Run.
 func (s *Store) BoardChanges(ctx context.Context, runToken string, req work.BoardChangesRequest, conceptsCommit string) (work.BoardChangesResponse, error) {
 	run, err := s.loadBoardRun(ctx, runToken)
 	if err != nil {
@@ -233,6 +234,13 @@ func (s *Store) BoardChanges(ctx context.Context, runToken string, req work.Boar
 				Cite:    "commit " + req.ForgeHead,
 				Summary: "The branch head is now " + req.ForgeHead + ", which holds commits this Run did not make. Fetch it and read what changed before you push or judge."})
 		}
+	}
+	if req.Checkpoint == work.CatchUpBeforeFinish {
+		heard, err := s.toldWhileWorking(ctx, run.id)
+		if err != nil {
+			return resp, err
+		}
+		changes = slices.DeleteFunc(changes, func(c work.BoardChange) bool { return heard[c.Cite] })
 	}
 	sort.SliceStable(changes, func(i, j int) bool { return changes[i].At.After(changes[j].At) })
 	if len(changes) > work.MaxBoardChanges {
@@ -302,10 +310,13 @@ func eventSummary(action string) string {
 	return "Ploeg recorded " + action + " for this Work Item."
 }
 
+// boardOperatorNotes is every instruction a person left since the Run's
+// briefing. One that another Run of the Round was briefed with meanwhile is
+// still news to this Run.
 func (s *Store) boardOperatorNotes(ctx context.Context, run boardRun) ([]work.BoardChange, error) {
 	rows, err := s.pool.Query(ctx, `SELECT id, actor, text, created_at FROM operator_notes
-		WHERE work_item_id = $1 AND consumed_at IS NULL AND created_at > $2
-		ORDER BY id DESC LIMIT $3`, run.workItemID, run.claimedAt, work.MaxBoardChanges+1)
+		WHERE work_item_id = $1 AND consumed_by_run IS DISTINCT FROM $4 AND created_at > $2
+		ORDER BY id DESC LIMIT $3`, run.workItemID, run.claimedAt, work.MaxBoardChanges+1, run.id)
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +332,7 @@ func (s *Store) boardOperatorNotes(ctx context.Context, run boardRun) ([]work.Bo
 		out = append(out, work.BoardChange{Source: work.SourcePloeg, Kind: work.BoardOperatorNote, At: at.UTC(),
 			Cite:      "operator note " + strconv.FormatInt(id, 10),
 			Summary:   "A person (" + actor + ") left an instruction for this Work Item after your briefing. Every later Run is given it too.",
-			Untrusted: clipRunes(text, boardTextLimit)})
+			Untrusted: clipRunes(text, MaxOperatorNoteRunes)})
 	}
 	return out, rows.Err()
 }
@@ -476,7 +487,7 @@ func (s *Store) recordCatchUp(ctx context.Context, runID int64, req work.BoardCh
 			return nil
 		}
 		var last string
-		err := s.pool.QueryRow(ctx, `SELECT digest FROM run_board_catch_ups WHERE run_id = $1 ORDER BY id DESC LIMIT 1`, runID).Scan(&last)
+		err := s.pool.QueryRow(ctx, `SELECT digest FROM run_board_catch_ups WHERE run_id = $1 AND checkpoint <> $2 ORDER BY id DESC LIMIT 1`, runID, work.CatchUpWhileWorking).Scan(&last)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}

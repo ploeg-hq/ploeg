@@ -773,3 +773,25 @@ func TestPrepare_RegisteredServersPointAtTheGatewayWithTheCapabilityOnly(t *test
 		t.Fatal("a registered server took the model gateway's name")
 	}
 }
+
+// An inbox changes how the prompt gets in and the output comes out, and
+// nothing else: the repository's settings stay loaded and its hooks off.
+func TestPrepare_WithAnInboxTalksOverStdin(t *testing.T) {
+	env := harness.RunEnv{RepoDir: "/work/repo", ScratchDir: t.TempDir(), Prompt: "# Ticket\n"}
+	alone, err := New("", "").Prepare(harness.TaskSpec{}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.Inbox = harness.NewInbox()
+	talks, err := New("", "").Prepare(harness.TaskSpec{}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alone.Converse != nil || talks.Converse == nil {
+		t.Fatalf("converses alone %v, with an inbox %v", alone.Converse != nil, talks.Converse != nil)
+	}
+	want := slices.Concat(alone.Argv[:2], converses, alone.Argv[5:])
+	if !slices.Equal(talks.Argv, want) {
+		t.Errorf("argv %q\nwant %q", talks.Argv, want)
+	}
+}

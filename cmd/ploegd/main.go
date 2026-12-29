@@ -536,6 +536,10 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 	if err != nil {
 		return fmt.Errorf("credential gateways: %w", err)
 	}
+	liveMessages, err := switchEnv("PLOEG_LIVE_MESSAGES", false)
+	if err != nil {
+		return err
+	}
 	srv := &httpapi.Server{
 		CredentialGateways: credentialGateways,
 		OperatorConfig:     operator,
@@ -591,6 +595,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 		TrackerBindings:       &httpapi.TrackerBindings{Registry: bindings},
 		WorkTargets:           &httpapi.WorkTargets{Service: workTargets},
 		ToolRegistry:          tools,
+		LiveMessages:          liveMessages,
 	}
 	runtimeTeams.OnStopped = func(ctx context.Context, runTokens, forgeTokenIDs []string) {
 		srv.StopRunCredentials(ctx, "expired Team drain", runTokens, forgeTokenIDs)

@@ -1,0 +1,134 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/ploeg-hq/ploeg/pkg/activework"
+	"github.com/ploeg-hq/ploeg/pkg/store"
+	"github.com/ploeg-hq/ploeg/pkg/work"
+)
+
+const (
+	runMessagesBodyLimit = 256 << 10
+	maxToldPerRequest    = 50
+	maxCiteLength        = 200
+	maxSharedShown       = 20
+)
+
+// handleRunMessages takes what the agent of a running Run says to other
+// agents and which files it plans to change, and answers what the agent should
+// be told at its next step (ADR-0220). ploegd passes nothing on by itself: an
+// operator consumer reads the messages and decides who gets them.
+func (s *Server) handleRunMessages(w http.ResponseWriter, r *http.Request) {
+	if !s.LiveMessages {
+		http.NotFound(w, r)
+		return
+	}
+	var req work.RunMessagesRequest
+	if err := decodeBounded(w, r, runMessagesBodyLimit, &req); err != nil {
+		if refuseOversizedBody(w, err) {
+			return
+		}
+		http.Error(w, "body must be a JSON runMessagesRequest", http.StatusBadRequest)
+		return
+	}
+	if reason := refuseRunMessages(req); reason != "" {
+		http.Error(w, reason, http.StatusBadRequest)
+		return
+	}
+	token := r.PathValue("token")
+	workItemID, writes, err := s.Store.WorkItemOfRun(r.Context(), token)
+	if err != nil {
+		s.runError(w, err)
+		return
+	}
+	if len(req.Said) > 0 {
+		if _, err := s.Store.RecordRunMessages(r.Context(), token, req.Said); err != nil {
+			s.runError(w, err)
+			return
+		}
+	}
+	var overlaps []work.BoardChange
+	if writes {
+		if req.PlannedPaths != nil {
+			if _, err := s.Store.RecordPlannedPaths(r.Context(), token, req.PlannedPaths); err != nil {
+				s.runError(w, err)
+				return
+			}
+		}
+		overlaps = s.overlaps(r.Context(), workItemID)
+	}
+	changes, err := s.Store.WhileWorking(r.Context(), token, req.Told, overlaps)
+	switch {
+	case errors.Is(err, store.ErrNoBoardVersions):
+		http.Error(w, "this Run recorded no board versions", http.StatusConflict)
+		return
+	case err != nil:
+		s.runError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, work.RunMessagesResponse{Changes: append([]work.BoardChange{}, changes...)})
+}
+
+func refuseRunMessages(req work.RunMessagesRequest) string {
+	if len(req.Said) > work.MaxRunMessages {
+		return fmt.Sprintf("a Run says at most %d messages", work.MaxRunMessages)
+	}
+	for _, m := range req.Said {
+		if !liveNoteKey.MatchString(m.Key) || strings.TrimSpace(m.Text) == "" {
+			return "each message needs a key and a text"
+		}
+	}
+	if len(req.PlannedPaths) > store.MaxPlannedPaths {
+		return fmt.Sprintf("plannedPaths takes at most %d paths", store.MaxPlannedPaths)
+	}
+	if len(req.Told) > maxToldPerRequest {
+		return fmt.Sprintf("told takes at most %d cites", maxToldPerRequest)
+	}
+	for _, cite := range req.Told {
+		if cite == "" || len(cite) > maxCiteLength {
+			return "each told cite is 1 to 200 bytes"
+		}
+	}
+	return ""
+}
+
+// overlaps are the other active Shifts in the Work Item's repository that
+// change, or plan to change, a file this one does too, each cited by the
+// files they share, so that a wider overlap is told again. Failing to read
+// them never fails the exchange.
+func (s *Server) overlaps(ctx context.Context, workItemID int64) []work.BoardChange {
+	report, err := activework.For(ctx, s.Store, workItemID)
+	if err != nil {
+		s.logger().Warn("active work not read; the agent is not told of shared files", "work_item", workItemID, "err", err)
+		return nil
+	}
+	var out []work.BoardChange
+	for _, other := range report.Overlapping() {
+		out = append(out, overlapChange(other, time.Now().UTC()))
+	}
+	return out
+}
+
+func overlapChange(other activework.Shift, now time.Time) work.BoardChange {
+	sum := sha256.Sum256([]byte(strings.Join(other.Shared, "\x00")))
+	summary := other.Ref + " (Team " + other.Team + ", branch " + other.Branch
+	if other.PullRequest > 0 {
+		summary += ", pull request #" + strconv.Itoa(other.PullRequest)
+	}
+	summary += ") is being worked on now and changes, or plans to change, files you do too. Keep your change to them small and expect a conflict. The files:"
+	shown := other.Shared
+	if len(shown) > maxSharedShown {
+		shown = append(append([]string{}, shown[:maxSharedShown]...), fmt.Sprintf("and %d more", len(other.Shared)-maxSharedShown))
+	}
+	return work.BoardChange{Source: work.SourcePloeg, Kind: work.BoardOverlap, At: now,
+		Cite: "shared files with " + other.Ref + " " + hex.EncodeToString(sum[:4]), Summary: summary, Untrusted: strings.Join(shown, "\n")}
+}

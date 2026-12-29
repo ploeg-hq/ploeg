@@ -582,7 +582,22 @@ says that they are what the person wants now: where one differs from the task's
 text or an older note, the newest counts. None changes the delivery contract.
 The first Run it reaches marks it consumed (`consumed: true` in a replayed
 answer) and audits `operator.note.consumed`. A Run already working reads the
-note on its board ([ADR-0124](../adrs/0124-agents-communicate-through-a-blackboard-of-four-owned-sources-that-ploeg-reads-at-a-version-vector.md)).
+note on its board ([ADR-0124](../adrs/0124-agents-communicate-through-a-blackboard-of-four-owned-sources-that-ploeg-reads-at-a-version-vector.md)),
+and with `liveMessages: true` in the detail it is told within seconds, between
+two steps of its agent ([ADR-0220](../adrs/0220-an-agent-is-told-things-at-its-next-step-and-says-things-while-it-works-and-ploeg-passes-nothing-on-by-itself.md)).
+
+### What agents say to each other
+
+`messages` in the Work Item's detail is what its agents said to other agents
+while they worked, oldest first: the Run, Role and Round that said it, `to` in
+the agent's own words (`#41`, `VIK-41`, or empty for whoever it concerns) and
+`text`. ploegd resolves no address and passes no message on. A consumer reads
+them, decides which Work Item may get one, and leaves it there as a note with
+a `commandId` made from the message's `id`, so that a retry sends it once. It
+says in the note's text whose agent speaks, because the agent that reads it
+weighs a colleague's words differently from a person's. Do not pass messages
+between versions of one task (`versions`). A ploegd without the setting
+answers `liveMessages: false` and an empty list; an older one omits both.
 
 ### Findings, answers and questions
 

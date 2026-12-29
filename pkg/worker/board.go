@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -47,6 +48,7 @@ type boardWatch struct {
 	mu       sync.Mutex
 	off      bool
 	finished bool
+	untold   []work.BoardChange
 
 	stop chan struct{}
 	done chan struct{}
@@ -129,6 +131,33 @@ func (b *boardWatch) ask(ctx context.Context, checkpoint, delivery string) (work
 	return resp, true
 }
 
+// arrived puts changes that wait for the agent in the board file at once
+// (ADR-0220), for an agent that takes no message during its turn.
+func (b *boardWatch) arrived(ctx context.Context, changes []work.BoardChange) {
+	b.mu.Lock()
+	b.untold = append(b.untold, changes...)
+	b.mu.Unlock()
+	b.refresh(ctx)
+}
+
+// told takes back a change the agent was told while it worked.
+func (b *boardWatch) told(cite string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.untold = slices.DeleteFunc(b.untold, func(c work.BoardChange) bool { return c.Cite == cite })
+}
+
+// withUntold is changes with what else waits for the agent on top.
+func (b *boardWatch) withUntold(changes []work.BoardChange) []work.BoardChange {
+	var more []work.BoardChange
+	for _, c := range b.untold {
+		if !slices.ContainsFunc(changes, func(listed work.BoardChange) bool { return listed.Cite == c.Cite }) {
+			more = append(more, c)
+		}
+	}
+	return slices.Concat(more, changes)
+}
+
 func (b *boardWatch) refresh(ctx context.Context) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -139,6 +168,7 @@ func (b *boardWatch) refresh(ctx context.Context) {
 	if !ok {
 		return
 	}
+	resp.Changes = b.withUntold(resp.Changes)
 	if err := writeBoardFile(b.path, boardview.Changes(resp)); err != nil {
 		b.log.Warn("board file not written", "err", err)
 		return
@@ -161,7 +191,10 @@ func (b *boardWatch) catchUp(ctx context.Context) string {
 	}
 	b.finished = true
 	resp, ok := b.ask(ctx, work.CatchUpBeforeFinish, work.DeliveryPrompt)
-	if !ok || len(resp.Changes) == 0 {
+	if !ok {
+		return ""
+	}
+	if resp.Changes = b.withUntold(resp.Changes); len(resp.Changes) == 0 {
 		return ""
 	}
 	b.log.Info("caught the agent up with the board before it finished", "changes", len(resp.Changes))

@@ -149,6 +149,20 @@ func Changes(resp work.BoardChangesResponse) string {
 	return b.String()
 }
 
+// Interjection renders one change for an agent that is told it while it works,
+// between two of its steps (ADR-0220).
+func Interjection(c work.BoardChange) string {
+	var b strings.Builder
+	b.WriteString("Ploeg passes this on while you work:\n\n")
+	writeChanges(&b, []work.BoardChange{c})
+	b.WriteString("\n")
+	if c.Kind == work.BoardOperatorNote {
+		b.WriteString(operatorNoteRule)
+	}
+	b.WriteString("If it bears on your work, act on it. If not, go on with what you were doing. Do not stop your work to answer it.\n")
+	return b.String()
+}
+
 func writeChanges(b *strings.Builder, changes []work.BoardChange) {
 	for _, c := range changes {
 		fmt.Fprintf(b, "- [%s, %s] %s", c.Source, c.Cite, c.Summary)

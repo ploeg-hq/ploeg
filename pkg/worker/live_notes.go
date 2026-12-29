@@ -1,7 +1,6 @@
 package worker
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -40,15 +39,13 @@ type noteSender interface {
 // found. It sends at most maxLearnings notes, never one that carries one of
 // the Run's credentials, and gives up quietly when ploegd takes none.
 type liveNotes struct {
-	path  string
 	api   noteSender
 	token string
 	leaks leakScope
 	log   *slog.Logger
 
 	mu      sync.Mutex
-	read    int64
-	lines   int
+	file    agentLines
 	kept    int
 	pending []harness.RunNote
 	off     bool
@@ -62,7 +59,7 @@ func startLiveNotes(path string, api noteSender, token string, leaks leakScope, 
 	if err := os.WriteFile(path, nil, 0o666); err != nil {
 		return nil, err
 	}
-	n := &liveNotes{path: path, api: api, token: token, leaks: leaks, log: log, stop: make(chan struct{}), done: make(chan struct{})}
+	n := &liveNotes{file: agentLines{path: path, limit: liveNotesFileLimit}, api: api, token: token, leaks: leaks, log: log, stop: make(chan struct{}), done: make(chan struct{})}
 	go n.loop()
 	return n, nil
 }
@@ -119,47 +116,27 @@ func (n *liveNotes) poll(ctx context.Context) {
 }
 
 func (n *liveNotes) readLocked() {
-	f, err := harness.OpenAgentFile(n.path)
-	if errors.Is(err, harness.ErrNotRegularFile) {
+	lines, err := n.file.next()
+	if err != nil {
 		n.log.Warn("notes file refused: the agent replaced it with something that is not a file")
 		n.off = true
 		return
 	}
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	if n.read >= liveNotesFileLimit {
-		return
-	}
-	if _, err := f.Seek(n.read, 0); err != nil {
-		return
-	}
-	buf := make([]byte, liveNotesFileLimit-n.read)
-	got, _ := f.Read(buf)
-	buf = buf[:got]
-	end := bytes.LastIndexByte(buf, '\n')
-	if end < 0 {
-		return
-	}
-	n.read += int64(end + 1)
-	for _, line := range bytes.Split(buf[:end], []byte("\n")) {
-		n.lines++
-		line = bytes.TrimSpace(line)
-		if len(line) == 0 || n.kept >= maxLearnings {
-			continue
+	for _, line := range lines {
+		if n.kept >= maxLearnings {
+			return
 		}
 		var l harness.Learning
-		if err := json.Unmarshal(line, &l); err != nil || strings.TrimSpace(l.Type) == "" || strings.TrimSpace(l.Title) == "" || strings.TrimSpace(l.Body) == "" {
-			n.log.Warn("notes file line skipped: not a learning with a type, title and body", "line", n.lines)
+		if err := json.Unmarshal(line.text, &l); err != nil || strings.TrimSpace(l.Type) == "" || strings.TrimSpace(l.Title) == "" || strings.TrimSpace(l.Body) == "" {
+			n.log.Warn("notes file line skipped: not a learning with a type, title and body", "line", line.number)
 			continue
 		}
 		if kind, found := n.leaks.watch.find(learningsText([]harness.Learning{l})); found {
-			n.log.Warn("notes file line withheld: it carried one of the Run's credentials", "line", n.lines, "credential", string(kind))
+			n.log.Warn("notes file line withheld: it carried one of the Run's credentials", "line", line.number, "credential", string(kind))
 			continue
 		}
 		n.kept++
-		n.pending = append(n.pending, harness.RunNote{Key: strconv.Itoa(n.lines), Learning: l})
+		n.pending = append(n.pending, harness.RunNote{Key: strconv.Itoa(line.number), Learning: l})
 	}
 }
 

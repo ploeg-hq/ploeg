@@ -218,6 +218,10 @@ type Server struct {
 	// ingestion route answers 404 and workers stop sending. Transcripts
 	// already stored stay readable.
 	DisableRunTranscripts bool
+	// LiveMessages lets the agent of a running Run say something to other
+	// agents, name the files it plans to change and be told something at its
+	// next step (ADR-0220). False answers 404 on the route that carries it.
+	LiveMessages bool
 	// Notes is the Tenant's notes graph (ADR-0088, proposed). Nil writes
 	// and serves no Work Item Notes, so a Run's learnings stay where the
 	// worker keeps them.
@@ -382,6 +386,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/runs/{token}/knowledge", s.handleRunKnowledge)
 	mux.HandleFunc("POST /api/v1/runs/{token}/notes", s.handleRunNotes)
 	mux.HandleFunc("POST /api/v1/runs/{token}/board", s.handleRunBoard)
+	mux.HandleFunc("POST /api/v1/runs/{token}/messages", s.handleRunMessages)
 	mux.HandleFunc("POST /api/v1/runs/{token}/claude-session", s.handleRecordClaudeSession)
 	mux.HandleFunc("GET /api/v1/runs/{token}/claude-session", s.handleClaudeSessionState)
 	mux.HandleFunc("POST /api/v1/runs/{token}/transcript", s.handleRunTranscript)
@@ -895,6 +900,9 @@ type claimResponse struct {
 	// Run yielded at.
 	Handback  *work.Handback `json:"handback,omitempty"`
 	FastCheck []string       `json:"fastCheck,omitempty"`
+	// LiveMessages is whether the Run's agent takes part in the messages of
+	// POST /api/v1/runs/{token}/messages (ADR-0220).
+	LiveMessages bool `json:"liveMessages,omitempty"`
 }
 
 // FastCheckRoute keys Server.FastChecks: a repository "owner/name" on a forge
@@ -1087,6 +1095,7 @@ func (s *Server) respondClaimedRun(w http.ResponseWriter, r *http.Request, req c
 	resp.Briefing, resp.ReviewFindings, resp.Questions = s.runBriefing(r.Context(), run)
 	resp.Context = s.claimContext(r.Context(), run.RunToken)
 	resp.ActiveWork = s.activeWork(r.Context(), run.Item.ID)
+	resp.LiveMessages = s.LiveMessages && run.ShiftID != 0 && resp.Board != nil
 	if run.Writes {
 		resp.Handback = s.claimHandback(r.Context(), run.ShiftID, run.Round)
 	}

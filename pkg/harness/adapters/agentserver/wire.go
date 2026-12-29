@@ -18,6 +18,12 @@ const (
 	statusWaiting  = "waiting_for_confirmation"
 )
 
+const (
+	kindMessage = "MessageEvent"
+	sourceAgent = "agent"
+	sourceUser  = "user"
+)
+
 func atRest(status string) bool {
 	switch status {
 	case statusFinished, statusPaused, statusStuck, statusError, statusIdle, statusWaiting:

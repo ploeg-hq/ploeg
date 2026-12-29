@@ -24,8 +24,8 @@ type action struct {
 // record keeps e in the Run's transcript and in its tally.
 func (s *session) record(rec *transcript.Recorder, e event) {
 	switch e.Kind {
-	case "MessageEvent":
-		if e.Source != "agent" {
+	case kindMessage:
+		if e.Source != sourceAgent {
 			return
 		}
 		s.said(rec, e.LLMMessage.ReasoningContent, joined(e.LLMMessage.Content))

@@ -295,9 +295,11 @@ func (a *Adapter) Run(ctx context.Context, spec harness.TaskSpec, env harness.Ru
 	defer cancelPrompt()
 
 	harness.ReportPromptStart(ctx, env, a.opts.PromptTimeout, a.opts.IdleTimeout)
+	steer := newSteering(initResp, conn, sess.SessionId, env.Inbox, state.eventCount, log)
 	var done chan promptOutcome
 	turn := func(text string) (promptOutcome, stopWhy) {
 		done = make(chan promptOutcome, 1)
+		steer.turnBegins()
 		go func(done chan<- promptOutcome) {
 			resp, err := conn.Prompt(promptCtx, sdk.PromptRequest{
 				SessionId: sess.SessionId,
@@ -305,7 +307,8 @@ func (a *Adapter) Run(ctx context.Context, spec harness.TaskSpec, env harness.Ru
 			})
 			done <- promptOutcome{resp, err}
 		}(done)
-		return a.awaitPrompt(ctx, done, cl, state, conn, env.Yield, log)
+		defer steer.finish()
+		return a.awaitPrompt(ctx, done, cl, state, conn, env.Yield, steer, log)
 	}
 
 	stop, why := turn(env.Prompt)
@@ -437,12 +440,13 @@ type promptOutcome struct {
 // awaitPrompt waits for the turn, racing it against three independent
 // watchdogs. They run on their own timers precisely so a wedged read loop
 // cannot also wedge the escalation. When yield closes, it waits until no tool
-// call is running, at most YieldGrace, and returns stopYield.
+// call is running, at most YieldGrace, and returns stopYield. Messages for the
+// agent are handed over through steer as they arrive (ADR-0220).
 func (a *Adapter) awaitPrompt(
 	ctx context.Context,
 	done <-chan promptOutcome,
 	cl *client, state *sessionState, conn *sdk.ClientSideConnection,
-	yield <-chan struct{}, log *slog.Logger,
+	yield <-chan struct{}, steer *steering, log *slog.Logger,
 ) (promptOutcome, stopWhy) {
 	var settle <-chan time.Time
 	var settleBy time.Time
@@ -464,6 +468,15 @@ func (a *Adapter) awaitPrompt(
 
 		case <-cl.stormed():
 			return promptOutcome{}, stopStorm
+
+		case <-steer.arrived():
+			steer.send(ctx)
+
+		case <-steer.again():
+			steer.send(ctx)
+
+		case answer := <-steer.answered():
+			steer.settle(answer)
 
 		case <-yield:
 			yield = nil
