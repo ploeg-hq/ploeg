@@ -167,6 +167,11 @@ func shiftPass(ctx context.Context, log *slog.Logger, st *store.Store, engine *s
 	} else if n > 0 {
 		log.Debug("swept forge delivery ids", "count", n)
 	}
+	if n, err := st.SweepFileEdits(ctx); err != nil {
+		log.Error("file edit sweep failed", "err", err)
+	} else if n > 0 {
+		log.Debug("swept the edits of closed Shifts", "count", n)
+	}
 
 	if engine != nil {
 		engine.EvaluateAll(ctx)

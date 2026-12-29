@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,14 +20,31 @@ type fakeMessages struct {
 	mu      sync.Mutex
 	asked   []work.RunMessagesRequest
 	changes []work.BoardChange
+	editsOf []string
 	err     error
+}
+
+type fakeCheckout struct {
+	touched []string
+	edits   map[string]string
+	broken  error
+}
+
+func (c *fakeCheckout) files(context.Context) ([]string, error) { return c.touched, c.broken }
+
+func (c *fakeCheckout) patches(_ context.Context, files []string) ([]work.FileEdit, error) {
+	out := make([]work.FileEdit, 0, len(files))
+	for _, file := range files {
+		out = append(out, work.FileEdit{Path: file, Patch: c.edits[file]})
+	}
+	return out, c.broken
 }
 
 func (f *fakeMessages) Messages(_ context.Context, _ string, req work.RunMessagesRequest) (work.RunMessagesResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.asked = append(f.asked, req)
-	return work.RunMessagesResponse{Changes: f.changes}, f.err
+	return work.RunMessagesResponse{Changes: f.changes, EditsOf: f.editsOf}, f.err
 }
 
 func (f *fakeMessages) last(t *testing.T) work.RunMessagesRequest {
@@ -131,8 +149,8 @@ func TestLiveMessages_TellsTheAgentWhileItWorksOrBeforeItFinishes(t *testing.T) 
 func TestLiveMessages_CountsWhatTheAgentChangedAsItsPlan(t *testing.T) {
 	api := &fakeMessages{}
 	m, _, path := startTestMessages(t, api, &fakeBoard{})
-	touched := []string{}
-	m.watchCheckout(func(context.Context) ([]string, error) { return touched, nil })
+	checkout := &fakeCheckout{}
+	m.watchCheckout(checkout)
 	look := func() work.RunMessagesRequest {
 		m.looked = time.Time{}
 		m.exchange(context.Background())
@@ -141,25 +159,72 @@ func TestLiveMessages_CountsWhatTheAgentChangedAsItsPlan(t *testing.T) {
 	if first := look(); first.Changed || first.PlannedPaths != nil {
 		t.Errorf("an unchanged checkout is sent as %+v", first)
 	}
-	touched = []string{"shop/orders.py"}
-	if edited := look(); !edited.Changed || !slices.Equal(edited.PlannedPaths, touched) {
+	checkout.touched = []string{"shop/orders.py"}
+	if edited := look(); !edited.Changed || !slices.Equal(edited.PlannedPaths, checkout.touched) {
 		t.Errorf("a changed file is sent as %+v", edited)
 	}
 	if again := look(); !again.Changed || again.PlannedPaths != nil {
 		t.Errorf("the same file is sent again: %+v", again)
 	}
 	appendLine(t, path, `{"plan":["shop/","README.md"]}`+"\n")
-	touched = []string{"shop/orders.py", "tests/test_orders.py"}
+	checkout.touched = []string{"shop/orders.py", "tests/test_orders.py"}
 	if both := look(); !slices.Equal(both.PlannedPaths, []string{"shop/", "README.md", "tests/test_orders.py"}) {
 		t.Errorf("a plan and changes are sent as %v", both.PlannedPaths)
 	}
-	touched = []string{"notes-ghp_supersecret.txt"}
+	checkout.touched = []string{"notes-ghp_supersecret.txt"}
 	if leaking := look(); leaking.PlannedPaths != nil {
 		t.Errorf("a file name with a credential left the sandbox: %v", leaking.PlannedPaths)
 	}
-	m.watchCheckout(func(context.Context) ([]string, error) { return nil, errors.New("no HEAD yet") })
+	checkout.broken = errors.New("no HEAD yet")
 	if unread := look(); unread.PlannedPaths != nil {
 		t.Errorf("a checkout that cannot be read takes the plan back: %v", unread.PlannedPaths)
+	}
+}
+
+// The agent of another Run is shown a file as this Run changed it: once
+// ploegd says that both change it, again when enough time passed for a newer
+// version to be worth reading, and never with a credential.
+func TestLiveMessages_ShowTheEditsAnotherRunHasToKnow(t *testing.T) {
+	api := &fakeMessages{editsOf: []string{"shop/orders.py", "shop/total.py"}}
+	m, _, _ := startTestMessages(t, api, &fakeBoard{})
+	checkout := &fakeCheckout{touched: []string{"README.md", "shop/orders.py"}, edits: map[string]string{"README.md": "+a shop", "shop/orders.py": "+one"}}
+	m.watchCheckout(checkout)
+	look := func() []work.FileEdit {
+		m.looked = time.Time{}
+		m.exchange(context.Background())
+		return api.last(t).Edits
+	}
+	if asked := look(); len(asked) != 0 {
+		t.Fatalf("edits nobody asked for are sent: %+v", asked)
+	}
+	api.err = errors.New("ploegd restarts")
+	_ = look()
+	api.err = nil
+	if shown := look(); !slices.Equal(shown, []work.FileEdit{{Path: "shop/orders.py", Patch: "+one"}}) {
+		t.Fatalf("the shared file is sent as %+v", shown)
+	}
+	checkout.edits["shop/orders.py"] = "+two"
+	if soon := look(); len(soon) != 0 {
+		t.Errorf("a newer edit is sent at once: %+v", soon)
+	}
+	m.shownAt = time.Now().Add(-editsRefresh)
+	if later := look(); !slices.Equal(later, []work.FileEdit{{Path: "shop/orders.py", Patch: "+two"}}) {
+		t.Errorf("a newer edit is sent later as %+v", later)
+	}
+	checkout.edits["shop/orders.py"] = "+key = ghp_supersecret"
+	m.shownAt = time.Now().Add(-editsRefresh)
+	if leaking := look(); !slices.Equal(leaking, []work.FileEdit{{Path: "shop/orders.py"}}) {
+		t.Errorf("an edit with a credential is sent as %+v", leaking)
+	}
+	api.editsOf, checkout.touched = nil, nil
+	for i := range work.MaxFileEdits + 2 {
+		file := fmt.Sprintf("many/%d.py", i)
+		api.editsOf, checkout.touched = append(api.editsOf, file), append(checkout.touched, file)
+		checkout.edits[file] = "+x"
+	}
+	_ = look()
+	if many := look(); len(many) != work.MaxFileEdits {
+		t.Errorf("%d files are shown, want %d", len(many), work.MaxFileEdits)
 	}
 }
 

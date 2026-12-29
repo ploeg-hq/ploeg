@@ -668,6 +668,12 @@
           "type": "boolean",
           "description": "The checkout of a writing Run holds changes. ploegd then answers once with a change of kind tell_others, when other Work Items are at work in the same Team or repository and the agent said nothing to them yet. Absent = false."
         },
+        "edits": {
+          "type": "array",
+          "maxItems": 5,
+          "description": "How a writing Run changed files that ploegd named in editsOf, sent once per file and then at most every ten minutes. ploegd keeps the newest of each file and tells it to the other Runs that change the file (kind overlapping_work). Ignored for a reading Run.",
+          "items": { "$ref": "#/$defs/fileEdit" }
+        },
         "told": {
           "type": "array",
           "maxItems": 50,
@@ -681,7 +687,8 @@
       "description": "HTTP 200 body of POST /api/v1/runs/{token}/messages: what the agent should be told now and was not told yet, oldest first. It holds instructions people left and answers they gave since the Run's briefing, for a writing Run each other active Work Item that changes or plans to change a file it does too, and once the question to say what others need to know (kind tell_others).",
       "type": "object",
       "properties": {
-        "changes": { "type": "array", "items": { "$ref": "#/$defs/boardChange" } }
+        "changes": { "type": "array", "items": { "$ref": "#/$defs/boardChange" } },
+        "editsOf": { "type": "array", "maxItems": 20, "items": { "type": "string" }, "description": "Files another Run changes or plans to change too. The worker answers with edits of those its Run changed. Absent = none." }
       },
       "required": ["changes"],
       "additionalProperties": false
@@ -821,6 +828,16 @@
       ],
       "additionalProperties": false
     },
+    "fileEdit": {
+      "description": "How a Run changed one file so far.",
+      "type": "object",
+      "properties": {
+        "path": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "patch": { "type": "string", "description": "A unified diff against the commit the Run's work stands on. ploegd keeps 4,000 characters, without credentials it recognizes. Empty = the file is as it was, or holds no text." }
+      },
+      "required": ["path", "patch"],
+      "additionalProperties": false
+    },
     "boardChange": {
       "description": "One thing that changed since a Run's briefing. summary is Ploeg's own words; untrusted is text a tracker, an agent or a person wrote, which the agent is shown only as quoted data; cite names the record the change was read from.",
       "type": "object",
@@ -851,6 +868,12 @@
         },
         "untrusted": {
           "type": "string"
+        },
+        "edits": {
+          "type": "array",
+          "maxItems": 5,
+          "description": "Only in runMessagesResponse, on kind overlapping_work: how the other Run changed files this one changes too, as unified diffs. The agent is shown them only as quoted data, and Ploeg keeps them on no Run.",
+          "items": { "$ref": "#/$defs/fileEdit" }
         }
       },
       "required": [

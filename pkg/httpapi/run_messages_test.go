@@ -20,6 +20,12 @@ import (
 
 func postMessages(t *testing.T, h http.Handler, token string, req work.RunMessagesRequest) (int, []work.BoardChange) {
 	t.Helper()
+	code, resp := exchangeMessages(t, h, token, req)
+	return code, resp.Changes
+}
+
+func exchangeMessages(t *testing.T, h http.Handler, token string, req work.RunMessagesRequest) (int, work.RunMessagesResponse) {
+	t.Helper()
 	body, _ := json.Marshal(req)
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/runs/"+token+"/messages", bytes.NewReader(body)))
@@ -29,7 +35,7 @@ func postMessages(t *testing.T, h http.Handler, token string, req work.RunMessag
 			t.Fatal(err)
 		}
 	}
-	return rec.Code, resp.Changes
+	return rec.Code, resp
 }
 
 func cites(changes []work.BoardChange) []string {
@@ -177,6 +183,80 @@ func TestRunMessages_TellWritersThatPlanTheSameFiles(t *testing.T) {
 	}
 }
 
+// What one writer changed in a file that both change is shown to the other
+// one, without a credential in it, and only as far as they share files.
+func TestRunMessages_ShowWritersHowTheOtherChangedTheSameFile(t *testing.T) {
+	s, _ := messagesServer(t, true)
+	h, ctx := s.Handler(), context.Background()
+	var tokens []string
+	for _, name := range []string{"one", "two"} {
+		shiftFixture(t, name, 10, []store.Role{{Name: "builder", Cap: 3, Writes: true}})
+		_, claim := postClaim(t, h, claimBody("builder"))
+		tokens = append(tokens, claim.RunToken)
+	}
+	if _, err := testPool.Exec(ctx, `UPDATE work_items SET target_forge = 'forgejo', target_owner = 'acme', target_repo = 'shop'`); err != nil {
+		t.Fatal(err)
+	}
+	send := func(run int, req work.RunMessagesRequest) work.RunMessagesResponse {
+		t.Helper()
+		code, resp := exchangeMessages(t, h, tokens[run], req)
+		if code != http.StatusOK {
+			t.Fatalf("messages answer %d", code)
+		}
+		return resp
+	}
+	if alone := send(0, work.RunMessagesRequest{PlannedPaths: []string{"shop/orders.py", "README.md", "docs/"}}); len(alone.EditsOf) != 0 {
+		t.Fatalf("a writer that shares nothing is asked for %q", alone.EditsOf)
+	}
+	named := send(1, work.RunMessagesRequest{PlannedPaths: []string{"shop/orders.py", "docs/"}})
+	if len(named.Changes) != 1 || !slices.Equal(named.EditsOf, []string{"shop/orders.py"}) {
+		t.Fatalf("the second writer is answered %+v", named)
+	}
+	key := "ghp_" + strings.Repeat("a1B2", 9)
+	send(0, work.RunMessagesRequest{Edits: []work.FileEdit{{Path: "shop/orders.py", Patch: "+FILE = 'orders.json'\n+KEY = '" + key + "'"}, {Path: "README.md", Patch: "+private to the first"}}})
+	shown := send(1, work.RunMessagesRequest{Told: cites(named.Changes)})
+	if len(shown.Changes) != 1 || len(shown.Changes[0].Edits) != 1 || shown.Changes[0].Edits[0].Path != "shop/orders.py" || !strings.HasPrefix(shown.Changes[0].Edits[0].Patch, "+FILE = 'orders.json'") {
+		t.Fatalf("the second writer is shown %+v", shown.Changes)
+	}
+	if patch := shown.Changes[0].Edits[0].Patch; strings.Contains(patch, key) {
+		t.Errorf("the second writer is shown a credential: %s", patch)
+	}
+	if again := send(1, work.RunMessagesRequest{Told: cites(shown.Changes)}); len(again.Changes) != 0 {
+		t.Errorf("told twice of the same edit: %+v", again.Changes)
+	}
+	var kept string
+	if err := testPool.QueryRow(ctx, `SELECT string_agg(changes::text, ' ') FROM run_board_catch_ups`).Scan(&kept); err != nil || !strings.Contains(kept, shown.Changes[0].Cite) || strings.Contains(kept, "orders.json") {
+		t.Errorf("what the second writer was told is kept as %s, %v", kept, err)
+	}
+	send(0, work.RunMessagesRequest{Edits: []work.FileEdit{{Path: "shop/orders.py", Patch: "+FILE = 'orders.csv'"}}})
+	if newer := send(1, work.RunMessagesRequest{}); len(newer.Changes) != 1 || !slices.Equal(newer.Changes[0].Edits, []work.FileEdit{{Path: "shop/orders.py", Patch: "+FILE = 'orders.csv'"}}) {
+		t.Errorf("a newer edit is told as %+v", newer.Changes)
+	}
+	stored := func() (rows int) {
+		t.Helper()
+		if _, err := testStore.SweepFileEdits(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := testPool.QueryRow(ctx, `SELECT count(*) FROM run_file_edits`).Scan(&rows); err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	if rows := stored(); rows != 2 {
+		t.Errorf("%d edits are kept while the Shift is open, want 2", rows)
+	}
+	send(0, work.RunMessagesRequest{Edits: []work.FileEdit{{Path: "shop/orders.py"}}})
+	if undone := send(1, work.RunMessagesRequest{}); len(undone.Changes) != 0 {
+		t.Errorf("an edit that was undone is told as %+v", undone.Changes)
+	}
+	if _, err := testPool.Exec(ctx, `UPDATE shifts SET closed_at = now()`); err != nil {
+		t.Fatal(err)
+	}
+	if rows := stored(); rows != 0 {
+		t.Errorf("%d edits are kept after the Shift closed", rows)
+	}
+}
+
 // A writer that has changes and told nobody anything is asked once to say what
 // the agents beside it need to know: in its Team, whatever their repository,
 // and never when it is alone, spoke already or only works beside other
@@ -245,6 +325,8 @@ func TestRunMessages_RefuseWhatNoWorkerSends(t *testing.T) {
 		"no text":         {Said: []work.RunMessage{{Key: "1", Text: " "}}},
 		"too many":        {Said: slices.Repeat([]work.RunMessage{{Key: "1", Text: "x"}}, work.MaxRunMessages+1)},
 		"too many paths":  {PlannedPaths: make([]string, store.MaxPlannedPaths+1)},
+		"too many edits":  {Edits: slices.Repeat([]work.FileEdit{{Path: "a", Patch: "x"}}, work.MaxFileEdits+1)},
+		"no path":         {Edits: []work.FileEdit{{Patch: "x"}}},
 		"an empty cite":   {Told: []string{""}},
 		"an endless cite": {Told: []string{strings.Repeat("x", maxCiteLength+1)}},
 	} {

@@ -165,7 +165,9 @@ func (s *Store) recordTold(ctx context.Context, run boardRun, told []string, ope
 			changes = append(changes, work.BoardChange{Source: work.SourcePloeg, Kind: kind, Cite: cite, Summary: "It no longer held when the agent was told."})
 			continue
 		}
-		changes = append(changes, open[i])
+		kept := open[i]
+		kept.Edits = nil
+		changes = append(changes, kept)
 	}
 	versions, err := json.Marshal(run.since)
 	if err != nil {

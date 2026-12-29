@@ -102,14 +102,16 @@ const BoardOperatorNote = "operator_note"
 // BoardChange is one thing that changed since a Run's briefing. Summary is
 // Ploeg's own words; Untrusted is text a tracker, an agent or a person
 // wrote, rendered to the agent only as quoted data. Cite names the record
-// the change is read from.
+// the change is read from. Edits is how another Run changed files so far; it
+// is shown the same way and never kept with what the agent was told.
 type BoardChange struct {
-	Source    string    `json:"source"`
-	Kind      string    `json:"kind"`
-	At        time.Time `json:"at,omitzero"`
-	Cite      string    `json:"cite"`
-	Summary   string    `json:"summary"`
-	Untrusted string    `json:"untrusted,omitempty"`
+	Source    string     `json:"source"`
+	Kind      string     `json:"kind"`
+	At        time.Time  `json:"at,omitzero"`
+	Cite      string     `json:"cite"`
+	Summary   string     `json:"summary"`
+	Untrusted string     `json:"untrusted,omitempty"`
+	Edits     []FileEdit `json:"edits,omitempty"`
 }
 
 // BoardChangesResponse is what changed since the briefing: the versions the
