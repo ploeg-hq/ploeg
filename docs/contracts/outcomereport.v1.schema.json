@@ -246,7 +246,7 @@
     "commentAnswers": {
       "type": "array",
       "maxItems": 50,
-      "description": "A writing Run's answers to the comments people left on the pull request that it was briefed with (ADR-0218). ploegd puts each under its comment on a forge that takes one, edits it when a later Round of the Shift answers again, and leaves out an answer to a comment the Run was not briefed with. Ignored from a reading Role. Agent text; untrusted. Optional.",
+      "description": "A writing Run's answers to the comments people left on the pull request that it was briefed with (ADR-0219). ploegd puts each under its comment on a forge that takes one, edits it when a later Round of the Shift answers again, and leaves out an answer to a comment the Run was not briefed with. Ignored from a reading Role. Agent text; untrusted. Optional.",
       "items": {
         "$ref": "#/$defs/commentAnswer"
       }

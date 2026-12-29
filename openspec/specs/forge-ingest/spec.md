@@ -62,7 +62,7 @@ the factory and crosses into a higher-trust context (backlog #9).
 A comment on a Ploeg pull request SHALL count as a request for changes by its
 author when a line of it starts with `/ploeg` or it mentions an account Ploeg
 acts as, outside quoted lines and code. It SHALL take the same switch, the same
-rights and the same cap as a request for changes (ADR-0218). Any other comment
+rights and the same cap as a request for changes (ADR-0219). Any other comment
 SHALL start nothing.
 
 #### Scenario: A person calls the agent on a line of the change
@@ -103,7 +103,7 @@ Where a forge takes a reply to a comment, a writing Run SHALL be briefed with
 the forge's id of each comment people left on the pull request, and Ploeg SHALL
 post what the Run answers to a comment in the thread of that comment, once per
 Shift. It SHALL post under no comment the Run was not briefed with, and SHALL
-resolve no thread (ADR-0218).
+resolve no thread (ADR-0219).
 
 #### Scenario: The agent changed what a comment asked for
 

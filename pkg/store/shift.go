@@ -1252,7 +1252,7 @@ type RunReport struct {
 	FindingItems   []harness.ReviewFinding
 	FindingAnswers []harness.FindingAnswer
 	// CommentAnswers are a writing Run's answers to the comments people left
-	// on the pull request, by the forge's id of the comment (ADR-0218).
+	// on the pull request, by the forge's id of the comment (ADR-0219).
 	CommentAnswers []harness.CommentAnswer
 }
 
