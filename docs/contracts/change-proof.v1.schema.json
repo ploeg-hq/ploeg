@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ploeg-hq.github.io/ploeg/contracts/change-proof.v1.schema.json",
+  "title": "Ploeg change proof report v1",
+  "description": "What the CI job named by PLOEG_CHANGE_PROOF_JOB leaves at change-proof/report.json among its artifacts (ADR-0217). Files are paths under change-proof/. A job that made no film writes the report with a note that says why.",
+  "type": "object",
+  "required": [
+    "version"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "film": {
+      "$ref": "#/$defs/film"
+    },
+    "before": {
+      "$ref": "#/$defs/picture",
+      "description": "The screen before the change."
+    },
+    "after": {
+      "$ref": "#/$defs/picture",
+      "description": "The same screen after the change."
+    },
+    "note": {
+      "type": "string",
+      "description": "One line about the whole, such as why there is no film. Ploeg keeps the first 600 characters."
+    },
+    "criteria": {
+      "type": "array",
+      "description": "The rows of the pull request's \"Done when\" table the job has something to say about. A row whose doneWhen matches none in the table is left out.",
+      "items": {
+        "type": "object",
+        "required": [
+          "doneWhen",
+          "result"
+        ],
+        "properties": {
+          "doneWhen": {
+            "type": "string",
+            "description": "The words of the row in the table. Markup, case and spacing do not matter."
+          },
+          "result": {
+            "enum": [
+              "shown",
+              "not_shown",
+              "not_tried"
+            ],
+            "description": "shown only after the job looked for what should be there and found it."
+          },
+          "note": {
+            "type": "string"
+          },
+          "seconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 3600,
+            "description": "Where in the film the criterion is shown. Needs a film."
+          },
+          "picture": {
+            "$ref": "#/$defs/picture"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "film": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*\\.(webm|mp4)$"
+    },
+    "picture": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*\\.(png|jpg|jpeg|webp)$"
+    }
+  }
+}

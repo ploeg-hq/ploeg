@@ -16,6 +16,7 @@ type Contract struct {
 func (c Contract) Serves(major int) bool { return slices.Contains(c.Versions, major) }
 
 var served = []Contract{
+	{Name: "change-proof", Versions: []int{1}},
 	{Name: "checkpoint", Versions: []int{1}},
 	{Name: "deploy-api", Versions: []int{1}},
 	{Name: "operator-api", Versions: []int{1}},

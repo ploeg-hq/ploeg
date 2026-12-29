@@ -269,6 +269,8 @@ spec:
               value: "agent-builder"
             - name: PLOEG_TARGET_FORGE
               value: "forgejo"
+            - name: PLOEG_CHANGE_PROOF_JOB
+              value: ""
             - name: PLOEG_DEFAULT_TEAM
               value: "default"
             - name: PLOEG_LEASE_TTL
