@@ -10,6 +10,13 @@ const (
 	MaxAddresseeRunes  = 64
 )
 
+// What a Run shows of the files another Run changes too: how many files, and
+// how long the patch of one is.
+const (
+	MaxFileEdits  = 5
+	MaxPatchRunes = 4000
+)
+
 // MaxPlannedPaths is how many planned paths Ploeg keeps per Shift (ADR-0123).
 const MaxPlannedPaths = 100
 
@@ -42,22 +49,33 @@ type RunMessage struct {
 	Text string `json:"text"`
 }
 
+// FileEdit is how a Run changed one file so far, as a patch against the commit
+// its work stands on. An empty Patch says that the file is as it was.
+type FileEdit struct {
+	Path  string `json:"path"`
+	Patch string `json:"patch"`
+}
+
 // RunMessagesRequest is the body of POST /api/v1/runs/{token}/messages: what
 // the agent said and which files it plans to change since the last request, and
 // the Cite of each change the agent was told while it worked. PlannedPaths
 // nil says nothing new; empty takes the plan back. Changed says that the
-// checkout holds changes of this Run.
+// checkout holds changes of this Run, and Edits shows those that ploegd asked
+// for.
 type RunMessagesRequest struct {
 	Said         []RunMessage `json:"said,omitempty"`
 	PlannedPaths []string     `json:"plannedPaths,omitzero"`
 	Changed      bool         `json:"changed,omitempty"`
+	Edits        []FileEdit   `json:"edits,omitempty"`
 	Told         []string     `json:"told,omitempty"`
 }
 
 // RunMessagesResponse is what the agent should be told while it works and has
-// not been told yet, oldest first.
+// not been told yet, oldest first. EditsOf names the files another Run changes
+// too; the Run shows its own edits of them in its next requests.
 type RunMessagesResponse struct {
 	Changes []BoardChange `json:"changes"`
+	EditsOf []string      `json:"editsOf,omitempty"`
 }
 
 // SaidMessage is a RunMessage as Ploeg keeps it, with the Run that said it.

@@ -51,7 +51,7 @@ With `PLOEG_LIVE_MESSAGES=on` (chart `liveMessages.enabled`, [ADR-0220](../adrs/
 | Other `acp` agents, `openhands`, `exec` | Not during the turn. The board file has it at once instead of after two minutes |
 | `claude-environment` | Not at all; its prompt does not mention it |
 
-The same exchange carries what the agent says to others and which files it plans to change, which it writes to `PLOEG_OUTBOX_FILE`. Every 30 seconds the worker adds the files the Run changed in its checkout, so that an agent that names none still shows where it works. ploegd keeps the messages in `run_messages` and lists them in the Work Item's detail as `messages`. It passes none of them on: an operator consumer decides who gets one and leaves it as a note.
+The same exchange carries what the agent says to others and which files it plans to change, which it writes to `PLOEG_OUTBOX_FILE`. Every 30 seconds the worker adds the files the Run changed in its checkout, so that an agent that names none still shows where it works. When another Run changes one of those files too, the worker also sends how its own Run changed it, and the other agent is shown that: a warning alone sent agents looking for a version that is on no branch yet. ploegd keeps the messages in `run_messages` and lists them in the Work Item's detail as `messages`. It passes none of them on: an operator consumer decides who gets one and leaves it as a note.
 
 ## Do Work Item Notes help?
 
