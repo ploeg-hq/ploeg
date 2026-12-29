@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -10,6 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ploeg-hq/ploeg/pkg/plan"
+	"github.com/ploeg-hq/ploeg/pkg/provider"
+	"github.com/ploeg-hq/ploeg/pkg/provider/forgejo"
+	"github.com/ploeg-hq/ploeg/pkg/provider/gitlab"
+	"github.com/ploeg-hq/ploeg/pkg/shiftengine"
+	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -53,7 +60,11 @@ func (g *gitlabReview) claimed() claimResponse {
 
 func (g *gitlabReview) finishes(item int64, claim claimResponse, outcome string) {
 	g.t.Helper()
-	report := fmt.Sprintf(`{"outcome":%q,"summary":"done","links":["https://gitlab.example/webgrip/ploeg/-/merge_requests/7"]}`, outcome)
+	g.reports(item, claim, fmt.Sprintf(`{"outcome":%q,"summary":"done","links":["https://gitlab.example/webgrip/ploeg/-/merge_requests/7"]}`, outcome))
+}
+
+func (g *gitlabReview) reports(item int64, claim claimResponse, report string) {
+	g.t.Helper()
 	rec := httptest.NewRecorder()
 	g.ploeg.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/runs/"+claim.RunToken+"/outcome", strings.NewReader(report)))
 	if rec.Code/100 != 2 {
@@ -298,5 +309,55 @@ func TestAReviewWithoutAVerdictThatStartsWithTheCommandStartsAnAgent(t *testing.
 
 	if state := workItemState(t, item); state == string(work.StateAwaitingReview) || reworksCounted(t, item) != 1 {
 		t.Errorf("state = %q after %d reworks, want the work with an agent on a forge that numbers no review", state, reworksCounted(t, item))
+	}
+}
+
+func TestTheAgentThatIsCalledAnswersUnderTheCommentItself(t *testing.T) {
+	g := newGitLabReview(t, "agent/vik-787")
+	g.server.ForgeBots = []string{"agent-builder"}
+	g.server.Engine = &shiftengine.Engine{Store: testStore, Plans: plan.Plans{}, Uniform: true, Forges: g.server.Forges, DefaultForge: "gitlab",
+		Log: slog.New(slog.DiscardHandler)}
+	item := awaitingReviewItem(t, "787")
+	g.writes(written{id: 61, author: "dana", text: "/ploeg make this 9.50", line: 12})
+	g.writes(written{id: 62, author: "dana", text: "And why 21%?"})
+
+	claim := g.claimed()
+
+	var ids []string
+	for _, f := range claim.Briefing {
+		ids = append(ids, f.CommentIDs...)
+	}
+	if want := []string{"61", "62"}; !slices.Equal(ids, want) {
+		t.Fatalf("the agent can answer %q, want %q, oldest first", ids, want)
+	}
+	if briefed := fmt.Sprint(claim.Briefing); !strings.Contains(briefed, "comment 61:") || !strings.Contains(briefed, "comment 62:") {
+		t.Errorf("the agent is briefed with\n%s\nwant each comment with its id", briefed)
+	}
+
+	g.reports(item, claim, `{"outcome":"pr_updated","summary":"done","links":["https://gitlab.example/webgrip/ploeg/-/merge_requests/7"],
+		"commentAnswers":[{"commentId":"61","answer":"It is 9.50 now."},{"commentId":"62","answer":"That is the rate for tools."}]}`)
+
+	if len(g.replies) != 2 || g.replies[0].id != 61 || !strings.Contains(g.replies[0].text, "> It is 9.50 now.") ||
+		g.replies[1].id != 62 || !strings.Contains(g.replies[1].text, "> That is the rate for tools.") {
+		t.Fatalf("replies = %+v, want each answer in the thread of its comment", g.replies)
+	}
+	counted := reworksCounted(t, item)
+	g.writes(written{id: 63, author: "ploeg-maintainer", text: g.replies[0].text})
+	if got := reworksCounted(t, item); got != counted || slices.Contains(g.seen, "63 eyes") {
+		t.Errorf("Ploeg heard its own answer as a call: %d rounds, want %d; marked as seen %q", got, counted, g.seen)
+	}
+}
+
+func TestACommentIsOfferedForAnAnswerOnlyWhereOneCanStand(t *testing.T) {
+	s := &Server{Forges: map[string]provider.ForgeProvider{"gitlab": &gitlab.Provider{}, "forgejo": &forgejo.Provider{}}}
+	notes := s.answerableOnly([]store.ReviewNote{
+		{Provider: "gitlab", PR: 7, Reviewer: "dana", Body: "a", Comment: true, CommentID: "61"},
+		{Provider: "forgejo", PR: 7, Reviewer: "dana", Body: "b", Comment: true, CommentID: "62"},
+		{Provider: "gitlab", PR: 7, Reviewer: "dana", Body: "c", Comment: true, CommentID: "6 3"},
+		{Provider: "gone", PR: 7, Reviewer: "dana", Body: "d", Comment: true, CommentID: "64"},
+	})
+	briefing := reviewBriefing(notes)
+	if len(briefing) != 1 || !slices.Equal(briefing[0].CommentIDs, []string{"61"}) {
+		t.Errorf("briefing = %+v, want only the comment on GitLab with an id", briefing)
 	}
 }

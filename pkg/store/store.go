@@ -808,6 +808,7 @@ type harnessReport struct {
 	FindingAnswers  []harness.FindingAnswer  `json:",omitempty"`
 	Questions       []harness.Question       `json:",omitempty"`
 	QuestionAnswers []harness.QuestionAnswer `json:",omitempty"`
+	CommentAnswers  []harness.CommentAnswer  `json:",omitempty"` // a writing Run's answers to people's comments (ADR-0218)
 	policyFor       func(team string) followup.Policy
 	knownTeam       func(string) bool
 	notes           []harness.Learning // kept learnings to write as Work Item Notes; outside the digest

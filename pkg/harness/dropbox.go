@@ -482,7 +482,7 @@ const cannotBeDone = "the work cannot be done as asked"
 //
 //   - Findings, Verdict, Problem, Solution, CreatedWorkItems, Learnings and
 //     the blackboard fields (FindingItems, FindingAnswers, Questions,
-//     QuestionAnswers; ADR-0121) are the agent's to report and ALWAYS
+//     QuestionAnswers, CommentAnswers; ADR-0121) are the agent's to report and ALWAYS
 //     survive; a blackboard entry the contract refuses is dropped alone.
 //     ploegd applies the Team's limits to created work; the worker caps
 //     learnings and withholds any that carry a credential (ADR-0066). A run that produced a review and
@@ -535,6 +535,9 @@ func MergeDropBox(base, box OutcomeReport) OutcomeReport {
 	}
 	if len(box.QuestionAnswers) > 0 {
 		base.QuestionAnswers = box.QuestionAnswers
+	}
+	if len(box.CommentAnswers) > 0 {
+		base.CommentAnswers = box.CommentAnswers
 	}
 	if base.Outcome == "" && box.Outcome != "" && !box.Outcome.AssertsDelivery() {
 		base.Outcome = box.Outcome

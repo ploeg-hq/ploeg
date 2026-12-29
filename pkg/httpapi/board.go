@@ -304,6 +304,7 @@ func (s *Server) handleOperatorRunBriefing(w http.ResponseWriter, r *http.Reques
 		s.operatorReadError(w, err)
 		return
 	}
+	in.Reviews = s.answerableOnly(in.Reviews)
 	findings := shiftBriefing(in, rec.Round)
 	if rec.Role != work.AskRole {
 		for _, n := range in.Operator {

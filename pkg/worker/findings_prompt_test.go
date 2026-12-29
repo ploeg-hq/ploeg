@@ -48,6 +48,28 @@ func TestPrompt_ReaderChecksAnswersAndSeesUnanswered(t *testing.T) {
 	}
 }
 
+func TestPrompt_OnlyAWriterWithCommentsItCanAnswerIsAskedTo(t *testing.T) {
+	comments := harness.Finding{Role: "human comments on pull request #7", Round: 1, Findings: "dana, comment 1801:\n\n> why 21%?"}
+	answerable := comments
+	answerable.CommentIDs = []string{"1801"}
+	for name, tc := range map[string]struct {
+		briefing harness.Finding
+		writes   bool
+		asked    bool
+	}{
+		"a writer":                             {answerable, true, true},
+		"a reader":                             {answerable, false, false},
+		"a writer whose forge takes no answer": {comments, true, false},
+	} {
+		spec := findingsSpec()
+		spec.Briefing = []harness.Finding{tc.briefing}
+		p := ComposePrompt(spec, tc.writes, "", false)
+		if got := strings.Contains(p, `"commentAnswers"`); got != tc.asked {
+			t.Errorf("%s is asked for answers = %v, want %v", name, got, tc.asked)
+		}
+	}
+}
+
 func TestPrompt_NoFindingsLeavesTheWriterContractAlone(t *testing.T) {
 	spec := findingsSpec()
 	spec.ReviewFindings, spec.Questions = nil, nil

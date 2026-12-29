@@ -62,7 +62,7 @@ the factory and crosses into a higher-trust context (backlog #9).
 A comment on a Ploeg pull request SHALL count as a request for changes by its
 author when a line of it starts with `/ploeg` or it mentions an account Ploeg
 acts as, outside quoted lines and code. It SHALL take the same switch, the same
-rights and the same cap as a request for changes (ADR-0217). Any other comment
+rights and the same cap as a request for changes (ADR-0218). Any other comment
 SHALL start nothing.
 
 #### Scenario: A person calls the agent on a line of the change
@@ -96,6 +96,38 @@ SHALL start nothing.
 - **WHEN** a person who may send work back calls the agent in several comments
 - **THEN** the pull request says once why nobody starts and what does start an
   agent
+
+### Requirement: A comment gets its answer in its own thread
+
+Where a forge takes a reply to a comment, a writing Run SHALL be briefed with
+the forge's id of each comment people left on the pull request, and Ploeg SHALL
+post what the Run answers to a comment in the thread of that comment, once per
+Shift. It SHALL post under no comment the Run was not briefed with, and SHALL
+resolve no thread (ADR-0218).
+
+#### Scenario: The agent changed what a comment asked for
+
+- **GIVEN** a writing Run briefed with a comment of a person
+- **WHEN** it reports an answer to that comment
+- **THEN** the thread of the comment holds the answer, quoted as the agent's
+  words, with the commit it came with
+- **AND** the thread stays open until a person resolves it
+
+#### Scenario: A later Round answers again
+
+- **WHEN** a second writing Round of the same Shift answers the same comment
+- **THEN** the first answer is edited and no second one is posted
+
+#### Scenario: Every comment is answered and nothing changed
+
+- **WHEN** a writing Run changed nothing and answered every comment of the
+  person who called it
+- **THEN** no separate comment says that nothing changed
+
+#### Scenario: The agent answers a comment it was not given
+
+- **WHEN** a Run reports an answer to a comment that is not in its briefing
+- **THEN** nothing is posted for it
 
 ### Requirement: An irrelevant forge event is dropped quietly
 

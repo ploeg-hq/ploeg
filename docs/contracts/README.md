@@ -585,6 +585,16 @@ ploegd assigns the ids (`f<runId>-<n>`, `q<runId>-<n>`), keeps only what the
 Run's kind may report and drops everything from a shadow except its findings.
 A report without these fields behaves as before.
 
+A finding in the `briefing` that quotes what people wrote on the pull request
+carries `commentIds`, the forge's ids of the comments Ploeg can put an answer
+under; the quoted text names the same ids. A writing Run answers each in
+`commentAnswers` (`commentId`, `answer` of 1 to 2000 characters, at most 50),
+and Ploeg posts it in the thread of that comment
+([ADR-0218](../adrs/0218-a-comment-that-calls-an-agent-sends-the-work-back-as-a-request-for-changes-does.md)).
+An answer to any other comment is left out, a later Round of the Shift edits its
+answer, and a reader's answers are dropped. Without `commentIds`, which is every
+forge but GitLab, nothing is asked and nothing is posted.
+
 A question can carry `options`, two to four answers with the `consequence` of
 each and at most one marked `advised`, so that a person chooses instead of
 writing, and `background`, the files and code the question is about. Options the

@@ -566,12 +566,14 @@ func reviewBriefing(notes []store.ReviewNote) []harness.Finding {
 	var comments []provider.BoardComment
 	var newest store.ReviewNote
 	commented, called := map[string]bool{}, map[string]bool{}
+	answerable := false
 	for _, n := range notes {
 		commented[n.Reviewer] = commented[n.Reviewer] || n.Comment
+		answerable = answerable || n.Comment && n.CommentID != ""
 	}
 	for _, n := range notes {
 		if n.Comment {
-			comments, newest = append(comments, provider.BoardComment{Author: n.Reviewer, At: n.ReceivedAt, Text: transcript.WithoutKeys(n.Body)}), n
+			comments, newest = append(comments, provider.BoardComment{ID: n.CommentID, Author: n.Reviewer, At: n.ReceivedAt, Text: transcript.WithoutKeys(n.Body)}), n
 			continue
 		}
 		body := fmt.Sprintf("(the review requested changes without a summary; read the pull request's review comments. "+
@@ -584,7 +586,7 @@ func reviewBriefing(notes []store.ReviewNote) []harness.Finding {
 				continue
 			}
 			called[n.Reviewer] = true
-			body = calledInComment(n.Reviewer, commented[n.Reviewer])
+			body = calledInComment(n.Reviewer, commented[n.Reviewer], answerable)
 		}
 		if text := strings.TrimSpace(transcript.WithoutKeys(n.Body)); text != "" {
 			body = untrusted.Frame(untrusted.SourceForgeReview, text)
@@ -595,20 +597,35 @@ func reviewBriefing(notes []store.ReviewNote) []harness.Finding {
 		}
 		out = append(out, harness.Finding{Role: role, Round: n.Round, Findings: body})
 	}
-	if quoted := quoteComments(comments, "What people wrote on the pull request, oldest first."); quoted != "" {
+	if quoted, ids := quoteAnswerableComments(comments, "What people wrote on the pull request, oldest first."); quoted != "" {
 		out = append(out, harness.Finding{Role: fmt.Sprintf("human comments on pull request #%d", newest.PR), Round: newest.Round,
-			Findings: untrusted.Frame(untrusted.SourceForgeReview, quoted)})
+			Findings: untrusted.Frame(untrusted.SourceForgeReview, quoted), CommentIDs: ids})
 	}
 	return out
 }
 
-func calledInComment(person string, stands bool) string {
+// answerableOnly clears the id of each comment no answer can stand under: the
+// forge takes none, or its id is no id the outcome contract accepts.
+func (s *Server) answerableOnly(notes []store.ReviewNote) []store.ReviewNote {
+	for i, n := range notes {
+		if _, can := s.Forges[n.Provider].(provider.CommentAnswerer); !can || !harness.CommentIDPattern.MatchString(n.CommentID) {
+			notes[i].CommentID = ""
+		}
+	}
+	return notes
+}
+
+func calledInComment(person string, stands, answerable bool) string {
 	if !stands {
 		return fmt.Sprintf("(%s called on you in a comment and took it back since. Change nothing for it.)", person)
 	}
+	where := "in \"solution\""
+	if answerable {
+		where = "under that comment"
+	}
 	return fmt.Sprintf("(%s called on you in a comment on the pull request. What they wrote is among these findings. "+
-		"Do what it asks. Where it asks a question, answer that in \"solution\" and change nothing for it. "+
-		"When you cannot tell what they want changed, ask %s in \"questions\".)", person, person)
+		"Do what it asks. Where it asks a question, answer that %s and change nothing for it. "+
+		"When you cannot tell what they want changed, ask %s in \"questions\".)", person, where, person)
 }
 
 const (

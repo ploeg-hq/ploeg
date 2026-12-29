@@ -1,6 +1,7 @@
 package taskprompt
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/ploeg-hq/ploeg/pkg/boardview"
@@ -37,6 +38,19 @@ func writeBlackboardContract(b *strings.Builder, spec harness.TaskSpec, writes b
   (it belongs to other work), deferred (it should be done, later). The next
   reviewer reads your answers; a finding you leave out is shown as
   unanswered.
+`)
+		}
+		if slices.ContainsFunc(spec.Briefing, func(f harness.Finding) bool { return len(f.CommentIDs) > 0 }) {
+			b.WriteString(`- Answer every comment under "human comments on pull request" that has an id
+  ("comment <id>"), in the same file:
+
+      "commentAnswers": [{"commentId": "<id>", "answer": "<one to three sentences>"}]
+
+  Ploeg puts each answer under that comment, where its author reads it. Say
+  what you changed for it, answer the question it asks, or say why you changed
+  nothing. Write in the language of the comment. Leave out what the author
+  already knows, such as their own words, and promise no later work. A comment
+  you leave out gets no answer.
 `)
 		}
 	} else {

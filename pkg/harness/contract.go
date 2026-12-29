@@ -298,6 +298,10 @@ type Finding struct {
 	Role     string `json:"role"`
 	Round    int    `json:"round"`
 	Findings string `json:"findings"`
+	// CommentIDs are the forge's ids of the comments of people that Findings
+	// quotes and Ploeg can put an answer under, oldest first. Empty for every
+	// other finding, and where the forge takes no answer under a comment.
+	CommentIDs []string `json:"commentIds,omitempty"`
 }
 
 // OpenSpecBrief is the specification a Work Item's OpenSpec change gives a
@@ -403,6 +407,10 @@ type OutcomeReport struct {
 	// QuestionAnswers are the Run's answers to questions it was briefed
 	// with that were addressed to a reviewer or the next Run.
 	QuestionAnswers []QuestionAnswer `json:"questionAnswers,omitempty"`
+	// CommentAnswers are a writing Run's answers to the comments people left
+	// on the pull request that it was briefed with. Ploeg puts each under its
+	// comment. Ignored from a reading Role.
+	CommentAnswers []CommentAnswer `json:"commentAnswers,omitempty"`
 	// Yield is where a yielded Run left its work (ADR-0142). Only the worker
 	// sets it, on a yielded outcome, from what it read on the forge.
 	Yield *YieldReport `json:"yield,omitempty"`
