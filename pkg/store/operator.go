@@ -74,6 +74,9 @@ type OperatorTeam struct {
 	// HandOver says that such a choice may name who goes on when a Run ends
 	// stuck (ADR-0222); ploegd fills it.
 	HandOver bool `json:"handOver,omitempty"`
+	// RolesByLabel says that a tracker binding may choose per Role for the
+	// items with one label (ADR-0223); ploegd fills it.
+	RolesByLabel bool `json:"rolesByLabel,omitempty"`
 }
 
 // OperatorPrepareRepository is a Team's prepare cap as the Teams read shows

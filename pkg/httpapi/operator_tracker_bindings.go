@@ -97,6 +97,7 @@ type bindingFieldsRequest struct {
 	Label    string            `json:"label,omitempty"`
 	Harness  string            `json:"harness,omitempty"`
 	Roles    work.RoleChoices  `json:"roles,omitempty"`
+	ByLabel  work.LabelChoices `json:"rolesByLabel,omitempty"`
 	Versions []string          `json:"versions,omitempty"`
 }
 
@@ -250,7 +251,10 @@ func (f bindingFieldsRequest) fields() (store.TrackerBindingFields, string) {
 	if !validRoleChoices(f.Roles) {
 		return out, "roles " + roleChoiceRule
 	}
-	out.RoleChoices = normalRoleChoices(f.Roles)
+	if !validLabelChoices(f.ByLabel) {
+		return out, "rolesByLabel " + labelChoiceRule + roleChoiceRule
+	}
+	out.RoleChoices, out.RolesByLabel = normalRoleChoices(f.Roles), normalLabelChoices(f.ByLabel)
 	slices.Sort(out.Versions)
 	if len(out.Versions) >= store.MaxVersions || len(slices.Compact(slices.Clone(out.Versions))) != len(out.Versions) || slices.Contains(out.Versions, out.Harness) {
 		return out, fmt.Sprintf("versions names at most %d further harnesses, each once and none of them the binding's own harness.", store.MaxVersions-1)
@@ -269,6 +273,11 @@ func (s *Server) bindingHarnesses(ctx context.Context, w http.ResponseWriter, te
 	}
 	for _, key := range append([]string{fields.Harness}, fields.Versions...) {
 		if key != "" && !s.admitsTeamHarness(w, team, roles, key) {
+			return false
+		}
+	}
+	for _, line := range fields.RolesByLabel {
+		if !s.admitsRoleChoices(ctx, w, team, roles, line.Roles) {
 			return false
 		}
 	}
@@ -751,7 +760,7 @@ func bindingJSON(b store.TrackerBinding) map[string]any {
 		"id": id, "source": "runtime", "entry": nil, "team": b.Team, "connection": b.Connection,
 		"scope":   map[string]any{"id": nullString(b.ScopeID), "name": nullString(b.ScopeName)},
 		"default": nullString(b.Default), "allow": nonNil(b.Allow), "repository": nil,
-		"statuses": statuses, "label": nullString(b.Label), "harness": nullString(b.Harness), "roles": roleChoicesJSON(b.RoleChoices), "versions": nonNil(b.Versions), "state": b.State,
+		"statuses": statuses, "label": nullString(b.Label), "harness": nullString(b.Harness), "roles": roleChoicesJSON(b.RoleChoices), "rolesByLabel": labelChoicesJSON(b.RolesByLabel), "versions": nonNil(b.Versions), "state": b.State,
 		"shadowedBy": shadowed, "invalidReason": nullString(b.InvalidReason), "invalidDetail": invalid,
 		"webhook": map[string]any{"state": webhookState, "id": nullString(b.Webhook.ID),
 			"createdByBinding": b.Webhook.Source == store.BindingWebhookRegistered},
@@ -782,7 +791,7 @@ func staticBindingJSON(route trackerbinding.StaticRoute) map[string]any {
 		"id": nil, "source": "static", "entry": route.Entry.Entry, "team": nullString(rule.Team), "connection": nullString(rule.Tracker),
 		"scope":   map[string]any{"id": rule.Scope, "name": nil},
 		"default": nullString(rule.Default), "allow": nonNil(rule.Allow), "repository": nullString(route.Entry.Repository),
-		"statuses": nil, "label": nil, "harness": nil, "roles": []any{}, "versions": []string{}, "state": store.BindingActive,
+		"statuses": nil, "label": nil, "harness": nil, "roles": []any{}, "rolesByLabel": []any{}, "versions": []string{}, "state": store.BindingActive,
 		"shadowedBy": nil, "invalidReason": nil, "invalidDetail": nil, "webhook": nil,
 		"revision": nil, "createdBy": nil, "updatedBy": nil, "createdAt": nil, "updatedAt": nil,
 		"paused": false, "pausedAt": nil, "pausedBy": nil,

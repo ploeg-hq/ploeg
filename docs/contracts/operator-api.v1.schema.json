@@ -745,6 +745,10 @@
           "type": "boolean",
           "description": "Whether a choice for a Role may carry whenStuck, the agent that goes on when a Run of the Role ends stuck (ADR-0222). Absent from Ploeg releases that predate the field; those refuse whenStuck."
         },
+        "rolesByLabel": {
+          "type": "boolean",
+          "description": "Whether a tracker binding may choose per Role for the items with one label, with rolesByLabel (ADR-0223). Absent from Ploeg releases that predate the field; those refuse it."
+        },
         "teamId": {
           "type": "string",
           "pattern": "^team_[0-9a-hjkmnp-tv-z]{26}$",
@@ -10445,6 +10449,13 @@
           },
           "description": "The Harness and model for one Role each that this binding's Work Items ask for (ADR-0216), sorted by Role; they go before harness for that Role, in every version. Empty when nobody chose per Role, as for a static route. Absent from Ploeg releases that predate the field."
         },
+        "rolesByLabel": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/labelChoice"
+          },
+          "description": "The choices for the tracker items that carry one label (ADR-0223), in the order they are tried: the first entry whose label the item carries decides, and its roles go before roles for the Roles it names. Empty when nobody chose per label, as for a static route. Absent from Ploeg releases that predate the field."
+        },
         "versions": {
           "type": "array",
           "uniqueItems": true,
@@ -10720,6 +10731,15 @@
           },
           "description": "A Harness, a model or both for one Role each (ADR-0216), each Role once, for every Work Item this binding admits and every version of it. A choice goes before harness for its Role. One its Role does not admit is refused: 422 role_not_in_plan, harness_not_allowed, harness_unqualified, model_not_allowed or model_requires_managed_inference. A Work Item keeps the choices it was admitted with until it is assigned again. Absent = no choice per Role."
         },
+        "rolesByLabel": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/labelChoiceRequest"
+          },
+          "description": "Choices for the tracker items that carry one label (ADR-0223), each label once, capitals aside. The first entry whose label an item carries decides, when it is assigned; its roles go before roles for the Roles it names. Refused as roles is. A Ploeg whose Teams read has no rolesByLabel refuses the field with 400 invalid_request."
+        },
         "versions": {
           "type": "array",
           "maxItems": 5,
@@ -10792,6 +10812,15 @@
             "$ref": "#/$defs/roleChoiceRequest"
           },
           "description": "A Harness, a model or both for one Role each (ADR-0216), each Role once, for every Work Item this binding admits and every version of it. A choice goes before harness for its Role. One its Role does not admit is refused: 422 role_not_in_plan, harness_not_allowed, harness_unqualified, model_not_allowed or model_requires_managed_inference. A Work Item keeps the choices it was admitted with until it is assigned again. Absent = no choice per Role."
+        },
+        "rolesByLabel": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/labelChoiceRequest"
+          },
+          "description": "Choices for the tracker items that carry one label (ADR-0223), each label once, capitals aside. The first entry whose label an item carries decides, when it is assigned; its roles go before roles for the Roles it names. Refused as roles is. A Ploeg whose Teams read has no rolesByLabel refuses the field with 400 invalid_request."
         },
         "versions": {
           "type": "array",
@@ -12705,6 +12734,27 @@
         }
       }
     },
+    "labelChoice": {
+      "type": "object",
+      "required": [
+        "label",
+        "roles"
+      ],
+      "description": "What the Roles of the items with one label use instead (ADR-0223).",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "roles": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/roleChoice"
+          }
+        }
+      }
+    },
     "roleHandOver": {
       "type": "object",
       "additionalProperties": false,
@@ -12928,6 +12978,36 @@
         },
         "whenStuck": {
           "$ref": "#/$defs/roleHandOverRequest"
+        }
+      }
+    },
+    "labelChoiceRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "roles"
+      ],
+      "description": "What the Roles of the items with one label use instead (ADR-0223).",
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "pattern": "^\\S(.*\\S)?$",
+          "not": {
+            "pattern": "^repo/"
+          },
+          "description": "A label of the tracker, such as a ClickUp tag. A repo/ label chooses a repository (ADR-0038) and is refused here."
+        },
+        "roles": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/roleChoiceRequest"
+          },
+          "description": "As a binding's roles. A Role left out keeps what the binding's roles say."
         }
       }
     },

@@ -807,6 +807,14 @@ Run as it ended; a later Run of the same Role in the same Round shows that it
 was handed over. A Ploeg whose Teams read has no `handOver` refuses the field
 with 400 `invalid_command`.
 
+A tracker binding can choose other agents for the items that carry a label
+([ADR-0223](../adrs/0223-a-tracker-binding-may-choose-other-agents-for-the-items-that-carry-a-label.md),
+proposed): `rolesByLabel` is a list of entries, each a `label` and `roles`. The
+first entry whose label the item carries, capitals aside, decides at
+Assignment; its `roles` go before the binding's own for the Roles it names. A
+Ploeg whose Teams read has no `rolesByLabel` refuses the field with 400
+`invalid_request`.
+
 Execution requests additionally require `X-Ploeg-Actor`, the stable session
 owner identity asserted by the authenticated consumer.
 
