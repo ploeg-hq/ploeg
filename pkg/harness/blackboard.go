@@ -1,6 +1,8 @@
 package harness
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -54,6 +56,37 @@ type QuestionAnswer struct {
 	Answer     string `json:"answer"`
 }
 
+// CommentAnswer is a writing Run's answer to one comment a person left on the
+// pull request, which Ploeg puts under that comment. CommentID is the forge's
+// own id, as the briefing gave it.
+type CommentAnswer struct {
+	CommentID string `json:"commentId"`
+	Answer    string `json:"answer"`
+}
+
+// UnmarshalJSON also reads an id written as a number: the forges count their
+// comments, and an agent copies an id that looks like a number as one. An entry
+// it cannot read is left empty, which the contract refuses, so that it costs an
+// agent that entry and not its whole report.
+func (a *CommentAnswer) UnmarshalJSON(b []byte) error {
+	var written struct {
+		CommentID any `json:"commentId"`
+		Answer    any `json:"answer"`
+	}
+	reader := json.NewDecoder(bytes.NewReader(b))
+	reader.UseNumber()
+	_ = reader.Decode(&written)
+	*a = CommentAnswer{}
+	a.Answer, _ = written.Answer.(string)
+	switch id := written.CommentID.(type) {
+	case string:
+		a.CommentID = strings.TrimSpace(id)
+	case json.Number:
+		a.CommentID = id.String()
+	}
+	return nil
+}
+
 // The values of ReviewFinding.Severity.
 const (
 	SeverityBlocking  = "blocking"
@@ -92,11 +125,16 @@ const (
 	MaxBackgroundLen     = 3000
 	MaxQuestionAnswers   = 20
 	MaxQuestionAnswerLen = 4000
+	MaxCommentAnswers    = 50
+	MaxCommentAnswerLen  = 2000
 )
 
 // BlackboardIDPattern is the shape of the ids ploegd assigns: f<run>-<n> for a
 // finding and q<run>-<n> for a question, where run is the Run's id.
 var BlackboardIDPattern = regexp.MustCompile(`^[fq][1-9][0-9]{0,18}-[1-9][0-9]{0,3}$`)
+
+// CommentIDPattern is the shape of a forge's id for a comment.
+var CommentIDPattern = regexp.MustCompile(`^[0-9A-Za-z_-]{1,128}$`)
 
 // ValidSeverity reports whether s is empty or a known severity.
 func ValidSeverity(s string) bool {
@@ -191,6 +229,16 @@ func (a QuestionAnswer) validate() error {
 	return nil
 }
 
+func (a CommentAnswer) validate() error {
+	switch {
+	case !CommentIDPattern.MatchString(a.CommentID):
+		return fmt.Errorf("commentId must be a comment id from the briefing")
+	case strings.TrimSpace(a.Answer) == "" || utf8.RuneCountInString(a.Answer) > MaxCommentAnswerLen:
+		return fmt.Errorf("answer must be 1 to %d characters", MaxCommentAnswerLen)
+	}
+	return nil
+}
+
 // ValidateBlackboard checks a report's findings, answers and questions
 // against the contract. ploegd refuses a report that fails it; the worker
 // drops the failing entries first (SanitizeBlackboard), so only a report
@@ -228,6 +276,14 @@ func ValidateBlackboard(r OutcomeReport) error {
 			return fmt.Errorf("questionAnswers[%d]: %w", i, err)
 		}
 	}
+	if len(r.CommentAnswers) > MaxCommentAnswers {
+		return fmt.Errorf("commentAnswers has %d entries; at most %d are accepted", len(r.CommentAnswers), MaxCommentAnswers)
+	}
+	for i, a := range r.CommentAnswers {
+		if err := a.validate(); err != nil {
+			return fmt.Errorf("commentAnswers[%d]: %w", i, err)
+		}
+	}
 	return nil
 }
 
@@ -243,6 +299,10 @@ func SanitizeBlackboard(r OutcomeReport) (OutcomeReport, int) {
 	}
 	r.Questions, dropped = keepValid(r.Questions, MaxQuestions, Question.validate, dropped)
 	r.QuestionAnswers, dropped = keepValid(r.QuestionAnswers, MaxQuestionAnswers, QuestionAnswer.validate, dropped)
+	for i := range r.CommentAnswers {
+		r.CommentAnswers[i].Answer = clipText(r.CommentAnswers[i].Answer, MaxCommentAnswerLen)
+	}
+	r.CommentAnswers, dropped = keepValid(r.CommentAnswers, MaxCommentAnswers, CommentAnswer.validate, dropped)
 	return r, dropped
 }
 

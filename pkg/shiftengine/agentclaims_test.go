@@ -182,7 +182,7 @@ func TestTheCommentOnAnUnansweredRequestSaysWhoAskedWhyAndWhatToDo(t *testing.T)
 			[]string{"could not finish what `dana` and `sam` asked for", "> The price list is not in the repository.", "No agent goes on by itself"},
 		},
 	} {
-		got := unansweredComment(tc.run, []string{"dana", "sam"})
+		got := unansweredComment(tc.run, []string{"dana", "sam"}, false)
 		for _, want := range tc.want {
 			if !strings.Contains(got, want) {
 				t.Errorf("%s: comment = %q, want it to hold %q", name, got, want)
@@ -201,6 +201,43 @@ func TestOnlyAWriterThatUpdatedAPullRequestGivesAnAccountOfIt(t *testing.T) {
 		if got := findingsComment(r); strings.Contains(got, "What the agent says") {
 			t.Errorf("%s: comment = %q, want no account", name, got)
 		}
+	}
+}
+
+type commentHearingForge struct{ *ciForge }
+
+func (commentHearingForge) AcknowledgeComment(context.Context, string, int, string) error { return nil }
+
+func TestAPullRequestSaysWhatStartsAnAgentOnItsForge(t *testing.T) {
+	const command, notHeard = "start a comment with `/ploeg`", "A comment alone starts nobody"
+	for name, tc := range map[string]struct {
+		forge func(*ciForge) provider.ForgeProvider
+		want  string
+		not   string
+	}{
+		"a forge that reports every comment": {func(f *ciForge) provider.ForgeProvider { return commentHearingForge{f} }, command, notHeard},
+		"a forge that reports reviews only":  {func(f *ciForge) provider.ForgeProvider { return f }, notHeard, command},
+	} {
+		t.Run(name, func(t *testing.T) {
+			forge := newCIForge()
+			e, _, id := ciEngine(t, 2, forge)
+			for key := range e.Forges {
+				e.Forges[key] = tc.forge(forge)
+			}
+			e.UsageReport, e.SentBackByReview = true, func(string) bool { return true }
+			forge.setCI(ciHead, provider.CommitCheck{Context: "ci/test", State: provider.CommitSuccess})
+
+			writeAndApprove(t, e, id, work.OutcomePROpened)
+
+			reports := forge.commentsMatching(usageReportMarker)
+			if len(reports) != 1 || !strings.Contains(reports[0], tc.want) || strings.Contains(reports[0], tc.not) {
+				t.Errorf("usage report = %q, want it to say %q and not %q", reports, tc.want, tc.not)
+			}
+		})
+	}
+	run := store.RunReport{RunID: 7, Role: "builder", Round: 2, Writes: true, Outcome: string(work.OutcomeNoChangeNeeded), Summary: "The brief says mail only."}
+	if got := unansweredComment(run, []string{"dana"}, true); !strings.Contains(got, "Start a comment with `/ploeg`") {
+		t.Errorf("comment on a request that changed nothing = %q, want how to go on in a comment", got)
 	}
 }
 

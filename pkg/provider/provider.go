@@ -72,6 +72,9 @@ type BoardStatus struct {
 
 // BoardComment is one comment on a tracker item.
 type BoardComment struct {
+	// ID is set on a comment Ploeg can put an answer under, and is the forge's
+	// own id for it.
+	ID     string
 	Text   string
 	Author string
 	At     time.Time

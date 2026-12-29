@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,9 @@ type gitlabReview struct {
 	written  []map[string]any
 	versions []map[string]any
 	writers  []string
+	seen     []string
+	opener   string
+	replies  []written
 }
 
 func newGitLabReview(t *testing.T, branch string) *gitlabReview {
@@ -40,11 +44,36 @@ func newGitLabReview(t *testing.T, branch string) *gitlabReview {
 	}
 	review := &gitlabReview{t: t, branch: branch}
 	forge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if note, awarded := strings.CutSuffix(r.URL.Path, "/award_emoji"); awarded && r.Method == http.MethodPost {
+			review.seen = append(review.seen, note[strings.LastIndex(note, "/")+1:]+" "+r.URL.Query().Get("name"))
+			w.WriteHeader(http.StatusCreated)
+			return
+		}
+		if discussion, replied := strings.CutSuffix(r.URL.Path, "/notes"); replied && r.Method == http.MethodPost && strings.Contains(discussion, "/discussions/") {
+			var sent struct{ Body string }
+			_ = json.NewDecoder(r.Body).Decode(&sent)
+			id, _ := strconv.Atoi(discussion[strings.LastIndex(discussion, "/")+1:])
+			review.replies = append(review.replies, written{id: id, text: sent.Body})
+			w.WriteHeader(http.StatusCreated)
+			return
+		}
 		if r.Method == http.MethodPost {
 			var sent struct{ Body string }
 			_ = json.NewDecoder(r.Body).Decode(&sent)
 			review.told = append(review.told, sent.Body)
 			w.WriteHeader(http.StatusCreated)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/merge_requests/7") && review.opener != "" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"iid": 7, "state": "opened", "author": map[string]any{"username": review.opener}})
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/merge_requests/7/discussions") {
+			discussions := []map[string]any{}
+			for _, n := range review.written {
+				discussions = append(discussions, map[string]any{"id": fmt.Sprint(n["id"]), "individual_note": true, "notes": []any{n}})
+			}
+			_ = json.NewEncoder(w).Encode(discussions)
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/merge_requests/7/versions") {

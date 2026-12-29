@@ -1146,7 +1146,7 @@ func (s *Server) runBriefing(ctx context.Context, run *store.ClaimedRun) ([]harn
 	if notes, err := s.Store.ShiftReviews(ctx, run.ShiftID, run.Round); err != nil {
 		s.Log.Error("review briefing read failed; run proceeds without it", "shift", run.ShiftID, "err", err)
 	} else {
-		in.Reviews = notes
+		in.Reviews = s.answerableOnly(notes)
 	}
 	if brief, restarted, err := s.Store.ShiftRestartBrief(ctx, run.ShiftID); err != nil {
 		s.Log.Error("restart briefing read failed; run proceeds without it", "shift", run.ShiftID, "err", err)
@@ -1389,6 +1389,7 @@ func (s *Server) applyOutcome(ctx context.Context, token string, req harness.Out
 		WithFindings(req.Findings).WithVerdict(req.Verdict).WithProblemAndSolution(req.Problem, req.Solution).
 		WithVerification(req.Verification).WithDelivery(req.Delivery).
 		WithBlackboard(req.FindingItems, req.FindingAnswers, req.Questions, req.QuestionAnswers).
+		WithCommentAnswers(req.CommentAnswers).
 		WithCreatedWork(req.CreatedWorkItems, s.createdWorkPolicy, s.knownTeam)
 	if s.Notes != nil {
 		report = report.WithNotes(keptLearnings(req.Learnings))

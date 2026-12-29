@@ -302,6 +302,12 @@ const (
 	// ReviewDuplicate means the forge delivered a review that is already
 	// stored for this Work Item, so nothing changed.
 	ReviewDuplicate ReviewAction = "duplicate"
+	// ReviewJoined means an agent that was already due, or that started with
+	// the same words in its briefing, has the request. Nothing else starts.
+	ReviewJoined ReviewAction = "joined"
+	// ReviewRepeated means the request starts nobody, as the one the same
+	// person made less than sameReviewWithin before it, and says nothing new.
+	ReviewRepeated ReviewAction = "repeated"
 )
 
 // ReworkRefusal says why a request for changes did not send work back.
@@ -361,15 +367,28 @@ type ChangesRequested struct {
 	// sends none. A review is stored once per Work Item and pull request
 	// under this id, or under a digest of reviewer, head and body without it.
 	ReviewID string
+	// CommentID is the forge's own id for the comment the request was made
+	// in, whose text is stored as a ReviewComment. Empty for a review.
+	CommentID string
 	// MaxReworks caps how many times requests for changes queue the Work
 	// Item again. Zero means work.DefaultMaxReworks.
 	MaxReworks int
 }
 
+// CommentRequestPrefix starts the ReviewID of a request for changes made in a
+// comment, so it is not taken for the comment itself.
+const CommentRequestPrefix = "comment-"
+
+// sameReviewWithin is how long after a person's request for changes another one
+// without words of its own still belongs to it. A forge delivers the comments
+// and the verdict of one review apart from each other.
+const sameReviewWithin = time.Minute
+
 // RecordChangesRequested stores a request for changes against its Work Item
 // and queues the Work Item again when it is awaiting review and has been
 // queued by requests for changes fewer than cr.MaxReworks times. The review
-// stays pending until a writing Round of a Shift on that Work Item opens.
+// stays pending until a writing Round of a Shift on that Work Item opens, or
+// joins the writing Run that has it anyway.
 func (s *Store) RecordChangesRequested(ctx context.Context, cr ChangesRequested) (ReviewAction, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -385,22 +404,34 @@ func (s *Store) RecordChangesRequested(ctx context.Context, cr ChangesRequested)
 		FROM work_items WHERE id = $1 FOR UPDATE`, cr.WorkItemID).Scan(&state, &operatorOwned, &liveShift); err != nil {
 		return "", err
 	}
-	tag, err := tx.Exec(ctx, `
+	var reviewID int64
+	err = tx.QueryRow(ctx, `
 		INSERT INTO work_item_reviews (work_item_id, provider, repo, pr, reviewer, body, state, head_sha, review_key)
 		VALUES ($1, $2, $3, $4, $5, $6, 'changes_requested', NULLIF(left($7, 128), ''), $8)
-		ON CONFLICT (work_item_id, provider, repo, pr, review_key) WHERE review_key IS NOT NULL DO NOTHING`,
-		cr.WorkItemID, cr.Provider, cr.Repo, cr.PR, cr.Reviewer, cr.Body, cr.HeadSHA, cr.reviewKey())
+		ON CONFLICT (work_item_id, provider, repo, pr, review_key) WHERE review_key IS NOT NULL DO NOTHING
+		RETURNING id`,
+		cr.WorkItemID, cr.Provider, cr.Repo, cr.PR, cr.Reviewer, cr.Body, cr.HeadSHA, cr.reviewKey()).Scan(&reviewID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ReviewDuplicate, nil
+	}
 	if err != nil {
 		return "", err
 	}
-	if tag.RowsAffected() == 0 {
-		return ReviewDuplicate, nil
+	joined := false
+	if !operatorOwned {
+		if joined, err = joinWritingRun(ctx, tx, cr, reviewID); err != nil {
+			return "", err
+		}
 	}
 	action := ReviewRecorded
 	switch {
 	case operatorOwned:
+	case joined:
+		action = ReviewJoined
 	case liveShift:
 		action = ReviewLiveShift
+	case state == string(work.StateQueued):
+		action = ReviewJoined
 	case state == string(work.StateAwaitingReview):
 		result, err := requeueAwaitingReview(ctx, tx, cr.WorkItemID, reworkCap(cr.MaxReworks))
 		if err != nil {
@@ -413,6 +444,15 @@ func (s *Store) RecordChangesRequested(ctx context.Context, cr ChangesRequested)
 			action = ReviewCapped
 		}
 	}
+	if action == ReviewRecorded || action == ReviewCapped {
+		repeated, err := repeatsLastRequest(ctx, tx, cr, reviewID)
+		if err != nil {
+			return "", err
+		}
+		if repeated {
+			action = ReviewRepeated
+		}
+	}
 	if err := audit(ctx, tx, "webhook:"+cr.Provider, "review.changes_requested", &cr.WorkItemID, map[string]any{
 		"repo": cr.Repo, "pr": cr.PR, "reviewer": cr.Reviewer, "action": string(action),
 		"max_reworks": reworkCap(cr.MaxReworks),
@@ -420,6 +460,66 @@ func (s *Store) RecordChangesRequested(ctx context.Context, cr ChangesRequested)
 		return "", err
 	}
 	return action, tx.Commit(ctx)
+}
+
+// joinWritingRun gives the stored request reviewID to a writing Run that is
+// briefed with it without a Round of its own, and reports whether there is one:
+// a Run nobody claimed yet, the one that started with the comment the request
+// was made in, or the one that works on what the same person asked in a comment
+// of the same review.
+func joinWritingRun(ctx context.Context, tx pgx.Tx, cr ChangesRequested, reviewID int64) (bool, error) {
+	join := func(run string, args ...any) (bool, error) {
+		tag, err := tx.Exec(ctx, `
+			UPDATE work_item_reviews rv SET shift_id = has.shift_id, round = has.round
+			FROM (`+run+`) has WHERE rv.id = $1`, append([]any{reviewID, cr.WorkItemID}, args...)...)
+		return err == nil && tag.RowsAffected() > 0, err
+	}
+	joined, err := join(`
+		SELECT r.shift_id, r.round FROM agent_runs r JOIN shifts sh ON sh.id = r.shift_id
+		WHERE sh.work_item_id = $2 AND sh.closed_at IS NULL AND r.writes AND r.state = 'pending'
+		ORDER BY r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`)
+	if err != nil || joined {
+		return joined, err
+	}
+	if id := strings.TrimSpace(cr.CommentID); id != "" {
+		return join(`
+			SELECT r.shift_id, r.round FROM agent_runs r
+			WHERE r.work_item_id = $2 AND r.writes AND r.shift_id IS NOT NULL AND r.started_at >= (
+				SELECT max(c.received_at) FROM work_item_reviews c
+				WHERE c.work_item_id = $2 AND c.provider = $3 AND c.repo = $4 AND c.pr = $5 AND c.state = 'commented'
+				  AND (c.review_key = $6 OR starts_with(c.review_key, $6 || '`+commentEdit+`')))
+			ORDER BY r.id LIMIT 1`, cr.Provider, cr.Repo, cr.PR, forgeReviewKey+id)
+	}
+	if strings.TrimSpace(cr.Body) != "" {
+		return false, nil
+	}
+	return join(`
+		SELECT asked.shift_id, asked.round FROM work_item_reviews asked
+		JOIN agent_runs r ON r.shift_id = asked.shift_id AND r.round = asked.round AND r.writes
+		WHERE asked.work_item_id = $2 AND asked.provider = $3 AND asked.repo = $4 AND asked.pr = $5 AND asked.reviewer = $6
+		  AND asked.state = 'changes_requested' AND starts_with(asked.review_key, '`+forgeReviewKey+CommentRequestPrefix+`')
+		  AND asked.received_at > now() - make_interval(secs => $7)
+		  AND NOT EXISTS (
+		      SELECT 1 FROM work_item_reviews c
+		      WHERE c.work_item_id = $2 AND c.provider = $3 AND c.repo = $4 AND c.pr = $5 AND c.reviewer = $6
+		        AND c.state = 'commented' AND c.received_at > r.started_at)
+		ORDER BY r.id DESC LIMIT 1`, cr.Provider, cr.Repo, cr.PR, cr.Reviewer, sameReviewWithin.Seconds())
+}
+
+// repeatsLastRequest reports whether the stored request reviewID has no words
+// of its own and follows another one of the same person that nobody works on,
+// so its answer was already given.
+func repeatsLastRequest(ctx context.Context, tx pgx.Tx, cr ChangesRequested, reviewID int64) (bool, error) {
+	if strings.TrimSpace(cr.Body) != "" {
+		return false, nil
+	}
+	var repeats bool
+	err := tx.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM work_item_reviews
+			WHERE work_item_id = $1 AND provider = $2 AND repo = $3 AND pr = $4 AND reviewer = $5 AND id <> $6
+			  AND state = 'changes_requested' AND shift_id IS NULL AND received_at > now() - make_interval(secs => $7))`,
+		cr.WorkItemID, cr.Provider, cr.Repo, cr.PR, cr.Reviewer, reviewID, sameReviewWithin.Seconds()).Scan(&repeats)
+	return repeats, err
 }
 
 const maxForgeReviewIDLength = 128
@@ -714,7 +814,10 @@ type ReviewNote struct {
 	Round     int
 	Body      string
 	// Comment is set when the person did not request changes.
-	Comment    bool
+	Comment bool
+	// InComment is set on a request for changes a person made in a comment,
+	// which is a ReviewNote of its own.
+	InComment  bool
 	ReceivedAt time.Time
 }
 
@@ -734,7 +837,8 @@ var reviewsBriefedToRun = `
 	       CASE WHEN rv.shift_id < sh.id THEN 1
 	            WHEN rv.shift_id = sh.id THEN LEAST(rv.round, $2::int)
 	            ELSE $2::int END,
-	       rv.body, rv.state = 'commented', rv.received_at
+	       rv.body, rv.state = 'commented',
+	       rv.state = 'changes_requested' AND COALESCE(starts_with(rv.review_key, '` + forgeReviewKey + CommentRequestPrefix + `'), false), rv.received_at
 	FROM shifts sh
 	JOIN work_item_reviews rv ON rv.work_item_id = sh.work_item_id
 	WHERE sh.id = $1 AND rv.received_at <= COALESCE($3, now())
@@ -767,7 +871,7 @@ func (s *Store) reviewsBriefedToRun(ctx context.Context, shiftID int64, round in
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (ReviewNote, error) {
 		var n ReviewNote
-		err := row.Scan(&n.ID, &n.Provider, &n.Repo, &n.CommentID, &n.Reviewer, &n.PR, &n.Round, &n.Body, &n.Comment, &n.ReceivedAt)
+		err := row.Scan(&n.ID, &n.Provider, &n.Repo, &n.CommentID, &n.Reviewer, &n.PR, &n.Round, &n.Body, &n.Comment, &n.InComment, &n.ReceivedAt)
 		return n, err
 	})
 }

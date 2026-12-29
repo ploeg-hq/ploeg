@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,7 +38,14 @@ func readPeopleComments(ctx context.Context, tp provider.TrackerProvider, item *
 // all fit, the oldest are left out and lead is followed by how many; the
 // newest one is cut rather than left out.
 func quoteComments(comments []provider.BoardComment, lead string) string {
-	var quoted []string
+	quoted, _ := quoteAnswerableComments(comments, lead)
+	return quoted
+}
+
+// quoteAnswerableComments is quoteComments with the ids of the comments it
+// quotes, for those that have one.
+func quoteAnswerableComments(comments []provider.BoardComment, lead string) (string, []string) {
+	var quoted, ids []string
 	room, omitted := maxCommentsRunes, 0
 	for i := len(comments) - 1; i >= 0; i-- {
 		text := strings.TrimSpace(comments[i].Text)
@@ -55,10 +63,14 @@ func quoteComments(comments []provider.BoardComment, lead string) string {
 		}
 		room -= min(len(runes), room)
 		quoted = append(quoted, quoteComment(comments[i], text))
+		if id := comments[i].ID; id != "" {
+			ids = append(ids, id)
+		}
 	}
 	if len(quoted) == 0 {
-		return ""
+		return "", nil
 	}
+	slices.Reverse(ids)
 	var b strings.Builder
 	b.WriteString(lead)
 	if omitted > 0 {
@@ -67,7 +79,7 @@ func quoteComments(comments []provider.BoardComment, lead string) string {
 	for i := len(quoted) - 1; i >= 0; i-- {
 		b.WriteString("\n\n" + quoted[i])
 	}
-	return b.String()
+	return b.String(), ids
 }
 
 func quoteComment(c provider.BoardComment, text string) string {
@@ -77,6 +89,9 @@ func quoteComment(c provider.BoardComment, text string) string {
 	}
 	if !c.At.IsZero() {
 		author += ", " + c.At.UTC().Format("2006-01-02 15:04 UTC")
+	}
+	if c.ID != "" {
+		author += ", comment " + c.ID
 	}
 	return author + ":\n\n> " + strings.ReplaceAll(text, "\n", "\n> ")
 }

@@ -242,6 +242,14 @@
       "items": {
         "$ref": "#/$defs/questionAnswer"
       }
+    },
+    "commentAnswers": {
+      "type": "array",
+      "maxItems": 50,
+      "description": "A writing Run's answers to the comments people left on the pull request that it was briefed with (ADR-0219). ploegd puts each under its comment on a forge that takes one, edits it when a later Round of the Shift answers again, and leaves out an answer to a comment the Run was not briefed with. Ignored from a reading Role. Agent text; untrusted. Optional.",
+      "items": {
+        "$ref": "#/$defs/commentAnswer"
+      }
     }
   },
   "$defs": {
@@ -530,6 +538,15 @@
       "required": ["findingId", "status"],
       "if": { "properties": { "status": { "const": "disagree" } } },
       "then": { "required": ["reason"], "properties": { "reason": { "minLength": 1, "pattern": "\\S" } } },
+      "additionalProperties": false
+    },
+    "commentAnswer": {
+      "type": "object",
+      "properties": {
+        "commentId": { "type": "string", "pattern": "^[0-9A-Za-z_-]{1,128}$", "description": "The forge's own id for the comment, one of the briefing's commentIds" },
+        "answer": { "type": "string", "minLength": 1, "maxLength": 2000, "pattern": "\\S" }
+      },
+      "required": ["commentId", "answer"],
       "additionalProperties": false
     },
     "question": {

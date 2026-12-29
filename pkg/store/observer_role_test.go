@@ -41,6 +41,7 @@ var observerRefusals = []string{
 	`SELECT summary FROM agent_runs`,
 	`SELECT findings, problem, solution FROM agent_runs`,
 	`SELECT questions, question_answers FROM agent_runs`,
+	`SELECT comment_answers FROM agent_runs`,
 	`SELECT description FROM work_items`,
 	`SELECT run_token, forge_token_id FROM leases`,
 	`SELECT run_token, gateway_key_id FROM run_llm_accounts`,

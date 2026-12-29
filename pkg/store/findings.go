@@ -38,6 +38,13 @@ func (r harnessReport) WithBlackboard(items []harness.ReviewFinding, answers []h
 	return r
 }
 
+// WithCommentAnswers attaches a writing Run's answers to the comments people
+// left on the pull request.
+func (r harnessReport) WithCommentAnswers(answers []harness.CommentAnswer) harnessReport {
+	r.CommentAnswers = answers
+	return r
+}
+
 const findingRunColumns = `id, COALESCE(shift_id, 0), role, round, writes, shadow, state = 'finished', verdict,
 	finding_items, finding_answers, questions, question_answers`
 
@@ -103,12 +110,12 @@ func marshalBlackboard[T any](items []T) ([]byte, error) {
 }
 
 // recordBlackboard assigns ids to what the Run reported and stores what its
-// kind may report: findings from a reader, answers to findings from a
-// writer, questions and answers to questions from any Run that is not a
+// kind may report: findings from a reader, answers to findings and to people's
+// comments from a writer, questions and answers to questions from any Run that is not a
 // shadow. A shadow's findings are stored for comparison and never answered
 // or briefed. It returns what it dropped, for the outcome's audit event.
 func recordBlackboard(ctx context.Context, tx pgx.Tx, runID, workItemID int64, writes, shadow bool, rep harnessReport) (map[string]any, error) {
-	if len(rep.FindingItems) == 0 && len(rep.FindingAnswers) == 0 && len(rep.Questions) == 0 && len(rep.QuestionAnswers) == 0 {
+	if len(rep.FindingItems) == 0 && len(rep.FindingAnswers) == 0 && len(rep.Questions) == 0 && len(rep.QuestionAnswers) == 0 && len(rep.CommentAnswers) == 0 {
 		return nil, nil
 	}
 	runs, err := findingRuns(ctx, tx, workItemID)
@@ -122,7 +129,9 @@ func recordBlackboard(ctx context.Context, tx pgx.Tx, runID, workItemID int64, w
 	var answers []harness.FindingAnswer
 	var questions []harness.Question
 	var questionAnswers []harness.QuestionAnswer
+	var commentAnswers []harness.CommentAnswer
 	if writes {
+		commentAnswers = rep.CommentAnswers
 		if len(rep.FindingItems) > 0 {
 			dropped["finding_items_from_writer"] = len(rep.FindingItems)
 		}
@@ -142,6 +151,9 @@ func recordBlackboard(ctx context.Context, tx pgx.Tx, runID, workItemID int64, w
 		items = findings.AssignFindingIDs(runID, rep.FindingItems, reraisable)
 		if len(rep.FindingAnswers) > 0 {
 			dropped["finding_answers_from_reader"] = len(rep.FindingAnswers)
+		}
+		if len(rep.CommentAnswers) > 0 {
+			dropped["comment_answers_from_reader"] = len(rep.CommentAnswers)
 		}
 	}
 	if shadow {
@@ -175,9 +187,13 @@ func recordBlackboard(ctx context.Context, tx pgx.Tx, runID, workItemID int64, w
 	if err != nil {
 		return nil, err
 	}
+	commentAnswersJSON, err := marshalBlackboard(commentAnswers)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE agent_runs SET finding_items = $2::jsonb, finding_answers = $3::jsonb,
-		questions = $4::jsonb, question_answers = $5::jsonb WHERE id = $1`,
-		runID, itemsJSON, answersJSON, questionsJSON, questionAnswersJSON); err != nil {
+		questions = $4::jsonb, question_answers = $5::jsonb, comment_answers = $6::jsonb WHERE id = $1`,
+		runID, itemsJSON, answersJSON, questionsJSON, questionAnswersJSON, commentAnswersJSON); err != nil {
 		return nil, err
 	}
 	detail := map[string]any{}
@@ -189,6 +205,9 @@ func recordBlackboard(ctx context.Context, tx pgx.Tx, runID, workItemID int64, w
 	}
 	if len(questions) > 0 {
 		detail["questions"] = len(questions)
+	}
+	if len(commentAnswers) > 0 {
+		detail["comment_answers"] = len(commentAnswers)
 	}
 	if len(dropped) > 0 {
 		detail["dropped"] = dropped

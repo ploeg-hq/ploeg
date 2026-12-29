@@ -188,7 +188,12 @@
         "properties": {
           "role": { "type": "string" },
           "round": { "type": "integer", "minimum": 0 },
-          "findings": { "type": "string" }
+          "findings": { "type": "string" },
+          "commentIds": {
+            "type": "array",
+            "items": { "type": "string", "pattern": "^[0-9A-Za-z_-]{1,128}$" },
+            "description": "The forge's ids of the comments of people that findings quotes and Ploeg can put an answer under, oldest first (ADR-0219). A writing Run answers each in commentAnswers. Absent on every other finding and where the forge takes no answer under a comment."
+          }
         },
         "required": ["role", "round", "findings"],
         "additionalProperties": false

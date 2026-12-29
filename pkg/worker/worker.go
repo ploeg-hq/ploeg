@@ -1224,6 +1224,9 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 		if r.QuestionAnswers == nil {
 			r.QuestionAnswers = report.QuestionAnswers
 		}
+		if r.CommentAnswers == nil {
+			r.CommentAnswers = report.CommentAnswers
+		}
 		return r
 	}
 	switch {
