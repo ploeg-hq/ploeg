@@ -21,6 +21,10 @@ const (
 	toldTheAgent   = "Call the table order_lines, not items."
 )
 
+// waitOnPurpose is a wait that Qwen Code runs too: it blocks one that is part
+// of a longer command or gives no reason.
+const waitOnPurpose = "sleep 4 # intentional-sleep: another agent may answer"
+
 // neighbour answers the worker as ploegd does: it keeps what the agent said,
 // and has something to tell the agent from the moment it heard it.
 type neighbour struct {
@@ -55,7 +59,7 @@ func (n *neighbour) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // it has read the answer: an agent that is told nothing before its turn ends
 // never delivers.
 func TestHarnessDelivery_AWorkingAgentTalksWithOthers(t *testing.T) {
-	const mostSteps = 12
+	const mostSteps = 16
 	for _, profile := range scriptedDeliveryProfiles(t) {
 		t.Run(profile, func(t *testing.T) {
 			between := slices.Contains(toldBetweenTwoSteps, profile)
@@ -73,8 +77,10 @@ func TestHarnessDelivery_AWorkingAgentTalksWithOthers(t *testing.T) {
 					return writerCommand(call.prompt), true
 				case between:
 					return "sleep 3", true
+				case steps%2 == 0:
+					return waitOnPurpose, true
 				}
-				return `sleep 3; cat "$PLOEG_BOARD_FILE"`, true
+				return `cat "$PLOEG_BOARD_FILE"`, true
 			}
 			run := runProfileBeside(t, profile, claimThatTalks(), model, scriptedModelLimits, nil, others)
 			defer run.diagnose(t)
@@ -102,8 +108,8 @@ func TestHarnessDelivery_AWorkingAgentTalksWithOthers(t *testing.T) {
 	}
 }
 
-// Claude Code reads the repository's skills and rules another way once the
-// worker gives it hooks of its own.
+// Claude Code is started another way when it can be told something: with its
+// prompt and every message on its standard input.
 func TestHarnessDelivery_AnAgentThatTalksStillGetsTheRepositorysSkillsAndRules(t *testing.T) {
 	if !slices.Contains(scriptedDeliveryProfiles(t), claudeCodeProfile) {
 		t.Skip("only Claude Code is started differently")
