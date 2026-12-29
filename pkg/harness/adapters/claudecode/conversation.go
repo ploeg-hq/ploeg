@@ -17,7 +17,7 @@ import (
 )
 
 // converses are the flags of a session that takes messages on stdin while it
-// works and repeats each one on stdout once the model gets it (ADR-0219).
+// works and repeats each one on stdout once the model gets it (ADR-0220).
 var converses = []string{"--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages"}
 
 const (

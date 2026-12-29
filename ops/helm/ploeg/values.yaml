@@ -464,7 +464,7 @@ transactionToken: {}
 notes:
   enabled: false
 
-# ADR-0219 (proposed): let agents talk while they work. An agent then says
+# ADR-0220 (proposed): let agents talk while they work. An agent then says
 # things to the agents of other Work Items, names the files it plans to change
 # and is told what others say, what people leave for it and which other work
 # changes the same files at its next step. Ploeg passes no message on by

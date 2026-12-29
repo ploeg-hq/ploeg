@@ -19,7 +19,7 @@ import (
 )
 
 // outboxFileEnv names the file an agent appends to while it works: what it
-// says to other agents and which files it plans to change (ADR-0219).
+// says to other agents and which files it plans to change (ADR-0220).
 const outboxFileEnv = "PLOEG_OUTBOX_FILE"
 
 const (

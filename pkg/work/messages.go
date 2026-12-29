@@ -2,7 +2,7 @@ package work
 
 import "time"
 
-// What a Run's agent may say while it works (ADR-0219): how many messages, how
+// What a Run's agent may say while it works (ADR-0220): how many messages, how
 // long one is, and how long the name of the Work Item it is for.
 const (
 	MaxRunMessages     = 12

@@ -150,7 +150,7 @@ func Changes(resp work.BoardChangesResponse) string {
 }
 
 // Interjection renders one change for an agent that is told it while it works,
-// between two of its steps (ADR-0219).
+// between two of its steps (ADR-0220).
 func Interjection(c work.BoardChange) string {
 	var b strings.Builder
 	b.WriteString("Ploeg passes this on while you work:\n\n")

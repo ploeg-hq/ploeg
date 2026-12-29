@@ -5,6 +5,7 @@ import (
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/taskprompt"
+	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
 const (
@@ -31,9 +32,13 @@ func taskPrompt(spec harness.TaskSpec, planner, writes bool, priorPR string, bra
 
 func openSpecValidateCommand(id string) string { return taskprompt.OpenSpecValidateCommand(id) }
 
+func runTimeout(cfg Config, claimed *ClaimResponse) time.Duration {
+	return work.RoleChoice{MaxMinutes: claimed.MaxMinutes}.Time(cfg.HarnessTimeout)
+}
+
 func runLimits(cfg Config, adapter harness.Adapter, claimed *ClaimResponse, budget float64) harness.RunLimits {
 	limits := harness.RunLimits{
-		Time:      max(cfg.HarnessTimeout, 0),
+		Time:      runTimeout(cfg, claimed),
 		Idle:      max(cfg.HarnessIdleTimeout, 0),
 		BudgetUSD: max(budget, 0),
 		Round:     claimed.Round,

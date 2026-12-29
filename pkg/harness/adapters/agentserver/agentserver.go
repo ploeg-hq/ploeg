@@ -98,7 +98,7 @@ type session struct {
 	// on, and restedAt when it did.
 	rested   string
 	restedAt time.Time
-	// unheard are the messages sent during a turn (ADR-0219) that no step of
+	// unheard are the messages sent during a turn (ADR-0220) that no step of
 	// the agent has followed yet.
 	unheard []sentMessage
 	// deaf is true once the server refused such a message; what still waits
@@ -339,7 +339,7 @@ const maxMisses = 20
 // left by the turn before is not taken for the end of this one. A conversation
 // that shows no such event within the settle time is judged by its own status.
 //
-// Messages for the agent are sent as they arrive (ADR-0219). One that reaches
+// Messages for the agent are sent as they arrive (ADR-0220). One that reaches
 // the server as the agent finishes makes it go on without another running
 // event, so a turn that finished with a message unheard is not over until the
 // settle time passed.

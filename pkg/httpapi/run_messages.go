@@ -25,7 +25,7 @@ const (
 
 // handleRunMessages takes what the agent of a running Run says to other
 // agents and which files it plans to change, and answers what the agent should
-// be told at its next step (ADR-0219). ploegd passes nothing on by itself: an
+// be told at its next step (ADR-0220). ploegd passes nothing on by itself: an
 // operator consumer reads the messages and decides who gets them.
 func (s *Server) handleRunMessages(w http.ResponseWriter, r *http.Request) {
 	if !s.LiveMessages {

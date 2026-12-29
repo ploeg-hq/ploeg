@@ -538,6 +538,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		ReviewFindings: claimed.ReviewFindings,
 		ActiveWork:     claimed.ActiveWork,
 		Questions:      claimed.Questions,
+		Instructions:   claimed.Instructions,
 	}
 
 	// A PR on this branch BEFORE the harness runs is a previous run's work:
@@ -858,7 +859,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		BudgetUSD: budget,
 		Models:    w.Cfg.LLMModels,
 		TTL:       w.Cfg.KeyTTL,
-	}, w.Cfg.HarnessTimeout, w.Cfg.LLMKeyIsolation, leaks.watch)
+	}, runTimeout(w.Cfg, claimed), w.Cfg.LLMKeyIsolation, leaks.watch)
 	endHarnessForgeAccess()
 	if err := w.side().spawner.KillAll(context.WithoutCancel(ctx)); err != nil {
 		w.Log.Warn("could not end the processes the harness left behind", "err", err)

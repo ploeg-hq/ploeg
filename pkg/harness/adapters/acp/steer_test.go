@@ -66,7 +66,7 @@ func waitingInbox(ids ...string) *harness.Inbox {
 	return inbox
 }
 
-// ADR-0219: an agent that declares steering gets each message during its
+// ADR-0220: an agent that declares steering gets each message during its
 // turn, oldest first, without a further prompt.
 func TestRun_GivesAWorkingAgentItsMessagesDuringTheTurn(t *testing.T) {
 	log := t.TempDir() + "/calls"
@@ -86,7 +86,7 @@ func TestRun_GivesAWorkingAgentItsMessagesDuringTheTurn(t *testing.T) {
 	}
 }
 
-// ADR-0219: a message the agent did not take stays in the inbox and nothing
+// ADR-0220: a message the agent did not take stays in the inbox and nothing
 // more is tried during the Run, so the end of the turn can tell it.
 func TestRun_AMessageTheAgentDidNotTakeWaits(t *testing.T) {
 	for _, outcome := range []string{"promptRequired", "failed", "something new"} {

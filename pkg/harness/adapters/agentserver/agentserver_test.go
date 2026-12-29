@@ -483,7 +483,7 @@ func TestHostileRepository_NoRepositorySuppliedCodeStarts(t *testing.T) {
 	}
 }
 
-// ADR-0219: a message reaches the agent between two steps, and a Run is not
+// ADR-0220: a message reaches the agent between two steps, and a Run is not
 // over while the agent still reads one.
 func TestRun_AWorkingAgentGetsItsMessagesBetweenTwoSteps(t *testing.T) {
 	for scenario, want := range map[string]struct {

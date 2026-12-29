@@ -85,7 +85,7 @@ func operatorMessages(t *testing.T, s *Server, operator string, id int64) (live 
 	return detail.LiveMessages, detail.Messages
 }
 
-// ADR-0219 end to end: what an agent says while it works is on the Work Item
+// ADR-0220 end to end: what an agent says while it works is on the Work Item
 // at once, without a credential and once however often it is sent; what a
 // person leaves meanwhile reaches each working Run once, also when another
 // Run was briefed with it first; and the catch-up before it finishes leaves

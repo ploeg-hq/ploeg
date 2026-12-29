@@ -197,6 +197,7 @@ func (s *Server) describeRoles(ctx context.Context, teams []store.OperatorTeam) 
 		return err
 	}
 	for i := range teams {
+		s.describePlanRoles(ctx, &teams[i])
 		for j := range teams[i].Roles {
 			role := &teams[i].Roles[j]
 			h, configured := s.OperatorConfig.TeamHarnesses[teams[i].ID][role.ID]

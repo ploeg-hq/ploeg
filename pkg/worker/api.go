@@ -138,12 +138,17 @@ type ClaimResponse struct {
 	// Model is the model resolved for the Run (ADR-0103). The worker calls it
 	// instead of LLM_MODEL; empty keeps LLM_MODEL.
 	Model string `json:"model,omitempty"`
+	// Instructions is what a person tells the Runs of this Role, and
+	// MaxMinutes how long this one may work at most (ADR-0218). Zero from an
+	// older ploegd or when nobody chose them.
+	Instructions string `json:"instructions,omitempty"`
+	MaxMinutes   int    `json:"maxMinutes,omitempty"`
 	// Board is the half of the Run's version vector ploegd recorded at the
 	// claim (ADR-0124). Nil from an older ploegd: the Run then neither
 	// reports its briefing nor catches up.
 	Board *work.BoardVersions `json:"board,omitempty"`
 	// LiveMessages is whether the agent can say something to other agents,
-	// and be told something, while it works (ADR-0219). False from an older
+	// and be told something, while it works (ADR-0220). False from an older
 	// ploegd.
 	LiveMessages bool `json:"liveMessages,omitempty"`
 	// Handback is set on the first writing Run of a Shift a person handed
@@ -587,7 +592,7 @@ func (a *APIClient) BoardChanges(ctx context.Context, runToken string, req work.
 var errMessagesOff = errors.New("ploegd carries no messages during a Run")
 
 // Messages hands ploegd what the agent said and planned since the last call,
-// and answers what the agent should be told now (ADR-0219).
+// and answers what the agent should be told now (ADR-0220).
 func (a *APIClient) Messages(ctx context.Context, runToken string, req work.RunMessagesRequest) (work.RunMessagesResponse, error) {
 	var out work.RunMessagesResponse
 	body, err := json.Marshal(req)

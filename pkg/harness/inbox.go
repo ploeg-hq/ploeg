@@ -3,7 +3,7 @@ package harness
 import "sync"
 
 // Message is something the worker wants an agent to read while it works
-// (ADR-0219). ID names it for the worker; the agent sees Text only.
+// (ADR-0220). ID names it for the worker; the agent sees Text only.
 type Message struct {
 	ID   string
 	Text string

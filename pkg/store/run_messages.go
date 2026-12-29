@@ -15,7 +15,7 @@ import (
 )
 
 // RecordRunMessages keeps what the agent of a running Run says to other
-// agents (ADR-0219) and returns how many of said were new. A key the Run used
+// agents (ADR-0220) and returns how many of said were new. A key the Run used
 // before changes nothing, and a Run keeps at most work.MaxRunMessages.
 func (s *Store) RecordRunMessages(ctx context.Context, runToken string, said []work.RunMessage) (int, error) {
 	tx, err := s.pool.Begin(ctx)

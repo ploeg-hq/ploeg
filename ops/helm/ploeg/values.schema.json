@@ -1062,7 +1062,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean", "description": "Let agents talk with others while they work (PLOEG_LIVE_MESSAGES, ADR-0219)." }
+        "enabled": { "type": "boolean", "description": "Let agents talk with others while they work (PLOEG_LIVE_MESSAGES, ADR-0220)." }
       }
     },
     "knowledgeGraph": {

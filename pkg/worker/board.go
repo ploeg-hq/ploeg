@@ -132,7 +132,7 @@ func (b *boardWatch) ask(ctx context.Context, checkpoint, delivery string) (work
 }
 
 // arrived puts changes that wait for the agent in the board file at once
-// (ADR-0219), for an agent that takes no message during its turn.
+// (ADR-0220), for an agent that takes no message during its turn.
 func (b *boardWatch) arrived(ctx context.Context, changes []work.BoardChange) {
 	b.mu.Lock()
 	b.untold = append(b.untold, changes...)

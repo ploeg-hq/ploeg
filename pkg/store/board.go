@@ -175,7 +175,7 @@ const quietActions = `a.action NOT LIKE 'checkpoint.%' AND a.action NOT LIKE 'll
 // revision, the knowledge graph commit (conceptsCommit is the commit ploegd
 // read now, "" when unknown) and the forge head the worker read. Notes of the
 // Run's own Round are left out, so its siblings stay unobserved. A
-// before_finish leaves out what the agent was told while it worked (ADR-0219).
+// before_finish leaves out what the agent was told while it worked (ADR-0220).
 // A catch-up with changes, and every before_finish, is recorded on the Run.
 func (s *Store) BoardChanges(ctx context.Context, runToken string, req work.BoardChangesRequest, conceptsCommit string) (work.BoardChangesResponse, error) {
 	run, err := s.loadBoardRun(ctx, runToken)

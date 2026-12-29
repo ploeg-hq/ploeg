@@ -441,7 +441,7 @@ type promptOutcome struct {
 // watchdogs. They run on their own timers precisely so a wedged read loop
 // cannot also wedge the escalation. When yield closes, it waits until no tool
 // call is running, at most YieldGrace, and returns stopYield. Messages for the
-// agent are handed over through steer as they arrive (ADR-0219).
+// agent are handed over through steer as they arrive (ADR-0220).
 func (a *Adapter) awaitPrompt(
 	ctx context.Context,
 	done <-chan promptOutcome,

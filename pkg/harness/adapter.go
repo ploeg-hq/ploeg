@@ -104,7 +104,7 @@ type RunEnv struct {
 	// harness's own permission rules allows each (ADR-0208).
 	Scripts []Script
 	// Inbox holds what the worker wants the agent to read while it works
-	// (ADR-0219). An adapter whose agent takes a message during a turn hands
+	// (ADR-0220). An adapter whose agent takes a message during a turn hands
 	// each one over at the agent's next step; any other adapter ignores it.
 	// Nil when the Run gets no messages.
 	Inbox *Inbox

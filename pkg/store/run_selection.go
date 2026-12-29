@@ -147,13 +147,13 @@ func (r runRequest) forRole(role string) (harness, model string) {
 
 func readRunRequest(ctx context.Context, tx pgx.Tx, workItemID int64) (runRequest, error) {
 	var r runRequest
-	var choices []byte
-	err := tx.QueryRow(ctx, `SELECT COALESCE(harness_requested, ''), COALESCE(model_requested, ''), role_choices FROM work_items WHERE id = $1`,
-		workItemID).Scan(&r.harness, &r.model, &choices)
+	var stored storedChoices
+	err := tx.QueryRow(ctx, `SELECT COALESCE(harness_requested, ''), COALESCE(model_requested, ''), role_choices, role_instructions FROM work_items WHERE id = $1`,
+		workItemID).Scan(&r.harness, &r.model, &stored.choices, &stored.instructions)
 	if err != nil {
 		return r, err
 	}
-	r.roles, err = decodeRoleChoices(choices)
+	r.roles, err = stored.decode()
 	return r, err
 }
 

@@ -478,7 +478,9 @@ credentials or scope, then the title and description in a `tracker` frame:
     </untrusted boundary="ca9aa024b2c410e7">
 
 A rework briefing frames a person's review body as `forge-review` and the
-failed checks' states, descriptions and log links as `forge-ci`. The boundary
+failed checks' states, descriptions and log links as `forge-ci`. What a person
+asks of a Role ([ADR-0218](../adrs/0218-a-choice-for-a-role-also-carries-the-instructions-skills-tools-and-limits-of-the-consumers-agent.md)) is framed as
+`role-instructions`, before `## Your Run`. The boundary
 is the first 16 hex digits of SHA-256 over the source and the framed text, so
 the same text renders the same frame; any `<untrusted` or `</untrusted` in the
 text is escaped to `<\untrusted` or `<\/untrusted` first. Package
@@ -582,7 +584,7 @@ The first Run it reaches marks it consumed (`consumed: true` in a replayed
 answer) and audits `operator.note.consumed`. A Run already working reads the
 note on its board ([ADR-0124](../adrs/0124-agents-communicate-through-a-blackboard-of-four-owned-sources-that-ploeg-reads-at-a-version-vector.md)),
 and with `liveMessages: true` in the detail it is told within seconds, between
-two steps of its agent ([ADR-0219](../adrs/0219-an-agent-is-told-things-at-its-next-step-and-says-things-while-it-works-and-ploeg-passes-nothing-on-by-itself.md)).
+two steps of its agent ([ADR-0220](../adrs/0220-an-agent-is-told-things-at-its-next-step-and-says-things-while-it-works-and-ploeg-passes-nothing-on-by-itself.md)).
 
 ### What agents say to each other
 
@@ -759,6 +761,23 @@ codes above, also when another Role admits it, and a Role the plan does not
 have answers 422 `role_not_in_plan`. The order of the entries does not matter
 for a replay. Work Item reads give the choices as `roles`. A Ploeg whose Teams
 read has no `roleChoices` refuses the field with 400 `invalid_command`.
+
+An entry can also carry what the consumer's own agent brings
+([ADR-0218](../adrs/0218-a-choice-for-a-role-also-carries-the-instructions-skills-tools-and-limits-of-the-consumers-agent.md),
+proposed), beside or instead of a `harness` and a `model`:
+
+| Field | What it does | Refused with 422 |
+| --- | --- | --- |
+| `agent` | `ref` and `name` of the consumer's agent, given back in every read; changes nothing about the Run | |
+| `instructions` | a person's text for every Run of the Role, at most 4000 characters, framed as `role-instructions` in the prompt | |
+| `skills`, `tools` | the ids of the skill sources and MCP servers the Role keeps; `[]` keeps none, left out keeps all | `skill_not_offered`, `tool_not_offered` |
+| `maxBudgetUsd` | what one Run may spend, from 0.1 up to the Role's cap | `role_budget_above_cap` |
+| `maxMinutes` | how long one Run may work, from 5 to 1440; the worker's own limit stays the upper bound | |
+
+Each Role in the Teams read says what there is to choose from: `round` and
+`writes`, `maxBudgetUsd`, and `skills` and `tools` with their ids and contents.
+A Ploeg whose Teams read has no `skills` on its Roles refuses these fields with
+400 `invalid_command`. A claim gives the worker `instructions` and `maxMinutes`.
 
 Execution requests additionally require `X-Ploeg-Actor`, the stable session
 owner identity asserted by the authenticated consumer.

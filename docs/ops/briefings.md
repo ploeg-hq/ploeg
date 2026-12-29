@@ -41,7 +41,7 @@ The worker keeps `PLOEG_BOARD_FILE` current every two minutes and the prompt tel
 
 ## While an agent works
 
-With `PLOEG_LIVE_MESSAGES=on` (chart `liveMessages.enabled`, [ADR-0219](../adrs/0219-an-agent-is-told-things-at-its-next-step-and-says-things-while-it-works-and-ploeg-passes-nothing-on-by-itself.md), proposed) a Run is not told only at those moments. Every ten seconds the worker asks `POST /api/v1/runs/{token}/messages` what the agent should know now: instructions people left, answers they gave, and other active Work Items that change or plan to change a file it does too. It hands each one over between two steps of the agent and records it in `run_board_catch_ups` with checkpoint `while_working` and delivery `message`; `before_finish` then leaves it out.
+With `PLOEG_LIVE_MESSAGES=on` (chart `liveMessages.enabled`, [ADR-0220](../adrs/0220-an-agent-is-told-things-at-its-next-step-and-says-things-while-it-works-and-ploeg-passes-nothing-on-by-itself.md), proposed) a Run is not told only at those moments. Every ten seconds the worker asks `POST /api/v1/runs/{token}/messages` what the agent should know now: instructions people left, answers they gave, and other active Work Items that change or plan to change a file it does too. It hands each one over between two steps of the agent and records it in `run_board_catch_ups` with checkpoint `while_working` and delivery `message`; `before_finish` then leaves it out.
 
 | Harness | How the agent gets it |
 | --- | --- |

@@ -235,6 +235,16 @@ func (e *Engine) PlanRoles(team string) ([]string, bool) {
 	return roles, true
 }
 
+// PlanFacts are the Roles of the team's plan in plan order, each once, with
+// the first Round it works in.
+func (e *Engine) PlanFacts(team string) []plan.RoleFacts {
+	tp, ok, _ := e.planFor(team)
+	if !ok {
+		return nil
+	}
+	return tp.RoleFacts()
+}
+
 // Dispatches reports whether a queued Work Item of team gets a Shift: the team
 // has a plan, or uniform dispatch synthesizes one.
 func (e *Engine) Dispatches(team string) bool {
