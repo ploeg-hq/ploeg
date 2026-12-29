@@ -62,8 +62,8 @@ func (r RoleSelection) replacing(harness, model string) (string, string) {
 
 const (
 	waitingRuns   = `agent_runs r JOIN work_items w ON w.id = r.work_item_id WHERE r.state = 'pending' AND r.carrier IS NULL`
-	harnessChosen = `COALESCE(COALESCE(w.role_choices->r.role->>'harness', w.harness_requested) = r.harness_requested, false)`
-	modelChosen   = `COALESCE(COALESCE(w.role_choices->r.role->>'model', w.model_requested) = r.model_selected, false)`
+	harnessChosen = `COALESCE(COALESCE(` + runChoiceSQL + `->>'harness', w.harness_requested) = r.harness_requested, false)`
+	modelChosen   = `COALESCE(COALESCE(` + runChoiceSQL + `->>'model', w.model_requested) = r.model_selected, false)`
 )
 
 func (s *Store) waitingSelections(ctx context.Context) ([]waitingSelection, error) {

@@ -124,6 +124,9 @@ type OperatorRunConfig struct {
 	// Shadow is true for a reading Run whose verdict and findings were
 	// recorded and never acted (ADR-0096).
 	Shadow bool `json:"shadow"`
+	// Trial is the consumer's id of the trial this Run shows an agent for
+	// (ADR-0224); nil for every other Run.
+	Trial *string `json:"trial"`
 	// Limits are the limits that stop the Run's prompt, recorded when it
 	// started (ADR-0114); nil, and absent from the JSON, when unknown.
 	Limits *OperatorRunLimits `json:"limits,omitempty"`
@@ -136,7 +139,7 @@ const operatorRunConfigJSON = `'configuredModel', r.configured_model, 'harness',
 	'modelMismatch', CASE WHEN r.configured_model IS NOT NULL AND jsonb_typeof(r.usage->'modelGroups') = 'array'
 		AND jsonb_array_length(r.usage->'modelGroups') > 0
 		THEN EXISTS (SELECT 1 FROM jsonb_array_elements(r.usage->'modelGroups') g WHERE g.value <> to_jsonb(r.configured_model)) END,
-	'shadow', r.shadow,
+	'shadow', r.shadow, 'trial', r.trial,
 	` + operatorRunLimitsJSON
 
 // OperatorHarnessAgent is the agent's own name and version as a Run recorded

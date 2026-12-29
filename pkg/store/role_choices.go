@@ -19,6 +19,13 @@ type storedRoleChoice struct {
 	MaxBudgetUSD float64           `json:"maxBudgetUsd,omitempty"`
 	MaxMinutes   int               `json:"maxMinutes,omitempty"`
 	WhenStuck    *storedRoleChoice `json:"whenStuck,omitempty"`
+	Trial        *storedRoleTrial  `json:"trial,omitempty"`
+}
+
+type storedRoleTrial struct {
+	Ref   string `json:"ref"`
+	Tasks int    `json:"tasks"`
+	storedRoleChoice
 }
 
 func storedChoiceOf(c work.RoleChoice) storedRoleChoice {
@@ -26,6 +33,9 @@ func storedChoiceOf(c work.RoleChoice) storedRoleChoice {
 	if c.WhenStuck != nil {
 		next := storedChoiceOf(*c.WhenStuck)
 		out.WhenStuck = &next
+	}
+	if c.Trial != nil {
+		out.Trial = &storedRoleTrial{Ref: c.Trial.Ref, Tasks: c.Trial.Tasks, storedRoleChoice: storedChoiceOf(c.Trial.RoleChoice)}
 	}
 	return out
 }
@@ -37,12 +47,19 @@ func (c storedRoleChoice) choice(role string, instructions map[string]string, at
 		next := c.WhenStuck.choice(role, instructions, at+whenStuckInstructions)
 		out.WhenStuck = &next
 	}
+	if c.Trial != nil {
+		out.Trial = &work.RoleTrial{Ref: c.Trial.Ref, Tasks: c.Trial.Tasks, RoleChoice: c.Trial.choice(role, instructions, at+trialInstructions)}
+	}
 	return out
 }
 
-// whenStuckInstructions follows a Role in the key that holds the instructions
-// of the agent it goes on with when it is stuck. No Role has a slash in it.
-const whenStuckInstructions = "/whenStuck"
+// whenStuckInstructions and trialInstructions follow a Role in the key that
+// holds the instructions of the agent it goes on with when it is stuck, and of
+// the one that is tried next to it. No Role has a slash in it.
+const (
+	whenStuckInstructions = "/whenStuck"
+	trialInstructions     = "/trial"
+)
 
 // storedChoices are choices as two columns hold them, each an object with one
 // member per Role or NULL when there is none. Instructions are a person's own
@@ -64,6 +81,9 @@ func encodeRoleChoices(choices work.RoleChoices) (storedChoices, error) {
 		}
 		if c.WhenStuck != nil && c.WhenStuck.Instructions != "" {
 			instructions[c.Role+whenStuckInstructions] = c.WhenStuck.Instructions
+		}
+		if c.Trial != nil && c.Trial.Instructions != "" {
+			instructions[c.Role+trialInstructions] = c.Trial.Instructions
 		}
 	}
 	var err error
@@ -102,24 +122,19 @@ func nonNilChoices(choices work.RoleChoices) work.RoleChoices {
 	return choices
 }
 
-func workItemChoice(ctx context.Context, tx pgx.Tx, workItemID int64, role string) (work.RoleChoice, error) {
-	var stored storedChoices
-	if err := tx.QueryRow(ctx, `SELECT role_choices, role_instructions FROM work_items WHERE id = $1`, workItemID).
-		Scan(&stored.choices, &stored.instructions); err != nil {
-		return work.RoleChoice{}, err
-	}
-	choices, err := stored.decode()
-	return choices.For(role), err
-}
-
 // RunChoice is what a person chose for the Role of the Run with this token,
 // and the zero choice when nobody did.
 func (s *Store) RunChoice(ctx context.Context, token string) (work.RoleChoice, error) {
+	return runChoice(ctx, s.pool, token)
+}
+
+func runChoice(ctx context.Context, q rowQuerier, token string) (work.RoleChoice, error) {
 	var stored storedChoices
 	var role string
-	err := s.pool.QueryRow(ctx, `SELECT r.role, w.role_choices, w.role_instructions
+	var tried bool
+	err := q.QueryRow(ctx, `SELECT r.role, r.shadow AND r.trial IS NOT NULL, w.role_choices, w.role_instructions
 		FROM agent_runs r JOIN work_items w ON w.id = r.work_item_id WHERE r.run_token = $1`, token).
-		Scan(&role, &stored.choices, &stored.instructions)
+		Scan(&role, &tried, &stored.choices, &stored.instructions)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return work.RoleChoice{}, ErrUnknownRun
 	}
@@ -127,14 +142,23 @@ func (s *Store) RunChoice(ctx context.Context, token string) (work.RoleChoice, e
 		return work.RoleChoice{}, err
 	}
 	choices, err := stored.decode()
-	return choices.For(role), err
+	choice := choices.For(role)
+	if tried && choice.Trial != nil {
+		return choice.Trial.RoleChoice, err
+	}
+	return choice, err
 }
+
+// runChoiceSQL is the stored choice of Run r for its Role on Work Item w.
+const runChoiceSQL = `(CASE WHEN r.shadow AND r.trial IS NOT NULL THEN w.role_choices->r.role->'trial' ELSE w.role_choices->r.role END)`
 
 // roleChoicesSQL reads a role_instructions and a role_choices column as a JSON
 // list of OperatorRoleChoice.
 func roleChoicesSQL(instructions, choices string) string {
 	return `COALESCE((SELECT jsonb_agg(` + roleChoiceFields("c.value", instructions+`->>c.key`) + ` || jsonb_build_object('role', c.key, 'whenStuck',
-			CASE WHEN c.value ? 'whenStuck' THEN ` + roleChoiceFields("(c.value->'whenStuck')", instructions+`->>(c.key || '`+whenStuckInstructions+`')`) + ` END) ORDER BY c.key)
+			CASE WHEN c.value ? 'whenStuck' THEN ` + roleChoiceFields("(c.value->'whenStuck')", instructions+`->>(c.key || '`+whenStuckInstructions+`')`) + ` END, 'trial',
+			CASE WHEN c.value ? 'trial' THEN ` + roleChoiceFields("(c.value->'trial')", instructions+`->>(c.key || '`+trialInstructions+`')`) + `
+				|| jsonb_build_object('ref', c.value->'trial'->'ref', 'tasks', c.value->'trial'->'tasks') END) ORDER BY c.key)
 		FROM jsonb_each(` + choices + `) c), '[]'::jsonb)`
 }
 
@@ -160,6 +184,16 @@ type OperatorRoleChoice struct {
 	// WhenStuck is the agent the Role goes on with when a Run of it ends
 	// stuck (ADR-0222); null leaves that to a person.
 	WhenStuck *OperatorChosen `json:"whenStuck"`
+	// Trial is the agent that is tried next to this one (ADR-0224); null
+	// when none is.
+	Trial *OperatorRoleTrial `json:"trial"`
+}
+
+// OperatorRoleTrial is a choice that is tried for a number of tasks.
+type OperatorRoleTrial struct {
+	Ref   string `json:"ref"`
+	Tasks int    `json:"tasks"`
+	OperatorChosen
 }
 
 // OperatorChosen is what one choice asks for.

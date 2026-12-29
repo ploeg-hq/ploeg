@@ -36,13 +36,34 @@ type RoleChoice struct {
 	// stuck (ADR-0222). It has no WhenStuck of its own, and nil leaves a stuck
 	// Run to a person.
 	WhenStuck *RoleChoice `json:"whenStuck,omitempty"`
+	// Trial is an agent that does the Role's work as well, for a number of
+	// tasks, so that people can compare the two (ADR-0224).
+	Trial *RoleTrial `json:"trial,omitempty"`
+}
+
+// RoleTrial is a choice that is tried next to the one that stands on a Role.
+// It has no WhenStuck and no Trial of its own.
+type RoleTrial struct {
+	// Ref is the consumer's id of the trial. Every task that is tried under
+	// the same Ref counts for the same trial.
+	Ref string `json:"ref"`
+	// Tasks is how many tasks the trial takes.
+	Tasks int `json:"tasks"`
+	RoleChoice
 }
 
 // Equal reports whether two choices ask for the same.
 func (c RoleChoice) Equal(o RoleChoice) bool {
 	return c.Role == o.Role && c.Harness == o.Harness && c.Model == o.Model && c.Agent == o.Agent &&
 		c.Instructions == o.Instructions && c.MaxBudgetUSD == o.MaxBudgetUSD && c.MaxMinutes == o.MaxMinutes &&
-		sameList(c.Skills, o.Skills) && sameList(c.Tools, o.Tools) && sameNext(c.WhenStuck, o.WhenStuck)
+		sameList(c.Skills, o.Skills) && sameList(c.Tools, o.Tools) && sameNext(c.WhenStuck, o.WhenStuck) && sameTrial(c.Trial, o.Trial)
+}
+
+func sameTrial(a, b *RoleTrial) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Ref == b.Ref && a.Tasks == b.Tasks && a.RoleChoice.Equal(b.RoleChoice)
 }
 
 func sameNext(a, b *RoleChoice) bool {
@@ -105,8 +126,26 @@ func (c RoleChoices) WithoutInstructions() RoleChoices {
 			next.Instructions = ""
 			out[i].WhenStuck = &next
 		}
+		if out[i].Trial != nil {
+			trial := *out[i].Trial
+			trial.Instructions = ""
+			out[i].Trial = &trial
+		}
 	}
 	return out
+}
+
+// Tried returns the choices of the version that shows how the trial on role
+// does: the tried choice for that Role, and no trial on any Role.
+func (c RoleChoices) Tried(role string) RoleChoices {
+	out := slices.Clone(c)
+	for i := range out {
+		if out[i].Role == role && out[i].Trial != nil {
+			out[i] = out[i].Trial.RoleChoice
+		}
+		out[i].Trial = nil
+	}
+	return slices.DeleteFunc(out, RoleChoice.Empty)
 }
 
 // HandOver returns the choices after the agent that role goes on with took

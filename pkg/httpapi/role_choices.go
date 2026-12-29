@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -27,9 +28,12 @@ const (
 	minChoiceBudgetUSD    = 0.1
 	minChoiceMinutes      = 5
 	maxChoiceMinutes      = 1440
+	maxTrialTasks         = 100
 )
 
-const roleChoiceRule = "names each Role once and chooses at least one of: a harness key or a model alias from the Teams read; an agent with a name of at most 80 or a ref of at most 128 characters; instructions of at most 4000 characters; skills and tools, each a list of ids the Teams read gives for the Role; maxBudgetUsd from 0.1; maxMinutes from 5 to 1440; and whenStuck, a choice of the same parts without a role and without a whenStuck."
+var trialRef = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+
+const roleChoiceRule = "names each Role once and chooses at least one of: a harness key or a model alias from the Teams read; an agent with a name of at most 80 or a ref of at most 128 characters; instructions of at most 4000 characters; skills and tools, each a list of ids the Teams read gives for the Role; maxBudgetUsd from 0.1; maxMinutes from 5 to 1440; whenStuck, a choice of the same parts without a role, a whenStuck and a trial; and trial, such a choice with a ref of at most 64 letters, digits, dots, dashes and underscores and with tasks from 1 to 100."
 
 func validRoleChoices(choices work.RoleChoices) bool {
 	seen := map[string]bool{}
@@ -52,10 +56,15 @@ func validRoleChoice(c work.RoleChoice) bool {
 		!validOffers(c.Skills), !validOffers(c.Tools),
 		c.MaxBudgetUSD != 0 && !(c.MaxBudgetUSD >= minChoiceBudgetUSD && !math.IsInf(c.MaxBudgetUSD, 1)),
 		c.MaxMinutes != 0 && (c.MaxMinutes < minChoiceMinutes || c.MaxMinutes > maxChoiceMinutes),
-		c.WhenStuck != nil && (c.WhenStuck.Role != "" || c.WhenStuck.WhenStuck != nil || !validRoleChoice(*c.WhenStuck)):
+		c.WhenStuck != nil && !validNestedChoice(*c.WhenStuck),
+		c.Trial != nil && (!trialRef.MatchString(c.Trial.Ref) || c.Trial.Tasks < 1 || c.Trial.Tasks > maxTrialTasks || !validNestedChoice(c.Trial.RoleChoice)):
 		return false
 	}
 	return true
+}
+
+func validNestedChoice(c work.RoleChoice) bool {
+	return c.Role == "" && c.WhenStuck == nil && c.Trial == nil && validRoleChoice(c)
 }
 
 func plainLine(text string, limit int) bool {
@@ -90,6 +99,11 @@ func normalRoleChoice(c work.RoleChoice) work.RoleChoice {
 		next.Role = c.Role
 		c.WhenStuck = &next
 	}
+	if c.Trial != nil {
+		trial := work.RoleTrial{Ref: c.Trial.Ref, Tasks: c.Trial.Tasks, RoleChoice: normalRoleChoice(c.Trial.RoleChoice)}
+		trial.Role = c.Role
+		c.Trial = &trial
+	}
 	return c
 }
 
@@ -114,11 +128,36 @@ func (s *Server) admitsRoleChoices(ctx context.Context, w http.ResponseWriter, t
 			operatorError(w, 422, "role_not_in_plan", "Role "+c.Role+" is not in the plan of team "+team+". Its Roles: "+strings.Join(planned, ", ")+".")
 			return false
 		}
-		if !s.admitsRoleChoice(ctx, w, team, c) || (c.WhenStuck != nil && !s.admitsRoleChoice(ctx, w, team, *c.WhenStuck)) {
+		if !s.admitsRoleChoice(ctx, w, team, c) || (c.WhenStuck != nil && !s.admitsRoleChoice(ctx, w, team, *c.WhenStuck)) ||
+			(c.Trial != nil && !s.admitsTrial(ctx, w, team, c.Trial.RoleChoice)) {
 			return false
 		}
 	}
 	return true
+}
+
+// admitsTrial is admitsRoleChoice for a choice that is tried next to the one
+// that stands on the Role (ADR-0224). Ploeg starts such a Run by itself, and
+// beside a reading Run only when both have a cap, because a Run without one
+// reserves the whole budget of its Shift.
+func (s *Server) admitsTrial(ctx context.Context, w http.ResponseWriter, team string, c work.RoleChoice) bool {
+	if !s.admitsRoleChoice(ctx, w, team, c) {
+		return false
+	}
+	if s.selections().RoleSelection(team, c.Role).Carried(c.Harness) {
+		operatorError(w, 422, "trial_needs_a_worker", "Harness "+c.Harness+" runs in a person's own client, so Ploeg cannot try it by itself on Role "+c.Role+" of team "+team+".")
+		return false
+	}
+	if s.roleCap(team, c.Role) == 0 && !s.roleWrites(team, c.Role) {
+		operatorError(w, 422, "trial_needs_a_cap", "Role "+c.Role+" of team "+team+" has no cap, so nothing can run beside it. Give the Role a cap in the Team's plan to try another agent on it.")
+		return false
+	}
+	return true
+}
+
+func (s *Server) roleWrites(team, role string) bool {
+	engine, ok := s.Engine.(PlanFacts)
+	return ok && slices.ContainsFunc(engine.PlanFacts(team), func(f plan.RoleFacts) bool { return f.Name == role && f.Writes })
 }
 
 func (s *Server) admitsRoleChoice(ctx context.Context, w http.ResponseWriter, team string, c work.RoleChoice) bool {
@@ -251,9 +290,14 @@ func chosenGrant(g toolregistry.Grant, c work.RoleChoice) toolregistry.Grant {
 
 func roleChoiceJSON(c work.RoleChoice) map[string]any {
 	out := chosenJSON(c)
-	out["role"], out["whenStuck"] = c.Role, nil
+	out["role"], out["whenStuck"], out["trial"] = c.Role, nil, nil
 	if c.WhenStuck != nil {
 		out["whenStuck"] = chosenJSON(*c.WhenStuck)
+	}
+	if c.Trial != nil {
+		trial := chosenJSON(c.Trial.RoleChoice)
+		trial["ref"], trial["tasks"] = c.Trial.Ref, c.Trial.Tasks
+		out["trial"] = trial
 	}
 	return out
 }

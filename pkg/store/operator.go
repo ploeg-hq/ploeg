@@ -77,6 +77,9 @@ type OperatorTeam struct {
 	// RolesByLabel says that a tracker binding may choose per Role for the
 	// items with one label (ADR-0223); ploegd fills it.
 	RolesByLabel bool `json:"rolesByLabel,omitempty"`
+	// Trials says that such a choice may name an agent to try next to it
+	// (ADR-0224); ploegd fills it.
+	Trials bool `json:"trials,omitempty"`
 }
 
 // OperatorPrepareRepository is a Team's prepare cap as the Teams read shows

@@ -56,6 +56,12 @@ func (r RoleSelection) Resolve(requestedHarness, requestedModel string) (harness
 	return harness, model
 }
 
+// Carried reports whether a person's own client or routine carries the Runs of
+// this Harness, so that no worker claims them.
+func (r RoleSelection) Carried(harness string) bool {
+	return slices.Contains(r.ClientCarried, harness) || slices.Contains(r.RoutineCarried, harness)
+}
+
 // HarnessKey is the key a Harness and agent profile are selected by, as the
 // chart's ploeg.qualificationHarnessName derives it: acp/<profile> for acp,
 // whose empty profile is opencode, and the Harness name otherwise.
@@ -75,6 +81,10 @@ func insertPendingRun(ctx context.Context, tx pgx.Tx, workItemID, shiftID int64,
 		return err
 	}
 	harness, model := r.Selection.Resolve(asked.forRole(r.Name))
+	trial := r.trial
+	if r.Writes {
+		trial = asked.trial
+	}
 	carrier := ""
 	switch {
 	case harness != "" && slices.Contains(r.Selection.RoutineCarried, harness):
@@ -83,9 +93,9 @@ func insertPendingRun(ctx context.Context, tx pgx.Tx, workItemID, shiftID int64,
 		carrier = CarrierClient
 	}
 	_, err = tx.Exec(ctx, `
-		INSERT INTO agent_runs (work_item_id, shift_id, team, role, round, writes, shadow, state, run_token, started_at, harness_requested, model_selected, carrier)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, NULL, NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''))`,
-		workItemID, shiftID, team, r.Name, round, r.Writes, r.Shadow, token, harness, model, carrier)
+		INSERT INTO agent_runs (work_item_id, shift_id, team, role, round, writes, shadow, state, run_token, started_at, harness_requested, model_selected, carrier, trial)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, NULL, NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''))`,
+		workItemID, shiftID, team, r.Name, round, r.Writes, r.Shadow, token, harness, model, carrier, trial)
 	if err != nil || carrier == "" {
 		return err
 	}
@@ -138,6 +148,8 @@ const (
 type runRequest struct {
 	harness, model string
 	roles          work.RoleChoices
+	// trial is the trial this Work Item is the version of (ADR-0224).
+	trial string
 }
 
 func (r runRequest) forRole(role string) (harness, model string) {
@@ -148,8 +160,8 @@ func (r runRequest) forRole(role string) (harness, model string) {
 func readRunRequest(ctx context.Context, tx pgx.Tx, workItemID int64) (runRequest, error) {
 	var r runRequest
 	var stored storedChoices
-	err := tx.QueryRow(ctx, `SELECT COALESCE(harness_requested, ''), COALESCE(model_requested, ''), role_choices, role_instructions FROM work_items WHERE id = $1`,
-		workItemID).Scan(&r.harness, &r.model, &stored.choices, &stored.instructions)
+	err := tx.QueryRow(ctx, `SELECT COALESCE(harness_requested, ''), COALESCE(model_requested, ''), role_choices, role_instructions, COALESCE(trial, '') FROM work_items WHERE id = $1`,
+		workItemID).Scan(&r.harness, &r.model, &stored.choices, &stored.instructions, &r.trial)
 	if err != nil {
 		return r, err
 	}

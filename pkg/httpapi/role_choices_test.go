@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ploeg-hq/ploeg/pkg/plan"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -74,6 +75,13 @@ func TestAChoiceItsRoleDoesNotAdmitIsRefusedAndNeverReplacedByTheDefault(t *test
 		"a next agent that chooses nothing":  {[]map[string]any{{"role": "reviewer", "whenStuck": map[string]any{}}}, 400, "invalid_admission"},
 		"a next agent for another Role":      {[]map[string]any{{"role": "reviewer", "whenStuck": map[string]any{"role": "builder", "model": "glm-4.7"}}}, 400, "invalid_admission"},
 		"a next agent with one of its own":   {[]map[string]any{{"role": "reviewer", "whenStuck": map[string]any{"model": "glm-4.7", "whenStuck": map[string]any{"model": "glm-4.7"}}}}, 400, "invalid_admission"},
+		"a trial on another's Harness":       {[]map[string]any{{"role": "reviewer", "trial": map[string]any{"ref": "tr-1", "tasks": 5, "harness": "acp/openhands"}}}, 422, "harness_not_allowed"},
+		"a trial without a ref":              {[]map[string]any{{"role": "reviewer", "trial": map[string]any{"tasks": 5, "model": "glm-4.7"}}}, 400, "invalid_admission"},
+		"a trial of no tasks":                {[]map[string]any{{"role": "reviewer", "trial": map[string]any{"ref": "tr-1", "tasks": 0, "model": "glm-4.7"}}}, 400, "invalid_admission"},
+		"a trial of too many tasks":          {[]map[string]any{{"role": "reviewer", "trial": map[string]any{"ref": "tr-1", "tasks": 101, "model": "glm-4.7"}}}, 400, "invalid_admission"},
+		"a trial that chooses nothing":       {[]map[string]any{{"role": "reviewer", "trial": map[string]any{"ref": "tr-1", "tasks": 5}}}, 400, "invalid_admission"},
+		"a trial with a next agent":          {[]map[string]any{{"role": "reviewer", "trial": map[string]any{"ref": "tr-1", "tasks": 5, "model": "glm-4.7", "whenStuck": map[string]any{"model": "glm-4.7"}}}}, 400, "invalid_admission"},
+		"a next agent with a trial":          {[]map[string]any{{"role": "reviewer", "whenStuck": map[string]any{"model": "glm-4.7", "trial": map[string]any{"ref": "tr-1", "tasks": 5, "model": "glm-4.7"}}}}, 400, "invalid_admission"},
 		"a malformed Harness":                {[]map[string]any{{"role": "builder", "harness": "Open Code"}}, 400, "invalid_admission"},
 	} {
 		w := operatorExecutionRequest(f.server, "POST", admissionPath, f.token, "alice", choose("req-refused", tc.roles...))
@@ -94,7 +102,7 @@ func TestATrackerBindingChoosesPerRole(t *testing.T) {
 	}
 	validateOperatorSchema(t, w.Body.Bytes())
 	created := bindingBody(t, w)["binding"].(map[string]any)
-	want := []any{map[string]any{"role": "reviewer", "harness": "openhands", "model": nil, "agent": nil, "instructions": nil, "skills": nil, "tools": nil, "maxBudgetUsd": nil, "maxMinutes": nil, "whenStuck": nil}}
+	want := []any{map[string]any{"role": "reviewer", "harness": "openhands", "model": nil, "agent": nil, "instructions": nil, "skills": nil, "tools": nil, "maxBudgetUsd": nil, "maxMinutes": nil, "whenStuck": nil, "trial": nil}}
 	if !reflect.DeepEqual(created["roles"], want) {
 		t.Fatalf("created binding roles = %v, want %v", created["roles"], want)
 	}
@@ -143,7 +151,7 @@ func TestAnAdmissionGivesARoleWhatItsAgentBrings(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []map[string]any{{"role": "reviewer", "harness": nil, "model": nil, "agent": map[string]any{"ref": "agt_rosa@3", "name": "Rosa"},
-		"instructions": "Watch for missing tests.\nSay which file.", "skills": []any{"skl_static_review"}, "tools": []any{}, "maxBudgetUsd": 0.5, "maxMinutes": 20.0, "whenStuck": nil}}
+		"instructions": "Watch for missing tests.\nSay which file.", "skills": []any{"skl_static_review"}, "tools": []any{}, "maxBudgetUsd": 0.5, "maxMinutes": 20.0, "whenStuck": nil, "trial": nil}}
 	if !reflect.DeepEqual(detail.Item.Roles, want) {
 		t.Fatalf("read back %v, want %v", detail.Item.Roles, want)
 	}
@@ -193,6 +201,61 @@ func TestATrackerBindingNamesWhoGoesOnWhenARunIsStuck(t *testing.T) {
 	validateOperatorSchema(t, w.Body.Bytes())
 	f.assign(t, &pauseTracker{}, "T1")
 	want := work.RoleChoices{{Role: "reviewer", WhenStuck: &work.RoleChoice{Role: "reviewer", Harness: "openhands", Instructions: "Read it twice."}}}
+	for _, id := range versionRows(t, "T1") {
+		if item, err := testStore.WorkItem(context.Background(), id); err != nil || !item.RoleChoices.Equal(want) {
+			t.Errorf("a task of the List keeps %+v (%v), want %+v", item.RoleChoices, err, want)
+		}
+	}
+}
+
+func TestAnAdmissionNamesAnAgentToTry(t *testing.T) {
+	f := newSelectionFixture(t)
+	withRunTools(t, f.server)
+	trial := map[string]any{"ref": "tr-1", "tasks": 5, "model": "glm-4.7", "agent": map[string]any{"name": "Rosa"}, "instructions": "Watch for missing tests."}
+	_, id := f.admitSelection(t, choose("req-trial", map[string]any{"role": "reviewer", "trial": trial}), http.StatusCreated)
+	read := operatorSchemaGET(t, f.server, f.token, "work-items/"+decimalID(id))
+	validateOperatorSchema(t, read)
+	var detail struct {
+		Item struct{ Roles []map[string]any }
+	}
+	if err := json.Unmarshal(read, &detail); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"ref": "tr-1", "tasks": 5.0, "harness": nil, "model": "glm-4.7", "agent": map[string]any{"ref": nil, "name": "Rosa"},
+		"instructions": "Watch for missing tests.", "skills": nil, "tools": nil, "maxBudgetUsd": nil, "maxMinutes": nil}
+	if got := detail.Item.Roles[0]["trial"]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("read back %v, want %v", got, want)
+	}
+	if n := countRows(t, `SELECT count(*) FROM audit_log WHERE detail::text LIKE '%missing tests%'`); n != 0 {
+		t.Fatalf("%d audit entries repeat a person's instructions", n)
+	}
+}
+
+func TestPloegRefusesATrialItCannotStartByItself(t *testing.T) {
+	f := newSelectionFixture(t)
+	try := func(role, harness string) string {
+		return operatorExecutionRequest(f.server, "POST", admissionPath, f.token, "alice", choose("req-trial-refused",
+			map[string]any{"role": role, "trial": map[string]any{"ref": "tr-1", "tasks": 5, "harness": harness}})).Body.String()
+	}
+	f.server.OperatorConfig.TeamHarnesses["bronze"]["builder"] = clientCarriedHarnesses()["bronze"]["builder"]
+	if got := try("builder", "claude-environment"); !strings.Contains(got, `"trial_needs_a_worker"`) {
+		t.Errorf("a Harness that runs in a person's client: %s", got)
+	}
+	f.server.RoleCaps = plan.Plans{}
+	if got := try("reviewer", "openhands"); !strings.Contains(got, `"trial_needs_a_cap"`) {
+		t.Errorf("a reading Role without a cap: %s", got)
+	}
+}
+
+func TestATrackerBindingNamesAnAgentToTry(t *testing.T) {
+	f := newHarnessBindingFixture(t)
+	w := f.do(t, "POST", bindingsPath, `{"connection":"clickup","scope":{"id":"901"},"default":"app","roles":[{"role":"reviewer","trial":{"ref":"tr-1","tasks":5,"harness":"openhands","instructions":"Read it twice."}}]}`)
+	if w.Code != 201 {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	validateOperatorSchema(t, w.Body.Bytes())
+	f.assign(t, &pauseTracker{}, "T1")
+	want := work.RoleChoices{{Role: "reviewer", Trial: &work.RoleTrial{Ref: "tr-1", Tasks: 5, RoleChoice: work.RoleChoice{Role: "reviewer", Harness: "openhands", Instructions: "Read it twice."}}}}
 	for _, id := range versionRows(t, "T1") {
 		if item, err := testStore.WorkItem(context.Background(), id); err != nil || !item.RoleChoices.Equal(want) {
 			t.Errorf("a task of the List keeps %+v (%v), want %+v", item.RoleChoices, err, want)

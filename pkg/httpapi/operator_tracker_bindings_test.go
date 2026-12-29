@@ -870,7 +870,7 @@ func newHarnessBindingFixture(t *testing.T) *bindingFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.server.OperatorConfig.TeamHarnesses = harnesses
+	f.server.OperatorConfig.TeamHarnesses, f.server.RoleCaps = harnesses, plans
 	f.server.Engine = &shiftengine.Engine{Store: testStore, Plans: plans, Selections: f.server.selections(), Log: slog.New(slog.DiscardHandler)}
 	return f
 }

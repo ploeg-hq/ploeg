@@ -49,6 +49,8 @@ type Role struct {
 	// Selection resolves the Harness and model a Run of this Role stores
 	// (ADR-0098, ADR-0103). Zero stores neither.
 	Selection RoleSelection
+	// trial is the consumer's id of the trial a shadow Run is for (ADR-0224).
+	trial string
 }
 
 // OpenShift begins a Shift on a queued Work Item. The unique partial index
@@ -205,6 +207,9 @@ func openRound(ctx context.Context, tx pgx.Tx, shiftID int64, fromRound int, rol
 			return 0, err
 		}
 	}
+	if err := startTrials(ctx, tx, workItemID, shiftID, team, round, roles, asked); err != nil {
+		return 0, err
+	}
 	if writers == 1 {
 		if err := bindPendingReviews(ctx, tx, workItemID, shiftID, round); err != nil {
 			return 0, err
@@ -314,7 +319,7 @@ func (f FailedRun) AgentAttempts() int { return f.Attempts - f.InfraAttempts }
 // succeeded on a later attempt and there is nothing to retry.
 func (s *Store) FailedRunsInRound(ctx context.Context, shiftID int64, round int) ([]FailedRun, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT role, bool_or(writes), bool_or(shadow), count(*),
+		SELECT role, bool_or(writes), shadow, count(*),
 		       count(*) FILTER (WHERE failure_reason = ANY($3)),
 		       COALESCE((array_agg(failure_reason ORDER BY id DESC))[1] = ANY($3), false),
 		       COALESCE(EXTRACT(EPOCH FROM now() - max(finished_at)), 0)::float8,
@@ -332,9 +337,9 @@ func (s *Store) FailedRunsInRound(ctx context.Context, shiftID int64, round int)
 		FROM agent_runs
 		WHERE shift_id = $1 AND round = $2 AND NOT EXISTS (
 			SELECT 1 FROM agent_runs stuck WHERE stuck.shift_id = $1 AND stuck.round = $2 AND stuck.role = agent_runs.role
-				AND stuck.outcome = 'stuck' AND stuck.id >= agent_runs.id
-				AND EXISTS (SELECT 1 FROM agent_runs later WHERE later.shift_id = $1 AND later.round = $2 AND later.role = stuck.role AND later.id > stuck.id))
-		GROUP BY role
+				AND stuck.outcome = 'stuck' AND stuck.id >= agent_runs.id AND NOT stuck.shadow
+				AND EXISTS (SELECT 1 FROM agent_runs later WHERE later.shift_id = $1 AND later.round = $2 AND later.role = stuck.role AND later.id > stuck.id AND NOT later.shadow))
+		GROUP BY role, shadow
 		HAVING count(*) FILTER (WHERE outcome = 'failed') > 0
 		   AND count(*) FILTER (WHERE outcome IS NOT NULL AND outcome <> 'failed') = 0
 		ORDER BY role`, shiftID, round, work.InfraFailureReasons())
@@ -435,8 +440,8 @@ func (s *Store) reopenRound(ctx context.Context, shiftID int64, round int, roles
 	for _, r := range roles {
 		var prior int
 		if err := tx.QueryRow(ctx,
-			`SELECT count(*) FROM agent_runs WHERE shift_id = $1 AND round = $2 AND role = $3`,
-			shiftID, round, r.Name).Scan(&prior); err != nil {
+			`SELECT count(*) FROM agent_runs WHERE shift_id = $1 AND round = $2 AND role = $3 AND shadow = $4`,
+			shiftID, round, r.Name, r.Shadow).Scan(&prior); err != nil {
 			return 0, err
 		}
 		if prior+1 > attempt {
@@ -602,7 +607,7 @@ func startPendingRun(ctx context.Context, tx pgx.Tx, p pendingRun, ttl time.Dura
 		}
 	}
 
-	choice, err := workItemChoice(ctx, tx, workItemID, role)
+	choice, err := runChoice(ctx, tx, token)
 	if err != nil {
 		return nil, err
 	}
@@ -649,7 +654,7 @@ func startPendingRun(ctx context.Context, tx pgx.Tx, p pendingRun, ttl time.Dura
 	// readers hold no Lease, so lease expiry could never detect a dead reader.
 	if _, err := tx.Exec(ctx, `
 		UPDATE agent_runs r SET state = 'running', started_at = now(), authorized = $2, expires_at = $3,
-			chosen_agent = (SELECT w.role_choices->r.role->'agent' FROM work_items w WHERE w.id = r.work_item_id)
+			chosen_agent = (SELECT `+runChoiceSQL+`->'agent' FROM work_items w WHERE w.id = r.work_item_id)
 		WHERE r.id = $1`, runID, authorized, deadline); err != nil {
 		return nil, err
 	}
@@ -1308,8 +1313,8 @@ const runReportColumns = `id, role, round, writes, shadow, COALESCE(outcome, '')
 // A stuck Run with a later Run of its Role in the same Round was handed over:
 // nothing else opens a Round again for a Role that reported.
 const (
-	handedOver = `COALESCE(outcome = 'stuck', false) AND EXISTS (SELECT 1 FROM agent_runs later WHERE later.shift_id = agent_runs.shift_id
-		AND later.round = agent_runs.round AND later.role = agent_runs.role AND later.id > agent_runs.id)`
+	handedOver = `COALESCE(outcome = 'stuck', false) AND NOT shadow AND EXISTS (SELECT 1 FROM agent_runs later WHERE later.shift_id = agent_runs.shift_id
+		AND later.round = agent_runs.round AND later.role = agent_runs.role AND later.id > agent_runs.id AND NOT later.shadow)`
 	handsOver = `COALESCE(outcome = 'stuck', false) AND NOT shadow AND (harness_recorded_at IS NOT NULL OR usage IS NOT NULL)
 		AND COALESCE((SELECT w.role_choices->agent_runs.role ? 'whenStuck' FROM work_items w WHERE w.id = agent_runs.work_item_id), false)
 		AND NOT (` + handedOver + `)`
