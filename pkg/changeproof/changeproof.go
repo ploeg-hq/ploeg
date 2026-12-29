@@ -163,10 +163,13 @@ func (p Proof) Showed() bool {
 		slices.ContainsFunc(p.Criteria, func(c Criterion) bool { return c.Result == Shown || c.Result == NotShown })
 }
 
-var markup = regexp.MustCompile("[*_`\\\\]")
+var (
+	markup     = regexp.MustCompile("[*_`\\\\]")
+	linkOfText = regexp.MustCompile(`\[([^\[\]]*)\]\([^()\s]*\)`)
+)
 
 func sameWords(text string) string {
-	return strings.ToLower(markup.ReplaceAllString(oneLine(text), ""))
+	return strings.ToLower(markup.ReplaceAllString(linkOfText.ReplaceAllString(oneLine(text), "$1"), ""))
 }
 
 func (c reportCriterion) check(film string) error {
