@@ -29,7 +29,14 @@ type interruptionTarget struct {
 	midMigration bool
 }
 
-var sqlLineComment = regexp.MustCompile(`(?m)--.*$`)
+var (
+	sqlLineComment  = regexp.MustCompile(`(?m)--.*$`)
+	sqlFunctionBody = regexp.MustCompile(`(?s)\$\$.*?\$\$`)
+)
+
+func lockingStatements(sql string) string {
+	return sqlFunctionBody.ReplaceAllString(sqlLineComment.ReplaceAllString(sql, ""), "")
+}
 
 func chooseInterruption(t *testing.T, root string, oldTables []string, pending []string) interruptionTarget {
 	t.Helper()
@@ -39,7 +46,7 @@ func chooseInterruption(t *testing.T, root string, oldTables []string, pending [
 		if err != nil {
 			t.Fatal(err)
 		}
-		statements[name] = sqlLineComment.ReplaceAllString(string(sql), "")
+		statements[name] = lockingStatements(string(sql))
 	}
 	firstMention := func(name, table string) int {
 		at := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(table) + `\b`).FindStringIndex(statements[name])

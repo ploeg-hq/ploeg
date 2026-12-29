@@ -261,7 +261,7 @@ func TestATaskThatWasTakenBackTakesItsVersionsAlong(t *testing.T) {
 	}
 	resetTables(t)
 	first := ingestVersioned(t, versionedItem("48", "acp/opencode"))
-	if _, err := testStore.WithdrawWorkItem(ctx, first, nil, "operator:unfold:alice", CloseReasonWithdrawnByOperator); err != nil {
+	if _, err := testStore.WithdrawWorkItem(ctx, first, nil, "operator:workbench:alice", CloseReasonWithdrawnByOperator); err != nil {
 		t.Fatal(err)
 	}
 	if got := superseded(t); len(got) != 0 {
@@ -304,7 +304,7 @@ func TestAnAdmissionMakesAVersionOfTheTaskItNames(t *testing.T) {
 	resetTables(t)
 	target := work.Target{Forge: "forgejo", Owner: "acme", Repo: "app", BaseBranch: "main"}
 	admit := func(in AdmitOperatorWorkItem, target work.Target) (string, error) {
-		a, err := testStore.AdmitOperatorWorkItem(ctx, "unfold", "alice", in, target, 5)
+		a, err := testStore.AdmitOperatorWorkItem(ctx, "workbench", "alice", in, target, 5)
 		return itoa(a.WorkItemID), err
 	}
 	first, err := admit(admitVersion("a-1", "", ""), target)
