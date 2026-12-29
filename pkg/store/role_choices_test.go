@@ -2,8 +2,9 @@ package store
 
 import (
 	"context"
-	"slices"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
@@ -105,7 +106,7 @@ func TestEveryVersionOfATaskKeepsTheChoicesForItsRoles(t *testing.T) {
 	first := ingestVersioned(t, item)
 	second := versionsOf(t, first)["acp/opencode"]
 	for _, id := range []int64{first, second} {
-		if got := choicesOf(t, id); !slices.Equal(got, chosen) {
+		if got := choicesOf(t, id); !got.Equal(chosen) {
 			t.Errorf("Work Item %d keeps %v, want %v", id, got, chosen)
 		}
 	}
@@ -142,7 +143,43 @@ func TestARepairKeepsTheChoicesOfTheWorkItRepairs(t *testing.T) {
 	if err != nil || result != FollowUpCreated {
 		t.Fatalf("repair = %s (%v), want one created", result, err)
 	}
-	if got := choicesOf(t, id); !slices.Equal(got, chosen) {
+	if got := choicesOf(t, id); !got.Equal(chosen) {
 		t.Fatalf("repair keeps %v, want %v", got, chosen)
+	}
+}
+
+func TestAClaimAppliesEveryPartOfTheChoiceForItsRole(t *testing.T) {
+	ctx := context.Background()
+	resetTables(t)
+	chosen := work.RoleChoice{Role: "reviewer", Agent: work.ChosenAgent{Ref: "agt_1@2", Name: "Rosa"}, Instructions: "Watch for missing tests.",
+		Skills: []string{"skl_a"}, Tools: []string{}, MaxBudgetUSD: 0.4, MaxMinutes: 20}
+	item := versionedItem("954")
+	item.RoleChoices = work.RoleChoices{chosen, {Role: "tester", MaxBudgetUSD: 5}}
+	_, shiftID := chosenItem(t, item)
+	round := []Role{{Name: "builder", Cap: 1}, {Name: "reviewer", Cap: 1}, {Name: "tester", Cap: 1}}
+	if _, err := testStore.OpenRound(ctx, shiftID, 0, round); err != nil {
+		t.Fatal(err)
+	}
+	for role, want := range map[string]struct {
+		cap    float64
+		choice work.RoleChoice
+	}{
+		"reviewer": {0.4, chosen},
+		"tester":   {1, work.RoleChoice{Role: "tester", MaxBudgetUSD: 5}},
+		"builder":  {1, work.RoleChoice{Role: "builder"}},
+	} {
+		run, err := testStore.ClaimRole(ctx, "bronze", role, time.Minute, 1)
+		if err != nil {
+			t.Fatalf("%s: %v", role, err)
+		}
+		if run.Authorized != want.cap || !run.Choice.Equal(want.choice) {
+			t.Errorf("%s may spend %v with %+v, want %v with %+v", role, run.Authorized, run.Choice, want.cap, want.choice)
+		}
+		if got, err := testStore.RunChoice(ctx, run.RunToken); err != nil || !got.Equal(want.choice) {
+			t.Errorf("%s's Run reads %+v (%v), want %+v", role, got, err, want.choice)
+		}
+	}
+	if _, err := testStore.RunChoice(ctx, "no-such-run"); !errors.Is(err, ErrUnknownRun) {
+		t.Errorf("an unknown Run reads %v, want ErrUnknownRun", err)
 	}
 }

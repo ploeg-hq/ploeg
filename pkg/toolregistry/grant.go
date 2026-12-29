@@ -13,6 +13,7 @@ import (
 type ServerGrant struct {
 	ID            string            `json:"id"`
 	Key           string            `json:"key"`
+	Name          string            `json:"-"`
 	URL           string            `json:"url"`
 	Transport     string            `json:"transport"`
 	Auth          Auth              `json:"auth"`
@@ -26,6 +27,7 @@ type ServerGrant struct {
 type SkillGrant struct {
 	ID     string   `json:"id"`
 	Key    string   `json:"key"`
+	Name   string   `json:"-"`
 	Digest string   `json:"digest"`
 	Skills []string `json:"skills,omitempty"`
 }
@@ -91,13 +93,13 @@ func BuildGrant(att Attachment, role TeamRole, servers []Server, sources []Skill
 		if len(byServer[id]) == 0 {
 			continue
 		}
-		g.Servers = append(g.Servers, ServerGrant{ID: srv.ID, Key: srv.Key, URL: srv.URL, Transport: srv.Transport, Auth: srv.Auth,
+		g.Servers = append(g.Servers, ServerGrant{ID: srv.ID, Key: srv.Key, Name: srv.Name, URL: srv.URL, Transport: srv.Transport, Auth: srv.Auth,
 			Adapter: srv.Adapter, Credential: srv.Credential, CredentialEnv: srv.CredentialEnv, Tools: byServer[id]})
 	}
 	sort.SliceStable(g.Servers, func(i, j int) bool { return g.Servers[i].Key < g.Servers[j].Key })
 	for _, id := range skillOrder {
 		src, _ := findSource(sources, id)
-		g.Skills = append(g.Skills, SkillGrant{ID: src.ID, Key: src.Key, Digest: src.BundleDigest, Skills: slices.Clone(src.Skills)})
+		g.Skills = append(g.Skills, SkillGrant{ID: src.ID, Key: src.Key, Name: src.Name, Digest: src.BundleDigest, Skills: slices.Clone(src.Skills)})
 	}
 	sort.SliceStable(g.Skills, func(i, j int) bool { return g.Skills[i].Key < g.Skills[j].Key })
 	return g

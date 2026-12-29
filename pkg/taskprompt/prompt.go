@@ -62,6 +62,7 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 	} else {
 		writeWorkItem(&b, ref, spec)
 	}
+	writeInstructions(&b, spec)
 	writeYourRun(&b, spec, writes)
 	writeContext(&b, spec)
 	if writes {
@@ -384,6 +385,7 @@ func ComposePlanner(spec harness.TaskSpec) string {
 		fmt.Fprintf(&b, "# Your role: %s\n\n", spec.Role)
 	}
 	writeWorkItem(&b, work.Reference(item), spec)
+	writeInstructions(&b, spec)
 	writeYourRun(&b, spec, false)
 	writeContext(&b, spec)
 	writeOpenSpec(&b, spec, openSpecForPlanner, base)

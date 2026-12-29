@@ -96,8 +96,16 @@ func TestTheConfiguredLimitsReachTheRunsPrompt(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		limiter bool
+		minutes int
 		want    []string
 	}{
+		{name: "a person's shorter limit", minutes: 20, want: []string{
+			"Ploeg stops this Run 20 minutes after your prompt starts",
+			"Watch for missing tests.",
+		}},
+		{name: "a person's longer limit", minutes: 600, want: []string{
+			"Ploeg stops this Run 100 minutes after your prompt starts",
+		}},
 		{name: "the worker's watchdogs", want: []string{
 			"Ploeg stops this Run 100 minutes after your prompt starts, or after 15 minutes without activity",
 			"Model budget: US$ 1.50 for this Run.",
@@ -113,7 +121,7 @@ func TestTheConfiguredLimitsReachTheRunsPrompt(t *testing.T) {
 				if r.URL.Path == "/api/v1/claim" {
 					_ = json.NewEncoder(w).Encode(ClaimResponse{RunToken: "rt", Deadline: time.Now().Add(time.Minute),
 						WorkItem: work.WorkItem{ID: "1", ExternalID: "7", Title: "t"}, Role: "reviewer", PreAuthor: true,
-						Round: 2, MaxRounds: 4, Authorized: 1.5})
+						Round: 2, MaxRounds: 4, Authorized: 1.5, MaxMinutes: tc.minutes, Instructions: "Watch for missing tests."})
 					return
 				}
 				w.WriteHeader(http.StatusNoContent)

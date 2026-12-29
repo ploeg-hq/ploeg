@@ -24,6 +24,8 @@ const (
 	SourceForgeReview Source = "forge-review"
 	// SourceForgeCI is the status text the forge's checks reported.
 	SourceForgeCI Source = "forge-ci"
+	// SourceRoleInstructions is what a person wrote for every Run of a Role.
+	SourceRoleInstructions Source = "role-instructions"
 )
 
 var sourcePart = regexp.MustCompile(`[^a-z0-9_.-]+`)

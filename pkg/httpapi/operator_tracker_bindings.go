@@ -248,7 +248,7 @@ func (f bindingFieldsRequest) fields() (store.TrackerBindingFields, string) {
 		out.Versions = append(out.Versions, normalHarnessKey(key))
 	}
 	if !validRoleChoices(f.Roles) {
-		return out, "roles names each Role once, with a harness key, a model alias or both from the Teams read."
+		return out, "roles " + roleChoiceRule
 	}
 	out.RoleChoices = normalRoleChoices(f.Roles)
 	slices.Sort(out.Versions)
@@ -262,7 +262,7 @@ func (f bindingFieldsRequest) fields() (store.TrackerBindingFields, string) {
 // asks for, its versions' and single Roles' included, by the rule of an
 // operator admission (ADR-0098, ADR-0216), and answers the refusal itself. An empty key is each Role's
 // default.
-func (s *Server) bindingHarnesses(w http.ResponseWriter, team string, fields store.TrackerBindingFields) bool {
+func (s *Server) bindingHarnesses(ctx context.Context, w http.ResponseWriter, team string, fields store.TrackerBindingFields) bool {
 	var roles []string
 	if s.Engine != nil {
 		roles, _ = s.Engine.PlanRoles(team)
@@ -272,7 +272,7 @@ func (s *Server) bindingHarnesses(w http.ResponseWriter, team string, fields sto
 			return false
 		}
 	}
-	return s.admitsRoleChoices(w, team, roles, fields.RoleChoices)
+	return s.admitsRoleChoices(ctx, w, team, roles, fields.RoleChoices)
 }
 
 func (s *Server) bindingConnection(ctx context.Context, w http.ResponseWriter, team, id string) (trackerbinding.Connection, bool) {
@@ -341,7 +341,7 @@ func (s *Server) handleCreateTrackerBinding(w http.ResponseWriter, r *http.Reque
 		operatorError(w, 400, "invalid_request", bad)
 		return
 	}
-	if !s.bindingHarnesses(w, team, fields) {
+	if !s.bindingHarnesses(r.Context(), w, team, fields) {
 		return
 	}
 	conn, ok := s.bindingConnection(r.Context(), w, team, in.Connection)
@@ -566,7 +566,7 @@ func (s *Server) handleReplaceTrackerBinding(w http.ResponseWriter, r *http.Requ
 		operatorError(w, 400, "invalid_request", bad)
 		return
 	}
-	if !s.bindingHarnesses(w, team, fields) {
+	if !s.bindingHarnesses(r.Context(), w, team, fields) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), bindingTimeout)
@@ -764,7 +764,7 @@ func bindingJSON(b store.TrackerBinding) map[string]any {
 func roleChoicesJSON(choices work.RoleChoices) []map[string]any {
 	out := make([]map[string]any, 0, len(choices))
 	for _, c := range choices {
-		out = append(out, map[string]any{"role": c.Role, "harness": nullString(c.Harness), "model": nullString(c.Model)})
+		out = append(out, roleChoiceJSON(c))
 	}
 	return out
 }

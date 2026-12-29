@@ -162,6 +162,18 @@
           "maxLength": 256,
           "description": "The model resolved for this Run when its Round opened, from its Role's managed inference policy (ADR-0103). The worker passes it to the Harness as LLM_MODEL, keeping the gateway prefix of its own LLM_MODEL, and mints for it alone; the Run's key allows no other model. Absent = the worker's LLM_MODEL."
         },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "What a person tells the Runs of this Role (ADR-0218, proposed). The worker puts it in the prompt as a person's text, framed and below the delivery contract. Absent when nobody wrote any and from an older Ploeg."
+        },
+        "maxMinutes": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 1440,
+          "description": "How long this Run may work when a person chose a limit for its Role (ADR-0218, proposed). The worker stops the Harness at this limit or at its own, whichever comes first. Absent when nobody chose one and from an older Ploeg."
+        },
         "board": {
           "$ref": "#/$defs/boardVersions",
           "description": "The part of the Run's version vector ploegd recorded at the claim (ADR-0124): ploegSequence and trackerRevision. Absent from an older Ploeg, or when it could not be recorded; the worker then neither reports its briefing nor catches up."

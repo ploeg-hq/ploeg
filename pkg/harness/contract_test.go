@@ -185,6 +185,19 @@ func TestClaimResponseMaxRounds_MatchesSchema(t *testing.T) {
 	}
 }
 
+func TestClaimResponseRoleChoice_MatchesSchema(t *testing.T) {
+	sch := compileSchema(t, "run-api.v1.schema.json#/$defs/claimResponse")
+	claim := map[string]any{"runToken": strings.Repeat("a1", 24), "deadline": "2026-10-04T10:00:00Z",
+		"workItem": fullTaskSpec().WorkItem, "instructions": "Watch for missing tests.", "maxMinutes": 20}
+	if err := validate(t, sch, claim); err != nil {
+		t.Errorf("claim with a choice for its Role does not validate: %v", err)
+	}
+	claim["maxMinutes"] = 0
+	if err := validate(t, sch, claim); err == nil {
+		t.Error("a claim with maxMinutes 0 validates; the field is absent when nobody chose one")
+	}
+}
+
 func TestClaimResponseForgeTokenExpiry_MatchesSchema(t *testing.T) {
 	sch := compileSchema(t, "run-api.v1.schema.json#/$defs/claimResponse")
 	claim := map[string]any{"runToken": strings.Repeat("a1", 24), "deadline": "2026-10-04T10:00:00Z",
