@@ -464,6 +464,15 @@ transactionToken: {}
 notes:
   enabled: false
 
+# ADR-0219 (proposed): let agents talk while they work. An agent then says
+# things to the agents of other Work Items, names the files it plans to change
+# and is told what others say, what people leave for it and which other work
+# changes the same files at its next step. Ploeg passes no message on by
+# itself: an operator consumer reads them and decides who gets
+# one. false = an agent is told between Runs and before it finishes.
+liveMessages:
+  enabled: false
+
 # ADR-0087/0088 (proposed): the Tenant's graphs on an Omnigraph server. With
 # notesGraph, ploegd writes each learning a Run keeps as a Work Item Note and
 # serves later Runs of the same root Work Item their notes. With

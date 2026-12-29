@@ -483,6 +483,10 @@ spec:
             - name: PLOEG_NOTES
               value: "on"
             {{- end }}
+            {{- if (.Values.liveMessages | default dict).enabled }}
+            - name: PLOEG_LIVE_MESSAGES
+              value: "on"
+            {{- end }}
             {{- with .Values.knowledgeGraph }}
             {{- if .url }}
             - name: PLOEG_OMNIGRAPH_URL

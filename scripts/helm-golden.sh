@@ -77,6 +77,7 @@ for case in ":default" \
 	"ops/helm/ploeg/ci/executor-namespace-cronjob-values.yaml:executor-namespace-cronjob" \
 	"ops/helm/ploeg/ci/knowledge-graph-values.yaml:knowledge-graph" \
 	"ops/helm/ploeg/ci/notes-values.yaml:notes" \
+	"ops/helm/ploeg/ci/live-messages-values.yaml:live-messages" \
 	"ops/helm/ploeg/ci/mcp-values.yaml:mcp" \
 	"ops/helm/ploeg/ci/claude-runner-values.yaml:claude-runner" \
 	"ops/helm/ploeg/ci/name-overrides-values.yaml:name-overrides" \
