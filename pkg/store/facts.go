@@ -70,11 +70,14 @@ type WorkItemFacts struct {
 	RunBudgetHolds    []json.RawMessage `json:"runBudgetHolds"`
 	// Asks are the Work Item's Asks (ADR-0082). They are not delivery: Runs,
 	// LiveUsage, RunBudgetHolds and ActivityAt leave their Runs out.
-	Asks               []json.RawMessage  `json:"asks"`
-	DeployEnvironments []json.RawMessage  `json:"deployEnvironments"`
-	Roster             []FactsRosterEntry `json:"roster"`
-	BotLogins          []string           `json:"botLogins"`
-	Truncated          FactsTruncated     `json:"truncated"`
+	Asks               []json.RawMessage `json:"asks"`
+	DeployEnvironments []json.RawMessage `json:"deployEnvironments"`
+	// ChangeProof is what shows the change of the newest pull request head
+	// that was ready for a person, nil before that (ADR-0217).
+	ChangeProof *FactsChangeProof  `json:"changeProof"`
+	Roster      []FactsRosterEntry `json:"roster"`
+	BotLogins   []string           `json:"botLogins"`
+	Truncated   FactsTruncated     `json:"truncated"`
 }
 
 // FactsWorkItem is the Work Item as Ploeg stored it.
@@ -303,6 +306,7 @@ func (s *Store) WorkItemFacts(ctx context.Context, id int64, teams []string, opt
 	}
 	batch.Queue(factsRosterQuery, id)
 	batch.Queue(factsRunningQuery, id)
+	batch.Queue(newestChangeProof, id)
 	results := tx.SendBatch(ctx, batch)
 	defer results.Close() //nolint:errcheck
 
@@ -351,6 +355,13 @@ func (s *Store) WorkItemFacts(ctx context.Context, id int64, teams []string, opt
 	running, err := factsRunningRuns(results.Query())
 	if err != nil {
 		return WorkItemFacts{}, err
+	}
+	proof, proven, err := scanChangeProof(results.QueryRow())
+	if err != nil {
+		return WorkItemFacts{}, err
+	}
+	if proven {
+		f.ChangeProof = proof.facts()
 	}
 	if err := results.Close(); err != nil {
 		return WorkItemFacts{}, err

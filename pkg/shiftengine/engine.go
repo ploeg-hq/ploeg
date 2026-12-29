@@ -100,6 +100,10 @@ type Engine struct {
 	// the forge. That CI runs code an agent wrote with what that account may
 	// read, so it is off unless the deployment turns it on.
 	StartsCI bool
+	// ChangeProofWait is how long a Shift waits for the CI job that shows the
+	// change before a person is asked without it (ADR-0217). Zero means
+	// DefaultChangeProofWait.
+	ChangeProofWait time.Duration
 	// Selections resolves the Harness and model each Role's Runs store
 	// (ADR-0098, ADR-0103). Nil stores neither.
 	Selections RoleSelections
@@ -475,6 +479,9 @@ func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
 			}
 			if settleState(si, reason, synthesized, reports) == work.StateAwaitingReview && si.Origin != work.OriginPullRequest {
 				if handled, err := e.gateOnForgeCI(ctx, si, tp, reports); err != nil || handled {
+					return err
+				}
+				if wait, err := e.showChange(ctx, si, reports); err != nil || wait {
 					return err
 				}
 			}
