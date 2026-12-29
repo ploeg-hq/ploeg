@@ -5,8 +5,10 @@
 package claudecode
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -131,10 +133,15 @@ func (a *Adapter) Prepare(spec harness.TaskSpec, env harness.RunEnv) (harness.In
 	if asks(mode) {
 		prompt += pathsNote(mode, env, outcomePath)
 	}
-	argv := []string{bin, "-p", prompt,
-		"--output-format", "json",
-		"--permission-mode", mode,
+	var talk func(context.Context, io.WriteCloser, io.Reader, io.Writer) []byte
+	argv := []string{bin, "-p"}
+	if env.Inbox == nil {
+		argv = append(argv, prompt, "--output-format", "json")
+	} else {
+		argv = append(argv, converses...)
+		talk = (&conversation{prompt: prompt, inbox: env.Inbox, catchUp: env.CatchUp}).run
 	}
+	argv = append(argv, "--permission-mode", mode)
 	var addDirs []string
 	if len(env.PluginDirs) > 0 {
 		addDirs = append(addDirs, env.RepoDir)
@@ -181,6 +188,7 @@ func (a *Adapter) Prepare(spec harness.TaskSpec, env harness.RunEnv) (harness.In
 		ExtraEnv:      append(extraEnv, harness.DropBoxEnv+"="+outcomePath),
 		OutcomeFile:   outcomePath,
 		CaptureStdout: true, // the JSON result envelope arrives on stdout
+		Converse:      talk,
 	}, nil
 }
 

@@ -103,6 +103,11 @@ type RunEnv struct {
 	// as the verification and the fast check. An adapter that writes the
 	// harness's own permission rules allows each (ADR-0208).
 	Scripts []Script
+	// Inbox holds what the worker wants the agent to read while it works
+	// (ADR-0219). An adapter whose agent takes a message during a turn hands
+	// each one over at the agent's next step; any other adapter ignores it.
+	// Nil when the Run gets no messages.
+	Inbox *Inbox
 }
 
 // Script is a script the worker wrote for the Run: the environment variable
@@ -249,6 +254,10 @@ type Invocation struct {
 	// ExecResult.Stdout for adapters that parse a structured result
 	// envelope. Output still passes through to RunEnv.Stdout either way.
 	CaptureStdout bool
+	// Converse, when set, talks with the process over its stdin and stdout
+	// until stdout ends. RunCommand then passes only what Converse writes to
+	// log on to RunEnv.Stdout, and what it returns is ExecResult.Stdout.
+	Converse func(ctx context.Context, stdin io.WriteCloser, stdout io.Reader, log io.Writer) []byte
 }
 
 // ExecResult is what a finished harness process left behind.
@@ -304,23 +313,35 @@ func (r commandRunner) Run(ctx context.Context, spec TaskSpec, env RunEnv) (Outc
 		go watchIdle(runCtx, stop, activity, env.IdleTimeout)
 	}
 	res := ExecResult{ExitCode: -1}
+	log := io.MultiWriter(nonNil(env.Stdout), &tail)
+	said, saying := io.Pipe()
+	if inv.Converse != nil {
+		stdout = io.MultiWriter(saying, activity)
+	}
 	proc, runErr := env.spawner().Start(runCtx, Command{
 		Argv:   inv.Argv,
 		Dir:    env.RepoDir,
 		Env:    append(append([]string{}, env.BaseEnv...), inv.ExtraEnv...),
+		Stdin:  inv.Converse != nil,
 		Stdout: stdout,
 		Stderr: io.MultiWriter(nonNil(env.Stderr), &tail, activity),
 	})
 	if runErr == nil {
 		ReportPromptStart(runCtx, env, 0, env.IdleTimeout)
-		res.ExitCode, runErr = proc.Wait()
+		if inv.Converse != nil {
+			hangUp := converse(runCtx, inv.Converse, proc, said, saying, log)
+			res.ExitCode, runErr = proc.Wait()
+			res.Stdout = hangUp()
+		} else {
+			res.ExitCode, runErr = proc.Wait()
+		}
 	}
 	if errors.Is(context.Cause(runCtx), ErrIdle) {
 		runErr = fmt.Errorf("%w after %s: %v", ErrIdle, env.IdleTimeout, runErr)
 	}
 
 	res.Err, res.LogTail = runErr, tail.Bytes()
-	if captured != nil {
+	if captured != nil && inv.Converse == nil {
 		res.Stdout = captured.buf.Bytes()
 	}
 	if inv.OutcomeFile != "" {
@@ -338,6 +359,21 @@ func (r commandRunner) Run(ctx context.Context, spec TaskSpec, env RunEnv) (Outc
 		return OutcomeReport{}, runErr
 	}
 	return report, runErr
+}
+
+// converse starts talk over a pipe that stdout feeds and returns the function
+// that ends the pipe, waits for talk and returns its answer.
+func converse(ctx context.Context, talk func(context.Context, io.WriteCloser, io.Reader, io.Writer) []byte, proc Process, stdout *io.PipeReader, end *io.PipeWriter, log io.Writer) func() []byte {
+	answer := make(chan []byte, 1)
+	go func() {
+		said := talk(ctx, proc.Stdin(), stdout, log)
+		_, _ = io.Copy(io.Discard, stdout)
+		answer <- said
+	}()
+	return func() []byte {
+		_ = end.Close()
+		return <-answer
+	}
 }
 
 const processWaitDelay = 10 * time.Second

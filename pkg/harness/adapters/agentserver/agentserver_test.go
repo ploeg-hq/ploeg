@@ -93,9 +93,52 @@ func (f *fakeServer) turn() {
 			"thought":   []any{map[string]any{"type": "text", "text": "I cannot find the signature of Parse."}},
 			"tool_name": "terminal", "tool_call_id": "c1", "action": map[string]any{"command": "grep -r Parse ."},
 		})
+	case "refuses-messages":
+		time.AfterFunc(100*time.Millisecond, func() { f.mu.Lock(); defer f.mu.Unlock(); f.state(statusFinished) })
 	case "crash":
 		time.AfterFunc(50*time.Millisecond, func() { os.Exit(3) })
 	}
+}
+
+// interjected answers a message sent while the agent works the way the SDK
+// (1.73.1) saves one: between two steps, and by going on without another
+// running event when the step it waited for finished the work.
+func (f *fakeServer) interjected(body json.RawMessage) bool {
+	var said message
+	_ = json.Unmarshal(body, &said)
+	saved := map[string]any{"source": sourceUser, "llm_message": map[string]any{"role": "user", "content": said.Content}}
+	acts := func() {
+		f.add("ActionEvent", map[string]any{"source": sourceAgent, "tool_name": "terminal", "tool_call_id": "c9", "action": map[string]any{"command": "ls"}})
+	}
+	later := func(do func()) {
+		time.AfterFunc(60*time.Millisecond, func() { f.mu.Lock(); defer f.mu.Unlock(); do() })
+	}
+	switch f.scenario {
+	case "hears":
+		later(func() {
+			f.add(kindMessage, saved)
+			acts()
+			if f.turns++; f.turns == 3 {
+				f.state(statusFinished)
+			}
+		})
+	case "finishes-first":
+		f.state(statusFinished)
+		later(func() {
+			f.state(statusIdle)
+			f.add(kindMessage, saved)
+			later(func() {
+				acts()
+				f.add(kindMessage, map[string]any{"source": sourceAgent, "llm_message": map[string]any{"content": []any{map[string]any{"type": "text", "text": "read it after all"}}}})
+				f.state(statusFinished)
+			})
+		})
+	case "never-reads":
+		f.state(statusFinished)
+	default:
+		return false
+	}
+	return true
 }
 
 func serveFake(scenario string) {
@@ -134,6 +177,14 @@ func serveFake(scenario string) {
 		var body json.RawMessage
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		fmt.Fprintf(requests, "%s\n", body)
+		if scenario == "refuses-messages" {
+			http.Error(w, "not now", http.StatusConflict)
+			return
+		}
+		if f.interjected(body) {
+			answer(w, map[string]bool{"success": true})
+			return
+		}
 		f.turn()
 		answer(w, map[string]bool{"success": true})
 	})
@@ -427,6 +478,42 @@ func TestHostileRepository_NoRepositorySuppliedCodeStarts(t *testing.T) {
 			}
 			if _, err := os.Stat(marker); err == nil {
 				t.Error("the Agent Server ran code the repository supplied")
+			}
+		})
+	}
+}
+
+// ADR-0219: a message reaches the agent between two steps, and a Run is not
+// over while the agent still reads one.
+func TestRun_AWorkingAgentGetsItsMessagesBetweenTwoSteps(t *testing.T) {
+	for scenario, want := range map[string]struct {
+		messages, told, waiting []string
+		lastWords               string
+	}{
+		"hears":            {messages: []string{"a", "b"}, told: []string{"a", "b"}},
+		"finishes-first":   {messages: []string{"a"}, told: []string{"a"}, lastWords: "read it after all"},
+		"never-reads":      {messages: []string{"a"}, waiting: []string{"a"}},
+		"refuses-messages": {messages: []string{"a", "b"}, waiting: []string{"a", "b"}},
+	} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Parallel()
+			inbox := harness.NewInbox()
+			for _, id := range want.messages {
+				inbox.Put(harness.Message{ID: id, Text: "message " + id})
+			}
+			run := runFake(t, scenario, ReasoningSent, func(_ context.CancelFunc, env *harness.RunEnv) { env.Inbox = inbox })
+			if run.err != nil {
+				t.Fatal(run.err)
+			}
+			var waiting []string
+			for _, m := range inbox.Drain() {
+				waiting = append(waiting, m.ID)
+			}
+			if told := inbox.TakeTold(); !slices.Equal(told, want.told) || !slices.Equal(waiting, want.waiting) {
+				t.Errorf("told %v, waiting %v; want %v and %v", told, waiting, want.told, want.waiting)
+			}
+			if b, _ := json.Marshal(run.entries); !strings.Contains(string(b), want.lastWords) {
+				t.Errorf("the Run ended before the agent was done: %s", b)
 			}
 		})
 	}

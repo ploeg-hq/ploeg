@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"syscall"
 	"time"
@@ -93,6 +94,23 @@ type session struct {
 	toolsByKind map[string]int64
 	failure     *event
 	usage       conversation
+	// rested is the status the running turn came to rest in, "" while it goes
+	// on, and restedAt when it did.
+	rested   string
+	restedAt time.Time
+	// unheard are the messages sent during a turn (ADR-0219) that no step of
+	// the agent has followed yet.
+	unheard []sentMessage
+	// deaf is true once the server refused such a message; what still waits
+	// is told when the turn ends.
+	deaf bool
+}
+
+// sentMessage is a message sent while the agent works. The server saves it
+// between two steps, so the agent has read it once it acts after it was saved.
+type sentMessage struct {
+	harness.Message
+	saved bool
 }
 
 var errServerExited = errors.New("the OpenHands Agent Server exited")
@@ -320,15 +338,26 @@ const maxMisses = 20
 // A turn begins with an execution_status event that says running, so a status
 // left by the turn before is not taken for the end of this one. A conversation
 // that shows no such event within the settle time is judged by its own status.
+//
+// Messages for the agent are sent as they arrive (ADR-0219). One that reaches
+// the server as the agent finishes makes it go on without another running
+// event, so a turn that finished with a message unheard is not over until the
+// settle time passed.
 func (a *Adapter) awaitRest(ctx context.Context, env harness.RunEnv, server *serverProcess, s *session, log *slog.Logger) ending {
 	poll := time.NewTicker(a.pollEvery)
 	defer poll.Stop()
+	defer s.giveBackUnheard(env.Inbox)
 	asked := time.Now()
 	running := false
+	s.rested = ""
 	yield := env.Yield
 	var yieldBy time.Time
 	misses := 0
 	for {
+		var arrived <-chan struct{}
+		if running && !s.deaf && yieldBy.IsZero() {
+			arrived = env.Inbox.Arrived()
+		}
 		select {
 		case <-ctx.Done():
 			return ending{err: ctx.Err()}
@@ -341,6 +370,9 @@ func (a *Adapter) awaitRest(ctx context.Context, env harness.RunEnv, server *ser
 			if err := server.pause(ctx, s.id); err != nil {
 				log.Warn("the agent did not take the pause", "err", err)
 			}
+			continue
+		case <-arrived:
+			s.interject(ctx, env.Inbox, server, log)
 			continue
 		case <-poll.C:
 		}
@@ -360,6 +392,9 @@ func (a *Adapter) awaitRest(ctx context.Context, env harness.RunEnv, server *ser
 			if conv, err := server.conversation(ctx, s.id); err == nil && atRest(conv.Status) {
 				status = conv.Status
 			}
+		}
+		if status == statusFinished && yieldBy.IsZero() && len(s.unheard) > 0 && time.Since(s.restedAt) < a.settle {
+			continue
 		}
 		if status != "" {
 			if !yieldBy.IsZero() {
@@ -381,7 +416,6 @@ func (a *Adapter) awaitRest(ctx context.Context, env harness.RunEnv, server *ser
 // follow records every event since the last one seen and returns the status
 // the turn came to rest in, "" while it goes on.
 func (a *Adapter) follow(ctx context.Context, env harness.RunEnv, server *serverProcess, s *session, running *bool) (string, error) {
-	rested := ""
 	for from := s.cursor; ; {
 		page, err := server.events(ctx, s.id, from)
 		if err != nil {
@@ -394,21 +428,74 @@ func (a *Adapter) follow(ctx context.Context, env harness.RunEnv, server *server
 			s.cursor = e.ID
 			env.Activity.Touch()
 			s.record(env.Transcript, e)
+			s.hear(env.Inbox, e)
 			switch status := e.status(); {
 			case status == statusRunning:
-				*running, rested = true, ""
+				*running, s.rested = true, ""
+			case *running && status == statusIdle && len(s.unheard) > 0:
 			case *running && atRest(status):
-				rested = status
+				s.rested, s.restedAt = status, time.Now()
 			}
 		}
 		if page.Next == "" {
-			return rested, nil
+			return s.rested, nil
 		}
 		if len(page.Items) == 0 {
 			return "", fmt.Errorf("the Agent Server returned an empty page of events before %s", page.Next)
 		}
 		from = page.Next
 	}
+}
+
+// interject sends the oldest waiting message to the working agent.
+func (s *session) interject(ctx context.Context, inbox *harness.Inbox, server *serverProcess, log *slog.Logger) {
+	m, waiting := inbox.Take()
+	if !waiting {
+		return
+	}
+	if err := server.say(ctx, s.id, m.Text); err != nil {
+		log.Warn("the agent did not take a message during its turn; it waits for the end of the turn", "message", m.ID, "err", err)
+		inbox.Return(m)
+		s.deaf = true
+		return
+	}
+	s.unheard = append(s.unheard, sentMessage{Message: m})
+}
+
+// hear notes that a sent message was saved, and that the agent read it when it
+// acts after that.
+func (s *session) hear(inbox *harness.Inbox, e event) {
+	if len(s.unheard) == 0 {
+		return
+	}
+	if e.Kind == kindMessage && e.Source == sourceUser {
+		text := joined(e.LLMMessage.Content)
+		for i := range s.unheard {
+			if !s.unheard[i].saved && s.unheard[i].Text == text {
+				s.unheard[i].saved, s.rested = true, ""
+				return
+			}
+		}
+		return
+	}
+	if e.Source != sourceAgent {
+		return
+	}
+	s.unheard = slices.DeleteFunc(s.unheard, func(m sentMessage) bool {
+		if m.saved {
+			inbox.Told(m.Message)
+		}
+		return m.saved
+	})
+}
+
+// giveBackUnheard returns the messages the agent never acted after, oldest
+// first, so that the end of the turn tells it.
+func (s *session) giveBackUnheard(inbox *harness.Inbox) {
+	for _, m := range slices.Backward(s.unheard) {
+		inbox.Return(m.Message)
+	}
+	s.unheard = nil
 }
 
 const guardModule = "ploeg_guard"

@@ -1,7 +1,9 @@
 package harness
 
 import (
+	"bufio"
 	"context"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -18,13 +20,14 @@ type scriptAdapter struct {
 	extraEnv    []string
 	outcomeFile string
 	capture     bool
+	converse    func(context.Context, io.WriteCloser, io.Reader, io.Writer) []byte
 	parse       func(TaskSpec, ExecResult) (OutcomeReport, error)
 }
 
 func (s scriptAdapter) Name() string     { return "script" }
 func (s scriptAdapter) ExpectsLLM() bool { return false }
 func (s scriptAdapter) Prepare(TaskSpec, RunEnv) (Invocation, error) {
-	return Invocation{Argv: s.argv, ExtraEnv: s.extraEnv, OutcomeFile: s.outcomeFile, CaptureStdout: s.capture}, nil
+	return Invocation{Argv: s.argv, ExtraEnv: s.extraEnv, OutcomeFile: s.outcomeFile, CaptureStdout: s.capture, Converse: s.converse}, nil
 }
 func (s scriptAdapter) ParseOutcome(spec TaskSpec, res ExecResult) (OutcomeReport, error) {
 	if s.parse != nil {
@@ -188,5 +191,36 @@ func TestRunCommand_ExtraEnvReachesProcess(t *testing.T) {
 	}
 	if strings.TrimSpace(string(b)) != "it-works" {
 		t.Errorf("extra env not visible to process: %q", b)
+	}
+}
+
+// An adapter that converses reads the process's stdout as it comes and says
+// what the log and ParseOutcome get of it.
+func TestRunCommand_ConversesWithTheProcess(t *testing.T) {
+	bin := writeScript(t, `read line; echo "heard $line"; cat > /dev/null; echo last`)
+	var parsed ExecResult
+	ad := scriptAdapter{argv: []string{bin}, converse: func(_ context.Context, stdin io.WriteCloser, stdout io.Reader, log io.Writer) []byte {
+		_, _ = io.WriteString(stdin, "hello\n")
+		said := bufio.NewReader(stdout)
+		first, _ := said.ReadString('\n')
+		_ = stdin.Close()
+		rest, _ := io.ReadAll(said)
+		_, _ = io.WriteString(log, "said something")
+		return []byte(first + string(rest))
+	}, parse: func(_ TaskSpec, res ExecResult) (OutcomeReport, error) {
+		parsed = res
+		return OutcomeReport{}, nil
+	}}
+	var log strings.Builder
+	env := testEnv(t)
+	env.Stdout = &log
+	if _, err := RunCommand(ad).Run(context.Background(), TaskSpec{}, env); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(parsed.Stdout); got != "heard hello\nlast\n" {
+		t.Errorf("ParseOutcome got %q", got)
+	}
+	if log.String() != "said something" || string(parsed.LogTail) != "said something" {
+		t.Errorf("log %q, tail %q", log.String(), parsed.LogTail)
 	}
 }
