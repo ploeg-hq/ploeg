@@ -190,7 +190,6 @@ func TestLiveMessages_ShowTheEditsAnotherRunHasToKnow(t *testing.T) {
 	checkout := &fakeCheckout{touched: []string{"README.md", "shop/orders.py"}, edits: map[string]string{"README.md": "+a shop", "shop/orders.py": "+one"}}
 	m.watchCheckout(checkout)
 	look := func() []work.FileEdit {
-		m.looked = time.Time{}
 		m.exchange(context.Background())
 		return api.last(t).Edits
 	}
@@ -216,7 +215,7 @@ func TestLiveMessages_ShowTheEditsAnotherRunHasToKnow(t *testing.T) {
 	if leaking := look(); !slices.Equal(leaking, []work.FileEdit{{Path: "shop/orders.py"}}) {
 		t.Errorf("an edit with a credential is sent as %+v", leaking)
 	}
-	api.editsOf, checkout.touched = nil, nil
+	api.editsOf, checkout.touched, m.looked = nil, nil, time.Time{}
 	for i := range work.MaxFileEdits + 2 {
 		file := fmt.Sprintf("many/%d.py", i)
 		api.editsOf, checkout.touched = append(api.editsOf, file), append(checkout.touched, file)

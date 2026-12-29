@@ -151,6 +151,7 @@ func (m *liveMessages) exchange(ctx context.Context) {
 	}
 	m.readOutboxLocked()
 	m.lookAtCheckoutLocked(ctx)
+	m.showEditsLocked(ctx)
 	m.takeToldLocked()
 	if _, leaked := m.leaks.watch.leak(); leaked {
 		m.off = true
@@ -224,7 +225,6 @@ func (m *liveMessages) lookAtCheckoutLocked(ctx context.Context) {
 		m.touched = touched
 		m.unsent.PlannedPaths = withTouched(m.plan, touched)
 	}
-	m.showEditsLocked(limited)
 }
 
 // showEditsLocked shows how the Run changed the files that others change too:
@@ -236,10 +236,12 @@ func (m *liveMessages) showEditsLocked(ctx context.Context) {
 		_, shown := m.shown[file]
 		return shown && !due || !shown && !slices.Contains(m.touched, file)
 	})
-	if len(files) == 0 {
+	if m.checkout == nil || len(files) == 0 {
 		return
 	}
-	edits, err := m.checkout.patches(ctx, files)
+	limited, cancel := context.WithTimeout(ctx, liveMessagesTimeout)
+	defer cancel()
+	edits, err := m.checkout.patches(limited, files)
 	if err != nil {
 		m.log.Debug("the Run's edits were not read; the next look retries", "err", err)
 		return
