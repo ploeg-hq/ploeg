@@ -85,6 +85,7 @@ func TestHarnessDelivery_AWorkingAgentTalksWithOthers(t *testing.T) {
 			run := runProfileBeside(t, profile, claimThatTalks(), model, scriptedModelLimits, nil, others)
 			defer run.diagnose(t)
 			run.assertNothingEscapedTheWorker(t)
+			run.assertTranscriptShowsTheWork(t)
 			run.assertPullRequestDelivered(t)
 			run.assertModelGotTheRepositorysInstructions(t)
 			run.assertEveryModelCallWasForTheWork(t)

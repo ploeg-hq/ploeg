@@ -46,13 +46,10 @@ func TestPrepare_ArgvAndEnvMapping(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{DefaultBin, "-p", "# Ticket VIK-596\n", "--output-format", "json", "--permission-mode", DefaultPermissionMode,
+	want := []string{DefaultBin, "-p", "# Ticket VIK-596\n", "--output-format", "stream-json", "--verbose", "--permission-mode", DefaultPermissionMode,
 		"--settings", `{"disableAllHooks":true}`, "--disallowedTools", strings.Join(ToolsWithoutUse, ",") + ",WebFetch", "--strict-mcp-config"}
 	if !slices.Equal(inv.Argv, want) {
 		t.Errorf("argv = %v, want %v", inv.Argv, want)
-	}
-	if !inv.CaptureStdout {
-		t.Error("claude-code must capture stdout for the JSON envelope")
 	}
 	for _, kv := range []string{
 		"ANTHROPIC_API_KEY=sk-minted",
@@ -468,7 +465,6 @@ func TestRun_MalformedEnvelopeKeepsTheWritersAccount(t *testing.T) {
 		wantCreated  int
 	}{
 		{name: "not JSON", dropBox: account, stdout: "not a JSON result envelope\n", wantProblem: problem, wantSolution: solution},
-		{name: "banner before a valid envelope", dropBox: account, stdout: "Claude Code v9.9.9\n" + validEnvelope + "\n", wantProblem: problem, wantSolution: solution},
 		{name: "truncated envelope", dropBox: account, stdout: `{"type":"result","total_cost_usd":0.42,"usage":{"input_tokens":`, wantProblem: problem, wantSolution: solution},
 		{name: "problem alone", dropBox: `{"problem":"` + problem + `"}`, stdout: "garbage", wantProblem: problem},
 		{name: "solution alone", dropBox: `{"solution":"` + solution + `"}`, stdout: "garbage", wantSolution: solution},
@@ -508,7 +504,7 @@ func TestRun_MalformedEnvelopeKeepsTheWritersAccount(t *testing.T) {
 func TestRun_ValidEnvelopeSuppliesUsageBesideTheWritersAccount(t *testing.T) {
 	report, err := runFakeClaude(context.Background(), t, fakeClaude{
 		dropBox: `{"problem":"p","solution":"s","usage":{"costUsd":0,"sessionId":"agent-made-up"}}`,
-		stdout:  validEnvelope + "\n",
+		stdout:  "Claude Code v9.9.9\n" + validEnvelope + "\n",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -709,7 +705,7 @@ func TestPrepare_TeamPluginsLoadWithoutTheClonesSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{DefaultBin, "-p", "# Ticket VIK-596\n", "--output-format", "json", "--permission-mode", DefaultPermissionMode,
+	want := []string{DefaultBin, "-p", "# Ticket VIK-596\n", "--output-format", "stream-json", "--verbose", "--permission-mode", DefaultPermissionMode,
 		"--setting-sources", "user", "--add-dir", "/work/clone",
 		"--plugin-dir", "/scratch/claude-plugins/one", "--plugin-dir", "/scratch/claude-plugins/two",
 		"--disallowedTools", strings.Join(ToolsWithoutUse, ",") + ",WebFetch", "--strict-mcp-config"}
@@ -774,7 +770,7 @@ func TestPrepare_RegisteredServersPointAtTheGatewayWithTheCapabilityOnly(t *test
 	}
 }
 
-// An inbox changes how the prompt gets in and the output comes out, and
+// An inbox changes how the prompt gets in, and
 // nothing else: the repository's settings stay loaded and its hooks off.
 func TestPrepare_WithAnInboxTalksOverStdin(t *testing.T) {
 	env := harness.RunEnv{RepoDir: "/work/repo", ScratchDir: t.TempDir(), Prompt: "# Ticket\n"}
@@ -787,10 +783,10 @@ func TestPrepare_WithAnInboxTalksOverStdin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if alone.Converse != nil || talks.Converse == nil {
-		t.Fatalf("converses alone %v, with an inbox %v", alone.Converse != nil, talks.Converse != nil)
+	if alone.Converse == nil || talks.Converse == nil {
+		t.Fatalf("followed alone %v, with an inbox %v", alone.Converse != nil, talks.Converse != nil)
 	}
-	want := slices.Concat(alone.Argv[:2], converses, alone.Argv[5:])
+	want := slices.Concat(alone.Argv[:2], converses, alone.Argv[3+len(narrates):])
 	if !slices.Equal(talks.Argv, want) {
 		t.Errorf("argv %q\nwant %q", talks.Argv, want)
 	}

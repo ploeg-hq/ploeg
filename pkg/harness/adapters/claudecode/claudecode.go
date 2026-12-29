@@ -1,14 +1,13 @@
 // Package claudecode adapts the Claude Code CLI (backlog #62): a headless
-// `claude -p` run with a JSON result envelope mapped into OutcomeReport
+// `claude -p` run that prints each step, which becomes the Run's transcript
+// (ADR-0090), and ends with a JSON result envelope mapped into OutcomeReport
 // usage (cost, tokens, session id). The run outcome itself still comes from
 // the orchestrator's forge poll — Claude does not know whether its PR landed.
 package claudecode
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -133,14 +132,13 @@ func (a *Adapter) Prepare(spec harness.TaskSpec, env harness.RunEnv) (harness.In
 	if asks(mode) {
 		prompt += pathsNote(mode, env, outcomePath)
 	}
-	var talk func(context.Context, io.WriteCloser, io.Reader, io.Writer) []byte
 	argv := []string{bin, "-p"}
 	if env.Inbox == nil {
-		argv = append(argv, prompt, "--output-format", "json")
+		argv = append(append(argv, prompt), narrates...)
 	} else {
 		argv = append(argv, converses...)
-		talk = (&conversation{prompt: prompt, inbox: env.Inbox, catchUp: env.CatchUp}).run
 	}
+	session := &conversation{prompt: prompt, inbox: env.Inbox, catchUp: env.CatchUp, transcriber: newTranscriber(env.Transcript)}
 	argv = append(argv, "--permission-mode", mode)
 	var addDirs []string
 	if len(env.PluginDirs) > 0 {
@@ -184,11 +182,10 @@ func (a *Adapter) Prepare(spec harness.TaskSpec, env harness.RunEnv) (harness.In
 	}
 
 	return harness.Invocation{
-		Argv:          argv,
-		ExtraEnv:      append(extraEnv, harness.DropBoxEnv+"="+outcomePath),
-		OutcomeFile:   outcomePath,
-		CaptureStdout: true, // the JSON result envelope arrives on stdout
-		Converse:      talk,
+		Argv:        argv,
+		ExtraEnv:    append(extraEnv, harness.DropBoxEnv+"="+outcomePath),
+		OutcomeFile: outcomePath,
+		Converse:    session.run,
 	}, nil
 }
 
@@ -233,8 +230,8 @@ func writeMCPConfig(scratchDir string, llm harness.LLMEnv, key string) (string, 
 	return path, nil
 }
 
-// resultEnvelope is the subset of Claude Code's --output-format json
-// envelope we consume.
+// resultEnvelope is the subset of the result Claude Code ends a turn with that
+// we consume.
 type resultEnvelope struct {
 	Type           string  `json:"type"`
 	Subtype        string  `json:"subtype"`
@@ -254,6 +251,11 @@ type resultEnvelope struct {
 		CacheCreationInputTokens *int64 `json:"cache_creation_input_tokens"`
 	} `json:"usage"`
 	ModelUsage map[string]envelopeModelUsage `json:"modelUsage"`
+
+	// ToolCalls and ToolCallsByKind are counted from the session's steps;
+	// Claude Code's own envelope does not carry them.
+	ToolCalls       *int64           `json:"ploegToolCalls,omitempty"`
+	ToolCallsByKind map[string]int64 `json:"ploegToolCallsByKind,omitempty"`
 }
 
 type envelopeModelUsage struct {
@@ -307,6 +309,8 @@ func (env resultEnvelope) usage() *harness.Usage {
 		Turns:                    env.NumTurns,
 		DurationMs:               env.DurationMs,
 		APIDurationMs:            env.DurationAPIMs,
+		ToolCalls:                env.ToolCalls,
+		ToolCallsByKind:          env.ToolCallsByKind,
 	}
 	models := make([]string, 0, len(env.ModelUsage))
 	for model := range env.ModelUsage {
