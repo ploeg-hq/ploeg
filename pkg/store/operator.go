@@ -17,6 +17,7 @@ import (
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/team"
+	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
 var ErrOperatorNotFound = errors.New("operator resource not found")
@@ -427,6 +428,11 @@ type OperatorDetail struct {
 	// Versions are all versions of the Work Item's task, this one included,
 	// oldest first (ADR-0215); empty when it has only one.
 	Versions []OperatorVersion `json:"versions"`
+	// LiveMessages is whether an agent of this Ploeg can say something to
+	// other agents, and be told something, while it works (ADR-0219). The
+	// server fills it. Messages are what the Work Item's agents said.
+	LiveMessages bool               `json:"liveMessages"`
+	Messages     []work.SaidMessage `json:"messages"`
 }
 
 // OperatorTakeOver is a take-over as the Work Item detail shows it (ADR-0142).
@@ -879,6 +885,9 @@ func (s *Store) OperatorItem(ctx context.Context, id int64, teams []string) (Ope
 		return detail, err
 	}
 	if detail.Versions, err = operatorVersions(ctx, tx, id, teams); err != nil {
+		return detail, err
+	}
+	if detail.Messages, err = saidMessages(ctx, tx, id); err != nil {
 		return detail, err
 	}
 	return detail, tx.Commit(ctx)

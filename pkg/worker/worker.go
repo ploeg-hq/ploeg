@@ -741,6 +741,17 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 			}
 		}
 	}
+	var messages *liveMessages
+	if claimed.LiveMessages && board != nil && w.Adapter.Name() != "claude-environment" {
+		path := filepath.Join(scratchDir, "outbox.jsonl")
+		if messages, err = newLiveMessages(path, w.API, claimed.RunToken, board, leaks, w.Log); err != nil {
+			w.Log.Warn("could not create the outbox; the agent cannot talk with others", "err", err)
+			messages = nil
+		} else {
+			runEnv = append(runEnv, outboxFileEnv+"="+path)
+			support += messagesSection(writes)
+		}
+	}
 	plugins := w.installClaudePlugins(ctx, scratchDir)
 	pluginDirs := claudeplugins.Dirs(plugins)
 	defer w.startPluginRunIdentity(ctx, claimed, plugins).Close()
@@ -821,7 +832,11 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 				w.Log.Warn("prompt start not recorded; the Run's limits stay unknown", "err", err)
 			}
 		},
-		CatchUp:     board.catchUp,
+		CatchUp: func(ctx context.Context) string {
+			messages.beforeFinish(ctx)
+			return board.catchUp(ctx)
+		},
+		Inbox:       messages.Inbox(),
 		Undelivered: undelivered,
 		PluginDirs:  pluginDirs,
 		Spawner:     w.side().spawner,
@@ -834,6 +849,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	env.Transcript = w.startTranscript(claimed, leaks.watch)
 	defer closeTranscript(env.Transcript)
 
+	messages.start(env.Transcript)
 	started := time.Now()
 	w.Log.Info("starting headless harness run", "harness", w.Adapter.Name(), "cwd", cloneDir,
 		"role", claimed.Role, "budget_usd", budget, "briefing", len(claimed.Briefing))
@@ -847,6 +863,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	if err := w.side().spawner.KillAll(context.WithoutCancel(ctx)); err != nil {
 		w.Log.Warn("could not end the processes the harness left behind", "err", err)
 	}
+	messages.Close(context.WithoutCancel(ctx))
 	env.Transcript.Stage(harnessFinished(w.Adapter.Name(), report, mintErr, runErr))
 	closeTranscript(env.Transcript)
 	notesLive.Close(context.WithoutCancel(ctx))

@@ -1889,6 +1889,18 @@
           "items": {
             "$ref": "#/$defs/workItemVersion"
           }
+        },
+        "liveMessages": {
+          "type": "boolean",
+          "description": "Whether the agents of this installation can say something to other agents, and be told something, while they work (ADR-0219). A note or an answer then reaches a working agent within seconds. Absent from an older ploegd."
+        },
+        "messages": {
+          "type": "array",
+          "maxItems": 200,
+          "description": "What the Work Item's agents said to other agents while they worked, the newest 200, oldest first (ADR-0219). ploegd passes none of them on: the reader decides who gets one, and sends it as a note. Agent text; untrusted. Absent from an older ploegd.",
+          "items": {
+            "$ref": "#/$defs/saidMessage"
+          }
         }
       }
     },
@@ -7451,14 +7463,16 @@
               "checkpoint": {
                 "enum": [
                   "refresh",
-                  "before_finish"
+                  "before_finish",
+                  "while_working"
                 ]
               },
               "delivery": {
                 "enum": [
                   "file",
                   "prompt",
-                  "next_round"
+                  "next_round",
+                  "message"
                 ]
               },
               "at": {
@@ -8034,6 +8048,59 @@
           ],
           "pattern": "^[1-9][0-9]{0,18}$",
           "description": "The Shift the hand back opened"
+        }
+      }
+    },
+    "saidMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "runId",
+        "shiftId",
+        "role",
+        "round",
+        "to",
+        "text",
+        "saidAt"
+      ],
+      "description": "One thing a Run's agent said to the agents of other Work Items while it worked (ADR-0219).",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,18}$"
+        },
+        "runId": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,18}$"
+        },
+        "shiftId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[1-9][0-9]{0,18}$"
+        },
+        "role": {
+          "type": "string"
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "to": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The Work Item it is for, in the agent's words, such as #41 or VIK-41; empty = whoever it concerns."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "saidAt": {
+          "type": "string",
+          "format": "date-time"
         }
       }
     },

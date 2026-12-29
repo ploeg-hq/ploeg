@@ -7,10 +7,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
 // MaxPlannedPaths is how many planned paths Ploeg keeps per Shift.
-const MaxPlannedPaths = 100
+const MaxPlannedPaths = work.MaxPlannedPaths
 
 // maxActiveShifts is how many other active Shifts ActiveWork reads.
 const maxActiveShifts = 20

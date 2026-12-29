@@ -142,6 +142,7 @@ type scriptedModel struct {
 	instructed   bool
 	sideCalls    []string
 	readFirst    string
+	next         func(call deliveryCall) (command string, more bool)
 	workDir      string
 	received     strings.Builder
 }
@@ -271,6 +272,14 @@ func (m *scriptedModel) reply(call deliveryCall) deliveryReply {
 		m.offeredTools = offered
 	} else {
 		m.sideCalls = append(m.sideCalls, call.prompt)
+	}
+	if m.next != nil && shell.Name != "" {
+		command, more := m.next(call)
+		if !more {
+			return deliveryReply{}
+		}
+		m.commands++
+		return deliveryReply{tool: shell.Name, arguments: shell.arguments(command)}
 	}
 	if shell.Name == "" || len(call.answers) > 0 {
 		return deliveryReply{}
@@ -696,6 +705,11 @@ func runProfile(t *testing.T, profile string, claimed *ClaimResponse, model deli
 
 func runProfileWith(t *testing.T, profile string, claimed *ClaimResponse, model deliveryModel, limits deliveryLimits, files map[string]string) deliveryRun {
 	t.Helper()
+	return runProfileBeside(t, profile, claimed, model, limits, files, http.NotFoundHandler())
+}
+
+func runProfileBeside(t *testing.T, profile string, claimed *ClaimResponse, model deliveryModel, limits deliveryLimits, files map[string]string, messages http.Handler) deliveryRun {
+	t.Helper()
 	adapter, err := NewAdapter(deliveryHarness(profile, limits))
 	if err != nil {
 		t.Fatal(err)
@@ -705,6 +719,14 @@ func runProfileWith(t *testing.T, profile string, claimed *ClaimResponse, model 
 		if strings.HasSuffix(r.URL.Path, "/transcript") {
 			body, _ := io.ReadAll(r.Body)
 			_, _ = transcripts.Write(append(body, '\n'))
+		}
+		if strings.HasSuffix(r.URL.Path, "/messages") {
+			messages.ServeHTTP(w, r)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/board") {
+			_, _ = io.WriteString(w, `{"since":{"ploegSequence":1},"current":{"ploegSequence":1},"changes":[]}`)
+			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -899,29 +921,34 @@ func repositoryWithSkillsAndRules() map[string]string {
 func TestHarnessDelivery_TheModelGetsTheRepositorysSkillsAndRules(t *testing.T) {
 	for _, profile := range scriptedDeliveryProfiles(t) {
 		t.Run(profile, func(t *testing.T) {
-			model := modelThatRuns(t, writerCommand)
-			model.script.readFirst = readPHPFile
-			run := runProfileWith(t, profile, claimForDeliveredFile(), model, scriptedModelLimits, repositoryWithSkillsAndRules())
-			defer run.diagnose(t)
-			run.assertModelGotTheRepositorysInstructions(t)
-			received := model.script.received.String()
-			if !strings.Contains(received, offeredSkill) {
-				t.Error("the agent never offered the model the repository's skills")
-			}
-			for _, tool := range []string{"webfetch", "web_fetch", "WebFetch"} {
-				if strings.Contains(received, `"name":"`+tool+`"`) {
-					t.Errorf("the agent offers the model %s, and a worker has no route to the web", tool)
-				}
-			}
-			switch {
-			case LoadsPathRules(deliveryHarness(profile, scriptedModelLimits)):
-				if !strings.Contains(received, ruleForPHP) {
-					t.Errorf("the agent opened %s and its rule did not reach the model, so Ploeg must name the rules in the prompt", readPHPFile)
-				}
-			case !strings.Contains(received, ruleForPHPFile):
-				t.Errorf("neither the agent nor the prompt told the model about %s", ruleForPHPFile)
-			}
+			assertSkillsAndRulesReachTheModel(t, profile, claimForDeliveredFile())
 		})
+	}
+}
+
+func assertSkillsAndRulesReachTheModel(t *testing.T, profile string, claimed *ClaimResponse) {
+	t.Helper()
+	model := modelThatRuns(t, writerCommand)
+	model.script.readFirst = readPHPFile
+	run := runProfileWith(t, profile, claimed, model, scriptedModelLimits, repositoryWithSkillsAndRules())
+	defer run.diagnose(t)
+	run.assertModelGotTheRepositorysInstructions(t)
+	received := model.script.received.String()
+	if !strings.Contains(received, offeredSkill) {
+		t.Error("the agent never offered the model the repository's skills")
+	}
+	for _, tool := range []string{"webfetch", "web_fetch", "WebFetch"} {
+		if strings.Contains(received, `"name":"`+tool+`"`) {
+			t.Errorf("the agent offers the model %s, and a worker has no route to the web", tool)
+		}
+	}
+	switch {
+	case LoadsPathRules(deliveryHarness(profile, scriptedModelLimits)):
+		if !strings.Contains(received, ruleForPHP) {
+			t.Errorf("the agent opened %s and its rule did not reach the model, so Ploeg must name the rules in the prompt", readPHPFile)
+		}
+	case !strings.Contains(received, ruleForPHPFile):
+		t.Errorf("neither the agent nor the prompt told the model about %s", ruleForPHPFile)
 	}
 }
 

@@ -46,3 +46,34 @@ func TestBoardBodies_MatchTheContract(t *testing.T) {
 		t.Error("an unknown checkpoint validated")
 	}
 }
+
+func TestRunMessages_MatchTheRunAPISchema(t *testing.T) {
+	overlap := work.BoardChange{Source: work.SourcePloeg, Kind: work.BoardOverlap, At: time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC),
+		Cite: "shared files with VIK-40 ab12cd34", Summary: "VIK-40 changes files you do too.", Untrusted: "docs/api.md"}
+	request := compileSchema(t, "run-api.v1.schema.json#/$defs/runMessagesRequest")
+	for name, body := range map[string]work.RunMessagesRequest{
+		"nothing to send":  {},
+		"everything":       {Said: []work.RunMessage{{Key: "3", To: "#41", Text: "The endpoint is POST /orders."}, {Key: "4", Text: "x"}}, PlannedPaths: []string{"docs/"}, Told: []string{overlap.Cite}},
+		"no plan any more": {PlannedPaths: []string{}},
+	} {
+		if err := validate(t, request, body); err != nil {
+			t.Errorf("%s violates the contract: %v", name, err)
+		}
+	}
+	for name, body := range map[string]work.RunMessagesRequest{
+		"a key outside the pattern": {Said: []work.RunMessage{{Key: "../x", Text: "x"}}},
+		"a blank text":              {Said: []work.RunMessage{{Key: "1", Text: " "}}},
+		"too many messages":         {Said: make([]work.RunMessage, work.MaxRunMessages+1)},
+		"too many paths":            {PlannedPaths: make([]string, work.MaxPlannedPaths+1)},
+	} {
+		if err := validate(t, request, body); err == nil {
+			t.Errorf("%s validated", name)
+		}
+	}
+	response := compileSchema(t, "run-api.v1.schema.json#/$defs/runMessagesResponse")
+	for _, changes := range [][]work.BoardChange{{}, {overlap}} {
+		if err := validate(t, response, work.RunMessagesResponse{Changes: changes}); err != nil {
+			t.Errorf("a response violates the contract: %v", err)
+		}
+	}
+}

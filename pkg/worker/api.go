@@ -142,6 +142,10 @@ type ClaimResponse struct {
 	// claim (ADR-0124). Nil from an older ploegd: the Run then neither
 	// reports its briefing nor catches up.
 	Board *work.BoardVersions `json:"board,omitempty"`
+	// LiveMessages is whether the agent can say something to other agents,
+	// and be told something, while it works (ADR-0219). False from an older
+	// ploegd.
+	LiveMessages bool `json:"liveMessages,omitempty"`
 	// Handback is set on the first writing Run of a Shift a person handed
 	// back (ADR-0142): the worker checks the branch out as the person left
 	// it and names the commits they added. Nil from an older ploegd.
@@ -575,6 +579,34 @@ func (a *APIClient) BoardChanges(ctx context.Context, runToken string, req work.
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
 		return out, fmt.Errorf("board: %w", err)
+	}
+	return out, nil
+}
+
+// errMessagesOff is a ploegd that carries no messages for the Run.
+var errMessagesOff = errors.New("ploegd carries no messages during a Run")
+
+// Messages hands ploegd what the agent said and planned since the last call,
+// and answers what the agent should be told now (ADR-0219).
+func (a *APIClient) Messages(ctx context.Context, runToken string, req work.RunMessagesRequest) (work.RunMessagesResponse, error) {
+	var out work.RunMessagesResponse
+	body, err := json.Marshal(req)
+	if err != nil {
+		return out, err
+	}
+	resp, err := a.request(ctx, http.MethodPost, "/api/v1/runs/"+runToken+"/messages", body, a.runCredential(runToken))
+	if err != nil {
+		return out, err
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusConflict:
+		return out, errMessagesOff
+	case resp.StatusCode != http.StatusOK:
+		return out, fmt.Errorf("messages: HTTP %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return out, fmt.Errorf("messages: %w", err)
 	}
 	return out, nil
 }
