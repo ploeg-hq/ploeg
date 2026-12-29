@@ -76,6 +76,24 @@ func TestWithReportAnswersTheCriteriaWithTheSameWords(t *testing.T) {
 	}
 }
 
+func TestWithReportAnswersACriterionWithALink(t *testing.T) {
+	table := "| Done when | Proof | Where to see it |\n| --- | --- | --- |\n| The page links to [the terms](https://example.com/terms) | `links` | - |\n"
+	for name, doneWhen := range map[string]string{
+		"without its address": "The page links to the terms",
+		"as it was written":   "The page links to [the terms](https://example.com/terms)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := Read(table).WithReport([]byte(`{"version":1,"film":"demo.webm","criteria":[{"doneWhen":"` + doneWhen + `","result":"shown"}]}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Criteria[0].Result != Shown {
+				t.Errorf("result = %q, want %q", got.Criteria[0].Result, Shown)
+			}
+		})
+	}
+}
+
 func TestAReportCanSayWhyThereIsNoFilm(t *testing.T) {
 	got, err := Read(described).WithReport([]byte(`{"version":1,"note":"the preview did not start"}`))
 	if err != nil || got.Showed() || got.Note != "the preview did not start" || len(got.Criteria) != 2 {

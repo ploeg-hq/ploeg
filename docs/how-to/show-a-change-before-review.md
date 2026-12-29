@@ -16,7 +16,7 @@ Without this setup nothing waits and nothing breaks. Ploeg then hands an operato
 
 - **The change running somewhere the job can reach**, with data to see it with: a preview of the pull request, or the application started inside the job. Ploeg does not start an application.
 - **A way in.** When the application or its preview asks for a sign-in, the job needs a test account or a token of its own. Use an account that sees invented data only: everyone who may read the pull request can watch the film.
-- **A script that follows the steps** and records the browser. The steps are in the "Where to see it" column of the pull request's description. Ploeg asks every writer for a path, clicks in `**bold**`, typed text in backticks and the text that then shows in "double quotes".
+- **A script that follows the steps** and records the browser. The steps are in the "Where to see it" column of the pull request's description. Ploeg asks every writer for them in one form, in this order: `as "Planner", /orders, click "New order", fill "Amount" with "3", choose "Blue" in "Colour", "Order saved"`. The quoted texts at the end are what must show, `no "Order saved"` is a text that must be gone, `click "Remove" at "Order 12"` names one row of a list, and `-` means that no page shows it.
 
 ## 1. Add the job
 
