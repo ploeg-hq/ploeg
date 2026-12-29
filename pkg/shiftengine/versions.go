@@ -30,12 +30,19 @@ func toldAbout(ctx context.Context, st *store.Store, item work.WorkItem) (work.W
 	return st.WorkItem(ctx, first)
 }
 
-// versionBy names the agent a version was built by, for a person.
+// versionBy names the agent a version was built by, for a person, with the
+// Roles that work with another one.
 func versionBy(item work.WorkItem) string {
-	if item.Harness == "" {
-		return "the Team's own agent"
+	agent := "the Team's own agent"
+	if item.Harness != "" {
+		agent = "`" + untrusted.PlainText(item.Harness) + "`"
 	}
-	return "`" + untrusted.PlainText(item.Harness) + "`"
+	for _, c := range item.RoleChoices {
+		if c.Harness != "" && c.Harness != item.Harness {
+			agent += ", `" + untrusted.PlainText(c.Harness) + "` as " + untrusted.PlainText(c.Role)
+		}
+	}
+	return agent
 }
 
 // CloseSupersededPullRequest closes the pull request of a version Ploeg

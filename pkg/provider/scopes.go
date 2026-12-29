@@ -66,6 +66,32 @@ type notFound struct{ err error }
 func (e notFound) Error() string   { return e.err.Error() }
 func (e notFound) Unwrap() []error { return []error{e.err, ErrNotFound} }
 
+// ErrNoAccess marks an error for an item the tracker refuses to show a working
+// credential, or that no credential covers. A tracker may give the same
+// answer for a deleted item, so it does not say which of the two happened.
+var ErrNoAccess = errors.New("no access at the tracker")
+
+type noAccess struct{ err error }
+
+func (e noAccess) Error() string   { return e.err.Error() }
+func (e noAccess) Unwrap() []error { return []error{e.err, ErrNoAccess} }
+
+// NoAccess marks err as ErrNoAccess and keeps its message.
+func NoAccess(err error) error {
+	if err == nil {
+		return nil
+	}
+	return noAccess{err: err}
+}
+
+// OutOfReach reports whether a read failed because the item is gone, hidden
+// from this connection, or in a Scope no connection covers any more. Another
+// read gives the same answer until a person changes something. A timeout, a
+// rate limit, a tracker error or an invalid credential is not out of reach.
+func OutOfReach(err error) bool {
+	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrNoAccess)
+}
+
 // NotFound marks err as ErrNotFound and keeps its message.
 func NotFound(err error) error {
 	if err == nil {

@@ -208,13 +208,17 @@ func (s *Store) IngestAssigned(ctx context.Context, item work.WorkItem) (int64, 
 	if item.Target != nil {
 		t = *item.Target
 	}
+	choices, err := encodeRoleChoices(item.RoleChoices)
+	if err != nil {
+		return 0, "", err
+	}
 	var id int64
 	var state string
 	err = tx.QueryRow(ctx, `
 		INSERT INTO work_items (provider, external_id, revision, team, state, origin, priority, title, description, url,
 			external_scope, target_forge, target_owner, target_repo, target_base_branch, route_rule, route_hint,
-			tracker_created_at, estimate_seconds, harness_requested)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+			tracker_created_at, estimate_seconds, harness_requested, role_choices)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
 		ON CONFLICT (provider, external_id) DO UPDATE SET
 			revision = EXCLUDED.revision,
 			tracker_created_at = COALESCE(EXCLUDED.tracker_created_at, work_items.tracker_created_at),
@@ -235,13 +239,14 @@ func (s *Store) IngestAssigned(ctx context.Context, item work.WorkItem) (int64, 
 			route_rule         = CASE WHEN work_items.operator_owned OR work_items.state = 'active' THEN work_items.route_rule         ELSE EXCLUDED.route_rule         END,
 			route_hint         = CASE WHEN work_items.operator_owned OR work_items.state = 'active' THEN work_items.route_hint         ELSE EXCLUDED.route_hint         END,
 			harness_requested  = CASE WHEN work_items.operator_owned OR work_items.state = 'active' THEN work_items.harness_requested  ELSE EXCLUDED.harness_requested  END,
+			role_choices       = CASE WHEN work_items.operator_owned OR work_items.state = 'active' THEN work_items.role_choices       ELSE EXCLUDED.role_choices       END,
 			next_eligible_at  = CASE WHEN work_items.operator_owned THEN work_items.next_eligible_at ELSE NULL END,
 			updated_at = now()
 		RETURNING id, state`,
 		item.Provider, item.ExternalID, item.Revision, item.Team,
 		string(work.StateQueued), string(work.OriginAssignment), item.Priority, item.Title, item.Description, item.URL,
 		item.ExternalScope, t.Forge, t.Owner, t.Repo, t.BaseBranch, item.RouteRule, item.RouteHint,
-		trackerCreated(item), trackerEstimate(item), nullable(item.Harness)).Scan(&id, &state)
+		trackerCreated(item), trackerEstimate(item), nullable(item.Harness), choices).Scan(&id, &state)
 	if err != nil {
 		return 0, "", err
 	}
@@ -269,6 +274,9 @@ func (s *Store) IngestAssigned(ctx context.Context, item work.WorkItem) (int64, 
 	}
 	if item.Harness != "" {
 		detail["harness"] = item.Harness
+	}
+	if len(item.RoleChoices) > 0 {
+		detail["roles"] = item.RoleChoices
 	}
 	if err := audit(ctx, tx, "webhook:"+item.Provider, action, &id, detail); err != nil {
 		return 0, "", err
@@ -908,17 +916,21 @@ type ForgeEventAudit struct {
 func (s *Store) WorkItem(ctx context.Context, id int64) (work.WorkItem, error) {
 	var it work.WorkItem
 	var t work.Target
+	var choices []byte
 	err := s.pool.QueryRow(ctx, `
 		SELECT provider, external_id, revision, team, state, origin, priority, title, description, url,
 			external_scope, target_forge, target_owner, target_repo, target_base_branch, route_rule, route_hint,
 			COALESCE(source_work_item_id::text, ''), source_branch, source_pr, kind, COALESCE(harness_requested, ''),
-			COALESCE(version_of::text, '')
+			COALESCE(version_of::text, ''), role_choices
 		FROM work_items WHERE id = $1`, id).
 		Scan(&it.Provider, &it.ExternalID, &it.Revision, &it.Team, &it.State, &it.Origin,
 			&it.Priority, &it.Title, &it.Description, &it.URL,
 			&it.ExternalScope, &t.Forge, &t.Owner, &t.Repo, &t.BaseBranch, &it.RouteRule, &it.RouteHint,
-			&it.SourceWorkItemID, &it.SourceBranch, &it.SourcePR, &it.Kind, &it.Harness, &it.VersionOf)
+			&it.SourceWorkItemID, &it.SourceBranch, &it.SourcePR, &it.Kind, &it.Harness, &it.VersionOf, &choices)
 	if err != nil {
+		return work.WorkItem{}, err
+	}
+	if it.RoleChoices, err = decodeRoleChoices(choices); err != nil {
 		return work.WorkItem{}, err
 	}
 	it.ID = fmt.Sprint(id)

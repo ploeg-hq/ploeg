@@ -235,6 +235,9 @@ func (p *Provider) do(ctx context.Context, method, path string, body, out any) e
 		if resp.StatusCode == http.StatusNotFound {
 			return provider.NotFound(err)
 		}
+		if resp.StatusCode == http.StatusForbidden {
+			return provider.NoAccess(err)
+		}
 		return err
 	}
 	if out == nil {
@@ -280,7 +283,7 @@ func (p *Provider) TaskURL(externalID string) string {
 
 func (p *Provider) FetchExecutionItem(ctx context.Context, externalID string) (provider.ExecutionItem, error) {
 	if !p.configured() {
-		return provider.ExecutionItem{}, errors.New("vikunja: no API credentials configured (falling back to the webhook snapshot)")
+		return provider.ExecutionItem{}, provider.NoAccess(errors.New("vikunja: no API credentials configured (falling back to the webhook snapshot)"))
 	}
 	var task struct {
 		ID          int64  `json:"id"`

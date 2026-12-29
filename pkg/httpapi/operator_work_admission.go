@@ -39,7 +39,7 @@ func (s *Server) handleAdmitWorkItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validAdmission(input) {
-		operatorError(w, 400, "invalid_admission", "Supply a requestId, team, registered target key, a title of 1 to 200 characters, a description of 1 to 110000 characters, an optional positive budgetUsd, an optional harness key, an optional model alias and an optional versionOf, the id of a Work Item. A kind of prepare_repository takes no title or description.")
+		operatorError(w, 400, "invalid_admission", "Supply a requestId, team, registered target key, a title of 1 to 200 characters, a description of 1 to 110000 characters, an optional positive budgetUsd, an optional harness key, an optional model alias, optional roles, each Role once with a harness key, a model alias or both, and an optional versionOf, the id of a Work Item. A kind of prepare_repository takes no title, description or roles.")
 		return
 	}
 	prepare := input.Kind == work.KindPrepareRepository
@@ -50,6 +50,7 @@ func (s *Server) handleAdmitWorkItem(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	input.Harness = normalHarnessKey(input.Harness)
+	input.Roles = normalRoleChoices(input.Roles)
 	budget := p.BudgetLimitUSD
 	if input.BudgetUSD != nil {
 		if *input.BudgetUSD > p.BudgetLimitUSD {
@@ -159,6 +160,9 @@ func validAdmission(in store.AdmitOperatorWorkItem) bool {
 		return false
 	}
 	if in.VersionOf != "" && (!admissionVersionOf.MatchString(in.VersionOf) || kind == work.KindPrepareRepository) {
+		return false
+	}
+	if !validRoleChoices(in.Roles) || (len(in.Roles) > 0 && kind == work.KindPrepareRepository) {
 		return false
 	}
 	return in.Model == "" || admissionModel.MatchString(in.Model)

@@ -196,12 +196,12 @@ func openRound(ctx context.Context, tx pgx.Tx, shiftID int64, fromRound int, rol
 		return 0, err
 	}
 
-	requestedHarness, requestedModel, err := runRequest(ctx, tx, workItemID)
+	asked, err := readRunRequest(ctx, tx, workItemID)
 	if err != nil {
 		return 0, err
 	}
 	for _, r := range roles {
-		if err := insertPendingRun(ctx, tx, workItemID, shiftID, team, round, r, requestedHarness, requestedModel); err != nil {
+		if err := insertPendingRun(ctx, tx, workItemID, shiftID, team, round, r, asked); err != nil {
 			return 0, err
 		}
 	}
@@ -415,7 +415,7 @@ func (s *Store) ReopenRound(ctx context.Context, shiftID int64, round int, roles
 		return 0, fmt.Errorf("shift %d round %d still has %d live Run(s)", shiftID, round, live)
 	}
 
-	requestedHarness, requestedModel, err := runRequest(ctx, tx, workItemID)
+	asked, err := readRunRequest(ctx, tx, workItemID)
 	if err != nil {
 		return 0, err
 	}
@@ -430,7 +430,7 @@ func (s *Store) ReopenRound(ctx context.Context, shiftID int64, round int, roles
 		if prior+1 > attempt {
 			attempt = prior + 1
 		}
-		if err := insertPendingRun(ctx, tx, workItemID, shiftID, team, round, r, requestedHarness, requestedModel); err != nil {
+		if err := insertPendingRun(ctx, tx, workItemID, shiftID, team, round, r, asked); err != nil {
 			return 0, err
 		}
 	}

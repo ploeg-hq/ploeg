@@ -62,7 +62,7 @@ the factory and crosses into a higher-trust context (backlog #9).
 A comment on a Ploeg pull request SHALL count as a request for changes by its
 author when a line of it starts with `/ploeg` or it mentions an account Ploeg
 acts as, outside quoted lines and code. It SHALL take the same switch, the same
-rights and the same cap as a request for changes (ADR-0216). Any other comment
+rights and the same cap as a request for changes (ADR-0217). Any other comment
 SHALL start nothing.
 
 #### Scenario: A person calls the agent on a line of the change
