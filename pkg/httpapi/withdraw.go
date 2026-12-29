@@ -184,7 +184,12 @@ func (s *Server) handleOperatorCancel(w http.ResponseWriter, r *http.Request) {
 	if acting := r.Header.Get("X-Ploeg-Acting-User"); acting != "" {
 		actor = acting
 	}
-	wd, blocked, err := s.withdrawGuarded(r.Context(), id, p.Teams, "operator:"+p.Name+":"+actor, store.CloseReasonWithdrawnByOperator, guard)
+	auditActor := "operator:" + p.Name + ":" + actor
+	wd, blocked, err := s.withdrawGuarded(r.Context(), id, p.Teams, auditActor, store.CloseReasonWithdrawnByOperator, guard)
+	if err == nil && waitsForItsTask(wd) && s.taskOutOfReach(r.Context(), id) {
+		guard.TaskOutOfReach = true
+		wd, blocked, err = s.withdrawGuarded(r.Context(), id, p.Teams, auditActor, store.CloseReasonWithdrawnByOperator, guard)
+	}
 	switch {
 	case errors.Is(err, store.ErrWorkItemNotFound):
 		operatorError(w, 404, "not_found", "The resource was not found in the consumer's scope.")
@@ -201,7 +206,9 @@ func (s *Server) handleOperatorCancel(w http.ResponseWriter, r *http.Request) {
 	}
 	var prepared *store.PrepareCancelled
 	if wd.Withdrawn {
-		s.notifyWithdrawn(r.Context(), id, actor)
+		if !guard.TaskOutOfReach {
+			s.notifyWithdrawn(r.Context(), id, actor)
+		}
 		prepared = s.closePreparePullRequest(r.Context(), id, actor)
 	}
 	var shift *string
@@ -231,6 +238,37 @@ func (s *Server) handleOperatorCancel(w http.ResponseWriter, r *http.Request) {
 		"schemaVersion": "1.0",
 		"cancellation":  cancellation,
 	})
+}
+
+// waitsForItsTask reports whether a cancel left a stopped item alone because
+// closing its tracker task settles it.
+func waitsForItsTask(wd store.Withdrawal) bool {
+	if wd.Withdrawn || wd.Replayed {
+		return false
+	}
+	return wd.State == work.StateNeedsHuman || wd.State == work.StateAwaitingReview || wd.State == work.StateStale
+}
+
+// taskOutOfReach reports whether Ploeg can no longer read the item's tracker
+// task. A tracker answers a deleted task and a hidden one alike, so only a
+// person's cancel acts on this, never the sweep.
+func (s *Server) taskOutOfReach(ctx context.Context, workItemID int64) bool {
+	item, err := s.Store.WorkItem(ctx, workItemID)
+	if err != nil {
+		s.Log.Error("cancel: work item read failed", "work_item", workItemID, "err", err)
+		return false
+	}
+	tracker, ok := s.Trackers[item.Provider]
+	if !ok {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, trackerReadWait)
+	defer cancel()
+	_, err = tracker.FetchItem(ctx, item.ExternalID)
+	if err != nil {
+		s.Log.Info("cancel: tracker task read failed", "work_item", workItemID, "out_of_reach", provider.OutOfReach(err), "err", err)
+	}
+	return provider.OutOfReach(err)
 }
 
 func (s *Server) notifyWithdrawn(ctx context.Context, workItemID int64, actor string) {

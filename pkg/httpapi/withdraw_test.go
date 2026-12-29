@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -446,5 +447,80 @@ func TestAnEditOfAFinishedTaskThatWasGivenAgainKeepsTheWork(t *testing.T) {
 				t.Fatalf("state = %s, want %s", got.state, tc.want)
 			}
 		})
+	}
+}
+
+func TestCancelClosesStoppedWorkOnlyWhenItsTaskIsOutOfReach(t *testing.T) {
+	reset(t)
+	ctx := context.Background()
+	readable := `{"id":%s,"title":"withdrawal fixture","project_id":7,"done":false}`
+	answers := map[string]struct {
+		status int
+		state  string
+		closes bool
+	}{
+		"4401": {http.StatusNotFound, "needs_human", true},
+		"4402": {http.StatusForbidden, "awaiting_review", true},
+		"4403": {http.StatusNotFound, "stale", true},
+		"4404": {http.StatusOK, "needs_human", false},
+		"4405": {http.StatusInternalServerError, "needs_human", false},
+		"4406": {http.StatusUnauthorized, "needs_human", false},
+		"4407": {http.StatusTooManyRequests, "needs_human", false},
+	}
+	var writes atomic.Int32
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writes.Add(1)
+		}
+		task := strings.TrimPrefix(r.URL.Path, "/tasks/")
+		status := answers[task].status
+		if status == 0 {
+			status = http.StatusNotFound
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		if status == http.StatusOK {
+			fmt.Fprintf(w, readable, task)
+		}
+	}))
+	defer api.Close()
+
+	consumers, token := operatorTestConsumers(t, []string{"bronze"}, true)
+	s := withdrawalServer(nil)
+	s.OperatorConfig = OperatorConfig{Consumers: consumers}
+	tp := s.Trackers["vikunja"].(*vikunja.Provider)
+	tp.BaseURL, tp.Token = api.URL, "fixture"
+
+	cancel := func(id int64) {
+		t.Helper()
+		if w := operatorExecutionRequest(s, "POST", fmt.Sprintf("/api/v1/operator/work-items/%d/cancel", id), token, "alice", nil); w.Code != 200 {
+			t.Fatalf("cancel: %d %s", w.Code, w.Body)
+		}
+	}
+	for task, answer := range answers {
+		id := stoppedFixture(t, task, answer.state)
+		cancel(id)
+		want := answer.state
+		if answer.closes {
+			want = string(work.StateWithdrawn)
+		}
+		if got := snapshotItem(t, id); got.state != want {
+			t.Errorf("tracker answers %d for a %s item: cancel left it %s, want %s", answer.status, answer.state, got.state, want)
+		}
+	}
+	if n := writes.Load(); n != 0 {
+		t.Errorf("Ploeg wrote to the tracker %d times about a task it cannot read or left alone", n)
+	}
+
+	unbound := stoppedFixture(t, "4408", "needs_human")
+	tp.Token = ""
+	cancel(unbound)
+	if got := snapshotItem(t, unbound); got.state != string(work.StateWithdrawn) {
+		t.Errorf("no connection covers the task: cancel left it %s", got.state)
+	}
+	var recorded bool
+	if err := testPool.QueryRow(ctx, `SELECT (detail->>'task_out_of_reach')::boolean FROM audit_log
+		WHERE work_item_id=$1 AND action='work_item.withdrawn'`, unbound).Scan(&recorded); err != nil || !recorded {
+		t.Errorf("audit does not say the task was out of reach: %v %v", recorded, err)
 	}
 }

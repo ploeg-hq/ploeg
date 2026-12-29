@@ -429,6 +429,9 @@ func (p *Provider) do(ctx context.Context, method, path string, body, out any) e
 		if resp.StatusCode == http.StatusNotFound {
 			return provider.NotFound(err)
 		}
+		if err.refusesItem() {
+			return provider.NoAccess(err)
+		}
 		return err
 	}
 	if out == nil {
@@ -447,10 +450,18 @@ func (p *Provider) do(ctx context.Context, method, path string, body, out any) e
 	return nil
 }
 
+// notAuthorizedForItem is ClickUp's code for a valid token that may not read
+// the item it asked for. An invalid token has another code.
+const notAuthorizedForItem = "OAUTH_027"
+
 // apiError is a ClickUp answer outside 2xx.
 type apiError struct {
 	method, path, snippet string
 	status                int
+}
+
+func (e *apiError) refusesItem() bool {
+	return e.status == http.StatusForbidden || e.status == http.StatusUnauthorized && strings.Contains(e.snippet, notAuthorizedForItem)
 }
 
 func (e *apiError) Error() string {
@@ -573,7 +584,7 @@ func (p *Provider) TaskURL(externalID string) string {
 func (p *Provider) FetchExecutionItem(ctx context.Context, externalID string) (provider.ExecutionItem, error) {
 	p = p.via(ctx, externalID)
 	if !p.configured() {
-		return provider.ExecutionItem{}, errors.New("clickup: no API credentials configured (falling back to the webhook snapshot)")
+		return provider.ExecutionItem{}, provider.NoAccess(errors.New("clickup: no API credentials configured (falling back to the webhook snapshot)"))
 	}
 	t, err := p.readTask(ctx, externalID)
 	if err != nil {
