@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -66,7 +67,11 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	log.Info("ploeg-credential-gateway starting", "version", version, "namespace", cfg.Namespace, "bootstraps", len(cfg.Bootstraps))
-	return serve(ctx, log, g, listeners, drainFor)
+	opened, err := open(listeners)
+	if err != nil {
+		return err
+	}
+	return serve(ctx, log, g, opened, drainFor)
 }
 
 // drainFor is how long a stopping gateway lets the requests it already carries
@@ -75,18 +80,40 @@ func run(log *slog.Logger) error {
 // terminationGracePeriodSeconds must leave room for it.
 const drainFor = 15 * time.Minute
 
-func serve(ctx context.Context, log *slog.Logger, g *credentialgateway.Gateway, listeners []listener, drain time.Duration) error {
+type openListener struct {
+	net.Listener
+	handler http.Handler
+}
+
+// open binds every address before the first one serves, so a gateway that
+// cannot have one of its ports stops without having taken a request.
+func open(listeners []listener) ([]openListener, error) {
+	opened := make([]openListener, 0, len(listeners))
+	for _, l := range listeners {
+		bound, err := net.Listen("tcp", l.addr)
+		if err != nil {
+			for _, o := range opened {
+				o.Close()
+			}
+			return nil, fmt.Errorf("listen on %s: %w", l.addr, err)
+		}
+		opened = append(opened, openListener{bound, l.handler})
+	}
+	return opened, nil
+}
+
+func serve(ctx context.Context, log *slog.Logger, g *credentialgateway.Gateway, listeners []openListener, drain time.Duration) error {
 	var wg sync.WaitGroup
 	errs := make(chan error, len(listeners))
 	servers := make([]*http.Server, 0, len(listeners))
 	for _, l := range listeners {
-		srv := &http.Server{Addr: l.addr, Handler: l.handler, ReadHeaderTimeout: 30 * time.Second}
+		srv := &http.Server{Addr: l.Addr().String(), Handler: l.handler, ReadHeaderTimeout: 30 * time.Second}
 		servers = append(servers, srv)
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				errs <- fmt.Errorf("listen on %s: %w", srv.Addr, err)
+			if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errs <- fmt.Errorf("serve on %s: %w", srv.Addr, err)
 			}
 		}()
 	}

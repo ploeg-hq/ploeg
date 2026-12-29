@@ -24,14 +24,13 @@ func (noPods) PodsAt(context.Context, string, string, string) ([]kubeauth.Pod, e
 	return nil, nil
 }
 
-func freeAddr(t *testing.T) string {
+func localListener(t *testing.T, handler http.Handler) openListener {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer l.Close()
-	return l.Addr().String()
+	return openListener{l, handler}
 }
 
 func TestAStoppingGatewayFinishesTheAnswerItIsCarrying(t *testing.T) {
@@ -54,23 +53,15 @@ func TestAStoppingGatewayFinishesTheAnswerItIsCarrying(t *testing.T) {
 		_, _ = io.WriteString(w, "the answer")
 	})
 	quick := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
-	model, idle := freeAddr(t), freeAddr(t)
+	busy, unused := localListener(t, slow), localListener(t, quick)
+	model, idle := busy.Addr().String(), unused.Addr().String()
 
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	served := make(chan error, 1)
 	go func() {
-		served <- serve(ctx, log, g, []listener{{model, slow}, {idle, quick}}, time.Minute)
+		served <- serve(ctx, log, g, []openListener{busy, unused}, time.Minute)
 	}()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if resp, err := http.Get("http://" + idle); err == nil {
-			resp.Body.Close()
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the gateway never listened")
-		}
-	}
 
 	type result struct {
 		body string
@@ -87,7 +78,11 @@ func TestAStoppingGatewayFinishesTheAnswerItIsCarrying(t *testing.T) {
 		body, err := io.ReadAll(resp.Body)
 		got <- result{string(body), err}
 	}()
-	<-thinking
+	select {
+	case <-thinking:
+	case r := <-got:
+		t.Fatalf("the request ended before the model answered: %q, %v", r.body, r.err)
+	}
 	stop()
 
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
@@ -111,6 +106,20 @@ func TestAStoppingGatewayFinishesTheAnswerItIsCarrying(t *testing.T) {
 	}
 	if err := <-served; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAGatewayThatCannotHaveOneOfItsPortsLetsGoOfTheOthers(t *testing.T) {
+	taken, free := localListener(t, nil), localListener(t, nil)
+	defer taken.Close()
+	other := free.Addr().String()
+	free.Close()
+	if _, err := open([]listener{{other, nil}, {taken.Addr().String(), nil}}); err == nil {
+		t.Fatal("a gateway without one of its ports started")
+	}
+	if conn, err := net.DialTimeout("tcp", other, time.Second); err == nil {
+		conn.Close()
+		t.Fatal("a gateway that did not start still holds a port")
 	}
 }
 
