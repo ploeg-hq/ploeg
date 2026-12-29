@@ -503,7 +503,9 @@ func saysSomethingNew(ctx context.Context, tx pgx.Tx, cr ChangesRequested) (bool
 		SELECT EXISTS (SELECT 1 FROM work_item_reviews c
 			WHERE c.work_item_id = $1 AND c.provider = $2 AND c.repo = $3 AND c.pr = $4 AND c.reviewer = $5
 			  AND c.state = 'commented' AND c.shift_id IS NULL AND btrim(c.body) <> ''
-			  AND ($6::text[] IS NULL OR split_part(c.review_key, '`+commentEdit+`', 1) = ANY ($6)))`,
+			  AND ($6::text[] IS NULL OR split_part(c.review_key, '`+commentEdit+`', 1) = ANY ($6))
+			  AND NOT EXISTS (SELECT 1 FROM agent_runs r
+			      WHERE r.work_item_id = c.work_item_id AND r.writes AND r.shift_id IS NOT NULL AND r.started_at >= c.received_at))`,
 		cr.WorkItemID, cr.Provider, cr.Repo, cr.PR, cr.Reviewer, asksIn).Scan(&says)
 	return says, err
 }
@@ -883,12 +885,14 @@ type ReviewNote struct {
 
 // reviewsBriefedToRun selects what people wrote that a Run of Shift $1 at
 // round $2 is briefed with, oldest first: those received by $3, or by now
-// without it, each comment as its author last edited it by then. A request an earlier Shift received stays open until a writing
-// Run finished on it: one that ended stuck, failed or yielded left it for the
-// next Shift. A request its reviewer took back by approving is left out, and so
-// is a comment whose newest text is empty, which a person took back. The
-// round it reports does not depend on a request being bound after the claim,
-// so the claim and its replay read the same.
+// without it, each comment as its author last edited it by then. What an
+// earlier Shift received stays open until a writing Run finished on it: one
+// that ended stuck, failed or yielded left it for the next Shift. A Run that
+// started after a comment arrived was briefed with it, also when the comment
+// came too late to be bound to the Round. A request its reviewer took back by
+// approving is left out, and so is a comment whose newest text is empty, which
+// a person took back. The round it reports does not depend on a request being
+// bound after the claim, so the claim and its replay read the same.
 var reviewsBriefedToRun = `
 	SELECT rv.id, rv.provider, rv.repo,
 	       CASE WHEN rv.state = 'commented' AND starts_with(rv.review_key, '` + forgeReviewKey + `')
@@ -915,7 +919,7 @@ var reviewsBriefedToRun = `
 	      WHERE r.work_item_id = sh.work_item_id AND r.writes AND r.state = 'finished'
 	        AND r.outcome NOT IN ('stuck', 'failed', 'yielded')
 	        AND r.shift_id < sh.id
-	        AND (r.shift_id > rv.shift_id OR (r.shift_id = rv.shift_id AND r.round >= rv.round)))
+	        AND (r.shift_id > rv.shift_id OR (r.shift_id = rv.shift_id AND r.round >= rv.round) OR r.started_at >= rv.received_at))
 	ORDER BY rv.id`
 
 // ShiftReviews returns the requests for changes and the comments people made

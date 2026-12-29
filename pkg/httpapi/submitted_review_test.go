@@ -11,6 +11,7 @@ import (
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/provider/forgejo"
+	"github.com/ploeg-hq/ploeg/pkg/provider/github"
 )
 
 func (g *gitlabReview) submits() {
@@ -104,6 +105,32 @@ func TestOneSubmittedReviewIsOneRound(t *testing.T) {
 				t.Errorf("another agent is running = %v after %d reworks, want one round for one review", g.reworks(item), reworksCounted(t, item))
 			}
 		})
+	}
+}
+
+func TestAReviewThatJoinsAWaitingAgentIsHandledByIt(t *testing.T) {
+	g := newGitLabReview(t, "agent/vik-827")
+	item := awaitingReviewItem(t, "827")
+	g.writes(written{id: 61, author: "dana", text: "Make this 9.50.", line: 12})
+	g.submits()
+	g.writes(written{id: 62, author: "dana", text: "Round it to cents."})
+	g.submits()
+	claim := g.claimed()
+	if briefed := fmt.Sprint(claim.Briefing); !strings.Contains(briefed, "9.50") || !strings.Contains(briefed, "cents") {
+		t.Fatalf("the agent is briefed with\n%s\nwant both reviews", briefed)
+	}
+	g.submits()
+	g.finishes(item, claim, "pr_updated")
+	if g.reworks(item) {
+		t.Fatal("a review without words the agent does not have yet got a round of its own")
+	}
+
+	g.writes(written{id: 63, author: "dana", text: "Rename the label."})
+	g.submits()
+
+	briefed := fmt.Sprint(g.claimed().Briefing)
+	if !strings.Contains(briefed, "Rename the label.") || strings.Contains(briefed, "cents") || strings.Contains(briefed, "9.50") {
+		t.Errorf("the next agent is briefed with\n%s\nwant only what no agent handled yet", briefed)
 	}
 }
 
@@ -215,6 +242,34 @@ func TestOnAForgeThatMakesAReviewOfEveryReplyOnlyWhatAsksStartsAnAgent(t *testin
 			briefed := fmt.Sprint(g.claimed().Briefing)
 			if !strings.Contains(briefed, "ake this 9.50") || tc.comments != nil && len(tc.comments) > 0 && !strings.Contains(briefed, "On src/price.js, line 12:") {
 				t.Errorf("the agent is briefed with\n%s\nwant the words and their place", briefed)
+			}
+		})
+	}
+}
+
+type gitHubWithoutLineComments struct{ *github.Provider }
+
+func (gitHubWithoutLineComments) ReviewCommentsBy(context.Context, string, int, string) ([]provider.ReviewComment, error) {
+	return []provider.ReviewComment{}, nil
+}
+
+func TestTheSummaryOfAGitHubReviewIsEnoughToStartAnAgent(t *testing.T) {
+	for summary, starts := range map[string]bool{"Make this 9.50.": true, "": false} {
+		t.Run(fmt.Sprintf("%q", summary), func(t *testing.T) {
+			g := newGitLabReview(t, "agent/vik-828")
+			g.server.Forges = map[string]provider.ForgeProvider{"github": gitHubWithoutLineComments{&github.Provider{Secret: followUpSecret, Log: g.server.Log}}}
+			item := awaitingReviewItem(t, "828")
+
+			code := githubPost(t, g.ploeg, followUpSecret, "review-828", map[string]any{
+				"action":       "submitted",
+				"repository":   map[string]any{"full_name": "webgrip/ploeg"},
+				"sender":       map[string]any{"login": "dana"},
+				"pull_request": map[string]any{"number": 7, "head": map[string]any{"ref": g.branch, "sha": "1111aaaa"}},
+				"review":       map[string]any{"id": 900, "state": "commented", "body": summary, "user": map[string]any{"login": "dana"}},
+			})
+
+			if code != http.StatusAccepted || g.reworks(item) != starts {
+				t.Fatalf("webhook = %d, an agent started = %v, want %v", code, !starts, starts)
 			}
 		})
 	}
