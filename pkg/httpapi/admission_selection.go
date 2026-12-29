@@ -2,12 +2,12 @@ package httpapi
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/ploeg-hq/ploeg/pkg/store"
-	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
 func normalHarnessKey(key string) string {
@@ -35,7 +35,7 @@ func (s *Server) runtimeHarness(teamKey, role string) (string, bool) {
 	return "", false
 }
 
-func (s *Server) admissionSelection(w http.ResponseWriter, in store.AdmitOperatorWorkItem) bool {
+func (s *Server) admissionSelection(ctx context.Context, w http.ResponseWriter, in store.AdmitOperatorWorkItem) bool {
 	roles, _ := s.Engine.PlanRoles(in.Team)
 	if in.Harness != "" && !s.admitsTeamHarness(w, in.Team, roles, in.Harness) {
 		return false
@@ -43,56 +43,7 @@ func (s *Server) admissionSelection(w http.ResponseWriter, in store.AdmitOperato
 	if in.Model != "" && !s.admitsModel(w, in.Team, roles, in.Model) {
 		return false
 	}
-	return s.admitsRoleChoices(w, in.Team, roles, in.Roles)
-}
-
-// maxRoleChoices is how many Roles one request may choose for; no plan has
-// more.
-const maxRoleChoices = 16
-
-func validRoleChoices(choices work.RoleChoices) bool {
-	seen := map[string]bool{}
-	for _, c := range choices {
-		switch {
-		case seen[c.Role] || !operatorName.MatchString(c.Role) || (c.Harness == "" && c.Model == ""):
-			return false
-		case c.Harness != "" && !admissionHarness.MatchString(c.Harness):
-			return false
-		case c.Model != "" && !admissionModel.MatchString(c.Model):
-			return false
-		}
-		seen[c.Role] = true
-	}
-	return len(choices) <= maxRoleChoices
-}
-
-func normalRoleChoices(choices work.RoleChoices) work.RoleChoices {
-	out := choices.Sorted()
-	for i := range out {
-		out[i].Harness = normalHarnessKey(out[i].Harness)
-	}
-	return out
-}
-
-// admitsRoleChoices reports whether every named Role is in the Team's plan
-// and itself admits the Harness and model chosen for it (ADR-0216), and
-// answers the refusal itself. Unlike a choice for the whole Work Item, one a
-// Role does not admit is refused and never falls back to its default.
-func (s *Server) admitsRoleChoices(w http.ResponseWriter, team string, plan []string, choices work.RoleChoices) bool {
-	for _, c := range choices {
-		if !slices.Contains(plan, c.Role) {
-			operatorError(w, 422, "role_not_in_plan", "Role "+c.Role+" is not in the plan of team "+team+". Its Roles: "+strings.Join(plan, ", ")+".")
-			return false
-		}
-		role := []string{c.Role}
-		if c.Harness != "" && !s.admitsTeamHarness(w, team, role, c.Harness) {
-			return false
-		}
-		if c.Model != "" && !s.admitsModel(w, team, role, c.Model) {
-			return false
-		}
-	}
-	return true
+	return s.admitsRoleChoices(ctx, w, in.Team, roles, in.Roles)
 }
 
 // admitsTeamHarness reports whether a Role of the Team, declared or runtime,

@@ -86,6 +86,31 @@ func (p TeamPlan) WriterRound() (int, bool) {
 	return 0, false
 }
 
+// RoleFacts is one Role of a plan as people choose for it: the first Round it
+// works in counted from 1, whether it writes, and what one Run may spend, where
+// zero is no cap beyond the pool.
+type RoleFacts struct {
+	Name   string
+	Round  int
+	Writes bool
+	CapUSD float64
+}
+
+// RoleFacts lists the plan's Roles in plan order, each once.
+func (p TeamPlan) RoleFacts() []RoleFacts {
+	var out []RoleFacts
+	seen := map[string]bool{}
+	for i, round := range p.Rounds {
+		for _, r := range round.Roles {
+			if !seen[r.Name] {
+				seen[r.Name] = true
+				out = append(out, RoleFacts{Name: r.Name, Round: i + 1, Writes: r.Writes, CapUSD: r.CapUSD()})
+			}
+		}
+	}
+	return out
+}
+
 // Plans maps team name to plan. A team absent here is plan-less and follows
 // the legacy single-writer dispatch path unchanged.
 type Plans map[string]TeamPlan

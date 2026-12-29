@@ -882,6 +882,11 @@ type claimResponse struct {
 	// Model is the model resolved for the Run (ADR-0103); the worker calls it
 	// instead of its configured one. Absent when the Run stores none.
 	Model string `json:"model,omitempty"`
+	// Instructions is what a person tells the Runs of this Role, and
+	// MaxMinutes how long this one may work at most (ADR-0218). Absent when
+	// nobody chose them.
+	Instructions string `json:"instructions,omitempty"`
+	MaxMinutes   int    `json:"maxMinutes,omitempty"`
 	// Board is the half of the Run's version vector ploegd recorded at the
 	// claim (ADR-0124); absent when it could not be recorded.
 	Board *work.BoardVersions `json:"board,omitempty"`
@@ -1069,6 +1074,7 @@ func (s *Server) respondClaimedRun(w http.ResponseWriter, r *http.Request, req c
 		Shift: run.ShiftID, Role: run.Role, Round: run.Round,
 		Writes: run.Writes, Branch: run.Branch, Authorized: run.Authorized,
 		PreAuthor: run.PreAuthor, Model: run.Model,
+		Instructions: run.Choice.Instructions, MaxMinutes: run.Choice.MaxMinutes,
 		ForgeDialect: forge.Dialect, ForgeURL: forge.URL,
 	}
 	if planners, ok := s.RoleCaps.(PlannerRoles); ok && !run.Writes {

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"reflect"
 	"strings"
@@ -60,6 +61,14 @@ func TestAChoiceItsRoleDoesNotAdmitIsRefusedAndNeverReplacedByTheDefault(t *test
 		"a Role outside the plan":            {[]map[string]any{{"role": "designer", "model": "kimi-k3"}}, 422, "role_not_in_plan"},
 		"one Role twice":                     {[]map[string]any{{"role": "builder", "model": "kimi-k3"}, {"role": "builder", "harness": "openhands"}}, 400, "invalid_admission"},
 		"a Role without a choice":            {[]map[string]any{{"role": "builder"}}, 400, "invalid_admission"},
+		"a cap above the Role's own":         {[]map[string]any{{"role": "reviewer", "maxBudgetUsd": 1.5}}, 422, "role_budget_above_cap"},
+		"a skill the Role was not given":     {[]map[string]any{{"role": "reviewer", "skills": []string{"skl_other"}}}, 422, "skill_not_offered"},
+		"a tool the Role was not given":      {[]map[string]any{{"role": "reviewer", "tools": []string{"mcp_other"}}}, 422, "tool_not_offered"},
+		"a cap no Run can work with":         {[]map[string]any{{"role": "reviewer", "maxBudgetUsd": 0.01}}, 400, "invalid_admission"},
+		"a time limit under five minutes":    {[]map[string]any{{"role": "reviewer", "maxMinutes": 4}}, 400, "invalid_admission"},
+		"instructions over 4000 characters":  {[]map[string]any{{"role": "reviewer", "instructions": strings.Repeat("é", 4001)}}, 400, "invalid_admission"},
+		"instructions of white space":        {[]map[string]any{{"role": "reviewer", "instructions": " \n"}}, 400, "invalid_admission"},
+		"an agent name of two lines":         {[]map[string]any{{"role": "reviewer", "agent": map[string]any{"name": "Rosa\nadmin"}}}, 400, "invalid_admission"},
 		"a malformed Harness":                {[]map[string]any{{"role": "builder", "harness": "Open Code"}}, 400, "invalid_admission"},
 	} {
 		w := operatorExecutionRequest(f.server, "POST", admissionPath, f.token, "alice", choose("req-refused", tc.roles...))
@@ -80,7 +89,7 @@ func TestATrackerBindingChoosesPerRole(t *testing.T) {
 	}
 	validateOperatorSchema(t, w.Body.Bytes())
 	created := bindingBody(t, w)["binding"].(map[string]any)
-	want := []any{map[string]any{"role": "reviewer", "harness": "openhands", "model": nil}}
+	want := []any{map[string]any{"role": "reviewer", "harness": "openhands", "model": nil, "agent": nil, "instructions": nil, "skills": nil, "tools": nil, "maxBudgetUsd": nil, "maxMinutes": nil}}
 	if !reflect.DeepEqual(created["roles"], want) {
 		t.Fatalf("created binding roles = %v, want %v", created["roles"], want)
 	}
@@ -100,5 +109,79 @@ func TestATrackerBindingChoosesPerRole(t *testing.T) {
 	w = f.do(t, "PUT", path, `{"default":"app"}`, "If-Match", `"`+created["revision"].(string)+`"`)
 	if w.Code != 200 || len(bindingBody(t, w)["binding"].(map[string]any)["roles"].([]any)) != 0 {
 		t.Fatalf("replace without roles: %d %s", w.Code, w.Body)
+	}
+}
+
+func carefulReviewer() map[string]any {
+	return map[string]any{"role": "reviewer", "agent": map[string]any{"ref": "agt_rosa@3", "name": "Rosa"},
+		"instructions": "Watch for missing tests.\nSay which file.", "skills": []string{"skl_static_review"}, "tools": []string{}, "maxBudgetUsd": 0.5, "maxMinutes": 20}
+}
+
+func TestAnAdmissionGivesARoleWhatItsAgentBrings(t *testing.T) {
+	f := newSelectionFixture(t)
+	withRunTools(t, f.server)
+	_, id := f.admitSelection(t, choose("req-agent", carefulReviewer()), http.StatusCreated)
+	if _, again := f.admitSelection(t, choose("req-agent", carefulReviewer()), http.StatusOK); again != id {
+		t.Fatalf("the same request admitted %d, want %d again", again, id)
+	}
+	changed := carefulReviewer()
+	changed["instructions"] = "Watch for slow queries."
+	if w, _ := f.admitSelection(t, choose("req-agent", changed), http.StatusConflict); !strings.Contains(w.Body.String(), "request_conflict") {
+		t.Fatalf("other instructions under one requestId: %s", w.Body)
+	}
+	body := operatorSchemaGET(t, f.server, f.token, "work-items/"+decimalID(id))
+	validateOperatorSchema(t, body)
+	var detail struct {
+		Item struct{ Roles []map[string]any }
+	}
+	if err := json.Unmarshal(body, &detail); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{{"role": "reviewer", "harness": nil, "model": nil, "agent": map[string]any{"ref": "agt_rosa@3", "name": "Rosa"},
+		"instructions": "Watch for missing tests.\nSay which file.", "skills": []any{"skl_static_review"}, "tools": []any{}, "maxBudgetUsd": 0.5, "maxMinutes": 20.0}}
+	if !reflect.DeepEqual(detail.Item.Roles, want) {
+		t.Fatalf("read back %v, want %v", detail.Item.Roles, want)
+	}
+	if n := countRows(t, `SELECT count(*) FROM audit_log WHERE detail::text LIKE '%missing tests%'`); n != 0 {
+		t.Fatalf("%d audit entries repeat a person's instructions", n)
+	}
+}
+
+func TestTheTeamsReadTellsWhatAnAgentOnEachRoleCanGet(t *testing.T) {
+	f := newSelectionFixture(t)
+	reviewer := func() map[string]any {
+		t.Helper()
+		body := operatorSchemaGET(t, f.server, f.token, "teams")
+		validateOperatorSchema(t, body)
+		var teams struct {
+			Teams []struct {
+				ID    string
+				Roles []map[string]any
+			}
+		}
+		if err := json.Unmarshal(body, &teams); err != nil {
+			t.Fatal(err)
+		}
+		for _, team := range teams.Teams {
+			for _, role := range team.Roles {
+				if team.ID == "bronze" && role["id"] == "reviewer" {
+					return role
+				}
+			}
+		}
+		t.Fatalf("no reviewer in %s", body)
+		return nil
+	}
+	role := reviewer()
+	if role["round"] != 2.0 || role["writes"] != false || role["maxBudgetUsd"] != 1.0 || role["skills"] != nil || role["tools"] != nil {
+		t.Fatalf("reviewer without a tool registry = %v", role)
+	}
+	withRunTools(t, f.server)
+	role = reviewer()
+	if want := []any{map[string]any{"id": "skl_static_review", "key": "review", "name": "", "contents": []any{"review"}}}; !reflect.DeepEqual(role["skills"], want) {
+		t.Errorf("skills = %v, want %v", role["skills"], want)
+	}
+	if want := []any{map[string]any{"id": "mcp_static_obs", "key": "obs", "name": "", "contents": []any{"search_logs"}}}; !reflect.DeepEqual(role["tools"], want) {
+		t.Errorf("tools = %v, want %v", role["tools"], want)
 	}
 }

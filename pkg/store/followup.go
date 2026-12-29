@@ -181,14 +181,14 @@ func (s *Store) CreateRepairFollowUp(ctx context.Context, req RepairRequest) (in
 	var t work.Target
 	var operatorOwned bool
 	var model string
-	var roleChoices []byte
+	var choices storedChoices
 	if err := tx.QueryRow(ctx, `
 		SELECT provider, external_id, team, state, priority, title, description, url,
 			external_scope, target_forge, target_owner, target_repo, target_base_branch, route_rule, route_hint, operator_owned,
-			COALESCE(harness_requested, ''), COALESCE(model_requested, ''), role_choices
+			COALESCE(harness_requested, ''), COALESCE(model_requested, ''), role_choices, role_instructions
 		FROM work_items WHERE id = $1 FOR UPDATE`, req.SourceWorkItemID).
 		Scan(&src.Provider, &src.ExternalID, &src.Team, &src.State, &src.Priority, &src.Title, &src.Description, &src.URL,
-			&src.ExternalScope, &t.Forge, &t.Owner, &t.Repo, &t.BaseBranch, &src.RouteRule, &src.RouteHint, &operatorOwned, &src.Harness, &model, &roleChoices); err != nil {
+			&src.ExternalScope, &t.Forge, &t.Owner, &t.Repo, &t.BaseBranch, &src.RouteRule, &src.RouteHint, &operatorOwned, &src.Harness, &model, &choices.choices, &choices.instructions); err != nil {
 		return 0, work.WorkItem{}, "", err
 	}
 	src.ID = fmt.Sprint(req.SourceWorkItemID)
@@ -264,12 +264,12 @@ func (s *Store) CreateRepairFollowUp(ctx context.Context, req RepairRequest) (in
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO work_items (provider, external_id, team, state, origin, priority, title, description, url,
 			external_scope, target_forge, target_owner, target_repo, target_base_branch, route_rule, route_hint,
-			source_work_item_id, source_branch, source_pr, harness_requested, model_requested, role_choices)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
+			source_work_item_id, source_branch, source_pr, harness_requested, model_requested, role_choices, role_instructions)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
 		RETURNING id`,
 		item.Provider, item.ExternalID, item.Team, string(item.State), string(item.Origin), item.Priority,
 		item.Title, item.Description, item.URL, item.ExternalScope, t.Forge, t.Owner, t.Repo, t.BaseBranch,
-		item.RouteRule, item.RouteHint, req.SourceWorkItemID, req.Branch, req.PR, nullable(src.Harness), nullable(model), roleChoices).Scan(&id); err != nil {
+		item.RouteRule, item.RouteHint, req.SourceWorkItemID, req.Branch, req.PR, nullable(src.Harness), nullable(model), choices.choices, choices.instructions).Scan(&id); err != nil {
 		return 0, work.WorkItem{}, "", err
 	}
 	item.ID = fmt.Sprint(id)

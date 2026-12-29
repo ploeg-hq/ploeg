@@ -7,6 +7,7 @@ import (
 
 	"github.com/ploeg-hq/ploeg/pkg/gatewaycontract"
 	"github.com/ploeg-hq/ploeg/pkg/toolregistry"
+	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
 func (s *Server) registerRunTools(mux *http.ServeMux) {
@@ -35,6 +36,11 @@ func (s *Server) runGrant(ctx context.Context, token string) (toolregistry.Grant
 		}
 		return empty, false, e
 	}
+	choice, err := s.Store.RunChoice(ctx, token)
+	if err != nil {
+		return empty, false, &toolregistry.Error{Status: 503, Code: "run_unavailable", Message: "run state unavailable"}
+	}
+	g = chosenGrant(g, choice)
 	gateway := false
 	if s.CredentialGateways != nil {
 		if gateway, err = s.Store.IsGatewayRun(ctx, token); err != nil {
@@ -121,6 +127,11 @@ func (s *Server) gatewayMCP(ctx context.Context, runToken, team, role string) []
 		s.Log.Warn("credential gateway grant carries no MCP servers: the Run's Tenant is unknown", "team", team, "role", role, "err", err)
 		return nil
 	}
+	choice, err := s.Store.RunChoice(ctx, runToken)
+	if err != nil {
+		s.Log.Warn("credential gateway grant carries no MCP servers: the choice for the Run's Role is unknown", "team", team, "role", role, "err", err)
+		return nil
+	}
 	g, withheld, err := svc.GatewayGrant(ctx, toolregistry.RunRef{Tenant: tenant, Team: team, Role: role})
 	if err != nil {
 		s.Log.Warn("credential gateway grant carries no MCP servers", "team", team, "role", role, "err", err)
@@ -137,6 +148,9 @@ func (s *Server) gatewayMCP(ctx context.Context, runToken, team, role string) []
 	out := make([]gatewaycontract.MCPServer, 0, len(keys))
 	for _, k := range keys {
 		srv := g.Servers[k]
+		if !work.Keeps(choice.Tools, srv.ID) {
+			continue
+		}
 		tools := make(map[string]string, len(srv.Tools))
 		for name, access := range srv.Tools {
 			tools[name] = string(access)

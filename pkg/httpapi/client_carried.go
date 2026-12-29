@@ -201,8 +201,9 @@ func (s *Server) clientClaimBody(w http.ResponseWriter, r *http.Request, claim s
 		WorkItem: claim.Item, Role: claim.Role, Branch: claim.Branch, TraceID: litellm.Alias(claim.RunToken),
 		Repo:     harness.RepoRef{Forge: target.Forge, Owner: target.Owner, Name: target.Repo, BaseBranch: target.BaseBranch},
 		Briefing: briefing, ReviewFindings: findings, Questions: questions,
-		ActiveWork: s.activeWork(r.Context(), claim.Item.ID),
-		Limits:     harness.RunLimits{Round: claim.Round, MaxRounds: s.maxRounds(claim.Team)},
+		ActiveWork:   s.activeWork(r.Context(), claim.Item.ID),
+		Instructions: claim.Choice.Instructions,
+		Limits:       harness.RunLimits{Round: claim.Round, MaxRounds: s.maxRounds(claim.Team)},
 	}
 	if s.ClaudeSessions != nil {
 		spec.Repo.ForgeURL = sessionForge.PloegdURL

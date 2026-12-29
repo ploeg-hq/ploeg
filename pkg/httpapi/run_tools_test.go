@@ -135,3 +135,25 @@ func TestARunOfAnotherTenantGetsNoMCPServerOrSkill(t *testing.T) {
 		t.Fatalf("another Tenant's Run was told this Tenant's tools: %d %s", tools.Code, tools.Body.String())
 	}
 }
+
+func TestARunGetsOnlyTheToolsAndSkillsAPersonKeptForItsRole(t *testing.T) {
+	s, bootstrap, _ := gatewayFixture(t)
+	withRunTools(t, s)
+	if _, err := testPool.Exec(context.Background(), `UPDATE work_items SET role_choices = '{"reviewer":{"skills":[],"tools":[],"maxMinutes":20}}', role_instructions = '{"reviewer":"Watch for missing tests."}'`); err != nil {
+		t.Fatal(err)
+	}
+	claim, raw := claimThroughGateway(t, s, bootstrap, gatewayHeaders(runsGatewayToken))
+	var told claimResponse
+	if err := json.Unmarshal([]byte(raw), &told); err != nil || told.Instructions != "Watch for missing tests." || told.MaxMinutes != 20 {
+		t.Fatalf("the claim gives %q and %d minutes (%v)", told.Instructions, told.MaxMinutes, err)
+	}
+	var grant gatewaycontract.Grant
+	if w := askGrant(s, runsGatewayToken, claim.ControlToken, "10.1.2.3"); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &grant) != nil || len(grant.MCP) != 0 {
+		t.Fatalf("the gateway gets a server nobody kept: %d %s", w.Code, w.Body)
+	}
+	tools := runGet(s, "/api/v1/runs/"+claim.RunToken+"/tools", claim.ControlToken)
+	var rt gatewaycontract.RunTools
+	if tools.Code != http.StatusOK || json.Unmarshal(tools.Body.Bytes(), &rt) != nil || len(rt.MCPServers) != 0 || len(rt.Skills) != 0 {
+		t.Fatalf("the Run gets what nobody kept: %d %s", tools.Code, tools.Body)
+	}
+}

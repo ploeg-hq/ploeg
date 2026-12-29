@@ -122,12 +122,12 @@ func (s *Store) AdmitOperatorWorkItem(ctx context.Context, consumer, actor strin
 	}
 	person, proof, act := ActingPersonProof(ctx, actor)
 	err = tx.QueryRow(ctx, `INSERT INTO work_items(provider,external_id,revision,team,state,origin,title,description,
-		target_forge,target_owner,target_repo,target_base_branch,route_rule,budget_usd,harness_requested,model_requested,acts_for,acts_for_proof,acts_for_act,kind,version_of,role_choices)
-	VALUES('manual',$1,$2,$3,'queued','operator',$4,$5,$6,$7,$8,$9,$10,$11,NULLIF($12,''),NULLIF($13,''),$14,$15,$16,$17,$18,$19)
+		target_forge,target_owner,target_repo,target_base_branch,route_rule,budget_usd,harness_requested,model_requested,acts_for,acts_for_proof,acts_for_act,kind,version_of,role_choices,role_instructions)
+	VALUES('manual',$1,$2,$3,'queued','operator',$4,$5,$6,$7,$8,$9,$10,$11,NULLIF($12,''),NULLIF($13,''),$14,$15,$16,$17,$18,$19,$20)
 	ON CONFLICT (provider,external_id) DO NOTHING RETURNING id`,
 		key, fingerprint, input.Team, input.Title, input.Description,
 		target.Forge, target.Owner, target.Repo, target.BaseBranch, OperatorWorkAdmissionRouteRule, budgetUSD, input.Harness, input.Model,
-		person, proof, act, string(kind), first, choices).Scan(&itemID)
+		person, proof, act, string(kind), first, choices.choices, choices.instructions).Scan(&itemID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return OperatorWorkAdmission{}, ErrRequestConflict
 	}
@@ -149,7 +149,7 @@ func (s *Store) AdmitOperatorWorkItem(ctx context.Context, consumer, actor strin
 		details["model"] = input.Model
 	}
 	if len(input.Roles) > 0 {
-		details["roles"] = input.Roles.Sorted()
+		details["roles"] = input.Roles.WithoutInstructions().Sorted()
 	}
 	if kind != work.KindChange {
 		details["kind"] = string(kind)
