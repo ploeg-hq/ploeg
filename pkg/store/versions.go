@@ -278,10 +278,13 @@ type OperatorVersion struct {
 	// Roles are the choices that go before Harness for one Role each
 	// (ADR-0216).
 	Roles []OperatorRoleChoice `json:"roles"`
+	// Trial is the consumer's id of the trial this version shows an agent
+	// for (ADR-0224); null for a version a person asked for.
+	Trial *string `json:"trial"`
 }
 
 func operatorVersions(ctx context.Context, tx pgx.Tx, id int64, teams []string) ([]OperatorVersion, error) {
-	rows, err := tx.Query(ctx, `SELECT w.id::text, w.harness_requested, w.state, `+roleChoicesSQL("w.role_instructions", "w.role_choices")+` FROM work_items me
+	rows, err := tx.Query(ctx, `SELECT w.id::text, w.harness_requested, w.state, `+roleChoicesSQL("w.role_instructions", "w.role_choices")+`, w.trial FROM work_items me
 		JOIN work_items w ON w.id = COALESCE(me.version_of, me.id) OR w.version_of = COALESCE(me.version_of, me.id)
 		WHERE me.id = $1 AND ($2::text[] IS NULL OR w.team = ANY($2)) ORDER BY w.id`, id, teams)
 	if err != nil {

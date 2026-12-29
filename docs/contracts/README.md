@@ -807,6 +807,20 @@ Run as it ended; a later Run of the same Role in the same Round shows that it
 was handed over. A Ploeg whose Teams read has no `handOver` refuses the field
 with 400 `invalid_command`.
 
+An entry can also name an agent to try next to the one it chooses
+([ADR-0224](../adrs/0224-an-agent-is-tried-next-to-the-one-that-stands-on-a-role-for-a-number-of-tasks.md),
+proposed): `trial` holds the same parts, without a `role`, a `whenStuck` or a
+`trial` of its own, and with `ref`, the consumer's id of the trial, and
+`tasks`, from 1 to 100. Beside a reading Role the tried agent does a shadow
+Run, beside a writing Role another version of the task. Each task is tried
+once, and Ploeg stops when `tasks` tasks of the Team were tried under that
+`ref`, whatever binding or admission they came from. It is refused for the same
+reasons as the entry, and with 422 `trial_needs_a_cap` for a reading Role
+without a cap and 422 `trial_needs_a_worker` for a Harness that runs in a
+person's own client. Runs, and the entries of `versions`, give the `ref` as
+`trial`. A Ploeg whose Teams read has no `trials` refuses the field with 400
+`invalid_command`.
+
 A tracker binding can choose other agents for the items that carry a label
 ([ADR-0223](../adrs/0223-a-tracker-binding-may-choose-other-agents-for-the-items-that-carry-a-label.md),
 proposed): `rolesByLabel` is a list of entries, each a `label` and `roles`. The

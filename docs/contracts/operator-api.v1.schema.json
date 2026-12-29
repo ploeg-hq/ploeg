@@ -749,6 +749,10 @@
           "type": "boolean",
           "description": "Whether a tracker binding may choose per Role for the items with one label, with rolesByLabel (ADR-0223). Absent from Ploeg releases that predate the field; those refuse it."
         },
+        "trials": {
+          "type": "boolean",
+          "description": "Whether a choice for a Role may carry trial, an agent to try next to the one that stands on the Role (ADR-0224). Absent from Ploeg releases that predate the field; those refuse trial."
+        },
         "teamId": {
           "type": "string",
           "pattern": "^team_[0-9a-hjkmnp-tv-z]{26}$",
@@ -1513,7 +1517,15 @@
         },
         "shadow": {
           "type": "boolean",
-          "description": "True for a Run of a shadow Role (ADR-0096): a reading Run beside the Round's reviewer whose verdict and findings are recorded here and never act. Its verdict opens no fix Round, sets no close reason and is not the pull request's agentVerdict; its findings are not posted and brief no later Run; its cost counts in the Shift like any Run. Absent from a ploegd older than ADR-0096; false for every other Run."
+          "description": "True for a Run of a shadow Role (ADR-0096) or of an agent on trial (ADR-0224): a reading Run beside the Round's reviewer whose verdict and findings are recorded here and never act. Its verdict opens no fix Round, sets no close reason and is not the pull request's agentVerdict; its findings are not posted and brief no later Run; its cost counts in the Shift like any Run. Absent from a ploegd older than ADR-0096; false for every other Run."
+        },
+        "trial": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "The consumer's id of the trial this Run shows an agent for (ADR-0224): a shadow Run beside a reading Role, or a writing Run of the version the trial made. null for every other Run. Absent from Ploeg releases that predate the field."
         },
         "limits": {
           "$ref": "#/$defs/runLimits",
@@ -3116,7 +3128,15 @@
         },
         "shadow": {
           "type": "boolean",
-          "description": "True for a Run of a shadow Role (ADR-0096): a reading Run beside the Round's reviewer whose verdict and findings are recorded here and never act. Its verdict opens no fix Round, sets no close reason and is not the pull request's agentVerdict; its findings are not posted and brief no later Run; its cost counts in the Shift like any Run. Absent from a ploegd older than ADR-0096; false for every other Run."
+          "description": "True for a Run of a shadow Role (ADR-0096) or of an agent on trial (ADR-0224): a reading Run beside the Round's reviewer whose verdict and findings are recorded here and never act. Its verdict opens no fix Round, sets no close reason and is not the pull request's agentVerdict; its findings are not posted and brief no later Run; its cost counts in the Shift like any Run. Absent from a ploegd older than ADR-0096; false for every other Run."
+        },
+        "trial": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "The consumer's id of the trial this Run shows an agent for (ADR-0224): a shadow Run beside a reading Role, or a writing Run of the version the trial made. null for every other Run. Absent from Ploeg releases that predate the field."
         },
         "limits": {
           "$ref": "#/$defs/runLimits",
@@ -8209,6 +8229,14 @@
         "state": {
           "type": "string",
           "description": "The Work Item's state."
+        },
+        "trial": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "The consumer's id of the trial this version was made for (ADR-0224); null for a version a person asked for. Absent from Ploeg releases that predate the field."
         }
       }
     },
@@ -12731,6 +12759,17 @@
             }
           ],
           "description": "The agent the Role goes on with, once, when a Run of it ends stuck (ADR-0222); null leaves a stuck Run to a person. After the hand-over this agent is the Role's own choice and whenStuck is null. Absent from Ploeg releases that predate the field."
+        },
+        "trial": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/roleTrial"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The agent that is tried next to this one (ADR-0224): beside a reading Role as a shadow Run, beside a writing Role as another version of the task. null when none is. Absent from Ploeg releases that predate the field."
         }
       }
     },
@@ -12770,6 +12809,106 @@
       ],
       "description": "The agent a Role goes on with, once, when a Run of it ends stuck (ADR-0222). A part that is null follows the Work Item's own request and then the Role.",
       "properties": {
+        "harness": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "agent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/chosenAgent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The consumer's own agent the choice was made from (ADR-0218)."
+        },
+        "instructions": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "What a person tells every Run of the Role, beside the Work Item's own text (ADR-0218)."
+        },
+        "skills": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The ids of the skill sources the Role keeps of those it was given (ADR-0218); an empty list is none, null is all of them."
+        },
+        "tools": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The ids of the MCP servers the Role keeps of those it was given (ADR-0218); an empty list is none, null is all of them."
+        },
+        "maxBudgetUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "description": "What one Run of the Role may spend, when that is less than the Role's own cap (ADR-0218)."
+        },
+        "maxMinutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "How long one Run of the Role may work, when that is less than the installation's own limit (ADR-0218)."
+        }
+      }
+    },
+    "roleTrial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ref",
+        "tasks",
+        "harness",
+        "model",
+        "agent",
+        "instructions",
+        "skills",
+        "tools",
+        "maxBudgetUsd",
+        "maxMinutes"
+      ],
+      "description": "An agent that does the work of a Role as well, for a number of tasks, so that people can compare the two (ADR-0224). A part that is null follows the Work Item's own request and then the Role.",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The consumer's own id of the trial. Every task tried under the same ref, on whatever tracker binding or admission, counts for the same trial of the Team."
+        },
+        "tasks": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How many tasks the trial takes. A task counts once, when its Run or its version is made."
+        },
         "harness": {
           "type": [
             "string",
@@ -12894,6 +13033,11 @@
           "required": [
             "whenStuck"
           ]
+        },
+        {
+          "required": [
+            "trial"
+          ]
         }
       ],
       "properties": {
@@ -12978,6 +13122,9 @@
         },
         "whenStuck": {
           "$ref": "#/$defs/roleHandOverRequest"
+        },
+        "trial": {
+          "$ref": "#/$defs/roleTrialRequest"
         }
       }
     },
@@ -13133,6 +13280,144 @@
           "description": "How long one Run of the Role may work (ADR-0218). It only lowers the installation's own limit."
         }
       }
+    },
+    "roleTrialRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "An agent that does the work of a Role as well, for a number of tasks (ADR-0224). The same rules hold as for the choice itself, and it names no whenStuck and no trial of its own.",
+      "anyOf": [
+        {
+          "required": [
+            "harness"
+          ]
+        },
+        {
+          "required": [
+            "model"
+          ]
+        },
+        {
+          "required": [
+            "agent"
+          ]
+        },
+        {
+          "required": [
+            "instructions"
+          ]
+        },
+        {
+          "required": [
+            "skills"
+          ]
+        },
+        {
+          "required": [
+            "tools"
+          ]
+        },
+        {
+          "required": [
+            "maxBudgetUsd"
+          ]
+        },
+        {
+          "required": [
+            "maxMinutes"
+          ]
+        }
+      ],
+      "properties": {
+        "ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+          "description": "The consumer's own id of the trial. Every task tried under the same ref, on whatever tracker binding or admission, counts for the same trial of the Team."
+        },
+        "tasks": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "How many tasks the trial takes. A task counts once, when its Run or its version is made."
+        },
+        "harness": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}(/[a-z0-9][a-z0-9._-]{0,63})?$",
+          "description": "A Harness key this Role admits, as in the Teams read."
+        },
+        "model": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@+-]{0,127}$",
+          "description": "A model alias this Role's managed inference policy lists."
+        },
+        "agent": {
+          "type": "object",
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "ref"
+              ]
+            },
+            {
+              "required": [
+                "name"
+              ]
+            }
+          ],
+          "description": "The consumer's own agent this choice was made from (ADR-0218). Ploeg shows name to people and gives ref back as it got it; neither changes what a Run does.",
+          "properties": {
+            "ref": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          }
+        },
+        "instructions": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "What a person tells every Run of the Role, beside the Work Item's own text (ADR-0218). It cannot add work beyond the Work Item or change the delivery contract."
+        },
+        "skills": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "description": "The ids of the skill sources the Role keeps of those the Teams read gives for it (ADR-0218). An empty list keeps none; left out, the Role keeps all."
+        },
+        "tools": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"
+          },
+          "description": "The ids of the MCP servers the Role keeps of those the Teams read gives for it (ADR-0218). An empty list keeps none; left out, the Role keeps all."
+        },
+        "maxBudgetUsd": {
+          "type": "number",
+          "minimum": 0.1,
+          "description": "What one Run of the Role may spend, at most the Role's maxBudgetUsd in the Teams read (ADR-0218)."
+        },
+        "maxMinutes": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 1440,
+          "description": "How long one Run of the Role may work (ADR-0218). It only lowers the installation's own limit."
+        }
+      },
+      "required": [
+        "ref",
+        "tasks"
+      ]
     },
     "chosenAgent": {
       "type": "object",

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/store"
@@ -51,19 +52,28 @@ func statusAfterStop(ctx context.Context, st *store.Store, workItemID int64) (wo
 	return work.StateNeedsHuman, nil
 }
 
-// versionBy names the agent a version was built by, for a person, with the
-// Roles that work with another one.
+// versionBy says who works on a version, for a person: the agent somebody
+// named for the whole task, and who does a Role instead. An agent a person
+// made goes by its name, because two of them can share a Harness.
 func versionBy(item work.WorkItem) string {
-	agent := "the Team's own agent"
-	if item.Harness != "" {
-		agent = "`" + untrusted.PlainText(item.Harness) + "`"
-	}
+	harness := func(key string) string { return "`" + untrusted.PlainText(key) + "`" }
+	var roles []string
 	for _, c := range item.RoleChoices {
-		if c.Harness != "" && c.Harness != item.Harness {
-			agent += ", `" + untrusted.PlainText(c.Harness) + "` as " + untrusted.PlainText(c.Role)
+		switch role := " as " + untrusted.PlainText(c.Role); {
+		case c.Agent.Name != "":
+			roles = append(roles, untrusted.PlainText(c.Agent.Name)+role)
+		case c.Harness != "" && c.Harness != item.Harness:
+			roles = append(roles, harness(c.Harness)+role)
 		}
 	}
-	return agent
+	switch {
+	case item.Harness != "":
+		return "by " + strings.Join(append([]string{harness(item.Harness)}, roles...), ", ")
+	case len(roles) > 0:
+		return "with " + strings.Join(roles, ", ")
+	default:
+		return "by the Team's own agent"
+	}
 }
 
 // CloseSupersededPullRequest closes the pull request of a version Ploeg

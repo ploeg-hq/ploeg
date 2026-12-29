@@ -301,7 +301,7 @@ An opaque, provider-scoped container id for a body of work (a Vikunja project, a
 A reading Role a Team's plan marks `shadow`. Its Runs read beside a reading Role that acts, in the same Round and with the same briefing, and their Verdict and findings are recorded and served but never act: no fix Round, no close reason, no pull request comment, no briefing for a later Run, no created Work Items or Work Item Notes. Its cost counts in the Shift like any Run's. It compares a reviewer model on real work (Ploeg ADR-0096).
 
 **Also known as:** shadow reader, shadow reviewer  
-**See also:** [Role](#role), [Verdict](#verdict), [Round](#round)  
+**See also:** [Role](#role), [Verdict](#verdict), [Round](#round), [Trial](#trial)  
 
 ## Shift
 *Context: Dispatch*
@@ -364,6 +364,14 @@ The authoritative item in the external tracker (Vikunja, Jira, GitHub Issues, â€
 The SPI adapter for one task-management system: verify and parse webhooks into normalized Tracker Events, fetch items for mirroring, and write back comments and status. Reference implementation: Vikunja.
 
 **See also:** [Forge Provider](#forge-provider), [Tracker Event](#tracker-event)  
+
+## Trial
+*Context: Dispatch*
+
+A number of tasks that an agent does as well, next to the one that stands on a Role, so that people can compare the two (ADR-0224, proposed). Beside a reading Role it is a Run that shadows, beside a writing Role another Version of the task. A task is tried once, and the trial ends when it had its tasks.
+
+**Do not use:** bake-off, experiment  
+**See also:** [Role](#role), [Shadow Role](#shadow-role), [Version](#version)  
 
 ## Verdict
 *Context: Harness*

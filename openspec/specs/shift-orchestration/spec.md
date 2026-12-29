@@ -316,6 +316,26 @@ release the item's live-Shift slot so a later re-mandate can open a fresh one.
 - **AND** the stuck Run no longer decides how the Shift goes on
 - **AND** when the next Run ends `stuck` too, the Shift closes at `needs_human`
 
+#### Scenario: An agent is tried beside a reading Role
+
+- **GIVEN** a Work Item a person gave to Ploeg, whose choice for a reading Role
+  names a `trial` (ADR-0224)
+- **WHEN** the first Round with that Role opens and the trial has tasks left
+- **THEN** a shadow Run of that Role with the tried agent opens beside its own,
+  and the Shift budget goes up by what that Run may spend
+- **AND** the Round completes when both have finished
+- **AND** the Shift goes on as the Role's own Run decides, whatever the tried
+  one reports
+
+#### Scenario: An agent is tried beside a writing Role
+
+- **GIVEN** a Work Item a person gave to Ploeg, whose choice for a writing Role
+  names a `trial` (ADR-0224)
+- **WHEN** the first Round with that Role opens, the trial has tasks left and
+  the task has fewer than six versions
+- **THEN** another version of the task is queued with the tried agent on that
+  Role and the same choices for the other Roles
+
 #### Scenario: A person closes the task while a Run works
 
 - **GIVEN** a Shift with a running Run whose tracker task a person closes and

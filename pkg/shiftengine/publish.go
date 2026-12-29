@@ -982,7 +982,7 @@ type trackerNotice struct {
 	readCommit, newerCommit string
 	// draft is a pull request the forge lets nobody merge yet.
 	draft bool
-	// versionBy names the agent of this version, when the task has several.
+	// versionBy says who works on this version, when the task has several.
 	versionBy string
 	// account is what the last author says changed for the people who use the
 	// product (ADR-0042). Someone who works in the tracker reads it there.
@@ -1026,7 +1026,7 @@ func trackerMessage(n trackerNotice) string {
 	if n.versionBy != "" {
 		by := n.versionBy
 		n.versionBy = ""
-		message := "**This is the version by " + by + ".** Several agents work on this task.\n\n" + trackerMessage(n)
+		message := "**This is the version " + by + ".** Several agents work on this task.\n\n" + trackerMessage(n)
 		if n.settled == work.StateAwaitingReview && n.link != "" && !n.takenBack {
 			message += "\nMerge the version you want. Ploeg then stops the other versions and closes their pull requests.\n"
 		}
