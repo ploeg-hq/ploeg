@@ -330,7 +330,10 @@ func (s *Store) FailedRunsInRound(ctx context.Context, shiftID int64, round int)
 		           JOIN work_targets t ON `+targetOfItem+`
 		           WHERE s.id = $1 AND `+targetCutOff+`)
 		FROM agent_runs
-		WHERE shift_id = $1 AND round = $2
+		WHERE shift_id = $1 AND round = $2 AND NOT EXISTS (
+			SELECT 1 FROM agent_runs stuck WHERE stuck.shift_id = $1 AND stuck.round = $2 AND stuck.role = agent_runs.role
+				AND stuck.outcome = 'stuck' AND stuck.id >= agent_runs.id
+				AND EXISTS (SELECT 1 FROM agent_runs later WHERE later.shift_id = $1 AND later.round = $2 AND later.role = stuck.role AND later.id > stuck.id))
 		GROUP BY role
 		HAVING count(*) FILTER (WHERE outcome = 'failed') > 0
 		   AND count(*) FILTER (WHERE outcome IS NOT NULL AND outcome <> 'failed') = 0
@@ -375,6 +378,12 @@ func (s *Store) FailedRunsInRound(ctx context.Context, shiftID int64, round int)
 // The returned attempt is the number the busiest Role has now had in this
 // Round, counting the row just inserted: the first retry returns 2.
 func (s *Store) ReopenRound(ctx context.Context, shiftID int64, round int, roles []Role) (int, error) {
+	return s.reopenRound(ctx, shiftID, round, roles, func(context.Context, pgx.Tx, int64) error { return nil })
+}
+
+// reopenRound is ReopenRound that calls before in the same transaction, with
+// the Work Item, once it holds the Shift and knows the Round can open again.
+func (s *Store) reopenRound(ctx context.Context, shiftID int64, round int, roles []Role, before func(ctx context.Context, tx pgx.Tx, workItemID int64) error) (int, error) {
 	if len(roles) == 0 {
 		return 0, errors.New("reopening a round needs at least one role")
 	}
@@ -413,6 +422,9 @@ func (s *Store) ReopenRound(ctx context.Context, shiftID int64, round int, roles
 	}
 	if live > 0 {
 		return 0, fmt.Errorf("shift %d round %d still has %d live Run(s)", shiftID, round, live)
+	}
+	if err := before(ctx, tx, workItemID); err != nil {
+		return 0, err
 	}
 
 	asked, err := readRunRequest(ctx, tx, workItemID)
@@ -1227,8 +1239,13 @@ type RunReport struct {
 	// Shadow is a reading Run whose verdict and findings are recorded and
 	// never act (ADR-0096). Every rule that reads a report for what to do
 	// next skips it.
-	Shadow      bool
-	Outcome     string // empty for a cancelled Run that never ran
+	Shadow  bool
+	Outcome string // empty for a cancelled Run that never ran
+	// HandsOver is a stuck Run whose Role a person gave another agent to go
+	// on with, and HandedOver one whose Role that agent went on with in the
+	// same Round (ADR-0222). The next agent's report says how the Round went.
+	HandsOver, HandedOver bool
+
 	Summary     string
 	StuckReason string
 	// Problem and Solution are a writing Run's account of its change, in its
@@ -1286,7 +1303,17 @@ func (s *Store) RoundReports(ctx context.Context, shiftID int64) ([]RunReport, e
 
 const runReportColumns = `id, role, round, writes, shadow, COALESCE(outcome, ''), summary, findings, links, verdict, verification,
 		       COALESCE(failure_reason, ''), COALESCE(evidence_version, 0), delivery, finding_items, finding_answers,
-		       COALESCE(stuck_reason, ''), problem, solution, comment_answers`
+		       COALESCE(stuck_reason, ''), problem, solution, comment_answers, ` + handsOver + `, ` + handedOver
+
+// A stuck Run with a later Run of its Role in the same Round was handed over:
+// nothing else opens a Round again for a Role that reported.
+const (
+	handedOver = `COALESCE(outcome = 'stuck', false) AND EXISTS (SELECT 1 FROM agent_runs later WHERE later.shift_id = agent_runs.shift_id
+		AND later.round = agent_runs.round AND later.role = agent_runs.role AND later.id > agent_runs.id)`
+	handsOver = `COALESCE(outcome = 'stuck', false) AND NOT shadow AND (harness_recorded_at IS NOT NULL OR usage IS NOT NULL)
+		AND COALESCE((SELECT w.role_choices->agent_runs.role ? 'whenStuck' FROM work_items w WHERE w.id = agent_runs.work_item_id), false)
+		AND NOT (` + handedOver + `)`
+)
 
 func collectRunReports(rows pgx.Rows) ([]RunReport, error) {
 	defer rows.Close()
@@ -1295,7 +1322,8 @@ func collectRunReports(rows pgx.Rows) ([]RunReport, error) {
 		var r RunReport
 		var verification, delivery, items, answers, commentAnswers []byte
 		if err := rows.Scan(&r.RunID, &r.Role, &r.Round, &r.Writes, &r.Shadow, &r.Outcome, &r.Summary, &r.Findings, &r.Links, &r.Verdict, &verification,
-			&r.FailureReason, &r.EvidenceVersion, &delivery, &items, &answers, &r.StuckReason, &r.Problem, &r.Solution, &commentAnswers); err != nil {
+			&r.FailureReason, &r.EvidenceVersion, &delivery, &items, &answers, &r.StuckReason, &r.Problem, &r.Solution, &commentAnswers,
+			&r.HandsOver, &r.HandedOver); err != nil {
 			return nil, err
 		}
 		if items != nil {

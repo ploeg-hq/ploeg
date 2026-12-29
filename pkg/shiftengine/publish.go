@@ -84,6 +84,9 @@ func (e *Engine) publishRound(ctx context.Context, si store.ShiftInfo, reports [
 	var pending []store.RunReport
 	unanswered := map[int64][]string{}
 	for _, r := range reports {
+		if takenOver(r) {
+			continue
+		}
 		if r.Round == round && (changedNothing(r) || gaveUp(r)) {
 			unanswered[r.RunID] = e.askedForChanges(ctx, si, reports, r, answered)
 		}
@@ -1188,7 +1191,7 @@ func clipped(s string, limit int) string {
 func stuckRun(reports []store.RunReport) *store.RunReport {
 	var stuck *store.RunReport
 	for i := range reports {
-		if reports[i].Outcome == string(work.OutcomeStuck) && !reports[i].Shadow {
+		if reports[i].Outcome == string(work.OutcomeStuck) && !reports[i].Shadow && !reports[i].HandedOver {
 			stuck = &reports[i]
 		}
 	}

@@ -29,7 +29,7 @@ const (
 	maxChoiceMinutes      = 1440
 )
 
-const roleChoiceRule = "names each Role once and chooses at least one of: a harness key or a model alias from the Teams read; an agent with a name of at most 80 or a ref of at most 128 characters; instructions of at most 4000 characters; skills and tools, each a list of ids the Teams read gives for the Role; maxBudgetUsd from 0.1; and maxMinutes from 5 to 1440."
+const roleChoiceRule = "names each Role once and chooses at least one of: a harness key or a model alias from the Teams read; an agent with a name of at most 80 or a ref of at most 128 characters; instructions of at most 4000 characters; skills and tools, each a list of ids the Teams read gives for the Role; maxBudgetUsd from 0.1; maxMinutes from 5 to 1440; and whenStuck, a choice of the same parts without a role and without a whenStuck."
 
 func validRoleChoices(choices work.RoleChoices) bool {
 	seen := map[string]bool{}
@@ -51,7 +51,8 @@ func validRoleChoice(c work.RoleChoice) bool {
 		!plainText(c.Instructions, maxChoiceInstructions), c.Instructions != "" && strings.TrimSpace(c.Instructions) == "",
 		!validOffers(c.Skills), !validOffers(c.Tools),
 		c.MaxBudgetUSD != 0 && !(c.MaxBudgetUSD >= minChoiceBudgetUSD && !math.IsInf(c.MaxBudgetUSD, 1)),
-		c.MaxMinutes != 0 && (c.MaxMinutes < minChoiceMinutes || c.MaxMinutes > maxChoiceMinutes):
+		c.MaxMinutes != 0 && (c.MaxMinutes < minChoiceMinutes || c.MaxMinutes > maxChoiceMinutes),
+		c.WhenStuck != nil && (c.WhenStuck.Role != "" || c.WhenStuck.WhenStuck != nil || !validRoleChoice(*c.WhenStuck)):
 		return false
 	}
 	return true
@@ -75,11 +76,21 @@ func validOffers(refs []string) bool {
 func normalRoleChoices(choices work.RoleChoices) work.RoleChoices {
 	out := choices.Sorted()
 	for i := range out {
-		out[i].Harness = normalHarnessKey(out[i].Harness)
-		out[i].Skills = normalOffers(out[i].Skills)
-		out[i].Tools = normalOffers(out[i].Tools)
+		out[i] = normalRoleChoice(out[i])
 	}
 	return out
+}
+
+func normalRoleChoice(c work.RoleChoice) work.RoleChoice {
+	c.Harness = normalHarnessKey(c.Harness)
+	c.Skills = normalOffers(c.Skills)
+	c.Tools = normalOffers(c.Tools)
+	if c.WhenStuck != nil {
+		next := normalRoleChoice(*c.WhenStuck)
+		next.Role = c.Role
+		c.WhenStuck = &next
+	}
+	return c
 }
 
 func normalOffers(refs []string) []string {
@@ -103,22 +114,26 @@ func (s *Server) admitsRoleChoices(ctx context.Context, w http.ResponseWriter, t
 			operatorError(w, 422, "role_not_in_plan", "Role "+c.Role+" is not in the plan of team "+team+". Its Roles: "+strings.Join(planned, ", ")+".")
 			return false
 		}
-		role := []string{c.Role}
-		if c.Harness != "" && !s.admitsTeamHarness(w, team, role, c.Harness) {
-			return false
-		}
-		if c.Model != "" && !s.admitsModel(w, team, role, c.Model) {
-			return false
-		}
-		if roleCap := s.roleCap(team, c.Role); roleCap > 0 && c.MaxBudgetUSD > roleCap {
-			operatorError(w, 422, "role_budget_above_cap", fmt.Sprintf("One Run of Role %s of team %s may spend at most US$ %.2f, and maxBudgetUsd can only lower that.", c.Role, team, roleCap))
-			return false
-		}
-		if !s.admitsRoleOffers(ctx, w, team, c) {
+		if !s.admitsRoleChoice(ctx, w, team, c) || (c.WhenStuck != nil && !s.admitsRoleChoice(ctx, w, team, *c.WhenStuck)) {
 			return false
 		}
 	}
 	return true
+}
+
+func (s *Server) admitsRoleChoice(ctx context.Context, w http.ResponseWriter, team string, c work.RoleChoice) bool {
+	role := []string{c.Role}
+	if c.Harness != "" && !s.admitsTeamHarness(w, team, role, c.Harness) {
+		return false
+	}
+	if c.Model != "" && !s.admitsModel(w, team, role, c.Model) {
+		return false
+	}
+	if roleCap := s.roleCap(team, c.Role); roleCap > 0 && c.MaxBudgetUSD > roleCap {
+		operatorError(w, 422, "role_budget_above_cap", fmt.Sprintf("One Run of Role %s of team %s may spend at most US$ %.2f, and maxBudgetUsd can only lower that.", c.Role, team, roleCap))
+		return false
+	}
+	return s.admitsRoleOffers(ctx, w, team, c)
 }
 
 func (s *Server) admitsRoleOffers(ctx context.Context, w http.ResponseWriter, team string, c work.RoleChoice) bool {
@@ -235,7 +250,16 @@ func chosenGrant(g toolregistry.Grant, c work.RoleChoice) toolregistry.Grant {
 }
 
 func roleChoiceJSON(c work.RoleChoice) map[string]any {
-	out := map[string]any{"role": c.Role, "harness": nullString(c.Harness), "model": nullString(c.Model), "agent": nil,
+	out := chosenJSON(c)
+	out["role"], out["whenStuck"] = c.Role, nil
+	if c.WhenStuck != nil {
+		out["whenStuck"] = chosenJSON(*c.WhenStuck)
+	}
+	return out
+}
+
+func chosenJSON(c work.RoleChoice) map[string]any {
+	out := map[string]any{"harness": nullString(c.Harness), "model": nullString(c.Model), "agent": nil,
 		"instructions": nullString(c.Instructions), "skills": c.Skills, "tools": c.Tools, "maxBudgetUsd": nil, "maxMinutes": nil}
 	if c.Agent != (work.ChosenAgent{}) {
 		out["agent"] = map[string]any{"ref": nullString(c.Agent.Ref), "name": nullString(c.Agent.Name)}

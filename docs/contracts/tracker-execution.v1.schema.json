@@ -702,6 +702,105 @@
           ],
           "minimum": 1,
           "description": "How long one Run of the Role may work, when that is less than the installation's own limit (ADR-0218). Absent from Ploeg releases that predate the field."
+        },
+        "whenStuck": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/roleHandOver"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The agent the Role goes on with, once, when a Run of it ends stuck (ADR-0222); null leaves a stuck Run to a person. After the hand-over this agent is the Role's own choice and whenStuck is null. Absent from Ploeg releases that predate the field."
+        }
+      }
+    },
+    "roleHandOver": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "harness",
+        "model",
+        "agent",
+        "instructions",
+        "skills",
+        "tools",
+        "maxBudgetUsd",
+        "maxMinutes"
+      ],
+      "description": "The agent a Role goes on with, once, when a Run of it ends stuck (ADR-0222). A part that is null follows the Work Item's own request and then the Role.",
+      "properties": {
+        "harness": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "agent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/chosenAgent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The consumer's own agent the choice was made from (ADR-0218)."
+        },
+        "instructions": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1,
+          "description": "What a person tells every Run of the Role, beside the Work Item's own text (ADR-0218)."
+        },
+        "skills": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The ids of the skill sources the Role keeps of those it was given (ADR-0218); an empty list is none, null is all of them."
+        },
+        "tools": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "The ids of the MCP servers the Role keeps of those it was given (ADR-0218); an empty list is none, null is all of them."
+        },
+        "maxBudgetUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "description": "What one Run of the Role may spend, when that is less than the Role's own cap (ADR-0218)."
+        },
+        "maxMinutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "description": "How long one Run of the Role may work, when that is less than the installation's own limit (ADR-0218)."
         }
       }
     },

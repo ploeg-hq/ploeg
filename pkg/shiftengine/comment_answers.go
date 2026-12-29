@@ -32,7 +32,7 @@ func (e *Engine) answerComments(ctx context.Context, si store.ShiftInfo, reports
 	}
 	answers := map[string]answer{}
 	for _, r := range reports {
-		if r.Round != round || !r.Writes || r.Shadow {
+		if r.Round != round || !r.Writes || r.Shadow || takenOver(r) {
 			continue
 		}
 		for _, a := range r.CommentAnswers {
