@@ -197,6 +197,23 @@ func (s *Store) LastChangesRequested(ctx context.Context, forge, repo string, nu
 	return *last, true, nil
 }
 
+// PullRequestAuthor is the login that opened a pull request a Work Item owns,
+// empty when no Work Item does or the forge did not say.
+func (s *Store) PullRequestAuthor(ctx context.Context, forge, repo string, number int) (string, error) {
+	owner, name, ok := splitRepo(repo)
+	if !ok {
+		return "", nil
+	}
+	var author string
+	err := s.pool.QueryRow(ctx, `
+		SELECT COALESCE(author, '') FROM pull_requests
+		WHERE forge = $1 AND repo_owner = $2 AND repo_name = $3 AND number = $4`, forge, owner, name, number).Scan(&author)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return author, err
+}
+
 // PullRequestsSettled reports whether a Work Item has pull requests and the
 // forge reported every one of them merged or closed, so none is left to
 // review.

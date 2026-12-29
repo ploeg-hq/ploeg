@@ -605,6 +605,7 @@ func TestCommentsTakenBackAreTheResolvedAndTheDeletedOnes(t *testing.T) {
 }
 
 var _ provider.TakenBackCommentReader = (*Provider)(nil)
+var _ provider.CommentAcknowledger = (*Provider)(nil)
 
 func TestAFastForwardedMergeRequestLandedAsItsOwnHead(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

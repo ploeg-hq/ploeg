@@ -57,6 +57,46 @@ the factory and crosses into a higher-trust context (backlog #9).
 - **WHEN** forge feedback is injected into a Round's prompt
 - **THEN** it is attributed to its source and framed as material to judge
 
+### Requirement: A comment that calls an agent is a request for changes
+
+A comment on a Ploeg pull request SHALL count as a request for changes by its
+author when a line of it starts with `/ploeg` or it mentions an account Ploeg
+acts as, outside quoted lines and code. It SHALL take the same switch, the same
+rights and the same cap as a request for changes (ADR-0216). Any other comment
+SHALL start nothing.
+
+#### Scenario: A person calls the agent on a line of the change
+
+- **GIVEN** a pull request that waits for a review, and a person who may send
+  work back
+- **WHEN** that person writes a comment on a line that starts with `/ploeg`
+- **THEN** a Shift opens whose writing Run is briefed with the comment and its
+  place
+- **AND** the comment is marked as seen, on a forge that can
+
+#### Scenario: Two people discuss the change
+
+- **WHEN** a comment mentions no account of Ploeg and has no `/ploeg`
+- **THEN** no Run starts, and the next Run is briefed with it
+
+#### Scenario: One review calls the agent more than once
+
+- **WHEN** the comments and the verdict of one review arrive one after another
+- **THEN** one writing Round is briefed with all of them, and no second one opens
+
+#### Scenario: A stranger calls the agent
+
+- **WHEN** the author is not listed and the forge reports no write access
+- **THEN** no Run starts, the comment reaches no prompt, and the refusal is
+  audited
+
+#### Scenario: Nobody starts
+
+- **GIVEN** a Work Item that is finished, waits for a person or reached its cap
+- **WHEN** a person who may send work back calls the agent in several comments
+- **THEN** the pull request says once why nobody starts and what does start an
+  agent
+
 ### Requirement: An irrelevant forge event is dropped quietly
 
 An event Ploeg does not act on SHALL be acknowledged without error and without

@@ -121,7 +121,8 @@ func (e *Engine) publishRound(ctx context.Context, si store.ShiftInfo, reports [
 		}
 		comment := findingsComment(r)
 		if askedBy := unanswered[r.RunID]; len(askedBy) > 0 {
-			comment = unansweredComment(r, askedBy)
+			_, hearsComments := fp.(provider.CommentAcknowledger)
+			comment = unansweredComment(r, askedBy, hearsComments)
 		}
 		if err := fp.Comment(ctx, repo, pr, comment); err != nil {
 			e.Log.Error("findings comment failed", "shift", si.ID, "role", r.Role,
@@ -390,6 +391,7 @@ func (e *Engine) writeUsageReport(ctx context.Context, si store.ShiftInfo, t prT
 		e.Log.Error("usage report not published: usage read failed", "shift", si.ID, "err", err)
 		return
 	}
+	_, hearsComments := fp.(provider.CommentAcknowledger)
 	body := usageReport(usageReportInput{
 		Shift:    usage,
 		Ledger:   usage.Ledger,
@@ -401,6 +403,7 @@ func (e *Engine) writeUsageReport(ctx context.Context, si store.ShiftInfo, t prT
 		Follow:   e.followLink(ctx, si),
 		SentBackByReview: e.SentBackByReview != nil && e.SentBackByReview(usage.Team) && !t.waitsForPerson &&
 			si.Origin != work.OriginPullRequest && si.Kind != work.KindPrepareRepository,
+		SentBackByComment: hearsComments,
 	})
 
 	comments, err := fp.Comments(ctx, repo, pr)
@@ -619,7 +622,7 @@ func (e *Engine) askedForChanges(ctx context.Context, si store.ShiftInfo, report
 // unansweredComment tells the people whose request for changes a writing Run
 // did not follow that it stays undone, and why. The forge shows them no push,
 // and Ploeg counts their request as handled, so nothing else does.
-func unansweredComment(r store.RunReport, askedBy []string) string {
+func unansweredComment(r store.RunReport, askedBy []string, hearsComments bool) string {
 	names := make([]string, len(askedBy))
 	for i, person := range askedBy {
 		names[i] = "`" + untrusted.PlainText(person) + "`"
@@ -628,6 +631,9 @@ func unansweredComment(r store.RunReport, askedBy []string) string {
 	happened := "The agent changed nothing for what " + asked + " asked for."
 	said := cmp.Or(strings.TrimSpace(r.Solution), strings.TrimSpace(r.Summary))
 	next := "Request changes again if this does not settle it."
+	if hearsComments {
+		next = "Start a comment with `/ploeg`, or request changes again, if this does not settle it."
+	}
 	if gaveUp(r) {
 		happened = "The agent could not finish what " + asked + " asked for and needs a person."
 		said = cmp.Or(strings.TrimSpace(r.StuckReason), strings.TrimSpace(r.Summary))
