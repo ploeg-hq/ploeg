@@ -285,6 +285,9 @@ type WorkItem struct {
 	// Harness is the Harness key the board that routed this item asks for,
 	// stored as the item's requested Harness. Empty is each Role's default.
 	Harness string `json:"-"`
+	// RoleChoices are the Harness and model asked for one Role each
+	// (ADR-0216). They go before Harness for their Role.
+	RoleChoices RoleChoices `json:"-"`
 	// Versions are the further Harness keys the board asks a version with
 	// (ADR-0215). Read at ingest and never stored on this item.
 	Versions []string `json:"-"`

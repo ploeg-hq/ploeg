@@ -67,6 +67,9 @@ type OperatorTeam struct {
 	// MaxVersions is how many versions a task of the team can have, the first
 	// included (ADR-0215); ploegd fills it.
 	MaxVersions int `json:"maxVersions,omitempty"`
+	// RoleChoices says that an admission and a tracker binding may name a
+	// Harness and a model per Role (ADR-0216); ploegd fills it.
+	RoleChoices bool `json:"roleChoices,omitempty"`
 }
 
 // OperatorPrepareRepository is a Team's prepare cap as the Teams read shows
@@ -498,7 +501,7 @@ const operatorItemJSON = `jsonb_build_object(
 	'team', i.team, 'state', i.state, 'kind', i.kind, 'title', left(i.title, 4096), 'description', left(i.description, 16384),
 	'url', left(i.url, 4096), 'priority', i.priority, 'attempts', i.attempts, 'infraFailures', i.infra_failures,
 	'nextEligibleAt', i.next_eligible_at, 'createdAt', i.created_at, 'updatedAt', i.updated_at,
-	'harness', i.harness_requested, 'versionOf', i.version_of::text,
+	'harness', i.harness_requested, 'roles', ` + roleChoicesFrom + "i.role_choices" + roleChoicesTo + `, 'versionOf', i.version_of::text,
 	'target', CASE WHEN i.target_forge <> '' AND i.target_owner <> '' AND i.target_repo <> '' THEN
 		jsonb_build_object('forge', i.target_forge, 'owner', i.target_owner, 'repo', i.target_repo, 'baseBranch', i.target_base_branch) ELSE NULL END,
 	'latestShift', (SELECT ` + operatorShiftJSON + ` FROM shifts sh WHERE sh.work_item_id = i.id ORDER BY sh.id DESC LIMIT 1),
