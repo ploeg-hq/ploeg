@@ -434,6 +434,14 @@ the claim is kept when the report names another, and the difference is
 logged. Recording never refuses or changes a claim or an Outcome. Both read
 null when unknown, as for every Run recorded before migration 0054.
 
+Every Run shape also carries `agent`, the `ref` and `name` of the consumer's
+own agent the Run was started with
+([ADR-0218](../adrs/0218-a-choice-for-a-role-also-carries-the-instructions-skills-tools-and-limits-of-the-consumers-agent.md)).
+ploegd records it when the Run starts (migration 0117) and keeps it when the
+choice for the Role changes later. `harness` and `configuredModel` say what
+the Run used. `agent` is null when nobody chose one for the Role, while the
+Run is pending, and for every Run started before migration 0117.
+
 Every Run shape may also carry `limits`, the limits that stop the Run's
 prompt
 ([ADR-0114](../adrs/0114-each-run-records-the-limits-that-stop-its-prompt.md)):

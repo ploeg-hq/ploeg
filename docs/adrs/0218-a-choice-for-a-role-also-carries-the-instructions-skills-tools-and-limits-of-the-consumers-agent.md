@@ -35,7 +35,7 @@ What does Ploeg have to know of a person's agent, and where does that agent live
 Chosen option: "**the consumer keeps the agent, and a choice for a Role carries what the agent brings**", because the Work Item then holds everything its Runs need, and Ploeg gets no second place that grants access.
 
 1. **The request.** An entry in `roles` can also carry `agent`, `instructions`, `skills`, `tools`, `maxBudgetUsd` and `maxMinutes`. It names at least one thing besides the Role. The rest of ADR-0216 holds: precedence, refusal, storage with the Work Item, and what keeps the choice.
-2. **`agent`** is a `ref` and a `name` from the consumer. Ploeg shows the name and gives the ref back as it got it. Neither changes what a Run does, so a consumer can count results per agent and per version of an agent.
+2. **`agent`** is a `ref` and a `name` from the consumer. Ploeg shows the name and gives the ref back as it got it. Neither changes what a Run does, so a consumer can count results per agent and per version of an agent. A Run keeps the agent it was started with in `agent_runs.chosen_agent`, and every read of a Run gives it as `agent`, because the choice on a tracker's Work Item can change between two attempts.
 3. **`instructions`** is a person's text for every Run of the Role, at most 4000 characters. The prompt carries it in an untrusted frame of its own ([ADR-0170](0170-tracker-and-forge-text-enters-the-prompt-in-an-untrusted-frame-it-cannot-close.md)), says that a person asks the Role to work by it, and that it adds no work and does not change the delivery contract. Keys in it are masked.
 4. **`skills` and `tools`** name what the Role keeps of the skill sources and MCP servers it was given. An empty list keeps none, a missing one keeps all. What the Role was not given is refused with 422 `skill_not_offered` or `tool_not_offered`. A choice never adds a tool, a skill or a write permission. Ploeg applies the list whenever it says what a Run gets, also towards the credential gateway, so what an installation removes later is gone for the agent too.
 5. **`maxBudgetUsd` and `maxMinutes`** only lower. More than the Role's cap is refused with 422 `role_budget_above_cap`, and when a plan later gets a lower cap, the lower one holds. The time limit reaches the worker with the claim, which stops the Harness at that limit or at its own, whichever comes first.
@@ -54,7 +54,7 @@ Chosen option: "**the consumer keeps the agent, and a choice for a Role carries 
 
 ### Confirmation
 
-* `go test ./pkg/store/`, `role_choices_test.go`: a claim gives the choice for its Role, with the lower of the two caps.
+* `go test ./pkg/store/`, `role_choices_test.go`: a claim gives the choice for its Role, with the lower of the two caps, and a Run keeps its agent when the choice changes later.
 * `go test ./pkg/httpapi/`, `role_choices_test.go` and `run_tools_test.go`: admission, binding and Teams read against the published schema, each refusal, no instructions in the audit log, and a Run and its credential gateway that get only what was kept.
 * `go test ./pkg/taskprompt/`, `instructions_test.go`: the frame holds against text that tries to close it, and a key does not reach the prompt.
 * `go test ./pkg/worker/`, `run_limits_test.go`: the lower of the two time limits reaches the prompt and the watchdog.
@@ -84,5 +84,6 @@ Chosen option: "**the consumer keeps the agent, and a choice for a Role carries 
 ## More Information
 
 * 2026-12-29: the owner approved a concept in which people make agents, put them on steps and see how each one does. Built on that request; this record waits for the owner's acceptance.
+* 2026-12-29: added that a Run keeps its agent, which counting results per agent needs. The Work Item's choices alone give the wrong agent for an earlier attempt.
 * Answers the first two re-evaluation triggers of [ADR-0216](0216-an-admission-or-a-tracker-binding-may-choose-a-harness-and-a-model-for-each-role.md) and leaves its rules in place.
 * Code: [`pkg/work/role_choice.go`](../../pkg/work/role_choice.go), [`pkg/store/role_choices.go`](../../pkg/store/role_choices.go), [`pkg/httpapi/role_choices.go`](../../pkg/httpapi/role_choices.go), [`pkg/taskprompt/instructions.go`](../../pkg/taskprompt/instructions.go).

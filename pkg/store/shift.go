@@ -636,8 +636,9 @@ func startPendingRun(ctx context.Context, tx pgx.Tx, p pendingRun, ttl time.Dura
 	// expires_at is the Run's own liveness deadline. It is not the Lease's:
 	// readers hold no Lease, so lease expiry could never detect a dead reader.
 	if _, err := tx.Exec(ctx, `
-		UPDATE agent_runs SET state = 'running', started_at = now(), authorized = $2, expires_at = $3
-		WHERE id = $1`, runID, authorized, deadline); err != nil {
+		UPDATE agent_runs r SET state = 'running', started_at = now(), authorized = $2, expires_at = $3,
+			chosen_agent = (SELECT w.role_choices->r.role->'agent' FROM work_items w WHERE w.id = r.work_item_id)
+		WHERE r.id = $1`, runID, authorized, deadline); err != nil {
 		return nil, err
 	}
 
