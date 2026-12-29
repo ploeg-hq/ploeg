@@ -2,6 +2,7 @@ package shiftengine
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -571,6 +572,132 @@ func TestAReviewGoesOnWhenItsRedCIIsNotForTheWriterNow(t *testing.T) {
 			}
 		})
 	}
+}
+
+func ciFixBriefing(t *testing.T, id int64) []string {
+	t.Helper()
+	briefing, err := testStore.CIFixBriefing(context.Background(), liveShiftID(t, id), liveRound(t, id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, f := range briefing {
+		names = append(names, f.Context)
+	}
+	return names
+}
+
+func TestAFixRoundWaitsUntilEveryCheckReportedAndNamesAllThatFailed(t *testing.T) {
+	ctx := context.Background()
+	check := func(name string, state provider.CommitState) provider.CommitCheck {
+		return provider.CommitCheck{Context: name, State: state}
+	}
+	analysisFailedFirst := []provider.CommitCheck{
+		check("analysis", provider.CommitFailure), check("style", provider.CommitPending), check("tests", provider.CommitPending)}
+	allFailed := []provider.CommitCheck{
+		check("analysis", provider.CommitFailure), check("style", provider.CommitFailure), check("tests", provider.CommitFailure)}
+	want := []string{"analysis", "style", "tests"}
+
+	reviews := map[string]func(t *testing.T, e *Engine, id int64){
+		"after an approval": func(t *testing.T, e *Engine, id int64) {
+			runRound(t, e, id, "reviewer", work.OutcomeNoChangeNeeded, harness.VerdictApprove)
+		},
+		"after a request for changes": func(t *testing.T, e *Engine, id int64) {
+			runRound(t, e, id, "reviewer", work.OutcomeNoChangeNeeded, harness.VerdictRequestChanges)
+		},
+		"before the review started": func(*testing.T, *Engine, int64) {},
+	}
+	for name, review := range reviews {
+		arrange := func(t *testing.T) (*Engine, *ciForge, int64) {
+			forge := newCIForge()
+			e, _, id := ciEngine(t, 2, forge)
+			forge.setCI(ciHead, analysisFailedFirst...)
+			runWriterRound(t, e, id, "bronze", "builder", work.OutcomePROpened, passedOn(realCommit))
+			review(t, e, id)
+			e.EvaluateAll(ctx)
+			e.EvaluateAll(ctx)
+			if n := pendingRuns(t, liveShiftID(t, id), "builder"); n != 0 {
+				t.Fatalf("the writer was sent back at the first failing check while others still run (pending=%d)", n)
+			}
+			if got := liveRound(t, id); got != 2 {
+				t.Fatalf("round = %d while checks still run, want 2", got)
+			}
+			return e, forge, id
+		}
+		t.Run(name, func(t *testing.T) {
+			e, forge, id := arrange(t)
+			held, err := testStore.CIHeldAt(ctx, liveShiftID(t, id), 2)
+			if reviewed := name != "before the review started"; err != nil || held != reviewed {
+				t.Errorf("held at the finished review = %v, %v; want %v, so that no sweep publishes that Round again", held, err, reviewed)
+			}
+
+			forge.setCI(ciHead, allFailed...)
+			e.EvaluateAll(ctx)
+
+			if n := pendingRuns(t, liveShiftID(t, id), "builder"); n != 1 {
+				t.Fatalf("no fix round opened once every check reported (pending=%d)", n)
+			}
+			if got := ciFixBriefing(t, id); !slices.Equal(got, want) {
+				t.Errorf("fix round briefing = %v, want %v", got, want)
+			}
+		})
+		t.Run(name+", when the others never report", func(t *testing.T) {
+			e, _, id := arrange(t)
+
+			ageCIWait(t, DefaultCIWaitTimeout+time.Minute)
+			e.EvaluateAll(ctx)
+
+			if n := pendingRuns(t, liveShiftID(t, id), "builder"); n != 1 {
+				t.Fatalf("no fix round opened after the wait (pending=%d)", n)
+			}
+			if got := ciFixBriefing(t, id); !slices.Equal(got, want[:1]) {
+				t.Errorf("fix round briefing = %v, want %v", got, want[:1])
+			}
+		})
+	}
+}
+
+func TestAFixRoundDoesNotWaitForAResultThatChangesNothing(t *testing.T) {
+	red := provider.CommitCheck{Context: "ci/test", State: provider.CommitFailure}
+	running := provider.CommitCheck{Context: "ci/build", State: provider.CommitPending}
+
+	t.Run("the check that still runs may fail", func(t *testing.T) {
+		forge := newCIForge()
+		e, _, id := ciEngine(t, 2, forge)
+		allowed := running
+		allowed.AllowedToFail = true
+		forge.setCI(ciHead, red, allowed)
+
+		writeAndApprove(t, e, id, work.OutcomePROpened)
+
+		if n := pendingRuns(t, liveShiftID(t, id), "builder"); n != 1 {
+			t.Errorf("the fix round waited for a check that is allowed to fail (pending=%d)", n)
+		}
+	})
+
+	t.Run("no fix round is left", func(t *testing.T) {
+		forge := newCIForge()
+		e, _, id := ciEngine(t, 0, forge)
+		forge.setCI(ciHead, red, running)
+
+		writeAndApprove(t, e, id, work.OutcomePROpened)
+
+		if got := closeReason(t, id); got != reasonFixCap {
+			t.Errorf("close reason = %q, want %q", got, reasonFixCap)
+		}
+	})
+
+	t.Run("nothing failed yet and the reviewer asked for changes", func(t *testing.T) {
+		forge := newCIForge()
+		e, _, id := ciEngine(t, 2, forge)
+		forge.setCI(ciHead, running)
+		runWriterRound(t, e, id, "bronze", "builder", work.OutcomePROpened, passedOn(realCommit))
+		runRound(t, e, id, "reviewer", work.OutcomeNoChangeNeeded, harness.VerdictRequestChanges)
+
+		if n := pendingRuns(t, liveShiftID(t, id), "builder"); n != 1 {
+			t.Errorf("the reviewer's findings waited for CI that failed nothing (pending=%d)", n)
+		}
+	})
 }
 
 func TestARepairLeftUndoneBeforeTheReviewSaysThatNobodyReviewedTheChange(t *testing.T) {
