@@ -267,11 +267,12 @@ func TestATaskHearsWhichAgentWorkedOnWhichRole(t *testing.T) {
 		item work.WorkItem
 		want string
 	}{
-		"nothing chosen":         {work.WorkItem{}, "the Team's own agent"},
-		"one agent for all":      {work.WorkItem{Harness: "acp/opencode"}, "`acp/opencode`"},
-		"another on one Role":    {work.WorkItem{Harness: "acp/opencode", RoleChoices: work.RoleChoices{{Role: "reviewer", Harness: "acp/codex"}}}, "`acp/opencode`, `acp/codex` as reviewer"},
-		"the same on one Role":   {work.WorkItem{Harness: "acp/opencode", RoleChoices: work.RoleChoices{{Role: "reviewer", Harness: "acp/opencode"}}}, "`acp/opencode`"},
-		"only a model on a Role": {work.WorkItem{RoleChoices: work.RoleChoices{{Role: "builder", Model: "kimi-k3"}}}, "the Team's own agent"},
+		"nothing chosen":         {work.WorkItem{}, "by the Team's own agent"},
+		"one agent for all":      {work.WorkItem{Harness: "acp/opencode"}, "by `acp/opencode`"},
+		"another on one Role":    {work.WorkItem{Harness: "acp/opencode", RoleChoices: work.RoleChoices{{Role: "reviewer", Harness: "acp/codex"}}}, "by `acp/opencode`, `acp/codex` as reviewer"},
+		"the same on one Role":   {work.WorkItem{Harness: "acp/opencode", RoleChoices: work.RoleChoices{{Role: "reviewer", Harness: "acp/opencode"}}}, "by `acp/opencode`"},
+		"only a model on a Role": {work.WorkItem{RoleChoices: work.RoleChoices{{Role: "builder", Model: "kimi-k3"}}}, "by the Team's own agent"},
+		"an agent a person made": {work.WorkItem{RoleChoices: work.RoleChoices{{Role: "builder", Harness: "acp/opencode", Agent: work.ChosenAgent{Name: "Careful <builder>"}}, {Role: "reviewer", Harness: "acp/codex"}}}, "with Careful &lt;builder&gt; as builder, `acp/codex` as reviewer"},
 	} {
 		if got := versionBy(tc.item); got != tc.want {
 			t.Errorf("%s: %q, want %q", name, got, tc.want)

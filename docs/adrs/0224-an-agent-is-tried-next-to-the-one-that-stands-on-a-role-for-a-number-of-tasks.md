@@ -40,7 +40,7 @@ Chosen option: "**a choice for a Role names an agent to try, and Ploeg starts it
 5. **When it stops.** Ploeg counts the tasks of the Team that have a Run or a version with this `ref`, under a lock, and starts nothing once there are `tasks` of them. A Run that was withdrawn before a worker started it does not count.
 6. **What it costs.** The budget of the Shift goes up by what the tried reader may spend, so the trial cannot starve the work. That needs a Role with a cap, and a reading Role without one is refused with `trial_needs_a_cap`. A tried writer costs what a version costs.
 7. **Never a stand-in.** Where the Role no longer offers the Harness or the model of the tried agent, nothing is tried. A Harness that runs in a person's own client is refused with `trial_needs_a_worker`, because Ploeg cannot start it.
-8. **What readers see.** Every such Run has `trial` with the `ref`, and so has the version in `versions`. The audit log has `trial.started`, without instructions. The two columns named `trial` are not granted to dashboards.
+8. **What readers see.** Every such Run has `trial` with the `ref`, and so has the version in `versions`. The task on the tracker hears from both versions, and each names the agent a person made. The audit log has `trial.started`, without instructions. The two columns named `trial` are not granted to dashboards.
 
 ### Consequences
 
