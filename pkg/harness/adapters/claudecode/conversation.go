@@ -16,9 +16,14 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 )
 
-// converses are the flags of a session that takes messages on stdin while it
-// works and repeats each one on stdout once the model gets it (ADR-0220).
-var converses = []string{"--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages"}
+// narrates are the flags of a session that prints each step on stdout as it
+// takes it, which the Run's transcript is made of (ADR-0090).
+var narrates = []string{"--output-format", "stream-json", "--verbose"}
+
+// converses are the flags of a session that also takes messages on stdin
+// while it works and repeats each one on stdout once the model gets it
+// (ADR-0220).
+var converses = append([]string{"--input-format", "stream-json", "--replay-user-messages"}, narrates...)
 
 const (
 	// maxEventBytes bounds one line of the session's output; a longer one is
@@ -31,11 +36,14 @@ const (
 	takeUpDelay = 30 * time.Second
 )
 
-// conversation is one session that is told things while it works.
+// conversation is one session that is followed and, when it has an inbox, told
+// things while it works. Without one the session has its prompt already and is
+// told nothing.
 type conversation struct {
-	prompt  string
-	inbox   *harness.Inbox
-	catchUp func(context.Context) string
+	prompt      string
+	inbox       *harness.Inbox
+	catchUp     func(context.Context) string
+	transcriber *transcriber
 
 	stdin   io.WriteCloser
 	untaken []sentMessage
@@ -68,7 +76,11 @@ func (c *conversation) run(ctx context.Context, stdin io.WriteCloser, stdout io.
 		defer close(lines)
 		readLines(stdout, func(line []byte) { lines <- line })
 	}()
-	c.send(harness.Message{Text: c.prompt})
+	if c.inbox == nil {
+		c.close()
+	} else {
+		c.send(harness.Message{Text: c.prompt})
+	}
 	var takeUp <-chan time.Time
 	for {
 		select {
@@ -87,6 +99,7 @@ func (c *conversation) run(ctx context.Context, stdin io.WriteCloser, stdout io.
 				_, _ = log.Write(append(line, '\n'))
 				continue
 			}
+			c.transcriber.record(line)
 			switch {
 			case event.Type == "user" && event.IsReplay:
 				c.taken(event.UUID)
@@ -206,6 +219,7 @@ func (c *conversation) envelope(log io.Writer) []byte {
 	if c.result.Type == "" {
 		return nil
 	}
+	c.result.ToolCalls, c.result.ToolCallsByKind = c.transcriber.toolCalls(), c.transcriber.toolsByKind
 	raw, err := json.Marshal(c.result)
 	if err != nil {
 		return nil

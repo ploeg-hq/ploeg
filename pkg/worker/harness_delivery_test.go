@@ -26,6 +26,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/agentserver"
 	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/claudecode"
 	"github.com/ploeg-hq/ploeg/pkg/llmbroker"
+	"github.com/ploeg-hq/ploeg/pkg/transcript"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -807,6 +808,26 @@ func (run deliveryRun) assertNothingEscapedTheWorker(t *testing.T) {
 	}
 }
 
+func (run deliveryRun) assertTranscriptShowsTheWork(t *testing.T) {
+	t.Helper()
+	ranTheCommand, said := false, false
+	for batch := range strings.Lines(run.transcripts) {
+		var body struct {
+			Entries []transcript.Entry `json:"entries"`
+		}
+		if err := json.Unmarshal([]byte(batch), &body); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range body.Entries {
+			ranTheCommand = ranTheCommand || e.Kind == transcript.KindToolCall && e.Status == "completed"
+			said = said || e.Kind == transcript.KindMessage && strings.Contains(e.Text, workIsDone)
+		}
+	}
+	if !ranTheCommand || !said {
+		t.Errorf("a person reads in the transcript that the agent ran its command: %v, and what it said: %v\n%s", ranTheCommand, said, run.transcripts)
+	}
+}
+
 func (run deliveryRun) assertModelGotTheRepositorysInstructions(t *testing.T) {
 	t.Helper()
 	if !run.model.script.instructed {
@@ -864,6 +885,7 @@ func TestHarnessDelivery_AWriterOpensItsPullRequestThroughBothProxies(t *testing
 			run := runProfile(t, profile, claimForDeliveredFile(), modelThatRuns(t, writerCommand), scriptedModelLimits)
 			defer run.diagnose(t)
 			run.assertNothingEscapedTheWorker(t)
+			run.assertTranscriptShowsTheWork(t)
 			run.assertPullRequestDelivered(t)
 			run.assertModelGotTheRepositorysInstructions(t)
 			run.assertEveryModelCallWasForTheWork(t)
@@ -885,6 +907,7 @@ func TestHarnessDelivery_AReviewerReturnsItsVerdictWithoutAForgeToken(t *testing
 			run := runProfile(t, profile, claimed, modelThatRuns(t, reviewerCommand), scriptedModelLimits)
 			defer run.diagnose(t)
 			run.assertNothingEscapedTheWorker(t)
+			run.assertTranscriptShowsTheWork(t)
 			run.assertModelGotTheRepositorysInstructions(t)
 			run.assertEveryModelCallWasForTheWork(t)
 			run.assertNoToolOutlivesTheRun(t)

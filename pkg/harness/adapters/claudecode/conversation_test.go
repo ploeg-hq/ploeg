@@ -70,6 +70,9 @@ func converseWith(t *testing.T, c *conversation, play func(*session)) (resultEnv
 	}()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
+	if c.transcriber == nil {
+		c.transcriber = newTranscriber(nil)
+	}
 	var log bytes.Buffer
 	raw := c.run(ctx, toSession, fromSession, &log)
 	var envelope resultEnvelope

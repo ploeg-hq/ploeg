@@ -441,7 +441,7 @@ Execution performs admitted Runs. An **Executor** starts a process that claims o
 
 #### Run transcript
 
-- **Run transcript** — Ordered, typed entries (message, thought, tool_call, tool_output, plan, stage, truncated) are shipped to ploegd every 2 seconds, within per-Run entry and byte limits ending in a truncation marker (ADR-0090 proposed, code present). — `shipped` (default on; `PLOEG_RUN_TRANSCRIPTS=off` disables) — [pkg/transcript/entry.go](../../pkg/transcript/entry.go), [pkg/transcript/recorder.go](../../pkg/transcript/recorder.go), [pkg/store/transcript.go](../../pkg/store/transcript.go), [pkg/httpapi/transcript.go](../../pkg/httpapi/transcript.go)
+- **Run transcript** — Ordered, typed entries (message, thought, tool_call, tool_output, plan, stage, truncated) are shipped to ploegd every 2 seconds, within per-Run entry and byte limits ending in a truncation marker. ACP agents, `openhands-agent-server` and `claude-code` report each step; other Harnesses get only the worker's stages (ADR-0090). — `shipped` (default on; `PLOEG_RUN_TRANSCRIPTS=off` disables) — [pkg/transcript/entry.go](../../pkg/transcript/entry.go), [pkg/transcript/recorder.go](../../pkg/transcript/recorder.go), [pkg/store/transcript.go](../../pkg/store/transcript.go), [pkg/httpapi/transcript.go](../../pkg/httpapi/transcript.go)
 - **Agent thoughts on request** — `opt-in config` (`PLOEG_RUN_TRANSCRIPT_THOUGHTS`) — [pkg/transcript/recorder.go](../../pkg/transcript/recorder.go)
 - **Transcript redaction** — The Run's exact secrets (8 bytes or longer) and well-known token shapes are masked in every free-text field. — `shipped` — [pkg/transcript/redact.go](../../pkg/transcript/redact.go)
 
