@@ -24,6 +24,7 @@ const (
 	liveMessagesTimeout  = 10 * time.Second
 	outboxFileLimit      = 128 << 10
 	checkoutLookInterval = 30 * time.Second
+	editsRefresh         = 10 * time.Minute
 )
 
 // messageAPI is the part of the Run API that carries messages both ways while
@@ -49,8 +50,11 @@ type liveMessages struct {
 	file       agentLines
 	said       int
 	unsent     work.RunMessagesRequest
-	changes    func(context.Context) ([]string, error)
+	checkout   runCheckout
 	looked     time.Time
+	editsOf    []string
+	shown      map[string]string
+	shownAt    time.Time
 	plan       []string
 	touched    []string
 	known      map[string]bool
@@ -60,20 +64,28 @@ type liveMessages struct {
 	done chan struct{}
 }
 
+// runCheckout is what the worker reads from a writing Run's checkout while the
+// agent works in it.
+type runCheckout interface {
+	files(context.Context) ([]string, error)
+	patches(ctx context.Context, files []string) ([]work.FileEdit, error)
+}
+
 // newLiveMessages creates the empty outbox. start carries the messages.
 func newLiveMessages(path string, api messageAPI, token string, board *boardWatch, leaks leakScope, log *slog.Logger) (*liveMessages, error) {
 	if err := os.WriteFile(path, nil, 0o666); err != nil {
 		return nil, err
 	}
 	return &liveMessages{api: api, token: token, inbox: harness.NewInbox(), board: board, leaks: leaks, log: log,
-		file: agentLines{path: path, limit: outboxFileLimit}, known: map[string]bool{}}, nil
+		file: agentLines{path: path, limit: outboxFileLimit}, known: map[string]bool{}, shown: map[string]string{}}, nil
 }
 
 // watchCheckout makes the files the Run changed part of what it plans to
-// change, so that others hear of them also when the agent names none.
-func (m *liveMessages) watchCheckout(changes func(context.Context) ([]string, error)) {
+// change, so that others hear of them also when the agent names none, and
+// shows its edits of the files that others change too.
+func (m *liveMessages) watchCheckout(checkout runCheckout) {
 	if m != nil {
-		m.changes = changes
+		m.checkout = checkout
 	}
 }
 
@@ -139,6 +151,7 @@ func (m *liveMessages) exchange(ctx context.Context) {
 	}
 	m.readOutboxLocked()
 	m.lookAtCheckoutLocked(ctx)
+	m.showEditsLocked(ctx)
 	m.takeToldLocked()
 	if _, leaked := m.leaks.watch.leak(); leaked {
 		m.off = true
@@ -160,6 +173,7 @@ func (m *liveMessages) exchange(ctx context.Context) {
 		m.log.Info("sent what the agent said", "messages", len(m.unsent.Said), "planned_paths", len(m.unsent.PlannedPaths))
 	}
 	m.unsent = work.RunMessagesRequest{Changed: m.unsent.Changed}
+	m.editsOf = resp.EditsOf
 	m.passOnLocked(ctx, resp.Changes)
 }
 
@@ -191,13 +205,13 @@ func (m *liveMessages) takeToldLocked() {
 // lookAtCheckoutLocked reads which files the Run changed, at most once per
 // checkoutLookInterval. A checkout it cannot read now is read the next time.
 func (m *liveMessages) lookAtCheckoutLocked(ctx context.Context) {
-	if m.changes == nil || time.Since(m.looked) < checkoutLookInterval {
+	if m.checkout == nil || time.Since(m.looked) < checkoutLookInterval {
 		return
 	}
 	m.looked = time.Now()
 	limited, cancel := context.WithTimeout(ctx, liveMessagesTimeout)
 	defer cancel()
-	touched, err := m.changes(limited)
+	touched, err := m.checkout.files(limited)
 	if err != nil {
 		m.log.Debug("the checkout's changes were not read; the next look retries", "err", err)
 		return
@@ -211,6 +225,55 @@ func (m *liveMessages) lookAtCheckoutLocked(ctx context.Context) {
 		m.touched = touched
 		m.unsent.PlannedPaths = withTouched(m.plan, touched)
 	}
+}
+
+// showEditsLocked shows how the Run changed the files that others change too:
+// at once for a file it did not show yet, and what changed since then once per
+// editsRefresh, because each newer edit is told to an agent that is at work.
+func (m *liveMessages) showEditsLocked(ctx context.Context) {
+	due := time.Since(m.shownAt) >= editsRefresh
+	files := slices.DeleteFunc(slices.Clone(m.editsOf), func(file string) bool {
+		_, shown := m.shown[file]
+		return shown && !due || !shown && !slices.Contains(m.touched, file)
+	})
+	if m.checkout == nil || len(files) == 0 {
+		return
+	}
+	limited, cancel := context.WithTimeout(ctx, liveMessagesTimeout)
+	defer cancel()
+	edits, err := m.checkout.patches(limited, files)
+	if err != nil {
+		m.log.Debug("the Run's edits were not read; the next look retries", "err", err)
+		return
+	}
+	if due {
+		m.shownAt = time.Now()
+	}
+	for _, e := range edits {
+		if kind, found := m.leaks.watch.find([]byte(e.Patch)); found {
+			m.log.Warn("edit withheld: it carries one of the Run's credentials", "path", e.Path, "credential", string(kind))
+			e.Patch = ""
+		}
+		before := m.shown[e.Path]
+		if before == "" && e.Patch != "" && m.showsLocked() == work.MaxFileEdits {
+			e.Patch = ""
+		}
+		m.shown[e.Path] = e.Patch
+		if before == e.Patch {
+			continue
+		}
+		m.unsent.Edits = append(slices.DeleteFunc(m.unsent.Edits, func(old work.FileEdit) bool { return old.Path == e.Path }), e)
+	}
+}
+
+func (m *liveMessages) showsLocked() int {
+	files := 0
+	for _, patch := range m.shown {
+		if patch != "" {
+			files++
+		}
+	}
+	return files
 }
 
 // withTouched is what an agent plans to change and what it changed without
