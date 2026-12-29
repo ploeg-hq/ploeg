@@ -458,7 +458,7 @@ type ClaimedRun struct {
 	// Model is the model resolved for the Run when its Round opened
 	// (ADR-0103); empty when it stores none.
 	Model string
-	// Choice is what a person chose for the Run's Role (ADR-0216, ADR-0217).
+	// Choice is what a person chose for the Run's Role (ADR-0216, ADR-0218).
 	Choice work.RoleChoice
 }
 

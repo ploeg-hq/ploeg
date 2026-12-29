@@ -166,13 +166,13 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 4000,
-          "description": "What a person tells the Runs of this Role (ADR-0217, proposed). The worker puts it in the prompt as a person's text, framed and below the delivery contract. Absent when nobody wrote any and from an older Ploeg."
+          "description": "What a person tells the Runs of this Role (ADR-0218, proposed). The worker puts it in the prompt as a person's text, framed and below the delivery contract. Absent when nobody wrote any and from an older Ploeg."
         },
         "maxMinutes": {
           "type": "integer",
           "minimum": 5,
           "maximum": 1440,
-          "description": "How long this Run may work when a person chose a limit for its Role (ADR-0217, proposed). The worker stops the Harness at this limit or at its own, whichever comes first. Absent when nobody chose one and from an older Ploeg."
+          "description": "How long this Run may work when a person chose a limit for its Role (ADR-0218, proposed). The worker stops the Harness at this limit or at its own, whichever comes first. Absent when nobody chose one and from an older Ploeg."
         },
         "board": {
           "$ref": "#/$defs/boardVersions",

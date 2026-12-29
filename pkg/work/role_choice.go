@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// ChosenAgent is the consumer's own agent a choice was made from (ADR-0217).
+// ChosenAgent is the consumer's own agent a choice was made from (ADR-0218).
 // Ploeg shows Name to people and keeps Ref as it is.
 type ChosenAgent struct {
 	Ref  string `json:"ref,omitempty"`
@@ -13,7 +13,7 @@ type ChosenAgent struct {
 }
 
 // RoleChoice is what a person chose for one Role of a Work Item (ADR-0216,
-// ADR-0217). A part that is left out follows the Work Item's own request and
+// ADR-0218). A part that is left out follows the Work Item's own request and
 // then the Role.
 type RoleChoice struct {
 	Role    string      `json:"role"`

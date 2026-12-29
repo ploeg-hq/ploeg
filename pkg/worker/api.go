@@ -139,7 +139,7 @@ type ClaimResponse struct {
 	// instead of LLM_MODEL; empty keeps LLM_MODEL.
 	Model string `json:"model,omitempty"`
 	// Instructions is what a person tells the Runs of this Role, and
-	// MaxMinutes how long this one may work at most (ADR-0217). Zero from an
+	// MaxMinutes how long this one may work at most (ADR-0218). Zero from an
 	// older ploegd or when nobody chose them.
 	Instructions string `json:"instructions,omitempty"`
 	MaxMinutes   int    `json:"maxMinutes,omitempty"`

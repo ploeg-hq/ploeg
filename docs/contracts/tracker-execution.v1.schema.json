@@ -626,7 +626,7 @@
         "harness",
         "model"
       ],
-      "description": "What a person chose for one Role of a Work Item (ADR-0216, ADR-0217). null leaves that part to the Work Item's harness or model and then to the Role. A Run's own harness and configuredModel say what it used.",
+      "description": "What a person chose for one Role of a Work Item (ADR-0216, ADR-0218). null leaves that part to the Work Item's harness or model and then to the Role. A Run's own harness and configuredModel say what it used.",
       "properties": {
         "role": {
           "type": "string",
@@ -655,7 +655,7 @@
               "type": "null"
             }
           ],
-          "description": "The consumer's own agent the choice was made from (ADR-0217). Absent from Ploeg releases that predate the field."
+          "description": "The consumer's own agent the choice was made from (ADR-0218). Absent from Ploeg releases that predate the field."
         },
         "instructions": {
           "type": [
@@ -663,7 +663,7 @@
             "null"
           ],
           "minLength": 1,
-          "description": "What a person tells every Run of the Role, beside the Work Item's own text (ADR-0217). Absent from Ploeg releases that predate the field."
+          "description": "What a person tells every Run of the Role, beside the Work Item's own text (ADR-0218). Absent from Ploeg releases that predate the field."
         },
         "skills": {
           "type": [
@@ -674,7 +674,7 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "The ids of the skill sources the Role keeps of those it was given (ADR-0217); an empty list is none, null is all of them. Absent from Ploeg releases that predate the field."
+          "description": "The ids of the skill sources the Role keeps of those it was given (ADR-0218); an empty list is none, null is all of them. Absent from Ploeg releases that predate the field."
         },
         "tools": {
           "type": [
@@ -685,7 +685,7 @@
             "type": "string",
             "minLength": 1
           },
-          "description": "The ids of the MCP servers the Role keeps of those it was given (ADR-0217); an empty list is none, null is all of them. Absent from Ploeg releases that predate the field."
+          "description": "The ids of the MCP servers the Role keeps of those it was given (ADR-0218); an empty list is none, null is all of them. Absent from Ploeg releases that predate the field."
         },
         "maxBudgetUsd": {
           "type": [
@@ -693,7 +693,7 @@
             "null"
           ],
           "exclusiveMinimum": 0,
-          "description": "What one Run of the Role may spend, when that is less than the Role's own cap (ADR-0217). Absent from Ploeg releases that predate the field."
+          "description": "What one Run of the Role may spend, when that is less than the Role's own cap (ADR-0218). Absent from Ploeg releases that predate the field."
         },
         "maxMinutes": {
           "type": [
@@ -701,7 +701,7 @@
             "null"
           ],
           "minimum": 1,
-          "description": "How long one Run of the Role may work, when that is less than the installation's own limit (ADR-0217). Absent from Ploeg releases that predate the field."
+          "description": "How long one Run of the Role may work, when that is less than the installation's own limit (ADR-0218). Absent from Ploeg releases that predate the field."
         }
       }
     },
@@ -712,7 +712,7 @@
         "ref",
         "name"
       ],
-      "description": "The consumer's own agent a choice was made from (ADR-0217). Ploeg shows name to people and gives ref back as it got it.",
+      "description": "The consumer's own agent a choice was made from (ADR-0218). Ploeg shows name to people and gives ref back as it got it.",
       "properties": {
         "ref": {
           "type": [

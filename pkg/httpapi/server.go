@@ -883,7 +883,7 @@ type claimResponse struct {
 	// instead of its configured one. Absent when the Run stores none.
 	Model string `json:"model,omitempty"`
 	// Instructions is what a person tells the Runs of this Role, and
-	// MaxMinutes how long this one may work at most (ADR-0217). Absent when
+	// MaxMinutes how long this one may work at most (ADR-0218). Absent when
 	// nobody chose them.
 	Instructions string `json:"instructions,omitempty"`
 	MaxMinutes   int    `json:"maxMinutes,omitempty"`

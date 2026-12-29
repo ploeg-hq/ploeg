@@ -111,7 +111,7 @@ type OperatorRole struct {
 	Models       []string `json:"models"`
 	DefaultModel *string  `json:"defaultModel"`
 	// Round is the first Round of the Team's plan the Role works in, counted
-	// from 1, and Writes whether it writes there (ADR-0217); nil for a Role
+	// from 1, and Writes whether it writes there (ADR-0218); nil for a Role
 	// outside the plan.
 	Round  *int  `json:"round"`
 	Writes *bool `json:"writes"`
@@ -264,7 +264,7 @@ type OperatorItem struct {
 	// WaitingForClient is the Run that waits for its person to start it from
 	// their own Claude Code (ADR-0112), nil when none waits.
 	WaitingForClient *OperatorClientWait `json:"waitingForClient"`
-	// Roles is what a person chose per Role (ADR-0216, ADR-0217).
+	// Roles is what a person chose per Role (ADR-0216, ADR-0218).
 	Roles []OperatorRoleChoice `json:"roles"`
 	// Harness is the Harness the Work Item's Runs ask for (ADR-0098), nil
 	// for each Role's default, and VersionOf the Work Item it is a version of

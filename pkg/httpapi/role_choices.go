@@ -94,7 +94,7 @@ func normalOffers(refs []string) []string {
 }
 
 // admitsRoleChoices reports whether every named Role is in the Team's plan
-// and itself admits what was chosen for it (ADR-0216, ADR-0217), and answers
+// and itself admits what was chosen for it (ADR-0216, ADR-0218), and answers
 // the refusal itself. Unlike a choice for the whole Work Item, one a Role
 // does not admit is refused and never falls back to its default.
 func (s *Server) admitsRoleChoices(ctx context.Context, w http.ResponseWriter, team string, planned []string, choices work.RoleChoices) bool {

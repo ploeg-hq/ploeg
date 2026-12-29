@@ -76,7 +76,7 @@ type TaskSpec struct {
 	// TaskTextFile names the file with the Work Item's whole text when that
 	// is too long for the prompt. Empty when the prompt carries all of it.
 	TaskTextFile string `json:"-"`
-	// Instructions is what a person tells the Runs of this Role (ADR-0217).
+	// Instructions is what a person tells the Runs of this Role (ADR-0218).
 	// The prompt carries it; it is not part of the published Task Spec.
 	Instructions string `json:"-"`
 	// Limits are the limits this Run works within, as known before its

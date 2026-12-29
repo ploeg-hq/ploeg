@@ -469,7 +469,7 @@ credentials or scope, then the title and description in a `tracker` frame:
 
 A rework briefing frames a person's review body as `forge-review` and the
 failed checks' states, descriptions and log links as `forge-ci`. What a person
-asks of a Role ([ADR-0217](../adrs/0217-a-choice-for-a-role-also-carries-the-instructions-skills-tools-and-limits-of-the-consumers-agent.md)) is framed as
+asks of a Role ([ADR-0218](../adrs/0218-a-choice-for-a-role-also-carries-the-instructions-skills-tools-and-limits-of-the-consumers-agent.md)) is framed as
 `role-instructions`, before `## Your Run`. The boundary
 is the first 16 hex digits of SHA-256 over the source and the framed text, so
 the same text renders the same frame; any `<untrusted` or `</untrusted` in the
@@ -738,7 +738,7 @@ for a replay. Work Item reads give the choices as `roles`. A Ploeg whose Teams
 read has no `roleChoices` refuses the field with 400 `invalid_command`.
 
 An entry can also carry what the consumer's own agent brings
-([ADR-0217](../adrs/0217-a-choice-for-a-role-also-carries-the-instructions-skills-tools-and-limits-of-the-consumers-agent.md),
+([ADR-0218](../adrs/0218-a-choice-for-a-role-also-carries-the-instructions-skills-tools-and-limits-of-the-consumers-agent.md),
 proposed), beside or instead of a `harness` and a `model`:
 
 | Field | What it does | Refused with 422 |
