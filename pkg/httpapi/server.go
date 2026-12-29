@@ -754,7 +754,7 @@ func (s *Server) resolveTarget(ctx context.Context, item *work.WorkItem, labelsR
 	item.Target = &route.Target
 	item.RouteRule = route.Rule
 	item.RouteHint = route.Hint
-	item.Harness, item.Versions = route.Harness, route.Versions
+	item.Harness, item.RoleChoices, item.Versions = route.Harness, route.RoleChoices, route.Versions
 	s.Log.Info("target resolved", "external_id", ev.ExternalID, "scope", item.ExternalScope,
 		"team", item.Team, "repo", route.Target.Owner+"/"+route.Target.Repo, "branch", route.Target.BaseBranch,
 		"forge", route.Target.Forge, "rule", route.Rule, "hint", route.Hint, "registered_target", route.Key)

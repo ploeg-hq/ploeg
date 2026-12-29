@@ -312,6 +312,15 @@ release the item's live-Shift slot so a later re-mandate can open a fresh one.
 - **AND** a comment names the pull request when one is still open and the task
   still exists
 
+#### Scenario: A person stops work whose task Ploeg can no longer read
+
+- **GIVEN** a stopped Work Item whose tracker task was deleted, is hidden from
+  the connection, or sits in a Scope no connection covers any more
+- **WHEN** a person cancels the Work Item
+- **THEN** it becomes `withdrawn` and Ploeg writes nothing to the tracker
+- **AND** without that cancel the Work Item keeps waiting, because the tracker
+  does not say whether the task was deleted or hidden
+
 #### Scenario: A person merges or closes the pull request while a Run works
 
 - **GIVEN** a Shift with a running Run whose pull request a person merges, or

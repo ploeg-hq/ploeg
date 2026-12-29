@@ -542,7 +542,13 @@ Execution returns 409; cancel the execution instead.
 A stopped Work Item (`needs_human`, `awaiting_review` or `stale`) that a
 tracker holds is left alone: closing its task settles it. One that no tracker
 holds (provider `manual` or `ploeg`) has no task to close, so cancel withdraws
-it there too. Its pull request stays open for a person to merge or close.
+it there too. The same holds for one whose task Ploeg can no longer read:
+the task was deleted, the connection may not see it, or no connection covers
+its List or project any more. Cancel reads the task again to find out, and
+writes no tracker comment then. A tracker answers a deleted task and a hidden
+one alike, so Ploeg never withdraws such an item by itself. A timeout, a rate
+limit or an invalid credential leaves the item as it is. The pull request
+stays open for a person to merge or close.
 
 Cancel takes no body, or a body `{commandId, expectedShiftId}` that guards
 it. `commandId` is required in a body. A cancel whose `commandId` already
@@ -727,6 +733,17 @@ first Round, a retry, a re-opened Round or a Round after a requeue, the Run
 stores the requested Harness if its Role admits it and the requested model
 if its Role's policy lists it, else the Role's default for each. The
 response's `roles` lists what each Role's Runs store.
+
+With `roles` the body chooses per Role
+([ADR-0216](../adrs/0216-an-admission-or-a-tracker-binding-may-choose-a-harness-and-a-model-for-each-role.md),
+proposed): each entry names a Role of the plan, once, and a `harness`, a
+`model` or both, such as `[{"role": "reviewer", "harness": "codex"}]`. For its
+Role an entry goes before the body's `harness` and `model`, and what it leaves
+out follows them. An entry its own Role does not admit is refused with the
+codes above, also when another Role admits it, and a Role the plan does not
+have answers 422 `role_not_in_plan`. The order of the entries does not matter
+for a replay. Work Item reads give the choices as `roles`. A Ploeg whose Teams
+read has no `roleChoices` refuses the field with 400 `invalid_command`.
 
 Execution requests additionally require `X-Ploeg-Actor`, the stable session
 owner identity asserted by the authenticated consumer.

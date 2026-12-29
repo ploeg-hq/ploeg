@@ -1,12 +1,15 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
 // RoleSelection is what a Role may run and call when its Run is created
@@ -66,12 +69,12 @@ func HarnessKey(name, profile string) string {
 	return "acp/" + profile
 }
 
-func insertPendingRun(ctx context.Context, tx pgx.Tx, workItemID, shiftID int64, team string, round int, r Role, requestedHarness, requestedModel string) error {
+func insertPendingRun(ctx context.Context, tx pgx.Tx, workItemID, shiftID int64, team string, round int, r Role, asked runRequest) error {
 	token, err := newToken()
 	if err != nil {
 		return err
 	}
-	harness, model := r.Selection.Resolve(requestedHarness, requestedModel)
+	harness, model := r.Selection.Resolve(asked.forRole(r.Name))
 	carrier := ""
 	switch {
 	case harness != "" && slices.Contains(r.Selection.RoutineCarried, harness):
@@ -130,10 +133,28 @@ const (
 	clientWaitForNobody      = "Start this from your Claude Code: Ploeg does not know which person it acts for, so nobody can claim it."
 )
 
-func runRequest(ctx context.Context, tx pgx.Tx, workItemID int64) (harness, model string, err error) {
-	err = tx.QueryRow(ctx, `SELECT COALESCE(harness_requested, ''), COALESCE(model_requested, '') FROM work_items WHERE id = $1`,
-		workItemID).Scan(&harness, &model)
-	return harness, model, err
+// runRequest is what a Work Item asks its Runs to use: a Harness and a model
+// for every Role, and choices that go before them for the Role they name.
+type runRequest struct {
+	harness, model string
+	roles          work.RoleChoices
+}
+
+func (r runRequest) forRole(role string) (harness, model string) {
+	choice := r.roles.For(role)
+	return cmp.Or(choice.Harness, r.harness), cmp.Or(choice.Model, r.model)
+}
+
+func readRunRequest(ctx context.Context, tx pgx.Tx, workItemID int64) (runRequest, error) {
+	var r runRequest
+	var choices []byte
+	err := tx.QueryRow(ctx, `SELECT COALESCE(harness_requested, ''), COALESCE(model_requested, ''), role_choices FROM work_items WHERE id = $1`,
+		workItemID).Scan(&r.harness, &r.model, &choices)
+	if err != nil {
+		return r, err
+	}
+	r.roles, err = decodeRoleChoices(choices)
+	return r, err
 }
 
 // PendingHarnessRuns counts the pending Runs of a team and Role that store

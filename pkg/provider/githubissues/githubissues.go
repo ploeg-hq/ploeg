@@ -478,6 +478,9 @@ func (p *Provider) do(ctx context.Context, ref issueRef, method, target string, 
 			if resp.StatusCode == http.StatusNotFound {
 				return resp.Header, provider.NotFound(err)
 			}
+			if resp.StatusCode == http.StatusForbidden {
+				return resp.Header, provider.NoAccess(err)
+			}
 			return resp.Header, err
 		}
 		if out == nil {
