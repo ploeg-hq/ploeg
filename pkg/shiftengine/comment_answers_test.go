@@ -123,7 +123,7 @@ func TestAnAgentAnswersUnderTheCommentsItWasGiven(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("answers = %+v, want one that carries its marker", forge.comments)
 	}
-	for _, want := range []string{"\n\n> It is 9.50 now. ", "for the builder, with commit 2222bbbbcccc.", "Reply with a line that starts with `/ploeg`"} {
+	for _, want := range []string{"\n\n> It is 9.50 now. ", "for the builder, with commit 2222bbbbcccc.", "Reply in a review, or start your reply with `/ploeg`"} {
 		if !strings.Contains(got[0], want) {
 			t.Errorf("answer = %q, want it to hold %q", got[0], want)
 		}

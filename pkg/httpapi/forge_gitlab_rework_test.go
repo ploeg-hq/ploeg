@@ -28,6 +28,7 @@ type gitlabReview struct {
 	branch   string
 	told     []string
 	requests []time.Time
+	reviews  []time.Time
 	written  []map[string]any
 	versions []map[string]any
 	writers  []string
@@ -93,6 +94,10 @@ func newGitLabReview(t *testing.T, branch string) *gitlabReview {
 			return
 		}
 		notes := []map[string]any{}
+		for i := len(review.reviews) - 1; i >= 0; i-- {
+			notes = append(notes, map[string]any{"id": 500 + i, "system": true, "body": "left review comments",
+				"created_at": review.reviews[i].UTC().Format(time.RFC3339Nano), "author": map[string]any{"username": "dana"}})
+		}
 		for i := len(review.requests) - 1; i >= 0; i-- {
 			notes = append(notes, map[string]any{"id": i + 1, "system": true, "body": "requested changes",
 				"created_at": review.requests[i].UTC().Format(time.RFC3339Nano), "author": map[string]any{"username": "dana"}})
@@ -121,16 +126,21 @@ func (g *gitlabReview) deliver(previousState string) {
 
 func (g *gitlabReview) deliverBy(user, previousState string) {
 	g.t.Helper()
+	g.deliverReview(user, previousState, "requested_changes")
+}
+
+func (g *gitlabReview) deliverReview(user, previousState, state string) {
+	g.t.Helper()
 	reviewer := func(state string) []map[string]any {
 		return []map[string]any{{"username": user, "state": state}}
 	}
 	changes := map[string]any{}
-	if previousState != "requested_changes" {
-		changes["reviewers"] = map[string]any{"previous": reviewer(previousState), "current": reviewer("requested_changes")}
+	if previousState != state {
+		changes["reviewers"] = map[string]any{"previous": reviewer(previousState), "current": reviewer(state)}
 	}
 	g.post(map[string]any{
 		"object_kind": "merge_request", "project": map[string]any{"path_with_namespace": "webgrip/ploeg"},
-		"user": map[string]any{"username": user}, "changes": changes, "reviewers": reviewer("requested_changes"),
+		"user": map[string]any{"username": user}, "changes": changes, "reviewers": reviewer(state),
 		"object_attributes": map[string]any{"iid": 7, "action": "update", "source_branch": g.branch, "last_commit": map[string]any{"id": "1111aaaa"}},
 	})
 }

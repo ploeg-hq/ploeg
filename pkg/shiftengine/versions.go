@@ -3,6 +3,7 @@ package shiftengine
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
@@ -28,6 +29,26 @@ func toldAbout(ctx context.Context, st *store.Store, item work.WorkItem) (work.W
 		return item, err
 	}
 	return st.WorkItem(ctx, first)
+}
+
+// statusAfterStop is what the task of a Work Item waits for once that Work
+// Item stopped for a person. It is about the task and not about one version of
+// it: another one may wait for a review, or an agent may still work on it.
+func statusAfterStop(ctx context.Context, st *store.Store, workItemID int64) (work.State, error) {
+	others, err := st.OtherVersionStates(ctx, workItemID)
+	if err != nil {
+		return "", err
+	}
+	if slices.Contains(others, work.StateAwaitingReview) {
+		return work.StateAwaitingReview, nil
+	}
+	for _, state := range others {
+		switch state {
+		case work.StateIngested, work.StateQueued, work.StateActive:
+			return work.StateActive, nil
+		}
+	}
+	return work.StateNeedsHuman, nil
 }
 
 // versionBy names the agent a version was built by, for a person, with the

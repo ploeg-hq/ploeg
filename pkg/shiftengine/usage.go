@@ -48,8 +48,8 @@ type usageReportInput struct {
 	Checks   ForgeChecks
 	// Links carries the optional dashboard bases.
 	Links ReportLinks
-	// SentBackByReview is set when a request for changes on this pull
-	// request starts its agents again.
+	// SentBackByReview is set when a review of this pull request with
+	// comments, or a request for changes, starts its agents again.
 	SentBackByReview bool
 	// SentBackByComment is set when Ploeg hears every comment on this pull
 	// request, so one that starts with /ploeg starts its agents too.
@@ -244,10 +244,11 @@ func usageReport(in usageReportInput) string {
 // howToSendBack tells a reviewer what starts an agent on their feedback. A
 // forge that reports reviews only never tells Ploeg about a loose comment.
 func howToSendBack(byComment bool) string {
+	const review = "To have something changed or explained, write your comments in a review and submit it, with any choice but \"Approve\": an agent starts by itself and gets everything you wrote."
 	if byComment {
-		return "To have something changed or explained, start a comment with `/ploeg`, on a line or on the whole pull request, or choose \"Request changes\" on this pull request: an agent starts and gets everything you wrote. Any other comment starts nobody and gets no answer."
+		return review + " A comment outside a review starts one only when it begins with `/ploeg`."
 	}
-	return "To have something changed, choose \"Request changes\" on this pull request: an agent starts and gets your comments. A comment alone starts nobody and gets no answer."
+	return review + " A comment outside a review starts nobody."
 }
 
 // spendSection folds the Runs, their cost and the links behind one line that

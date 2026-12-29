@@ -292,7 +292,7 @@ func TestACallTheReviewerTookBackBeforeTheAgentStartedAsksNothing(t *testing.T) 
 
 	briefed := fmt.Sprint(g.claimed().Briefing)
 
-	if strings.Contains(briefed, "make this 9.50") || !strings.Contains(briefed, "took it back since") {
+	if strings.Contains(briefed, "make this 9.50") || !strings.Contains(briefed, "took that back since") {
 		t.Errorf("the agent is briefed with\n%s\nwant to hear that the call was taken back", briefed)
 	}
 }

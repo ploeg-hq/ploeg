@@ -179,6 +179,18 @@ func (s *Store) UnfinishedVersions(ctx context.Context, first int64) ([]int64, e
 	return pgx.CollectRows(rows, pgx.RowTo[int64])
 }
 
+// OtherVersionStates lists the states of the other versions of a Work Item's
+// task, the first one included. It is empty for a task with one version.
+func (s *Store) OtherVersionStates(ctx context.Context, workItemID int64) ([]work.State, error) {
+	rows, err := s.pool.Query(ctx, `SELECT other.state FROM work_items w
+		JOIN work_items other ON (other.id = w.version_of OR other.version_of = COALESCE(w.version_of, w.id)) AND other.id <> w.id
+		WHERE w.id = $1 ORDER BY other.id`, workItemID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[work.State])
+}
+
 // SupersededVersion is a version nobody needs any more. MergedID is the
 // version whose pull request was merged, zero when the tracker task was
 // closed or taken back instead.

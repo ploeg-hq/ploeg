@@ -119,7 +119,7 @@ func answerBody(marker string, r store.RunReport, text string, startsOnComment b
 		by = "Posted by Ploeg for the " + r.Role + ", with commit " + short(d.Head) + "."
 	}
 	if startsOnComment {
-		by += " Not settled? Reply with a line that starts with `/ploeg`."
+		by += " Not settled? Reply in a review, or start your reply with `/ploeg`."
 	}
 	return marker + "\n\n" + untrusted.MarkdownQuote(clipped(strings.TrimSpace(text), harness.MaxCommentAnswerLen)) + "\n\n<sub>" + by + "</sub>"
 }
