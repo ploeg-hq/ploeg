@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -122,6 +123,43 @@ func TestLiveMessages_TellsTheAgentWhileItWorksOrBeforeItFinishes(t *testing.T) 
 	}
 	if left := m.Inbox().Drain(); len(left) != 0 {
 		t.Errorf("the agent would be told again: %+v", left)
+	}
+}
+
+// Others hear which files a Run changes also when its agent does not say so: a
+// small model often forgets to.
+func TestLiveMessages_CountsWhatTheAgentChangedAsItsPlan(t *testing.T) {
+	api := &fakeMessages{}
+	m, _, path := startTestMessages(t, api, &fakeBoard{})
+	touched := []string{}
+	m.watchCheckout(func(context.Context) ([]string, error) { return touched, nil })
+	look := func() work.RunMessagesRequest {
+		m.looked = time.Time{}
+		m.exchange(context.Background())
+		return api.last(t)
+	}
+	if first := look(); first.Changed || first.PlannedPaths != nil {
+		t.Errorf("an unchanged checkout is sent as %+v", first)
+	}
+	touched = []string{"shop/orders.py"}
+	if edited := look(); !edited.Changed || !slices.Equal(edited.PlannedPaths, touched) {
+		t.Errorf("a changed file is sent as %+v", edited)
+	}
+	if again := look(); !again.Changed || again.PlannedPaths != nil {
+		t.Errorf("the same file is sent again: %+v", again)
+	}
+	appendLine(t, path, `{"plan":["shop/","README.md"]}`+"\n")
+	touched = []string{"shop/orders.py", "tests/test_orders.py"}
+	if both := look(); !slices.Equal(both.PlannedPaths, []string{"shop/", "README.md", "tests/test_orders.py"}) {
+		t.Errorf("a plan and changes are sent as %v", both.PlannedPaths)
+	}
+	touched = []string{"notes-ghp_supersecret.txt"}
+	if leaking := look(); leaking.PlannedPaths != nil {
+		t.Errorf("a file name with a credential left the sandbox: %v", leaking.PlannedPaths)
+	}
+	m.watchCheckout(func(context.Context) ([]string, error) { return nil, errors.New("no HEAD yet") })
+	if unread := look(); unread.PlannedPaths != nil {
+		t.Errorf("a checkout that cannot be read takes the plan back: %v", unread.PlannedPaths)
 	}
 }
 

@@ -159,6 +159,10 @@ func Interjection(c work.BoardChange) string {
 	if c.Kind == work.BoardOperatorNote {
 		b.WriteString(operatorNoteRule)
 	}
+	if c.Kind == work.BoardTellOthers {
+		b.WriteString("Then go on with your work, also when there is nothing they need to know. You are asked this once.\n")
+		return b.String()
+	}
 	b.WriteString("If it bears on your work, act on it. If not, go on with what you were doing. Do not stop your work to answer it.\n")
 	return b.String()
 }

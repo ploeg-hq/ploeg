@@ -63,6 +63,36 @@ func readable(text string) string {
 	}, transcript.WithoutKeys(strings.ToValidUTF8(text, "")))
 }
 
+// TellOthersCite names the one reminder a Run's agent gets to say what others
+// need to know.
+const TellOthersCite = "agents beside you"
+
+// maxNamedOthers is how many Work Items a silent Run is told are beside it.
+const maxNamedOthers = 10
+
+// OthersBesideSilentRun lists the Work Items that are being worked on in the
+// Team or the repository of a running Run, oldest Shift first, and none once
+// the Run's agent said something to others. Versions of its own task are left
+// out (ADR-0215).
+func (s *Store) OthersBesideSilentRun(ctx context.Context, runToken string) ([]work.WorkItem, error) {
+	rows, err := s.pool.Query(ctx, `SELECT w.provider, w.external_id, left(w.title, 200)
+		FROM agent_runs r JOIN work_items me ON me.id = r.work_item_id JOIN shifts mine ON mine.id = r.shift_id
+		JOIN shifts sh ON sh.closed_at IS NULL AND sh.work_item_id <> me.id JOIN work_items w ON w.id = sh.work_item_id
+		WHERE r.run_token = $1 AND r.state = 'running' AND `+familySQL("w")+` <> `+familySQL("me")+`
+		  AND NOT EXISTS (SELECT 1 FROM run_messages m WHERE m.run_id = r.id)
+		  AND (sh.team = mine.team OR (me.target_repo <> '' AND w.target_forge = me.target_forge
+			AND lower(w.target_owner) = lower(me.target_owner) AND lower(w.target_repo) = lower(me.target_repo)))
+		ORDER BY sh.opened_at, sh.id LIMIT $2`, runToken, maxNamedOthers)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (work.WorkItem, error) {
+		var w work.WorkItem
+		err := row.Scan(&w.Provider, &w.ExternalID, &w.Title)
+		return w, err
+	})
+}
+
 const maxListedMessages = 200
 
 // saidMessages are the newest messages the Runs of a Work Item sent to other
@@ -88,15 +118,15 @@ func saidMessages(ctx context.Context, q querier, workItemID int64) ([]work.Said
 
 // WhileWorking returns what a running Run's agent should be told now and has
 // not been told yet, oldest first: instructions people left and answers they
-// gave since its claim, and overlaps, which the caller read. told are the
+// gave since its claim, and others, which the caller read. told are the
 // Cites the agent was told since the last call; they are recorded on the Run
 // and never returned again.
-func (s *Store) WhileWorking(ctx context.Context, runToken string, told []string, overlaps []work.BoardChange) ([]work.BoardChange, error) {
+func (s *Store) WhileWorking(ctx context.Context, runToken string, told []string, others []work.BoardChange) ([]work.BoardChange, error) {
 	run, err := s.loadBoardRun(ctx, runToken)
 	if err != nil {
 		return nil, err
 	}
-	open := slices.Clone(overlaps)
+	open := slices.Clone(others)
 	for _, read := range []func(context.Context, boardRun) ([]work.BoardChange, error){s.boardOperatorNotes, s.boardQuestionAnswers} {
 		changes, err := read(ctx, run)
 		if err != nil {
@@ -128,7 +158,11 @@ func (s *Store) recordTold(ctx context.Context, run boardRun, told []string, ope
 	for _, cite := range told {
 		i := slices.IndexFunc(open, func(c work.BoardChange) bool { return c.Cite == cite })
 		if i < 0 {
-			changes = append(changes, work.BoardChange{Source: work.SourcePloeg, Kind: work.BoardOverlap, Cite: cite, Summary: "It no longer held when the agent was told."})
+			kind := work.BoardOverlap
+			if cite == TellOthersCite {
+				kind = work.BoardTellOthers
+			}
+			changes = append(changes, work.BoardChange{Source: work.SourcePloeg, Kind: kind, Cite: cite, Summary: "It no longer held when the agent was told."})
 			continue
 		}
 		changes = append(changes, open[i])

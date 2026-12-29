@@ -177,6 +177,48 @@ func TestRunMessages_TellWritersThatPlanTheSameFiles(t *testing.T) {
 	}
 }
 
+// A writer that has changes and told nobody anything is asked once to say what
+// the agents beside it need to know: in its Team, whatever their repository,
+// and never when it is alone, spoke already or only works beside other
+// versions of its own task.
+func TestRunMessages_AskASilentWriterOnceToTellTheOthers(t *testing.T) {
+	s, _ := messagesServer(t, true)
+	h, ctx := s.Handler(), context.Background()
+	writer := func(name string) (string, int64) {
+		shiftID := shiftFixture(t, name, 10, []store.Role{{Name: "builder", Cap: 3, Writes: true}})
+		_, claim := postClaim(t, h, claimBody("builder"))
+		return claim.RunToken, workItemOfShift(t, shiftID)
+	}
+	changed := work.RunMessagesRequest{Changed: true}
+	first, original := writer("one")
+	if _, alone := postMessages(t, h, first, changed); len(alone) != 0 {
+		t.Errorf("a writer that is alone is told %+v", alone)
+	}
+	second, item := writer("two")
+	if _, err := testPool.Exec(ctx, `UPDATE work_items SET version_of = $1 WHERE id = $2`, original, item); err != nil {
+		t.Fatal(err)
+	}
+	if _, versions := postMessages(t, h, first, changed); len(versions) != 0 {
+		t.Errorf("versions of one task hear of each other: %+v", versions)
+	}
+	if _, err := testPool.Exec(ctx, `UPDATE work_items SET version_of = NULL, title = E'Say what an order\ncosts' WHERE id = $1`, item); err != nil {
+		t.Fatal(err)
+	}
+	if _, unchanged := postMessages(t, h, first, work.RunMessagesRequest{}); len(unchanged) != 0 {
+		t.Errorf("a writer without a change is told %+v", unchanged)
+	}
+	_, asked := postMessages(t, h, first, changed)
+	if len(asked) != 1 || asked[0].Kind != work.BoardTellOthers || !strings.HasSuffix(asked[0].Untrusted, " Say what an order costs") || !strings.Contains(asked[0].Summary, work.OutboxFileEnv) {
+		t.Fatalf("a writer with a change is told %+v", asked)
+	}
+	if _, again := postMessages(t, h, first, work.RunMessagesRequest{Changed: true, Told: cites(asked)}); len(again) != 0 {
+		t.Errorf("asked twice: %+v", again)
+	}
+	if _, spoke := postMessages(t, h, second, work.RunMessagesRequest{Changed: true, Said: []work.RunMessage{{Key: "1", Text: "The file is JSON."}}}); len(spoke) != 0 {
+		t.Errorf("a writer that spoke is asked: %+v", spoke)
+	}
+}
+
 func TestRunMessages_AreOffUntilTheInstallationTurnsThemOn(t *testing.T) {
 	s, operator := messagesServer(t, false)
 	shiftID := shiftFixture(t, "quiet", 10, []store.Role{{Name: "analyst", Cap: 1}})

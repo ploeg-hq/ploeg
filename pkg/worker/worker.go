@@ -749,7 +749,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 			w.Log.Warn("could not create the outbox; the agent cannot talk with others", "err", err)
 			messages = nil
 		} else {
-			runEnv = append(runEnv, outboxFileEnv+"="+path)
+			runEnv = append(runEnv, work.OutboxFileEnv+"="+path)
 			support += messagesSection(writes)
 		}
 	}
@@ -850,6 +850,9 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	env.Transcript = w.startTranscript(claimed, leaks.watch)
 	defer closeTranscript(env.Transcript)
 
+	if writes {
+		messages.watchCheckout(checkoutEdits{dir: cloneDir, base: ref.BaseBranch, start: baseline.start}.files)
+	}
 	messages.start(env.Transcript)
 	started := time.Now()
 	w.Log.Info("starting headless harness run", "harness", w.Adapter.Name(), "cwd", cloneDir,

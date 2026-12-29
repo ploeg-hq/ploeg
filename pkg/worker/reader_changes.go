@@ -67,16 +67,26 @@ func (c readerCheckout) changes(ctx context.Context) (readerChanges, error) {
 		return readerChanges{}, err
 	}
 	defer repo.remove()
-	edited, err := repo.paths(ctx, "diff", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=all", "-z", c.start, "--")
-	if err != nil {
-		return readerChanges{}, err
-	}
-	added, err := repo.paths(ctx, "ls-files", "--others", "--exclude-standard", "-z")
+	changes, err := repo.changedSince(ctx, c.start)
 	if err != nil {
 		return readerChanges{}, err
 	}
 	pinned := func(p string) bool { return slices.Contains(c.pinned, p) }
-	return readerChanges{edited: slices.DeleteFunc(edited, pinned), added: slices.DeleteFunc(added, pinned)}, nil
+	return readerChanges{edited: slices.DeleteFunc(changes.edited, pinned), added: slices.DeleteFunc(changes.added, pinned)}, nil
+}
+
+// changedSince are the files of the checkout that differ from commit, and the
+// new ones the repository does not ignore.
+func (r *workerRepository) changedSince(ctx context.Context, commit string) (readerChanges, error) {
+	edited, err := r.paths(ctx, "diff", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=all", "-z", commit, "--")
+	if err != nil {
+		return readerChanges{}, err
+	}
+	added, err := r.paths(ctx, "ls-files", "--others", "--exclude-standard", "-z")
+	if err != nil {
+		return readerChanges{}, err
+	}
+	return readerChanges{edited: edited, added: added}, nil
 }
 
 func (r *workerRepository) paths(ctx context.Context, args ...string) ([]string, error) {
