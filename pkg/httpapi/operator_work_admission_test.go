@@ -320,9 +320,14 @@ func TestOperatorWorkAdmissionRefusesARequestIdOfAnOperatorExecution(t *testing.
 }
 
 func TestWorkNoTrackerHoldsCanBeCancelledWhileItWaitsOnAPerson(t *testing.T) {
+	readable := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"id":1909,"title":"t","project_id":7}`))
+	}))
+	defer readable.Close()
 	for _, state := range []string{"needs_human", "awaiting_review", "stale"} {
 		t.Run(state, func(t *testing.T) {
 			f := newAdmissionFixture(t)
+			f.server.Trackers["vikunja"].(*vikunja.Provider).BaseURL = readable.URL
 			_, id := f.admit(t, admissionBody("req-parked"), http.StatusCreated)
 			tracked := requeueFixture{server: f.server, engine: f.engine}.item(t, "1909")
 			for _, item := range []int64{id, tracked} {

@@ -532,7 +532,13 @@ Execution returns 409; cancel the execution instead.
 A stopped Work Item (`needs_human`, `awaiting_review` or `stale`) that a
 tracker holds is left alone: closing its task settles it. One that no tracker
 holds (provider `manual` or `ploeg`) has no task to close, so cancel withdraws
-it there too. Its pull request stays open for a person to merge or close.
+it there too. The same holds for one whose task Ploeg can no longer read:
+the task was deleted, the connection may not see it, or no connection covers
+its List or project any more. Cancel reads the task again to find out, and
+writes no tracker comment then. A tracker answers a deleted task and a hidden
+one alike, so Ploeg never withdraws such an item by itself. A timeout, a rate
+limit or an invalid credential leaves the item as it is. The pull request
+stays open for a person to merge or close.
 
 Cancel takes no body, or a body `{commandId, expectedShiftId}` that guards
 it. `commandId` is required in a body. A cancel whose `commandId` already

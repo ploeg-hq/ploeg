@@ -223,7 +223,8 @@ func (s *Store) ClaimStoppedTrackerChecks(ctx context.Context, providers []strin
 // it is and reported with Withdrawn false. An item that waits on a person or
 // its review is settled by closing its tracker task; one that no tracker holds
 // has no task to close, so it is withdrawn here, and so is one whose task
-// another version settled. Operator-owned items return ErrOperatorOwned.
+// another version settled, or whose task Ploeg can no longer read
+// (WithdrawGuard.TaskOutOfReach). Operator-owned items return ErrOperatorOwned.
 func (s *Store) WithdrawWorkItem(ctx context.Context, workItemID int64, teams []string, actor, closeReason string) (Withdrawal, error) {
 	return s.WithdrawWorkItemGuarded(ctx, workItemID, teams, actor, closeReason, WithdrawGuard{})
 }
@@ -234,6 +235,9 @@ func (s *Store) WithdrawWorkItem(ctx context.Context, workItemID int64, teams []
 type WithdrawGuard struct {
 	CommandID       string
 	ExpectedShiftID int64
+	// TaskOutOfReach says Ploeg can no longer read the item's tracker task,
+	// so closing that task cannot settle a stopped item and the cancel does.
+	TaskOutOfReach bool
 }
 
 // WithdrawWorkItemGuarded is WithdrawWorkItem under guard. A CommandID that
@@ -297,7 +301,7 @@ func (s *Store) WithdrawWorkItemGuarded(ctx context.Context, workItemID int64, t
 	case work.StateIngested, work.StateQueued, work.StateActive:
 		live = true
 	case work.StateNeedsHuman, work.StateAwaitingReview, work.StateStale:
-		live = live || kind == work.KindPrepareRepository || work.HeldByNoTracker(provider)
+		live = live || kind == work.KindPrepareRepository || work.HeldByNoTracker(provider) || guard.TaskOutOfReach
 	case work.StateProposed:
 		live = live || kind == work.KindPrepareRepository
 	}
@@ -356,6 +360,9 @@ func (s *Store) WithdrawWorkItemGuarded(ctx context.Context, workItemID int64, t
 	}
 	if guard.CommandID != "" {
 		detail["command_id"] = guard.CommandID
+	}
+	if guard.TaskOutOfReach {
+		detail["task_out_of_reach"] = true
 	}
 	if err := audit(ctx, tx, actor, "work_item.withdrawn", &workItemID, detail); err != nil {
 		return out, err
