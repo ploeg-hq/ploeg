@@ -481,6 +481,38 @@ new Shift, when the forge's CI is `success` on the head it was delivered at.
 - **THEN** the Shift closes `ci_not_finished` and the Work Item reaches
   `needs_human`
 
+### Requirement: A change is shown after CI passed and before a person is asked to review
+
+When a Shift would settle at `awaiting_review` and the forge's CI passed on the
+pull request's head, Ploeg SHALL record the acceptance criteria the pull
+request's description lists for that head (ADR-0217). When the deployment names
+a CI job that shows a change and that head has the job, the Shift SHALL stay
+open until the job ended or the deployment's wait (default 20 minutes) passed,
+and SHALL then close as it would have without the job. Ploeg SHALL start a
+manual job once, and SHALL NOT start one when the pull request changes the CI
+configuration. The job SHALL NOT count as a CI check of the commit. A job that
+failed, left no usable report or found a criterion not shown SHALL NOT open a
+fix round and SHALL NOT keep the Work Item from `awaiting_review`; Ploeg SHALL
+record why there is nothing to look at.
+
+#### Scenario: The film is still being made
+
+- **GIVEN** a head on which CI passed and whose job that shows the change runs
+- **WHEN** Ploeg evaluates the Shift
+- **THEN** the Shift stays open and the Work Item does not reach
+  `awaiting_review`
+- **WHEN** the job ends with a report
+- **THEN** the Shift closes, the Work Item reaches `awaiting_review`, and its
+  delivery facts carry the film and a result per criterion
+
+#### Scenario: There is no film
+
+- **GIVEN** a head whose job that shows the change failed, or did not end within
+  the wait
+- **WHEN** Ploeg evaluates the Shift
+- **THEN** the Shift closes, the Work Item reaches `awaiting_review`, and its
+  delivery facts say why there is no film
+
 ### Requirement: An exhausted budget pool parks the item rather than failing it
 
 When `ClaimRole` raises `ErrBudgetExhausted`, ploegd SHALL move the Work Item

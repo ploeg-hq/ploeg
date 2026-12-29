@@ -307,6 +307,8 @@ spec:
                 secretKeyRef:
                   name: ploeg-github-app
                   key: private-key.pem
+            - name: PLOEG_CHANGE_PROOF_JOB
+              value: ""
             - name: PLOEG_DEFAULT_TEAM
               value: "default"
             - name: PLOEG_LEASE_TTL

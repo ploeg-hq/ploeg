@@ -12,6 +12,7 @@ change either side and the test tells you.
 | [run-api.v1.schema.json](run-api.v1.schema.json) | All run-API message bodies (claim/renew/checkpoint/outcome/transcript), and the Run identity a declared plugin receives: its claims and the key set that verifies it ([ADR-0149](../adrs/0149-a-declared-plugin-may-receive-a-signed-run-identity-that-names-its-run-and-authorizes-nothing.md)). |
 | [operator-api.v1.schema.json](operator-api.v1.schema.json) | Authenticated, team-scoped read projections of teams, activity summaries, work items, shifts, runs, the Run list, a Run's transcript ([ADR-0090](../adrs/0090-a-runs-agent-session-is-kept-as-a-bounded-redacted-transcript.md)), checkpoints and snapshot audit pages; the delivery facts of a Work Item and the facts list, and the keyed pull request comment ([ADR-0079](../adrs/0079-run-cards-belong-to-the-consumer-and-ploeg-supplies-delivery-facts.md)); Asks and the Ask Allowance ([ADR-0082](../adrs/0082-an-ask-is-a-read-only-run-outside-the-shift-paid-from-a-periodic-allowance.md)); the Admission of a manual-origin Work Item ([ADR-0102](../adrs/0102-an-operator-consumer-admits-work-items-that-ploeg-worker-executes.md)); the claim of a client-carried Run by the person it acts for ([ADR-0112](../adrs/0112-a-claude-environment-run-uses-the-claude-login-of-the-person-it-acts-for.md)); the release and served contract versions ([ADR-0147](../adrs/0147-ploeg-serves-the-major-of-each-contract-and-keeps-its-consumers-two-newest-lines-working.md)). |
 | [deploy-api.v1.schema.json](deploy-api.v1.schema.json) | `POST /api/v1/deploys`: a pipeline reports that a commit is live in an environment, with its own bearer token ([ADR-0047](../adrs/0047-ploeg-learns-where-a-merged-change-is-deployed-from-a-generic-deploy-endpoint.md), [how-to](../how-to/send-deploys-from-a-pipeline.md)). |
+| [change-proof.v1.schema.json](change-proof.v1.schema.json) | The report a repository's CI job leaves at `change-proof/report.json` so that Ploeg can show a person the change: a film, pictures and a result per acceptance criterion ([ADR-0217](../adrs/0217-ploeg-has-the-change-shown-after-ci-passed-and-before-a-person-is-asked-to-review.md), [how-to](../how-to/show-a-change-before-review.md)). |
 | [tracker-execution.md](tracker-execution.md), [v1 schema](tracker-execution.v1.schema.json) | Scoped source lookup and exclusive operator binding of an existing pristine tracker Work Item. |
 | [acp-profiles.md](acp-profiles.md) | The `acp` harness profiles: launch command, gateway wiring, instruction files and approval mapping per agent, and what an image needs to run them. |
 | [executor.md](executor.md) | The executor SPI: what any launcher (KEDA, CronJob, agent-sandbox, a human with curl) must and must not do. |
@@ -181,6 +182,15 @@ The check does not compare enum values: a consumer must treat an unknown value a
   A Work Item's facts leave Ask Runs out of `runs`, `liveUsage`,
   `runBudgetHolds` and `activityAt` and list them in the optional `asks`
   (`factsAsk`), so Ask spend is reported apart from delivery spend.
+- Since [ADR-0217](../adrs/0217-ploeg-has-the-change-shown-after-ci-passed-and-before-a-person-is-asked-to-review.md)
+  the optional, nullable `changeProof` of the facts carries what shows the
+  newest pull request head: `state` (`described`, `making`, `made` or
+  `missing`, with `reason`), and `criteria` in the writer's own words, each
+  with the `result` the repository's CI job found. `film`, `before`, `after`
+  and a criterion's `picture` are names, not addresses. `GET
+  /api/v1/operator/work-items/{id}/change-proof/{commit}/{file}` hands on the
+  file with that name from the forge, and answers 502 when the forge no longer
+  has it. An older Ploeg leaves `changeProof` out and answers 404.
 - Since [ADR-0090](../adrs/0090-a-runs-agent-session-is-kept-as-a-bounded-redacted-transcript.md)
   a worker ships the Run's agent session as typed entries with `POST
   /api/v1/runs/{token}/transcript` (`transcriptRequest`, answered by

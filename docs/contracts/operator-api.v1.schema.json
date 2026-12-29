@@ -4715,6 +4715,17 @@
             "$ref": "#/$defs/factsDeployEnvironment"
           }
         },
+        "changeProof": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/factsChangeProof"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What shows the change of the newest pull request head that was ready for a person, null before that (ADR-0217). Optional: absent from older Ploeg releases."
+        },
         "roster": {
           "type": "array",
           "items": {
@@ -5577,6 +5588,120 @@
         },
         "chat": {
           "$ref": "#/$defs/chat"
+        }
+      }
+    },
+    "factsChangeProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What a person can look at instead of the diff (ADR-0217): the acceptance criteria with the proof their writer named in the pull request, and what the repository's CI job showed of each. The writer's words are an agent's claims. film, before, after and a criterion's picture are names for GET /api/v1/operator/work-items/{id}/change-proof/{commit}/{file}.",
+      "required": [
+        "pullRequest",
+        "commit",
+        "state",
+        "since",
+        "settledAt",
+        "criteria"
+      ],
+      "properties": {
+        "pullRequest": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "commit": {
+          "type": "string",
+          "description": "The pull request head the proof is about. After a later push it says nothing about the newer commit."
+        },
+        "state": {
+          "enum": [
+            "described",
+            "making",
+            "made",
+            "missing"
+          ],
+          "description": "described: the pull request names its proof and the repository has no CI job that shows it. making: the job runs and nobody is asked to review yet. made: the job left something to look at. missing: it did not, and reason says why."
+        },
+        "reason": {
+          "type": "string"
+        },
+        "jobUrl": {
+          "type": "string"
+        },
+        "since": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "settledAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "criteria": {
+          "type": "array",
+          "maxItems": 30,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "doneWhen"
+            ],
+            "properties": {
+              "doneWhen": {
+                "type": "string"
+              },
+              "proof": {
+                "type": "string",
+                "description": "The test or measurement the writer names."
+              },
+              "where": {
+                "type": "string",
+                "description": "How a person gets there and what they find, in the writer's words."
+              },
+              "result": {
+                "enum": [
+                  "shown",
+                  "not_shown",
+                  "not_tried"
+                ],
+                "description": "What the CI job found. Absent when it said nothing about this criterion."
+              },
+              "note": {
+                "type": "string"
+              },
+              "seconds": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Where in the film the criterion is shown."
+              },
+              "picture": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "notChanged": {
+          "type": "string"
+        },
+        "madeUp": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "film": {
+          "type": "string"
+        },
+        "before": {
+          "type": "string"
+        },
+        "after": {
+          "type": "string"
         }
       }
     },

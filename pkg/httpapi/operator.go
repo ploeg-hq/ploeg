@@ -513,6 +513,7 @@ func (s *Server) operatorRoutes() *http.ServeMux {
 	s.registerOperatorProposed(mux)
 	s.registerContext(mux)
 	s.registerFacts(mux)
+	s.registerChangeProof(mux)
 	s.registerOperatorKnowledge(mux)
 	s.registerOperatorConnections(mux)
 	s.registerOperatorTrackerBindings(mux)
