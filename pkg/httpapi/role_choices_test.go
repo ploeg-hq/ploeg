@@ -238,3 +238,74 @@ func TestTheTeamsReadTellsWhatAnAgentOnEachRoleCanGet(t *testing.T) {
 		t.Errorf("tools = %v, want %v", role["tools"], want)
 	}
 }
+
+type labelledTracker struct {
+	pauseTracker
+	labels []string
+}
+
+func (p *labelledTracker) FetchItem(_ context.Context, id string) (work.WorkItem, error) {
+	return work.WorkItem{Provider: "clickup", ExternalID: id, ExternalScope: "901", Title: id, Labels: p.labels}, nil
+}
+
+func TestATrackerBindingChoosesOtherAgentsForWorkWithALabel(t *testing.T) {
+	f := newHarnessBindingFixture(t)
+	const byLabel = `"rolesByLabel":[{"label":"Payments","roles":[{"role":"builder","harness":"acp/opencode","instructions":"Count cents."}]},{"label":"text","roles":[{"role":"reviewer","maxMinutes":20}]}]`
+	w := f.do(t, "POST", bindingsPath, `{"connection":"clickup","scope":{"id":"901"},"default":"app","roles":[{"role":"builder","maxMinutes":30},{"role":"reviewer","harness":"openhands"}],`+byLabel+`}`)
+	if w.Code != 201 {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	validateOperatorSchema(t, w.Body.Bytes())
+	created := bindingBody(t, w)["binding"].(map[string]any)
+	lines, _ := created["rolesByLabel"].([]any)
+	if len(lines) != 2 || lines[0].(map[string]any)["label"] != "Payments" || lines[1].(map[string]any)["label"] != "text" {
+		t.Fatalf("the binding reads back %v, want both labels in their order", created["rolesByLabel"])
+	}
+	var recorded string
+	if err := testPool.QueryRow(context.Background(), `SELECT detail->'binding'->>'rolesByLabel' FROM audit_log WHERE action = 'tracker_binding.created'`).Scan(&recorded); err != nil || !strings.Contains(recorded, "Payments") || strings.Contains(recorded, "Count cents.") {
+		t.Errorf("the audit log says %q (%v), want the labels without a person's own words", recorded, err)
+	}
+	usual := work.RoleChoices{{Role: "builder", MaxMinutes: 30}, {Role: "reviewer", Harness: "openhands"}}
+	payments := work.RoleChoices{{Role: "builder", Harness: "acp/opencode", Instructions: "Count cents."}, usual[1]}
+	for ticket, c := range map[string]struct {
+		labels []string
+		want   work.RoleChoices
+	}{
+		"T1": {nil, usual},
+		"T2": {[]string{"urgent"}, usual},
+		"T3": {[]string{"text", "payments"}, payments},
+		"T4": {[]string{"text"}, work.RoleChoices{usual[0], {Role: "reviewer", MaxMinutes: 20}}},
+	} {
+		f.assign(t, &labelledTracker{labels: c.labels}, ticket)
+		for _, id := range versionRows(t, ticket) {
+			if item, err := testStore.WorkItem(context.Background(), id); err != nil || !item.RoleChoices.Equal(c.want) {
+				t.Errorf("a task with labels %v keeps %+v (%v), want %+v", c.labels, item.RoleChoices, err, c.want)
+			}
+		}
+	}
+	path := bindingsPath + "/" + created["id"].(string)
+	w = f.do(t, "PUT", path, `{"default":"app"}`, "If-Match", `"`+created["revision"].(string)+`"`)
+	if w.Code != 200 || len(bindingBody(t, w)["binding"].(map[string]any)["rolesByLabel"].([]any)) != 0 {
+		t.Fatalf("replace without choices per label: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestAChoicePerLabelIsRefusedWhenItsLabelOrItsRolesCannotDecide(t *testing.T) {
+	f := newHarnessBindingFixture(t)
+	const reviewer = `"roles":[{"role":"reviewer","harness":"openhands"}]`
+	for name, c := range map[string]struct {
+		lines, code string
+		status      int
+	}{
+		"no label":                          {`{"label":" ",` + reviewer + `}`, "invalid_request", 400},
+		"a label that names a repository":   {`{"label":"repo/app",` + reviewer + `}`, "invalid_request", 400},
+		"a label named twice":               {`{"label":"text",` + reviewer + `},{"label":"Text",` + reviewer + `}`, "invalid_request", 400},
+		"nothing chosen":                    {`{"label":"text","roles":[]}`, "invalid_request", 400},
+		"a Harness the Role does not admit": {`{"label":"text","roles":[{"role":"reviewer","harness":"acp/opencode"}]}`, "harness_not_allowed", 422},
+	} {
+		w := f.do(t, "POST", bindingsPath, `{"connection":"clickup","scope":{"id":"901"},"default":"app","rolesByLabel":[`+c.lines+`]}`)
+		if w.Code != c.status || bindingErrorCode(t, w) != c.code {
+			t.Errorf("%s: %d %s, want %d %s", name, w.Code, w.Body, c.status, c.code)
+		}
+	}
+}

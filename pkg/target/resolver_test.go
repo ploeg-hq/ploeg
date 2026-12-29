@@ -1,6 +1,10 @@
 package target
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/ploeg-hq/ploeg/pkg/work"
+)
 
 func mustResolver(t *testing.T, spec, defaultForge string) *MapResolver {
 	t.Helper()
@@ -119,6 +123,31 @@ func TestNewMapResolver_MalformedIsAnError(t *testing.T) {
 	} {
 		if _, err := NewMapResolver(spec, ""); err == nil {
 			t.Errorf("NewMapResolver(%q) should have failed", spec)
+		}
+	}
+}
+
+// Choices for a label go before the rule's own however the repository is
+// chosen: by the rule, by its default or by a repo/ label (ADR-0223).
+func TestRoute_ChoicesForALabelGoBeforeTheRulesOwn(t *testing.T) {
+	usual, strong := work.RoleChoices{{Role: "builder", Harness: "openhands"}}, work.RoleChoices{{Role: "builder", Harness: "codex"}}
+	app := work.Target{Forge: "forgejo", Owner: "acme", Repo: "app", BaseBranch: "main"}
+	byLabel := work.LabelChoices{{Label: "payments", Roles: strong}}
+	for name, c := range map[string]struct {
+		table  Table
+		labels []string
+	}{
+		"the rule's repository": {Table{Rules: []Rule{{Scope: "901", Target: app, RoleChoices: usual, RolesByLabel: byLabel}}}, []string{"payments"}},
+		"the default":           {Table{Rules: []Rule{{Scope: "901", Default: "app", RoleChoices: usual, RolesByLabel: byLabel}}, Targets: map[string]work.Target{"app": app}}, []string{"payments"}},
+		"a repo/ label":         {Table{Rules: []Rule{{Scope: "901", Allow: []string{"app"}, RoleChoices: usual, RolesByLabel: byLabel}}, Targets: map[string]work.Target{"app": app}}, []string{"repo/app", "payments"}},
+	} {
+		m, err := New(c.table, "forgejo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, ok, err := m.Route(Request{Scope: "901", Labels: c.labels, LabelsRead: true})
+		if err != nil || !ok || !r.RoleChoices.Equal(strong) || r.ChoiceLabel != "payments" || r.Rule != "901" || r.Target.Repo != "app" {
+			t.Errorf("%s: %+v (%v, %v), want the choice for payments", name, r, ok, err)
 		}
 	}
 }

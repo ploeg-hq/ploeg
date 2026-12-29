@@ -58,9 +58,12 @@ type Route struct {
 	Key string
 	// Harness is the matched rule's Harness key; empty is each Role's default.
 	Harness string
-	// RoleChoices are the Harness and model the matched rule asks for one
-	// Role each (ADR-0216).
+	// RoleChoices are what the matched rule asks for one Role each
+	// (ADR-0216), those for one of the item's labels included.
 	RoleChoices work.RoleChoices
+	// ChoiceLabel is the label whose choices went before the rule's own
+	// (ADR-0223); empty when none did.
+	ChoiceLabel string
 	// Versions are the Harness keys the matched rule makes a version with
 	// for every item (ADR-0215).
 	Versions []string
@@ -117,6 +120,9 @@ type Rule struct {
 	// RoleChoices are the Harness and model the rule's work asks for one Role
 	// each, before Harness (ADR-0216).
 	RoleChoices work.RoleChoices
+	// RolesByLabel go before RoleChoices for an item that carries the label
+	// (ADR-0223).
+	RolesByLabel work.LabelChoices
 	// Versions are the Harness keys that each get a version of the rule's
 	// work beside it (ADR-0215).
 	Versions []string
@@ -283,7 +289,7 @@ func (m *MapResolver) Route(req Request) (Route, bool, error) {
 		if !matched {
 			return Route{}, false, nil
 		}
-		return Route{Target: rule.Target, Rule: rule.ID(), Harness: rule.Harness, RoleChoices: rule.RoleChoices, Versions: rule.Versions}, true, nil
+		return rule.route(Route{Target: rule.Target}, req.Labels), true, nil
 	}
 	if matched && rule.selectsByLabel() && !req.LabelsRead {
 		return Route{}, false, refuse(RefusalLabelsUnread, m.allowed(rule, matched), "its labels could not be read from the tracker, and board rule %q routes by label", rule.ID())
@@ -293,23 +299,23 @@ func (m *MapResolver) Route(req Request) (Route, bool, error) {
 		return Route{}, false, refuse(RefusalMultipleLabels, m.allowed(rule, matched), "it carries more than one repository label (%s); keep exactly one", strings.Join(hints, ", "))
 	}
 	if len(hints) == 1 {
-		return m.routeByHint(rule, matched, hints[0])
+		return m.routeByHint(rule, matched, hints[0], req.Labels)
 	}
 	if !matched {
 		return Route{}, false, nil
 	}
 	switch {
 	case rule.Default != "":
-		return Route{Target: m.targets[rule.Default], Rule: rule.ID(), Key: rule.Default, Harness: rule.Harness, RoleChoices: rule.RoleChoices, Versions: rule.Versions}, true, nil
+		return rule.route(Route{Target: m.targets[rule.Default], Key: rule.Default}, req.Labels), true, nil
 	case rule.Target.Resolved():
-		return Route{Target: rule.Target, Rule: rule.ID(), Harness: rule.Harness, RoleChoices: rule.RoleChoices, Versions: rule.Versions}, true, nil
+		return rule.route(Route{Target: rule.Target}, req.Labels), true, nil
 	default:
 		allowed := m.allowed(rule, matched)
 		return Route{}, false, refuse(RefusalLabelMissing, allowed, "board rule %q requires a repository label and the item has none; add one of: %s", rule.ID(), labelList(allowed))
 	}
 }
 
-func (m *MapResolver) routeByHint(rule Rule, matched bool, hint string) (Route, bool, error) {
+func (m *MapResolver) routeByHint(rule Rule, matched bool, hint string, labels []string) (Route, bool, error) {
 	key, registered := m.hints[hint]
 	if !registered {
 		return Route{}, false, refuse(RefusalLabelUnregistered, m.allowed(rule, matched), "label %q names no registered target", hint)
@@ -321,7 +327,15 @@ func (m *MapResolver) routeByHint(rule Rule, matched bool, hint string) (Route, 
 		allowed := m.allowed(rule, matched)
 		return Route{}, false, refuse(RefusalLabelNotAllowed, allowed, "label %q selects target %q, which board rule %q does not allow; allowed: %s", hint, key, rule.ID(), labelList(allowed))
 	}
-	return Route{Target: m.targets[key], Rule: rule.ID(), Hint: hint, Key: key, Harness: rule.Harness, RoleChoices: rule.RoleChoices, Versions: rule.Versions}, true, nil
+	return rule.route(Route{Target: m.targets[key], Hint: hint, Key: key}, labels), true, nil
+}
+
+// route completes a decision with what the rule asks for an item with these
+// labels.
+func (r Rule) route(to Route, labels []string) Route {
+	to.Rule, to.Harness, to.Versions = r.ID(), r.Harness, r.Versions
+	to.RoleChoices, to.ChoiceLabel = r.RolesByLabel.Over(r.RoleChoices, labels)
+	return to
 }
 
 func (m *MapResolver) allows(rule Rule, key string) bool {

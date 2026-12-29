@@ -82,6 +82,9 @@ type TrackerBindingFields struct {
 	// RoleChoices are the Harness and model for one Role each, sorted by Role,
 	// before Harness (ADR-0216).
 	RoleChoices work.RoleChoices
+	// RolesByLabel go before RoleChoices for a Work Item whose tracker item
+	// carries the label; the first that fits decides (ADR-0223).
+	RolesByLabel work.LabelChoices
 	// Versions are the Harness keys that each get a version of every Work
 	// Item the binding admits, beside the one Harness makes (ADR-0215).
 	Versions []string
@@ -90,7 +93,7 @@ type TrackerBindingFields struct {
 // Same reports whether two field sets are equal; Allow is compared as given,
 // so callers sort it.
 func (f TrackerBindingFields) Same(o TrackerBindingFields) bool {
-	if f.Default != o.Default || f.Label != o.Label || f.Harness != o.Harness || !f.RoleChoices.Equal(o.RoleChoices) || !slices.Equal(f.Versions, o.Versions) || !slices.Equal(f.Allow, o.Allow) || len(f.Statuses) != len(o.Statuses) {
+	if f.Default != o.Default || f.Label != o.Label || f.Harness != o.Harness || !f.RoleChoices.Equal(o.RoleChoices) || !f.RolesByLabel.Equal(o.RolesByLabel) || !slices.Equal(f.Versions, o.Versions) || !slices.Equal(f.Allow, o.Allow) || len(f.Statuses) != len(o.Statuses) {
 		return false
 	}
 	for k, v := range f.Statuses {
@@ -192,20 +195,23 @@ func (e *StaleRevisionError) Error() string { return "the binding's revision cha
 const bindingColumns = `id, tenant, team, connection, scope_id, scope_name, default_target, allow_targets,
 	statuses, label, revision, state, shadowed_by, invalid_reason, invalid_detail, webhook_state,
 	webhook_id, webhook_source, created_by, updated_by, created_at, updated_at, removed_at, coalesce(team_id, ''),
-	paused_at, coalesce(paused_by, ''), coalesce(harness, ''), versions, role_choices, role_instructions`
+	paused_at, coalesce(paused_by, ''), coalesce(harness, ''), versions, role_choices, role_instructions, label_choices`
 
 const bindingWriteLock = `SELECT pg_advisory_xact_lock(hashtextextended('ploeg.tracker-bindings', 0))`
 
 func scanBinding(row pgx.Row) (TrackerBinding, error) {
 	var b TrackerBinding
-	var statuses, shadowed, invalid []byte
+	var statuses, shadowed, invalid, byLabel []byte
 	var choices storedChoices
 	var invalidReason, webhookID *string
 	err := row.Scan(&b.ID, &b.Tenant, &b.Team, &b.Connection, &b.ScopeID, &b.ScopeName, &b.Default, &b.Allow,
 		&statuses, &b.Label, &b.Revision, &b.State, &shadowed, &invalidReason, &invalid, &b.Webhook.State,
 		&webhookID, &b.Webhook.Source, &b.CreatedBy, &b.UpdatedBy, &b.CreatedAt, &b.UpdatedAt, &b.RemovedAt, &b.TeamID,
-		&b.PausedAt, &b.PausedBy, &b.Harness, &b.Versions, &choices.choices, &choices.instructions)
+		&b.PausedAt, &b.PausedBy, &b.Harness, &b.Versions, &choices.choices, &choices.instructions, &byLabel)
 	if err != nil {
+		return b, err
+	}
+	if b.RolesByLabel, err = decodeLabelChoices(byLabel); err != nil {
 		return b, err
 	}
 	if b.RoleChoices, err = choices.decode(); err != nil {
@@ -281,6 +287,10 @@ func (s *Store) CreateTrackerBinding(ctx context.Context, in NewTrackerBinding, 
 	if err != nil {
 		return TrackerBinding{}, false, err
 	}
+	byLabel, err := encodeLabelChoices(in.RolesByLabel)
+	if err != nil {
+		return TrackerBinding{}, false, err
+	}
 	var out TrackerBinding
 	created := false
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -314,10 +324,10 @@ func (s *Store) CreateTrackerBinding(ctx context.Context, in NewTrackerBinding, 
 			return ErrBindingLimit
 		}
 		out, err = scanBinding(tx.QueryRow(ctx, `INSERT INTO tracker_bindings (team, connection, scope_id, scope_name,
-			default_target, allow_targets, statuses, label, state, webhook_state, webhook_id, webhook_source, created_by, updated_by, harness, versions, role_choices, role_instructions)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13, $14, $15, $16, $17) RETURNING `+bindingColumns,
+			default_target, allow_targets, statuses, label, state, webhook_state, webhook_id, webhook_source, created_by, updated_by, harness, versions, role_choices, role_instructions, label_choices)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13, $14, $15, $16, $17, $18) RETURNING `+bindingColumns,
 			in.Team, in.Connection, in.ScopeID, in.ScopeName, in.Default, nonNilAllow(in.Allow), statuses, in.Label,
-			in.State, in.Webhook.State, nullable(in.Webhook.ID), in.Webhook.Source, audit.actor(), nullable(in.Harness), nonNilAllow(in.Versions), choices.choices, choices.instructions))
+			in.State, in.Webhook.State, nullable(in.Webhook.ID), in.Webhook.Source, audit.actor(), nullable(in.Harness), nonNilAllow(in.Versions), choices.choices, choices.instructions, byLabel))
 		if err != nil {
 			return err
 		}
@@ -364,6 +374,10 @@ func (s *Store) ReplaceTrackerBinding(ctx context.Context, r BindingReplacement,
 	if err != nil {
 		return TrackerBinding{}, err
 	}
+	byLabel, err := encodeLabelChoices(r.RolesByLabel)
+	if err != nil {
+		return TrackerBinding{}, err
+	}
 	var out TrackerBinding
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, bindingWriteLock); err != nil {
@@ -382,10 +396,10 @@ func (s *Store) ReplaceTrackerBinding(ctx context.Context, r BindingReplacement,
 		}
 		out, err = scanBinding(tx.QueryRow(ctx, `UPDATE tracker_bindings SET default_target = $2, allow_targets = $3,
 			statuses = $4, label = $5, state = $6, shadowed_by = NULL, invalid_reason = NULL, invalid_detail = NULL,
-			webhook_state = $7, webhook_id = $8, webhook_source = $9, updated_by = $10, harness = $11, versions = $12, role_choices = $13, role_instructions = $14, updated_at = now(),
+			webhook_state = $7, webhook_id = $8, webhook_source = $9, updated_by = $10, harness = $11, versions = $12, role_choices = $13, role_instructions = $14, label_choices = $15, updated_at = now(),
 			revision = nextval('tracker_binding_revisions') WHERE id = $1 RETURNING `+bindingColumns,
 			r.ID, r.Default, nonNilAllow(r.Allow), statuses, r.Label, r.State, r.Webhook.State, nullable(r.Webhook.ID),
-			r.Webhook.Source, audit.actor(), nullable(r.Harness), nonNilAllow(r.Versions), choices.choices, choices.instructions))
+			r.Webhook.Source, audit.actor(), nullable(r.Harness), nonNilAllow(r.Versions), choices.choices, choices.instructions, byLabel))
 		if err != nil {
 			return err
 		}
@@ -552,8 +566,11 @@ func auditBinding(ctx context.Context, db execer, action string, b TrackerBindin
 		"binding": map[string]any{
 			"id": fmt.Sprint(b.ID), "connection": b.Connection, "scopeId": b.ScopeID, "team": b.Team,
 			"default": b.Default, "allow": nonNilAllow(b.Allow), "revision": b.Revision, "state": b.State,
-			"paused": b.Paused(), "harness": b.Harness, "versions": nonNilAllow(b.Versions), "roles": nonNilChoices(b.RoleChoices),
+			"paused": b.Paused(), "harness": b.Harness, "versions": nonNilAllow(b.Versions), "roles": nonNilChoices(b.RoleChoices.WithoutInstructions()),
 		},
+	}
+	if len(b.RolesByLabel) > 0 {
+		detail["binding"].(map[string]any)["rolesByLabel"] = b.RolesByLabel.WithoutInstructions()
 	}
 	if b.ID == 0 {
 		detail["binding"] = map[string]any{"connection": b.Connection, "scopeId": b.ScopeID, "team": b.Team}

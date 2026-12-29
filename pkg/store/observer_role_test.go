@@ -61,6 +61,7 @@ var observerRefusals = []string{
 	`SELECT yield_detail FROM work_item_take_overs`,
 	`SELECT command_id FROM work_item_take_overs`,
 	`SELECT label FROM tracker_bindings`,
+	`SELECT label_choices FROM tracker_bindings`,
 	`SELECT created_by, updated_by FROM tracker_bindings`,
 	`SELECT paused_by FROM tracker_bindings`,
 	`SELECT label, readiness FROM work_targets`,

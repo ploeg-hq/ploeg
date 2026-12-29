@@ -161,7 +161,7 @@ func (s *Server) decorateTeams(teams []store.OperatorTeam) {
 		}
 		teams[i].PrepareRepository = &store.OperatorPrepareRepository{MaxBudgetUSD: s.prepareCap(teams[i].ID)}
 		teams[i].MaxVersions = store.MaxVersions
-		teams[i].RoleChoices, teams[i].HandOver = true, true
+		teams[i].RoleChoices, teams[i].HandOver, teams[i].RolesByLabel = true, true, true
 	}
 }
 
