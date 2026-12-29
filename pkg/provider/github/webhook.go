@@ -199,8 +199,9 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.ForgeEvent, error) 
 		if h.Action != "submitted" || h.PullRequest == nil || h.PullRequest.Number <= 0 {
 			return nil, nil
 		}
+		state := reviewState(h.Review.State)
 		return []provider.ForgeEvent{{Kind: provider.ForgeReviewSubmitted, Repo: repo, PR: h.PullRequest.Number,
-			Branch: h.PullRequest.Head.Ref, Body: h.Review.Body, Actor: actor, Review: reviewState(h.Review.State),
+			Branch: h.PullRequest.Head.Ref, Body: h.Review.Body, Actor: actor, Review: state, Submitted: submittedByAPerson(actor, state),
 			ReviewID: reviewID(h.Review.ID), PullRequest: provider.PullRequestFacts{HeadSHA: h.PullRequest.Head.SHA}}}, nil
 	case "check_run":
 		run := checkRun{Status: h.CheckRun.Status, Conclusion: h.CheckRun.Conclusion}

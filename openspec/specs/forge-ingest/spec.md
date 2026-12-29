@@ -63,7 +63,7 @@ A comment on a Ploeg pull request SHALL count as a request for changes by its
 author when a line of it starts with `/ploeg` or it mentions an account Ploeg
 acts as, outside quoted lines and code. It SHALL take the same switch, the same
 rights and the same cap as a request for changes (ADR-0219). Any other comment
-SHALL start nothing.
+outside a review SHALL start nothing.
 
 #### Scenario: A person calls the agent on a line of the change
 
@@ -96,6 +96,60 @@ SHALL start nothing.
 - **WHEN** a person who may send work back calls the agent in several comments
 - **THEN** the pull request says once why nobody starts and what does start an
   agent
+
+### Requirement: A submitted review with comments sends the work back
+
+A review a person submits on a Ploeg pull request without approving it SHALL
+count as a request for changes when its summary or one of its comments holds
+words no Run was briefed with. It SHALL take the same switch, the same rights
+and the same cap as a request for changes (ADR-0221). An approval, a review
+without new words, a review by an account of Ploeg and a review without a
+verdict by a forge app SHALL start nothing.
+
+#### Scenario: A person submits a review with comments and no verdict
+
+- **GIVEN** a pull request that waits for a review, and a person who may send
+  work back
+- **WHEN** that person submits a review with comments on lines and no verdict
+- **THEN** a Shift opens whose writing Run is briefed with every comment, its
+  file and its line
+- **AND** the tracker task moves to its started status
+
+#### Scenario: A person approves
+
+- **WHEN** a person submits an approving review that holds comments
+- **THEN** no Run starts
+
+#### Scenario: A review says nothing new
+
+- **WHEN** a person submits a review without a verdict and without words, or
+  its webhook is delivered again
+- **THEN** no Run starts
+
+#### Scenario: A review arrives while an agent works
+
+- **WHEN** a person submits a review with comments during a Run
+- **THEN** one Round after that Run is briefed with them
+
+#### Scenario: A review no webhook named
+
+- **WHEN** the forge shows a submitted review Ploeg was never told about
+- **THEN** it counts for 24 hours after it was submitted, and starts nothing
+  after that
+
+#### Scenario: The work waits for a person again
+
+- **WHEN** the Shift that took the review up hands the pull request over
+- **THEN** the forge asks the person who submitted the review for a new one
+- **AND** the tracker task is back at its review status
+
+#### Scenario: One of several versions is sent back
+
+- **GIVEN** a task on which several agents each made a version
+- **WHEN** a person reviews one of them with comments
+- **THEN** the task moves to its started status while the agent works
+- **AND** it has its review status as long as a version waits for a review and
+  no agent works on it
 
 ### Requirement: A comment gets its answer in its own thread
 

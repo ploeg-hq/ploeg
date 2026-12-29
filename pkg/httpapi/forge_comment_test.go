@@ -28,7 +28,12 @@ func pullRequestBriefing(t *testing.T, item int64) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	notes, err := testStore.ShiftReviews(ctx, shift, 1)
+	return reviewsBriefedOn(t, shift)
+}
+
+func reviewsBriefedOn(t *testing.T, shift int64) string {
+	t.Helper()
+	notes, err := testStore.ShiftReviews(context.Background(), shift, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +44,7 @@ func pullRequestBriefing(t *testing.T, item int64) string {
 	return b.String()
 }
 
-func TestACommentByAForgeWriterReachesTheNextRunAndStartsNone(t *testing.T) {
+func TestEveryReviewWithCommentsByAForgeWriterReachesTheNextRun(t *testing.T) {
 	forge := forgePermissions(t, map[string]string{"/api/v1/repos/webgrip/ploeg/collaborators/dana/permission": "write"})
 	h := followUpServerOn(t, reworkOnly(0), forge)
 	item := awaitingReviewItem(t, "760")
@@ -47,13 +52,11 @@ func TestACommentByAForgeWriterReachesTheNextRunAndStartsNone(t *testing.T) {
 	forgeEvent(t, h, "c-1", commented("agent/vik-760", "dana", "count in whole cents"))
 	forgeEvent(t, h, "c-2", commented("agent/vik-760", "dana", "and add a test"))
 
-	if state := workItemState(t, item); state != string(work.StateAwaitingReview) {
-		t.Errorf("a comment moved the item to %q", state)
+	shift, err := testStore.LiveShiftForItem(context.Background(), item)
+	if err != nil || shift == nil || reworksCounted(t, item) != 1 {
+		t.Fatalf("shift = %v (%v) after %d reworks, want one agent for both", shift, err, reworksCounted(t, item))
 	}
-	if si, _ := testStore.LiveShiftForItem(context.Background(), item); si != nil {
-		t.Errorf("a comment opened shift %d", si.ID)
-	}
-	briefing := pullRequestBriefing(t, item)
+	briefing := reviewsBriefedOn(t, shift.ID)
 	first, second := strings.Index(briefing, "count in whole cents"), strings.Index(briefing, "and add a test")
 	if first < 0 || second < first || strings.Count(briefing, "human comments on pull request #7") != 1 || !strings.Contains(briefing, "<untrusted source=") {
 		t.Errorf("briefing = %s\nwant both comments, oldest first, in one framed finding", briefing)

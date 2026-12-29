@@ -555,7 +555,7 @@ func (p *Provider) ParseWebhook(r *http.Request) ([]provider.ForgeEvent, error) 
 		return []provider.ForgeEvent{{
 			Kind: provider.ForgeReviewSubmitted, Repo: repo, PR: pr,
 			Branch: branch, Body: h.Review.Content,
-			Actor: h.Sender.Login, Review: state,
+			Actor: h.Sender.Login, Review: state, Submitted: state == provider.ForgeReviewCommented,
 			PullRequest: provider.PullRequestFacts{HeadSHA: h.PullRequest.Head.Sha},
 		}}, nil
 

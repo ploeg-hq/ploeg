@@ -429,8 +429,8 @@ func (e *Engine) writeUsageReport(ctx context.Context, si store.ShiftInfo, t prT
 	e.Log.Info("usage report published", "shift", si.ID, "repo", repo, "pr", pr)
 }
 
-// startsOnReview reports whether a request for changes on the thread's pull
-// request starts an agent.
+// startsOnReview reports whether a review with comments of the thread's pull
+// request, or a request for changes, starts an agent.
 func (e *Engine) startsOnReview(si store.ShiftInfo, t prThread) bool {
 	return e.SentBackByReview != nil && e.SentBackByReview(si.Team) && !t.waitsForPerson &&
 		si.Origin != work.OriginPullRequest && si.Kind != work.KindPrepareRepository
@@ -652,9 +652,9 @@ func unansweredComment(r store.RunReport, askedBy []string, heard bool) string {
 	asked := strings.Join(names, " and ")
 	happened := "The agent changed nothing for what " + asked + " asked for."
 	said := cmp.Or(strings.TrimSpace(r.Solution), strings.TrimSpace(r.Summary))
-	next := "Request changes again if this does not settle it."
+	next := "Submit another review if this does not settle it."
 	if heard {
-		next = "Start a comment with `/ploeg`, or request changes again, if this does not settle it."
+		next = "Submit another review, or start a comment with `/ploeg`, if this does not settle it."
 	}
 	if gaveUp(r) {
 		happened = "The agent could not finish what " + asked + " asked for and needs a person."

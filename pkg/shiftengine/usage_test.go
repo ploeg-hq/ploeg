@@ -69,7 +69,7 @@ func TestUsageReportOpensWithWhatAReviewerNeeds(t *testing.T) {
 	if !found {
 		t.Fatalf("the Runs and their cost are not folded behind one line:\n%s", body)
 	}
-	for _, want := range []string{"Checks on the forge: passed", "Verification: passed", "choose \"Request changes\""} {
+	for _, want := range []string{"Checks on the forge: passed", "Verification: passed", "an agent starts by itself"} {
 		if !strings.Contains(read, want) {
 			t.Errorf("a reviewer does not see %q without unfolding:\n%s", want, body)
 		}
