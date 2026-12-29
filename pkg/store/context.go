@@ -197,11 +197,16 @@ func (s *Store) GetWorkItemContext(ctx context.Context, id string) (WorkItemCont
 	return c, err
 }
 
+// runContextFrom joins a Run r with the context c it is given: that of its Work
+// Item, and in the version a trial made also that of the task itself, because
+// no consumer sees that version arrive to add the files again (ADR-0224).
+const runContextFrom = ` FROM agent_runs r JOIN work_items w ON w.id = r.work_item_id
+		JOIN work_item_context c ON c.work_item_id = w.id OR (w.trial IS NOT NULL AND c.work_item_id = w.version_of)`
+
 // RunContext lists the context a running Run is given: its Work Item's
 // items added before the Run started, oldest first.
 func (s *Store) RunContext(ctx context.Context, runToken string) ([]WorkItemContext, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+contextColumns+` FROM work_item_context c
-		JOIN agent_runs r ON r.work_item_id = c.work_item_id
+	rows, err := s.pool.Query(ctx, `SELECT `+contextColumns+runContextFrom+`
 		WHERE r.run_token = $1 AND r.started_at IS NOT NULL AND c.added_at <= r.started_at
 		ORDER BY c.added_at, c.id`, runToken)
 	if err != nil {
@@ -213,8 +218,7 @@ func (s *Store) RunContext(ctx context.Context, runToken string) ([]WorkItemCont
 // RunContextItem serves one item's bytes to a running Run, and only an item
 // RunContext lists for it; anything else is ErrUnknownRun.
 func (s *Store) RunContextItem(ctx context.Context, runToken, id string) (WorkItemContext, error) {
-	c, err := scanContext(s.pool.QueryRow(ctx, `SELECT `+contextColumns+`, c.content FROM work_item_context c
-		JOIN agent_runs r ON r.work_item_id = c.work_item_id
+	c, err := scanContext(s.pool.QueryRow(ctx, `SELECT `+contextColumns+`, c.content`+runContextFrom+`
 		WHERE r.run_token = $1 AND c.id = $2 AND r.state = 'running' AND r.finished_at IS NULL
 		  AND r.started_at IS NOT NULL AND c.added_at <= r.started_at`, runToken, id), true)
 	if errors.Is(err, pgx.ErrNoRows) {

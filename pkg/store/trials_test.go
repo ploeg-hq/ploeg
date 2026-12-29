@@ -177,6 +177,10 @@ func TestAWritingAgentIsTriedAsAnotherVersion(t *testing.T) {
 	item.RoleChoices = work.RoleChoices{triedOn("builder", 5), reviewer}
 	first, shiftID := chosenItem(t, item)
 	mustExec(t, `UPDATE work_items SET budget_usd = 7, acts_for = 'rosa', harness_requested = 'openhands' WHERE id = $1`, first)
+	notes, _, err := testStore.AddWorkItemContext(ctx, contextUpload(first, "# notes\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	builder := Role{Name: "builder", Writes: true, Selection: triedSelection}
 	openRoundOf(t, shiftID, 0, builder)
 	finishRuns(t, shiftID, "pr_opened")
@@ -210,12 +214,49 @@ func TestAWritingAgentIsTriedAsAnotherVersion(t *testing.T) {
 	if err != nil || run.ShiftID != versionShift || run.Choice.Agent.Name != "New" || run.Model != "kimi-k3" {
 		t.Fatalf("the version's builder is %+v (%v), want the agent on trial", run, err)
 	}
+	if given, err := testStore.RunContext(ctx, run.RunToken); err != nil || len(given) != 1 || given[0].ID != notes.ID {
+		t.Fatalf("the version's builder is given %+v (%v), want the file of the task", given, err)
+	}
+	if got, err := testStore.RunContextItem(ctx, run.RunToken, notes.ID); err != nil || string(got.Content) != "# notes\n" {
+		t.Fatalf("the version's builder reads %q (%v), want the file of the task", got.Content, err)
+	}
 	runs, err := testStore.OperatorItem(ctx, version, nil)
 	if err != nil || len(runs.Runs) != 1 || str(runs.Runs[0].Trial) != "tr-1" || runs.Runs[0].Shadow {
 		t.Fatalf("the version's Runs read %+v (%v), want one that acts and names the trial", runs.Runs, err)
 	}
 	if n := rowCount(t, `SELECT count(*) FROM work_items`); n != 2 {
 		t.Errorf("%d Work Items, want no version of a version", n)
+	}
+	mustExec(t, `UPDATE work_items SET trial = NULL WHERE id = $1`, version)
+	if given, err := testStore.RunContext(ctx, run.RunToken); err != nil || len(given) != 0 {
+		t.Errorf("a version a person asked for is given %+v (%v), want only the files added to itself", given, err)
+	}
+}
+
+func TestOnlyTheTaskAPersonGaveIsTried(t *testing.T) {
+	for name, change := range map[string]string{
+		"a version somebody asked for": `UPDATE work_items SET version_of = (SELECT id FROM work_items WHERE id <> $1) WHERE id = $1`,
+		"a follow-up":                  `UPDATE work_items SET origin = 'follow_up' WHERE id = $1`,
+		"a repair of a pull request":   `UPDATE work_items SET origin = 'pull_request' WHERE id = $1`,
+		"the preparation of a target":  "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			resetTables(t)
+			chosenItem(t, versionedItem("981"))
+			item := versionedItem("982")
+			item.RoleChoices = work.RoleChoices{triedOn("reviewer", 5)}
+			itemID, shiftID := chosenItem(t, item)
+			if change == "" {
+				mustExec(t, `ALTER TABLE work_items DISABLE TRIGGER USER`)
+				change = `UPDATE work_items SET kind = 'prepare_repository' WHERE id = $1`
+				defer mustExec(t, `ALTER TABLE work_items ENABLE TRIGGER USER`)
+			}
+			mustExec(t, change, itemID)
+			openRoundOf(t, shiftID, 0, Role{Name: "reviewer", Cap: 1, Selection: triedSelection})
+			if n := trialRuns(t, itemID); n != 0 {
+				t.Errorf("%d tried Runs, want none", n)
+			}
+		})
 	}
 }
 
@@ -255,5 +296,22 @@ func TestAFailedTriedRunDoesNotHideTheFailureOfTheRole(t *testing.T) {
 			raw, _ := json.Marshal(r)
 			t.Errorf("a Run beside it reads as the one that took over: %s", raw)
 		}
+	}
+}
+
+func TestAStuckTriedRunIsNoAttemptOfTheRole(t *testing.T) {
+	ctx := context.Background()
+	resetTables(t)
+	item := versionedItem("979")
+	item.RoleChoices = work.RoleChoices{triedOn("reviewer", 5)}
+	_, shiftID := chosenItem(t, item)
+	openRoundOf(t, shiftID, 0, Role{Name: "reviewer", Cap: 1, Selection: triedSelection})
+	mustExec(t, `UPDATE agent_runs SET state = 'finished', started_at = now(), finished_at = now(), outcome = CASE WHEN shadow THEN 'stuck' ELSE 'failed' END WHERE shift_id = $1`, shiftID)
+	if attempt, err := testStore.ReopenRound(ctx, shiftID, 1, []Role{{Name: "reviewer", Cap: 1, Selection: triedSelection}}); err != nil || attempt != 2 {
+		t.Fatalf("attempt %d (%v), want the second of the Role itself", attempt, err)
+	}
+	mustExec(t, `UPDATE agent_runs SET state = 'finished', started_at = now(), finished_at = now(), outcome = 'failed' WHERE shift_id = $1 AND NOT shadow`, shiftID)
+	if failed, err := testStore.FailedRunsInRound(ctx, shiftID, 1); err != nil || len(failed) != 1 || failed[0].Attempts != 2 {
+		t.Fatalf("failed Runs = %+v (%v), want both attempts of the Role and no hand-over", failed, err)
 	}
 }
