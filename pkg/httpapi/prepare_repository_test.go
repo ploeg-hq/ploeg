@@ -585,13 +585,24 @@ func TestAPrepareIsRefusedForATeamWhoseWriterWouldBypassTheDeliveryFence(t *test
 		"a writer in a Claude environment": {setup: func(f prepareFixture) {
 			f.server.OperatorConfig.TeamHarnesses = TeamHarnesses{"bronze": {"builder": {OperatorRoleHarness: store.OperatorRoleHarness{Name: claudeEnvironmentHarness}}}}
 		}, reason: "runs in a Claude environment"},
+		"a writer on a person's own computer": {setup: func(f prepareFixture) {
+			f.server.OperatorConfig.OwnComputer = OwnComputer{Teams: []string{"bronze"}}
+		}, body: func() map[string]any {
+			body := prepareBody("prepare-unfenced")
+			body["harness"] = store.HarnessOwnComputer
+			return body
+		}, reason: "on their own computer"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			f := newPrepareFixture(t)
 			tc.setup(f)
 
-			w := f.proven(t, prepareBody("prepare-unfenced"))
+			body := prepareBody("prepare-unfenced")
+			if tc.body != nil {
+				body = tc.body()
+			}
+			w := f.proven(t, body)
 
 			e := decodePrepareError(t, w)
 			if w.Code != 422 || e.Error.Code != "prepare_unsupported_for_team" || !strings.Contains(e.Error.Message, tc.reason) {

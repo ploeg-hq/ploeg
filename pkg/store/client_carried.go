@@ -69,13 +69,13 @@ func (s *Store) ClaimClientCarriedRunVia(ctx context.Context, workItemID int64, 
 	p := pendingRun{workItemID: workItemID, team: team}
 	err = tx.QueryRow(ctx, `
 		SELECT id, shift_id, run_token, round, writes, COALESCE(model_selected, ''), role FROM agent_runs
-		WHERE work_item_id = $1 AND carrier = $2 AND state = 'pending'
+		WHERE work_item_id = $1 AND carrier = $2 AND state = 'pending' AND NOT `+ownComputerRun+`
 		ORDER BY id LIMIT 1
 		FOR UPDATE`, workItemID, carrier).Scan(&p.runID, &p.shiftID, &p.token, &p.round, &p.writes, &p.model, &p.role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		var running bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agent_runs
-			WHERE work_item_id = $1 AND carrier = $2 AND state = 'running')`, workItemID, carrier).Scan(&running); err != nil {
+			WHERE work_item_id = $1 AND carrier = $2 AND state = 'running' AND NOT `+ownComputerRun+`)`, workItemID, carrier).Scan(&running); err != nil {
 			return ClientClaim{}, err
 		}
 		if running {

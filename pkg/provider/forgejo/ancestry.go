@@ -39,6 +39,9 @@ func (p *Provider) IsAncestor(ctx context.Context, repo, ancestor, descendant st
 		return false, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return false, fmt.Errorf("forgejo: compare %s %s...%s: %w", repo, descendant, ancestor, provider.ErrNoSuchRef)
+	}
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 		return false, fmt.Errorf("forgejo: compare %s %s...%s: HTTP %d", repo, descendant, ancestor, resp.StatusCode)

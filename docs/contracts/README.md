@@ -10,7 +10,7 @@ change either side and the test tells you.
 | [outcomereport.v1.schema.json](outcomereport.v1.schema.json) | Harness output and the body of `POST /api/v1/runs/{token}/outcome`. Stuck requires a reason (R4). The optional `createdWorkItems` carries the Work Items a Run proposes ([ADR-0031](../adrs/0031-runs-create-work-items-held-for-approval-within-limits.md)). The optional `verification` is the worker's own record of the checks it ran on a writing Run; the worker discards any value an agent sent. |
 | [checkpoint.v1.schema.json](checkpoint.v1.schema.json) | The durable progress record (shared by TaskSpec, OutcomeReport, and the checkpoint endpoint). |
 | [run-api.v1.schema.json](run-api.v1.schema.json) | All run-API message bodies (claim/renew/checkpoint/outcome/transcript), and the Run identity a declared plugin receives: its claims and the key set that verifies it ([ADR-0149](../adrs/0149-a-declared-plugin-may-receive-a-signed-run-identity-that-names-its-run-and-authorizes-nothing.md)). |
-| [operator-api.v1.schema.json](operator-api.v1.schema.json) | Authenticated, team-scoped read projections of teams, activity summaries, work items, shifts, runs, the Run list, a Run's transcript ([ADR-0090](../adrs/0090-a-runs-agent-session-is-kept-as-a-bounded-redacted-transcript.md)), checkpoints and snapshot audit pages; the delivery facts of a Work Item and the facts list, and the keyed pull request comment ([ADR-0079](../adrs/0079-run-cards-belong-to-the-consumer-and-ploeg-supplies-delivery-facts.md)); Asks and the Ask Allowance ([ADR-0082](../adrs/0082-an-ask-is-a-read-only-run-outside-the-shift-paid-from-a-periodic-allowance.md)); the Admission of a manual-origin Work Item ([ADR-0102](../adrs/0102-an-operator-consumer-admits-work-items-that-ploeg-worker-executes.md)); the claim of a client-carried Run by the person it acts for ([ADR-0112](../adrs/0112-a-claude-environment-run-uses-the-claude-login-of-the-person-it-acts-for.md)); the release and served contract versions ([ADR-0147](../adrs/0147-ploeg-serves-the-major-of-each-contract-and-keeps-its-consumers-two-newest-lines-working.md)). |
+| [operator-api.v1.schema.json](operator-api.v1.schema.json) | Authenticated, team-scoped read projections of teams, activity summaries, work items, shifts, runs, the Run list, a Run's transcript ([ADR-0090](../adrs/0090-a-runs-agent-session-is-kept-as-a-bounded-redacted-transcript.md)), checkpoints and snapshot audit pages; the delivery facts of a Work Item and the facts list, and the keyed pull request comment ([ADR-0079](../adrs/0079-run-cards-belong-to-the-consumer-and-ploeg-supplies-delivery-facts.md)); Asks and the Ask Allowance ([ADR-0082](../adrs/0082-an-ask-is-a-read-only-run-outside-the-shift-paid-from-a-periodic-allowance.md)); the Admission of a manual-origin Work Item ([ADR-0102](../adrs/0102-an-operator-consumer-admits-work-items-that-ploeg-worker-executes.md)); the claim of a client-carried Run by the person it acts for ([ADR-0112](../adrs/0112-a-claude-environment-run-uses-the-claude-login-of-the-person-it-acts-for.md)); taking, handing in and handing back a Run on a person's own computer ([ADR-0230](../adrs/0230-a-person-does-a-writing-run-on-their-own-computer-and-the-forge-decides-what-they-delivered.md)); the release and served contract versions ([ADR-0147](../adrs/0147-ploeg-serves-the-major-of-each-contract-and-keeps-its-consumers-two-newest-lines-working.md)). |
 | [deploy-api.v1.schema.json](deploy-api.v1.schema.json) | `POST /api/v1/deploys`: a pipeline reports that a commit is live in an environment, with its own bearer token ([ADR-0047](../adrs/0047-ploeg-learns-where-a-merged-change-is-deployed-from-a-generic-deploy-endpoint.md), [how-to](../how-to/send-deploys-from-a-pipeline.md)). |
 | [change-proof.v1.schema.json](change-proof.v1.schema.json) | The report a repository's CI job leaves at `change-proof/report.json` so that Ploeg can show a person the change: a film, pictures and a result per acceptance criterion ([ADR-0217](../adrs/0217-ploeg-has-the-change-shown-after-ci-passed-and-before-a-person-is-asked-to-review.md), [how-to](../how-to/show-a-change-before-review.md)). |
 | [tracker-execution.md](tracker-execution.md), [v1 schema](tracker-execution.v1.schema.json) | Scoped source lookup and exclusive operator binding of an existing pristine tracker Work Item. |
@@ -1003,6 +1003,37 @@ authorized and did not spend while their accounts are unsettled, and the
 first writing Run of the reopened Round gets `handback: {branch,
 yieldedCommit}` on its claim: the worker checks the branch out at the
 person's head and names the commits they added.
+
+## A Run on a person's own computer
+
+A Work Item admitted with the Harness `own-computer`, for all its Roles or for
+one, waits as `needs_human` with `waitingForClient.harness: own-computer`
+([ADR-0230](../adrs/0230-a-person-does-a-writing-run-on-their-own-computer-and-the-forge-decides-what-they-delivered.md)).
+A consumer works with it in three calls, each made for the person the Run acts
+for; another person gets `403 not_your_run`.
+
+1. `POST /api/v1/operator/work-items/{id}/take`, without a body. The answer
+   names the repository, the branch to work on, the ref it starts from and
+   `prompt`, the whole text to give the person's agent. It holds no credential:
+   the person clones and pushes with their own. A second take answers the same
+   Run with `alreadyTaken: true`, so a consumer that starts agents by itself
+   skips those.
+2. The agent pushes `work.branch` and opens no pull request. It writes its
+   report as `ploeg-outcome.json` at `git rev-parse --git-path
+   ploeg-outcome.json`: the report of [outcomereport.v1.schema.json](outcomereport.v1.schema.json),
+   with `title` and `description` for the pull request beside it.
+3. `POST .../hand-in` with `{"runId": "...", "report": ...}`. `report` is that
+   JSON object, or the file's text as a string when a consumer does not want to
+   parse it, or absent when a person did the work by hand. ploegd opens the pull
+   request if the branch has none and reads from the forge what was delivered.
+   The report's `outcome` counts only for `stuck` with a reason, and for no
+   change when the branch has no new commit. `409 already_handed_in` means an
+   earlier call got through.
+
+`POST .../hand-back` with `{}` leaves the Run waiting for the person;
+`{"toAgent": true}` gives it to the Role's normal agent, in this Round and
+later ones. A Run whose time is over ends and waits again, and its branch keeps
+what was pushed.
 
 ## Notes and their provenance
 

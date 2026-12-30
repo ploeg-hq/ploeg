@@ -45,6 +45,8 @@ A Team behind a credential gateway ([ADR 0197](../adrs/0197-no-credential-enters
 
 Client-carried Runs (`claudeEnvironment.carrier: client`, [ADR 0112](../adrs/0112-a-claude-environment-run-uses-the-claude-login-of-the-person-it-acts-for.md)) are not affected. The requirement covers Run pods in the cluster. A client-carried Run happens in the person's own Claude Code session on their own machine with their own login. It still gets a forge credential minted per Run, for its one repository, and short-lived. For a Team behind a credential gateway the client gets no forge credential: its Run credential only records the session it dispatched, and that session, in the claude-runner, clones and pushes through the gateway. Where ploegd accepts no Claude sessions it refuses such a claim with `409 credential_gateway_team`.
 
+Runs on a person's own computer (`executor.ownComputer.teams`, [ADR 0230](../adrs/0230-a-person-does-a-writing-run-on-their-own-computer-and-the-forge-decides-what-they-delivered.md)) are not affected either, also for a Team behind a credential gateway: Ploeg hands out no credential for them, and the person pushes with their own. They take no budget and no place under `maxRunning`. Naming a Team there is the decision that its repositories may be worked on outside the cluster ([how to](../how-to/let-people-do-a-task-on-their-own-computer.md)).
+
 Before upgrading, render the new chart against your values with `helm template`; every refusal it prints is a Role that would stop taking work. A standalone worker sets `PLOEG_FORGE_TOKEN_ISOLATION=proxy` and `PLOEG_LLM_KEY_ISOLATION=proxy` itself.
 
 ## Run pods without credentials (proposed)

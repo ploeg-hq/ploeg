@@ -568,7 +568,7 @@
     "clientWait": {
       "type": "object",
       "additionalProperties": false,
-      "description": "A client-carried Run that waits for its person (ADR-0112). The person claims it with POST /api/v1/operator/work-items/{id}/claim.",
+      "description": "A client-carried Run that waits for its person (ADR-0112). harness says how the person starts it: own-computer with POST /api/v1/operator/work-items/{id}/take (ADR-0230), any other with POST .../claim.",
       "required": [
         "reason",
         "message",
@@ -586,7 +586,14 @@
         },
         "message": {
           "type": "string",
-          "description": "The sentence that tells people to start this from their Claude Code, naming the person it acts for or, while Ploeg knows none, the tracker user who handed it."
+          "description": "The sentence that tells people how to start this, from their Claude Code or on their own computer, naming the person it acts for or, while Ploeg knows none, the tracker user who handed it."
+        },
+        "harness": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The Harness key the waiting Run stores: own-computer when its person does the work on their own computer (ADR-0230), claude-environment when their Claude Code dispatches it. Absent from Ploeg releases that predate the field."
         },
         "actsFor": {
           "type": [
