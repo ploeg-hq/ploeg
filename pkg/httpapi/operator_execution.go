@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"math"
 	"mime"
@@ -66,21 +65,17 @@ func executionActor(w http.ResponseWriter, r *http.Request) (OperatorPrincipal, 
 }
 
 func decodeExecution(w http.ResponseWriter, r *http.Request, out any) bool {
-	return decodeCommand(w, r, 128*1024, out)
-}
-
-func decodeCommand(w http.ResponseWriter, r *http.Request, limit int64, out any) bool {
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "application/json" {
 		operatorError(w, 415, "json_required", "Use application/json.")
 		return false
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128*1024))
 	decoder.DisallowUnknownFields()
 	if err = decoder.Decode(out); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			operatorError(w, 413, "too_large", fmt.Sprintf("The execution request exceeds %d KiB.", limit>>10))
+			operatorError(w, 413, "too_large", "The execution request exceeds 128 KiB.")
 			return false
 		}
 		operatorError(w, 400, "invalid_command", "The execution request is invalid.")

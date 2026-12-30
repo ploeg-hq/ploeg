@@ -97,50 +97,19 @@ func ReadDropBox(path string) (OutcomeReport, error) {
 	if len(b) > MaxDropBoxBytes {
 		return refusedDropBox(fmt.Sprintf("it is larger than %d bytes", MaxDropBoxBytes)), nil
 	}
-	report, err := ReadReport(b)
-	if err != nil {
-		return OutcomeReport{}, fmt.Errorf("decode %s: %w", path, err)
-	}
-	return report, nil
-}
-
-// ReadReport reads a report as an agent wrote it: with a Markdown fence around
-// it, with line breaks in its strings, or with JSON so broken that only its
-// words can be kept. Text that is no JSON object at all is an error.
-func ReadReport(b []byte) (OutcomeReport, error) {
 	b = withoutCodeFence(b)
 	report, err := DecodeReport(b)
-	if err == nil || !bytes.HasPrefix(b, []byte("{")) {
-		return report, err
+	if err == nil {
+		return report, nil
+	}
+	if !bytes.HasPrefix(b, []byte("{")) {
+		return OutcomeReport{}, fmt.Errorf("decode %s: %w", path, err)
 	}
 	if repaired, err := DecodeReport(escapeLineBreaksInStrings(b)); err == nil {
 		return repaired, nil
 	}
 	return brokenReport(b), nil
 }
-
-// PullRequestText is the title and the description an agent wrote for a pull
-// request that Ploeg opens for it. Each is empty when the report has none.
-func PullRequestText(report []byte) (title, description string) {
-	report = withoutCodeFence(report)
-	if !json.Valid(report) {
-		report = escapeLineBreaksInStrings(report)
-	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(report, &fields) != nil {
-		return "", ""
-	}
-	text := func(name string) string {
-		var s string
-		_ = json.Unmarshal(fields[name], &s)
-		return strings.TrimSpace(s)
-	}
-	title, _, _ = strings.Cut(text("title"), "\n")
-	return clipText(title, MaxPullRequestTitleLen), text("description")
-}
-
-// MaxPullRequestTitleLen is the longest title every forge accepts.
-const MaxPullRequestTitleLen = 255
 
 // AskForReport is the prompt an adapter that can take a further turn sends
 // when an agent finished without leaving a report Ploeg can read. A model

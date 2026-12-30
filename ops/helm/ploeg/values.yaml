@@ -1240,11 +1240,10 @@ executor:
   # every Team in executor.teams. It needs credentialGateway.enabled.
   # ingressFrom are the NetworkPolicy peers that relay those computers to the
   # gateway; the gateway runs in executor.namespace, so give each a
-  # namespaceSelector. timeout is no longer used.
+  # namespaceSelector.
   ownComputer:
     teams: []
     ingressFrom: []
-    timeout: ""
   teams: []
   # - name: bronze
   #   model: litellm_proxy/deepseek-chat

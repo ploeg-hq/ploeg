@@ -29,7 +29,7 @@ type runHarness struct {
 // claim. A failure leaves the fields unknown; it never stops the Run.
 func (s *Server) recordRunConfig(ctx context.Context, runToken, team, role string, withPlan bool, h runHarness) {
 	c := store.RunConfig{Harness: h.Name, HarnessProfile: h.Profile, HarnessVersion: h.Version, PloegdVersion: s.Version, ConfiguredModel: h.Model}
-	if s.LLMControl != nil && c.ConfiguredModel == "" && h.Name != store.HarnessOwnComputer {
+	if s.LLMControl != nil && c.ConfiguredModel == "" {
 		if p, ok := s.LLMControl.Policy(team, role); ok && len(p.Models) == 1 {
 			c.ConfiguredModel = p.Models[0]
 		}

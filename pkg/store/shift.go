@@ -306,6 +306,13 @@ func (f FailedRun) Exhausted() bool {
 // work — the ones that say something about the ticket.
 func (f FailedRun) AgentAttempts() int { return f.Attempts - f.InfraAttempts }
 
+// wentQuietOnOwnComputer is the condition on agent_runs that a person's own
+// computer stopped renewing the Run: they stopped the agent or closed the
+// computer (ADR-0232). It says nothing about the work or the cluster, and the
+// next Run starts only when they start it, so it needs neither a limit nor a
+// pause.
+const wentQuietOnOwnComputer = `COALESCE(carrier = '` + CarrierOwnComputer + `' AND failure_reason = '` + string(work.FailureLeaseLost) + `', false)`
+
 // FailedRunsInRound reports the Roles whose Runs in this Round all ended
 // `failed`, how many attempts each has had, and how many of those the agent
 // had no part in (work.FailureReason.IsInfra), and how long each still waits
@@ -316,12 +323,13 @@ func (f FailedRun) AgentAttempts() int { return f.Attempts - f.InfraAttempts }
 // `stuck`, which says a human is needed and cannot be fixed by retrying (R4).
 //
 // A Role with any non-failed Outcome in the Round is excluded: it already
-// succeeded on a later attempt and there is nothing to retry.
+// succeeded on a later attempt and there is nothing to retry. A Run whose
+// person's own computer went quiet is reported and not counted as an attempt.
 func (s *Store) FailedRunsInRound(ctx context.Context, shiftID int64, round int) ([]FailedRun, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT role, bool_or(writes), shadow, count(*),
-		       count(*) FILTER (WHERE failure_reason = ANY($3)),
-		       COALESCE((array_agg(failure_reason ORDER BY id DESC))[1] = ANY($3), false),
+		SELECT role, bool_or(writes), shadow, count(*) FILTER (WHERE NOT `+wentQuietOnOwnComputer+`),
+		       count(*) FILTER (WHERE failure_reason = ANY($3) AND NOT `+wentQuietOnOwnComputer+`),
+		       COALESCE((array_agg(failure_reason = ANY($3) AND NOT `+wentQuietOnOwnComputer+` ORDER BY id DESC))[1], false),
 		       COALESCE(EXTRACT(EPOCH FROM now() - max(finished_at)), 0)::float8,
 		       COALESCE(max(finished_at) < (
 		           SELECT max(t.updated_at) FROM shifts s
@@ -591,9 +599,6 @@ type pendingRun struct {
 	// teamID counts a runtime Team's spend by its id, so a rename or an
 	// alias never starts a fresh cap (ADR-0198).
 	teamID string
-	// ownComputer is a Run that spends its person's own subscription
-	// (ADR-0230), so it takes no authorization and no budget stops it.
-	ownComputer bool
 }
 
 // startPendingRun moves a locked pending Run to running inside tx: it
@@ -631,8 +636,24 @@ func startPendingRun(ctx context.Context, tx pgx.Tx, p pendingRun, ttl time.Dura
 			return nil, err
 		}
 	}
-	authorized, err := authorizeRun(ctx, tx, p, budget-spent, cap, budget > 0)
-	if err != nil {
+	var reserved float64
+	if err := tx.QueryRow(ctx,
+		`SELECT COALESCE(SUM(reserved), 0) FROM run_budget_holds WHERE shift_id = $1`,
+		shiftID).Scan(&reserved); err != nil {
+		return nil, err
+	}
+
+	authorized := budget - spent - reserved
+	if budget <= 0 {
+		authorized = cap
+	}
+	if cap > 0 && cap < authorized {
+		authorized = cap
+	}
+	if budget > 0 && authorized < minViableAuthorization {
+		return nil, ErrBudgetExhausted
+	}
+	if err := checkTeamSpendCap(ctx, tx, p, authorized); err != nil {
 		return nil, err
 	}
 
@@ -702,31 +723,6 @@ func startPendingRun(ctx context.Context, tx pgx.Tx, p pendingRun, ttl time.Dura
 		Role: role, Round: round, Writes: writes, Branch: branch, Authorized: authorized,
 		PreAuthor: preAuthor, Model: model, Choice: choice,
 	}, nil
-}
-
-// authorizeRun is what the Run may spend: what its Shift's pool has left when
-// the Shift is pooled, never more than cap when there is one.
-func authorizeRun(ctx context.Context, tx pgx.Tx, p pendingRun, left, cap float64, pooled bool) (float64, error) {
-	if p.ownComputer {
-		return 0, nil
-	}
-	var reserved float64
-	if err := tx.QueryRow(ctx,
-		`SELECT COALESCE(SUM(reserved), 0) FROM run_budget_holds WHERE shift_id = $1`,
-		p.shiftID).Scan(&reserved); err != nil {
-		return 0, err
-	}
-	authorized := left - reserved
-	if !pooled {
-		authorized = cap
-	}
-	if cap > 0 && cap < authorized {
-		authorized = cap
-	}
-	if pooled && authorized < minViableAuthorization {
-		return 0, ErrBudgetExhausted
-	}
-	return authorized, checkTeamSpendCap(ctx, tx, p, authorized)
 }
 
 // refuseHeldBranch returns ErrBranchHeld while a Run of another Work Item with

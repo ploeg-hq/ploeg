@@ -579,7 +579,7 @@
     "clientWait": {
       "type": "object",
       "additionalProperties": false,
-      "description": "A Run that waits for its person to start it. With runsOn own-computer they start it with POST /api/v1/operator/work-items/{id}/computer-run (ADR-0232). Without it their client does (ADR-0112): harness own-computer with POST .../take (ADR-0230), any other with POST .../claim.",
+      "description": "A Run that waits for its person to start it. With runsOn own-computer they start it with POST /api/v1/operator/work-items/{id}/computer-run (ADR-0232). Without it their client claims it with POST .../claim (ADR-0112).",
       "required": [
         "reason",
         "message",
@@ -604,7 +604,7 @@
             "string",
             "null"
           ],
-          "description": "The Harness key the waiting Run stores: the Role's own Harness when its person runs that agent on their own computer (runsOn own-computer), own-computer when they do the work with their own agent (ADR-0230), claude-environment when their Claude Code dispatches it. Absent from Ploeg releases that predate the field."
+          "description": "The Harness key the waiting Run stores: the Role's own Harness when its person runs that agent on their own computer (runsOn own-computer), claude-environment when their Claude Code dispatches it. Absent from Ploeg releases that predate the field."
         },
         "runsOn": {
           "enum": [

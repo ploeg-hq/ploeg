@@ -354,7 +354,7 @@ func logClaudePluginReach(log *slog.Logger, cfg worker.Config, hc worker.Harness
 }
 
 func warnWhenCredentialIsolationOff(log *slog.Logger, cfg worker.Config, hc worker.HarnessConfig) {
-	if cfg.LLMKeyIsolation == worker.KeyIsolationProxy && cfg.ForgeTokenIsolation == worker.ForgeTokenIsolationProxy {
+	if cfg.CredentialGateway || (cfg.LLMKeyIsolation == worker.KeyIsolationProxy && cfg.ForgeTokenIsolation == worker.ForgeTokenIsolationProxy) {
 		return
 	}
 	harnessName := hc.Name

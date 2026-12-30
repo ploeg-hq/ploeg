@@ -324,10 +324,8 @@ type OperatorOwnPullRequest struct {
 // OperatorClientWait is a Run that waits for the person it acts for to start
 // it. RunsOn is "own-computer" for one their computer runs (ADR-0232) and nil
 // for one their client carries (ADR-0112). Harness is the Harness key the Run
-// stores; of the client's, HarnessOwnComputer waits to be taken to the
-// person's own computer (ADR-0230) and any other to be claimed. ActsFor is nil
-// while Ploeg knows no person; HandedBy is the tracker user who handed the
-// Work Item, nil for admitted work.
+// stores. ActsFor is nil while Ploeg knows no person; HandedBy is the tracker
+// user who handed the Work Item, nil for admitted work.
 type OperatorClientWait struct {
 	Reason   string  `json:"reason"`
 	Message  string  `json:"message"`
@@ -632,9 +630,8 @@ const operatorDispatchHoldJSON = `jsonb_build_object(
 const operatorClientWaitJSON = `(SELECT jsonb_build_object('reason', '` + NeedsHumanStartFromClient + `',
 		'message', CASE WHEN r.carrier = '` + CarrierOwnComputer + `' THEN CASE WHEN i.acts_for <> '' THEN format('` + computerWaitForPerson + `', left(i.acts_for, 256))
 				WHEN i.handed_by <> '' THEN format('` + computerWaitForTrackerUser + `', left(i.handed_by, 256)) ELSE '` + computerWaitForNobody + `' END
-			WHEN i.acts_for <> '' THEN format(CASE WHEN ` + ownComputerRun + ` THEN '` + ownComputerWaitForPerson + `' ELSE '` + clientWaitForPerson + `' END, left(i.acts_for, 256))
-			WHEN i.handed_by <> '' THEN format(CASE WHEN ` + ownComputerRun + ` THEN '` + ownComputerWaitForTrackerUser + `' ELSE '` + clientWaitForTrackerUser + `' END, left(i.handed_by, 256))
-			WHEN ` + ownComputerRun + ` THEN '` + ownComputerWaitForNobody + `' ELSE '` + clientWaitForNobody + `' END,
+			WHEN i.acts_for <> '' THEN format('` + clientWaitForPerson + `', left(i.acts_for, 256))
+			WHEN i.handed_by <> '' THEN format('` + clientWaitForTrackerUser + `', left(i.handed_by, 256)) ELSE '` + clientWaitForNobody + `' END,
 		'harness', r.harness_requested, 'runsOn', CASE WHEN r.carrier = '` + CarrierOwnComputer + `' THEN r.carrier END,
 		'actsFor', NULLIF(left(i.acts_for, 256), ''), 'handedBy', NULLIF(left(i.handed_by, 256), ''),
 		'runId', r.id::text, 'role', r.role, 'round', r.round, 'writes', r.writes)

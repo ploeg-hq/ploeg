@@ -342,7 +342,6 @@ Operator API (each route is one adapter binding):
 - **`POST /own-work`** and **`POST /work-items/{id}/own-work/pull-request`, `/review`, `/hand-over`, `/finish`** (a person does the work themselves) — `shipped` — [pkg/httpapi/own_work.go](../../pkg/httpapi/own_work.go)
 - **`POST /work-items/{id}/claim`** (the person a client-carried Run acts for takes it to run on their own Claude login) — `opt-in config` — [pkg/httpapi/client_carried.go](../../pkg/httpapi/client_carried.go)
 - **`POST /work-items/{id}/computer-run`** and **`.../computer-run/to-cluster`** (the person a Run acts for runs it on their own computer, or gives it to the cluster) — `opt-in config` (`executor.ownComputer.teams`) — [pkg/httpapi/computer_run.go](../../pkg/httpapi/computer_run.go)
-- **`POST /work-items/{id}/take | hand-in | hand-back`** (the same with the person's own agent and no isolation; deprecated by ADR-0232) — `opt-in config` (`PLOEG_OWN_COMPUTER_TEAMS`, not rendered by the chart) — [pkg/httpapi/own_computer.go](../../pkg/httpapi/own_computer.go)
 - **`POST /work-items/{id}/questions/{question}/answer`** (ADR-0121 accepted) — `shipped` — [pkg/httpapi/operator_questions.go](../../pkg/httpapi/operator_questions.go)
 - **`POST /work-items/{id}/approve | reject`** (proposed Work Items; ADR-0031, ADR-0175 proposed) — `shipped` — [pkg/httpapi/operator_proposed.go](../../pkg/httpapi/operator_proposed.go)
 - **`POST /work-items/{id}/asks`, `GET .../asks/{ask}`, `POST .../asks/{ask}/finish`** (Ask) — `shipped` — [pkg/httpapi/operator_ask.go](../../pkg/httpapi/operator_ask.go)

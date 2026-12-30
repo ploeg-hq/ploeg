@@ -35,10 +35,6 @@ func operatorConfig(cfg *config.File, plans plan.Plans) (httpapi.OperatorConfig,
 	if err != nil {
 		return httpapi.OperatorConfig{}, fmt.Errorf("PLOEG_TEAM_HARNESSES: %w", err)
 	}
-	ownComputer, err := httpapi.ParseOwnComputer(os.Getenv("PLOEG_OWN_COMPUTER_TEAMS"), os.Getenv("PLOEG_OWN_COMPUTER_TIMEOUT"), plans)
-	if err != nil {
-		return httpapi.OperatorConfig{}, err
-	}
 	teams := map[string][]string{}
 	for name := range cfg.Teams {
 		teams[name] = []string{}
@@ -82,7 +78,7 @@ func operatorConfig(cfg *config.File, plans plan.Plans) (httpapi.OperatorConfig,
 		}
 	}
 	return httpapi.OperatorConfig{Consumers: consumers, PersonTokens: personTokens, Teams: teams, TeamAssignees: assignees, TeamScopes: scopes,
-		DeliveryPolicies: deliveryPolicies, TeamHarnesses: harnesses, Attribution: attribution, OwnComputer: ownComputer}, nil
+		DeliveryPolicies: deliveryPolicies, TeamHarnesses: harnesses, Attribution: attribution}, nil
 }
 
 func attributionMode(consumers []httpapi.OperatorConsumer, personTokens *httpapi.PersonTokens) (httpapi.AttributionMode, error) {

@@ -131,7 +131,13 @@ func (r *computerRig) start(t *testing.T, id int64) computerRunResponse {
 
 func (r *computerRig) waiting(t *testing.T, id int64) *store.OperatorClientWait {
 	t.Helper()
-	return ownComputerFixture{selectionFixture: r.selectionFixture}.waiting(t, id)
+	var detail struct {
+		Item store.OperatorItem `json:"item"`
+	}
+	if err := json.Unmarshal(operatorSchemaGET(t, r.server, r.token, fmt.Sprintf("work-items/%d", id)), &detail); err != nil {
+		t.Fatal(err)
+	}
+	return detail.Item.WaitingForClient
 }
 
 // sandbox is the Run pod on a person's computer: it knows its session's id
@@ -250,7 +256,7 @@ func TestARunForAPersonsComputerWaitsForThemAndNoPodOfTheClusterClaimsIt(t *test
 	if wait == nil || wait.RunsOn == nil || *wait.RunsOn != work.RunsOnOwnComputer || wait.Harness == nil || *wait.Harness != "openhands" || wait.ActsFor == nil || *wait.ActsFor != "alice" {
 		t.Fatalf("waitingForClient = %+v, want alice's computer running openhands", wait)
 	}
-	if want := store.ClientWaitMessage("openhands", store.CarrierOwnComputer, "alice", ""); wait.Message != want {
+	if want := store.ClientWaitMessage(store.CarrierOwnComputer, "alice", ""); wait.Message != want {
 		t.Errorf("message = %q, want %q", wait.Message, want)
 	}
 	if n, err := testStore.PendingRunsFor(context.Background(), "bronze", "builder", "openhands"); err != nil || n != 0 {
@@ -261,7 +267,6 @@ func TestARunForAPersonsComputerWaitsForThemAndNoPodOfTheClusterClaimsIt(t *test
 		t.Errorf("a worker on the cluster claims a person's Run: %d", code)
 	}
 	rig.refused(t, "alice", id, "claim", http.StatusConflict, "no_client_run")
-	rig.refused(t, "alice", id, "take", http.StatusConflict, "no_own_computer_run")
 	rig.refused(t, "bob", id, "computer-run", http.StatusForbidden, "not_your_run")
 	rig.refused(t, "bob", id, "computer-run/to-cluster", http.StatusForbidden, "not_your_run")
 	if got := runStates(t, id); got != "pending" {
@@ -364,33 +369,60 @@ func TestATicketNobodyClaimedWithInTimeOpensNothing(t *testing.T) {
 	}
 }
 
-func TestAComputerThatGoesSilentLeavesTheRunToItsPerson(t *testing.T) {
-	rig := newComputerRig(t)
-	id := rig.admit(t, "req-silent")
-	started := rig.start(t, id)
-	box := rig.sandbox(t, started)
-	if code, _ := box.claim(t, "openhands", ""); code != http.StatusOK {
-		t.Fatalf("claim = %d", code)
-	}
+func (r *computerRig) goSilent(t *testing.T, id int64) {
+	t.Helper()
+	ctx := context.Background()
 	for _, q := range []string{`UPDATE agent_runs SET expires_at = now() - interval '1 minute' WHERE state = 'running'`, `UPDATE leases SET expires_at = now() - interval '1 minute'`} {
-		if _, err := testPool.Exec(context.Background(), q); err != nil {
+		if _, err := testPool.Exec(ctx, q); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := testStore.ExpireLeases(context.Background()); err != nil {
+	if _, err := testStore.ExpireLeases(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := testStore.ExpireRuns(context.Background()); err != nil {
+	if _, err := testStore.ExpireRuns(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := rig.engine.EvaluateItem(context.Background(), id); err != nil {
+	if err := r.engine.EvaluateItem(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	if wait := rig.waiting(t, id); wait == nil || wait.RunsOn == nil || wait.RunID == started.Run.ID {
-		t.Fatalf("waitingForClient = %+v, want a new Run on alice's computer", wait)
+}
+
+func TestAComputerThatGoesSilentLeavesTheRunToItsPersonHoweverOften(t *testing.T) {
+	rig := newComputerRig(t)
+	id := rig.admit(t, "req-silent")
+	for silences := range store.MaxRunAttempts + 1 {
+		started := rig.start(t, id)
+		if code, _ := rig.sandbox(t, started).claim(t, "openhands", ""); code != http.StatusOK {
+			t.Fatalf("claim after %d silences = %d", silences, code)
+		}
+		rig.goSilent(t, id)
+		if wait := rig.waiting(t, id); wait == nil || wait.RunsOn == nil || wait.RunID == started.Run.ID {
+			t.Fatalf("waitingForClient after %d silences = %+v, want a new Run on alice's computer", silences+1, wait)
+		}
 	}
-	if code, _ := rig.sandbox(t, rig.start(t, id)).claim(t, "openhands", ""); code != http.StatusOK {
-		t.Errorf("the new Run claims %d", code)
+}
+
+func TestAFailureOfTheAgentOnAPersonsComputerCountsAsOnTheCluster(t *testing.T) {
+	rig := newComputerRig(t)
+	id := rig.admit(t, "req-failing")
+	for attempt := range store.MaxRunAttempts {
+		if code, _ := rig.sandbox(t, rig.start(t, id)).claim(t, "openhands", ""); code != http.StatusOK {
+			t.Fatalf("claim %d = %d", attempt+1, code)
+		}
+		if _, err := testPool.Exec(context.Background(), `UPDATE agent_runs SET state = 'finished', finished_at = now(), outcome = 'failed',
+			failure_reason = 'agent_error' WHERE work_item_id = $1 AND state = 'running'`, id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := testPool.Exec(context.Background(), `DELETE FROM leases WHERE work_item_id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+		if err := rig.engine.EvaluateItem(context.Background(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if wait := rig.waiting(t, id); wait != nil {
+		t.Fatalf("waitingForClient after %d failures of the agent = %+v, want a closed Shift", store.MaxRunAttempts, wait)
 	}
 }
 

@@ -56,15 +56,11 @@ const clientStarted = `COALESCE(carrier IN ('` + CarrierClient + `', '` + Carrie
 const NeedsHumanStartFromClient = "start_from_claude_code"
 
 // Resolve returns the Harness key and model a Run of this Role stores: the
-// requested one when the Role allows it, otherwise the Role's default. Ploeg
-// neither chooses nor learns the model on a person's own computer (ADR-0230).
+// requested one when the Role allows it, otherwise the Role's default.
 func (r RoleSelection) Resolve(requestedHarness, requestedModel string) (harness, model string) {
 	harness, model = r.DefaultHarness, r.DefaultModel
 	if requestedHarness != "" && slices.Contains(r.Harnesses, requestedHarness) {
 		harness = requestedHarness
-	}
-	if harness == HarnessOwnComputer {
-		return harness, ""
 	}
 	if requestedModel != "" && slices.Contains(r.Models, requestedModel) {
 		model = requestedModel
@@ -150,8 +146,7 @@ func (r waitingRun) runsOn() string {
 
 // waitForPerson parks a Work Item whose new Run no worker on the cluster
 // claims at needs_human, naming the person it acts for: they start it from
-// their own Claude Code (ADR-0112) or on their own computer (ADR-0230,
-// ADR-0232).
+// their own Claude Code (ADR-0112) or on their own computer (ADR-0232).
 func waitForPerson(ctx context.Context, tx pgx.Tx, run waitingRun) error {
 	workItemID := run.workItemID
 	var person, handedBy string
@@ -166,16 +161,15 @@ func waitForPerson(ctx context.Context, tx pgx.Tx, run waitingRun) error {
 		return err
 	}
 	return audit(ctx, tx, "team:"+run.team, "work_item.needs_human", &workItemID, map[string]any{
-		"reason": NeedsHumanStartFromClient, "runsOn": run.runsOn(), "message": ClientWaitMessage(run.harness, run.carrier, person, handedBy),
+		"reason": NeedsHumanStartFromClient, "runsOn": run.runsOn(), "message": ClientWaitMessage(run.carrier, person, handedBy),
 		"harness": run.harness, "actsFor": person, "handedBy": handedBy, "role": run.role, "round": run.round,
 	})
 }
 
-// ClientWaitMessage is the sentence that tells people a Run of this Harness
-// and carrier waits for its person (ADR-0112, ADR-0230, ADR-0232).
-// operatorClientWaitJSON renders the same sentences in SQL.
-func ClientWaitMessage(harness, carrier, person, handedBy string) string {
-	own := harness == HarnessOwnComputer
+// ClientWaitMessage is the sentence that tells people a Run with this carrier
+// waits for its person (ADR-0112, ADR-0232). operatorClientWaitJSON renders the
+// same sentences in SQL.
+func ClientWaitMessage(carrier, person, handedBy string) string {
 	switch {
 	case carrier == CarrierOwnComputer && person != "":
 		return fmt.Sprintf(computerWaitForPerson, person)
@@ -183,16 +177,10 @@ func ClientWaitMessage(harness, carrier, person, handedBy string) string {
 		return fmt.Sprintf(computerWaitForTrackerUser, handedBy)
 	case carrier == CarrierOwnComputer:
 		return computerWaitForNobody
-	case person != "" && own:
-		return fmt.Sprintf(ownComputerWaitForPerson, person)
 	case person != "":
 		return fmt.Sprintf(clientWaitForPerson, person)
-	case handedBy != "" && own:
-		return fmt.Sprintf(ownComputerWaitForTrackerUser, handedBy)
 	case handedBy != "":
 		return fmt.Sprintf(clientWaitForTrackerUser, handedBy)
-	case own:
-		return ownComputerWaitForNobody
 	default:
 		return clientWaitForNobody
 	}
@@ -202,10 +190,6 @@ const (
 	clientWaitForPerson      = "Start this from your Claude Code: it acts for %s, who claims it and dispatches it with their own Claude login."
 	clientWaitForTrackerUser = "Start this from your Claude Code: it acts for tracker user %s, whom Ploeg cannot match to a person, so nobody can claim it until configuration maps them to one."
 	clientWaitForNobody      = "Start this from your Claude Code: Ploeg does not know which person it acts for, so nobody can claim it."
-
-	ownComputerWaitForPerson      = "This waits for %s, who works on it with the agent on their own computer."
-	ownComputerWaitForTrackerUser = "This waits for tracker user %s, who chose their own computer. Ploeg cannot match them to a person, so nobody can take it until configuration maps them to one. Give it to the agent instead, or map them."
-	ownComputerWaitForNobody      = "This waits for a person who works on it on their own computer, and Ploeg does not know who that is, so nobody can take it. Give it to the agent instead."
 
 	computerWaitForPerson      = "This waits for %s, who starts the agent on their own computer."
 	computerWaitForTrackerUser = "This waits for tracker user %s, who chose their own computer. Ploeg cannot match them to a person, so nobody can start it until configuration maps them to one. Run it on the cluster instead, or map them."

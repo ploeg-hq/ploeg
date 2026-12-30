@@ -207,9 +207,6 @@ func sortedShadowReviews(m map[store.ShadowReviewKey]int) []store.ShadowReviewKe
 }
 
 func (s *Server) harnessAllowed(team, role, harness string) bool {
-	if harness == store.HarnessOwnComputer {
-		return s.offersOwnComputer(team, role)
-	}
 	h, ok := s.OperatorConfig.TeamHarnesses[team][role]
 	return ok && h.Allows(harness)
 }

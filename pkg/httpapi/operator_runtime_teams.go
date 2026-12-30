@@ -388,7 +388,6 @@ func (s *Server) withRuntimeTeams(r *http.Request, p OperatorPrincipal, teams []
 		}
 		view := runtimeTeamJSON(rt)
 		view["queueDepth"] = depth[t.ID]
-		s.describeRuntimeOwnComputer(rt, view)
 		out = append(out, view)
 	}
 	return out

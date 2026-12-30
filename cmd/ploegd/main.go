@@ -429,7 +429,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 		return fmt.Errorf("team plans: %w", err)
 	}
 	if engine != nil {
-		engine.Selections = httpapi.RunSelections{Harnesses: operator.TeamHarnesses, LLM: llmControl, OwnComputer: operator.OwnComputer.Offered(engine.PlanFacts), Computer: operator.ComputerPods.Harnesses(engine.PlanFacts)}
+		engine.Selections = httpapi.RunSelections{Harnesses: operator.TeamHarnesses, LLM: llmControl, Computer: operator.ComputerPods.Harnesses(engine.PlanFacts)}
 	}
 	deploys, err := deployAuth()
 	if err != nil {
@@ -526,7 +526,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 	if engine != nil {
 		engine.ForgeURLs = release.directory().WebURLs()
 		engine.Runtime = runtimeTeams.Plan
-		engine.Selections = httpapi.RunSelections{Harnesses: operator.TeamHarnesses, LLM: llmControl, Runtime: runtimeTeams.Harness, OwnComputer: operator.OwnComputer.Offered(engine.PlanFacts), Computer: operator.ComputerPods.Harnesses(engine.PlanFacts)}
+		engine.Selections = httpapi.RunSelections{Harnesses: operator.TeamHarnesses, LLM: llmControl, Runtime: runtimeTeams.Harness, Computer: operator.ComputerPods.Harnesses(engine.PlanFacts)}
 	}
 	if workTargets != nil {
 		withConnections := &forgebroker.WithConnections{Base: forgeCreds, BaseSweeper: forgeSweeper, Resolve: connectionBroker(runtimeConns, targetProjects(workTargets)), Connections: targetConnectionIDs(workTargets)}

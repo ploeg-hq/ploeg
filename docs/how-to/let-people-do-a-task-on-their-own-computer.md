@@ -61,7 +61,7 @@ An operator consumer makes these calls for the person. Each needs a consumer cre
 
 Verify: the Run is `running`, and its transcript grows as a Run's on the cluster does.
 
-A computer that sleeps or loses its connection for longer than the Lease loses the Run. The branch keeps what was pushed, and the next Run waits for the person again. To give it to the cluster instead, now and in later Rounds, call `POST .../computer-run/to-cluster`.
+A computer that sleeps or loses its connection for longer than the Lease loses the Run. The branch keeps what was pushed, and the next Run waits for the person again. That may happen as often as it does: it counts as no failed attempt. To give it to the cluster instead, now and in later Rounds, call `POST .../computer-run/to-cluster`.
 
 ## When something is refused
 
@@ -77,4 +77,6 @@ A computer that sleeps or loses its connection for longer than the Lease loses t
 
 ## If you used the earlier form
 
-Until 0.2.0-rc.297 `executor.ownComputer.teams` let a person's own agent do the Run without isolation ([ADR-0230](../adrs/0230-a-person-does-a-writing-run-on-their-own-computer-and-the-forge-decides-what-they-delivered.md)). The same value now switches on the form on this page, and the chart no longer renders the old one. Its routes `take`, `hand-in` and `hand-back` and the Harness key `own-computer` are deprecated and leave in a later release. `executor.ownComputer.timeout` does nothing any more.
+Until 0.2.0-rc.297 `executor.ownComputer.teams` let a person's own agent do the Run without isolation ([ADR-0230](../adrs/0230-a-person-does-a-writing-run-on-their-own-computer-and-the-forge-decides-what-they-delivered.md)). That form is gone: the routes `take`, `hand-in` and `hand-back`, the Harness key `own-computer`, `PLOEG_OWN_COMPUTER_TEAMS` and `PLOEG_OWN_COMPUTER_TIMEOUT`, and `executor.ownComputer.timeout`, which the chart now refuses. The same `teams` value switches on the form on this page.
+
+Before you upgrade, have people hand in or hand back what they took. A Run that still waits under the old key is claimed by nobody: cancel its Work Item and admit it again.
