@@ -469,7 +469,8 @@ notes:
 # and is told what others say, what people leave for it and which other work
 # changes the same files at its next step. Ploeg passes no message on by
 # itself: an operator consumer reads them and decides who gets
-# one. false = an agent is told between Runs and before it finishes.
+# one. false = an agent is told between Runs and before it finishes. A Team
+# that sets config.teams.<team>.liveMessages decides for itself.
 liveMessages:
   enabled: false
 
@@ -1389,5 +1390,6 @@ config: {}
 #         reworkReviewers: [ryan]     # also send back on these logins; forge writers always count
 #         maxReworks: 3               # re-queues by reviews per Work Item; 0 = 3
 #       fitOpenPullRequests: true     # ADR-0226: merge a writing Run's work on trial with the other open pull requests and let its agent fit it; omit = off
+#       liveMessages: true            # ADR-0220: let this Team's agents talk while they work, or false to keep them from it; omit = liveMessages.enabled decides
 #       premiseCheck:                 # ADR-0123; omit = no premise check (the default)
 #         model: hetzner-qwen3-8-27b  # a gateway model priced at zero; ploegd refuses any other

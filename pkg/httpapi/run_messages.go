@@ -30,10 +30,6 @@ const (
 // be told at its next step (ADR-0220). ploegd passes nothing on by itself: an
 // operator consumer reads the messages and decides who gets them.
 func (s *Server) handleRunMessages(w http.ResponseWriter, r *http.Request) {
-	if !s.LiveMessages {
-		http.NotFound(w, r)
-		return
-	}
 	var req work.RunMessagesRequest
 	if err := decodeBounded(w, r, runMessagesBodyLimit, &req); err != nil {
 		if refuseOversizedBody(w, err) {
@@ -47,9 +43,13 @@ func (s *Server) handleRunMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := r.PathValue("token")
-	workItemID, writes, err := s.Store.WorkItemOfRun(r.Context(), token)
+	workItemID, team, writes, err := s.Store.WorkItemOfRun(r.Context(), token)
 	if err != nil {
 		s.runError(w, err)
+		return
+	}
+	if !s.talksWhileWorking(team) {
+		http.NotFound(w, r)
 		return
 	}
 	if len(req.Said) > 0 {
@@ -88,6 +88,15 @@ func (s *Server) handleRunMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, work.RunMessagesResponse{Changes: append([]work.BoardChange{}, changes...), EditsOf: editsOf})
+}
+
+// talksWhileWorking is whether the agents of a Team talk with others while
+// they work: what the Team says itself, or else what the installation says.
+func (s *Server) talksWhileWorking(team string) bool {
+	if talks, says := s.TeamLiveMessages[team]; says {
+		return talks
+	}
+	return s.LiveMessages
 }
 
 func refuseRunMessages(req work.RunMessagesRequest) string {

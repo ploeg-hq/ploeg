@@ -510,7 +510,7 @@ type OperatorDetail struct {
 	// Versions are all versions of the Work Item's task, this one included,
 	// oldest first (ADR-0215); empty when it has only one.
 	Versions []OperatorVersion `json:"versions"`
-	// LiveMessages is whether an agent of this Ploeg can say something to
+	// LiveMessages is whether an agent of the item's Team can say something to
 	// other agents, and be told something, while it works (ADR-0220). The
 	// server fills it. Messages are what the Work Item's agents said.
 	LiveMessages bool               `json:"liveMessages"`
