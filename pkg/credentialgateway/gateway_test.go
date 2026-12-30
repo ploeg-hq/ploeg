@@ -614,7 +614,6 @@ func TestACachedGrantLapsesSoonAfterItsRunSettlesElsewhere(t *testing.T) {
 func TestOnlyOneRunningPodAtTheAddressHoldsThePin(t *testing.T) {
 	for name, pods := range map[string][]kubeauth.Pod{
 		"a pending pod":                     {func() kubeauth.Pod { p := runPod(); p.Phase = "Pending"; return p }()},
-		"a pod being deleted":               {func() kubeauth.Pod { p := runPod(); p.Deleting = true; return p }()},
 		"a pod that finished":               {func() kubeauth.Pod { p := runPod(); p.Phase = "Succeeded"; return p }()},
 		"two pods at the address":           {runPod(), func() kubeauth.Pod { p := runPod(); p.UID = "pod-uid-2"; p.Name = "other"; return p }()},
 		"the pinned uid under another name": {func() kubeauth.Pod { p := runPod(); p.Name = "other"; return p }()},
@@ -627,6 +626,27 @@ func TestOnlyOneRunningPodAtTheAddressHoldsThePin(t *testing.T) {
 				t.Fatalf("status %d reason %q", resp.StatusCode, resp.Header.Get(gatewaycontract.RefusalHeader))
 			}
 		})
+	}
+}
+
+// Kubernetes keeps a pod that it evicts or preempts running for its grace
+// period. The worker reports the Run in that time; refused, the Run stayed open
+// until its lease ran out and counted as a Run that took too long.
+func TestAPodBeingDeletedStillDeliversAndReportsItsRun(t *testing.T) {
+	f := newFixture(t, Limits{})
+	deleting := runPod()
+	deleting.Deleting = true
+	f.pods.set(deleting)
+	bearer := map[string]string{"Authorization": "Bearer " + runCapability, workerIDHeader: podName}
+	if resp := do(t, http.MethodPost, f.modelGW.URL+"/v1/chat/completions", strings.NewReader(`{}`), bearer); resp.StatusCode != http.StatusForbidden ||
+		resp.Header.Get(gatewaycontract.RefusalHeader) != gatewaycontract.RefusedPin || f.model.count() != 0 {
+		t.Fatalf("the model answered %d %q", resp.StatusCode, resp.Header.Get(gatewaycontract.RefusalHeader))
+	}
+	if resp := do(t, http.MethodGet, f.forgeGW.URL+"/api/v1/repos/acme/widgets/pulls", nil, map[string]string{"Authorization": "token " + runCapability}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("the forge answered %d %q", resp.StatusCode, resp.Header.Get(gatewaycontract.RefusalHeader))
+	}
+	if resp := do(t, http.MethodPost, f.control.URL+"/api/v1/runs/run-1/outcome", strings.NewReader(`{}`), bearer); resp.StatusCode != http.StatusOK || !f.gateway.hasSettled("run-1") {
+		t.Fatalf("the report got %d %q, settled %v", resp.StatusCode, resp.Header.Get(gatewaycontract.RefusalHeader), f.gateway.hasSettled("run-1"))
 	}
 }
 

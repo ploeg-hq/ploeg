@@ -189,7 +189,9 @@ func (g *Gateway) serveUpstream(u Upstream) http.Handler {
 			g.refuseUnidentified(rec, r, u.Family(), ip, err)
 			return
 		}
-		if !running {
+		// A pod that Kubernetes evicts, preempts or drains still delivers what it
+		// has; it gets no model or tool for new work.
+		if !running || pod.Deleting && u.Family() != FamilyForge {
 			refuse(rec, http.StatusForbidden, gatewaycontract.RefusedPin, "this Run's capability is pinned to the pod that claimed it")
 			g.audit.anonymous(u.Family(), r, rec.status, ip)
 			return
