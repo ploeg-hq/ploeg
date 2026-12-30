@@ -813,8 +813,9 @@ the other versions and closes their pull requests. The chosen Work Item is the
 first version from then on: `versionOf` of the others names it, and it holds
 the tracker task when there is one. `choice.pullRequest.ready` is false while
 the draft mark may still be there; repeating the call tries again. Choosing
-another version later opens that one again. Versions carry `chosenAt` and
-`chosenBy`. It answers 409 `nothing_to_choose`, `version_without_pull_request`,
+another version later opens that one again. A Work Item says `awaitsChoice`
+until then, so a list can ask for the choice, and versions carry `chosenAt`
+and `chosenBy`. It answers 409 `nothing_to_choose`, `version_without_pull_request`,
 `version_merged`, `version_taken_back`, `choice_replaced` or
 `command_conflict`, and 502 `pull_request_not_open` when the forge would not
 open the pull request; each changes nothing.

@@ -120,7 +120,19 @@ func (f choiceFixture) refused(t *testing.T, id int64, command string, status in
 
 func TestAPersonChoosesTheVersionToGoOnWith(t *testing.T) {
 	f := newChoiceFixture(t, "901")
+	awaiting := func() int {
+		t.Helper()
+		w := operatorGet(f.server, f.token, "/api/v1/operator/work-items")
+		validOperatorResponse(t, w)
+		return strings.Count(w.Body.String(), `"awaitsChoice":true`)
+	}
+	if n := awaiting(); n != 3 {
+		t.Errorf("%d Work Items await a choice, want all three versions", n)
+	}
 	answer := f.choose(t, f.opencode, "c-1")
+	if n := awaiting(); n != 0 {
+		t.Errorf("%d Work Items still await a choice after it was made", n)
+	}
 	got := answer.Choice
 	if got.WorkItemID != decimalID(f.opencode) || got.State != "awaiting_review" || got.InsteadOf == nil || *got.InsteadOf != decimalID(f.first) || got.By != "alice" || got.Replayed {
 		t.Errorf("choice = %+v", got)

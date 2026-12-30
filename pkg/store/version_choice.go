@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -260,11 +261,15 @@ func takeTaskOver(ctx context.Context, tx pgx.Tx, had choosable, chosen int64) e
 // for the agent a Team uses while another one is only tried beside it.
 func (s *Store) AwaitsChoice(ctx context.Context, workItemID int64) (bool, error) {
 	var awaits bool
-	err := s.pool.QueryRow(ctx, `SELECT w.chosen_at IS NULL AND w.source_work_item_id IS NULL AND EXISTS (SELECT 1 FROM work_items o
-			WHERE (o.id = w.version_of OR o.version_of = COALESCE(w.version_of, w.id)) AND o.id <> w.id
-			  AND o.state NOT IN ('done', 'withdrawn') AND (o.trial IS NULL OR w.trial IS NOT NULL))
-		FROM work_items w WHERE w.id = $1`, workItemID).Scan(&awaits)
+	err := s.pool.QueryRow(ctx, `SELECT `+awaitsChoiceSQL("w")+` FROM work_items w WHERE w.id = $1`, workItemID).Scan(&awaits)
 	return awaits, err
+}
+
+func awaitsChoiceSQL(alias string) string {
+	return strings.ReplaceAll(`(w.chosen_at IS NULL AND w.source_work_item_id IS NULL AND w.state NOT IN ('done', 'withdrawn')
+		AND EXISTS (SELECT 1 FROM work_items o
+			WHERE (o.id = w.version_of OR o.version_of = COALESCE(w.version_of, w.id)) AND o.id <> w.id
+			  AND o.state NOT IN ('done', 'withdrawn') AND (o.trial IS NULL OR w.trial IS NOT NULL)))`, "w.", alias+".")
 }
 
 // WorkBranch is the branch the next Shift on a Work Item works on: the one
