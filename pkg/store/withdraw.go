@@ -47,6 +47,9 @@ type Withdrawal struct {
 	CommandID string
 	// Replayed is true when CommandID already withdrew the item.
 	Replayed bool
+	// OwnWork is true when a person did the Work Item themselves, so its
+	// tracker has nothing to hear about agents that stopped.
+	OwnWork bool
 }
 
 // TrackerWorkItemID finds a Work Item by its tracker identity.
@@ -102,7 +105,8 @@ func (s *Store) TaskClosedDuringShift(ctx context.Context, shiftID int64) (bool,
 }
 
 // GivenToPloegAfter reports whether a person gave the Work Item to Ploeg after
-// at: by assigning its tracker task, or by starting it again. A task that was
+// at: by assigning its tracker task, by starting it again, or by starting it
+// as their own work. A task that was
 // already closed then is work a person asked for. A zero at, a tracker that
 // does not say when it closed a task, reports false.
 func (s *Store) GivenToPloegAfter(ctx context.Context, workItemID int64, at time.Time) (bool, error) {
@@ -112,8 +116,8 @@ func (s *Store) GivenToPloegAfter(ctx context.Context, workItemID int64, at time
 	var given bool
 	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM audit_log a JOIN work_items w ON w.id = a.work_item_id
 		WHERE w.id = $1 AND a.at > $2
-			AND (a.action = 'work_item.queued' AND a.actor = 'webhook:' || w.provider OR a.action = $3))`,
-		workItemID, at, AuditWorkItemRequeued).Scan(&given)
+			AND (a.action = 'work_item.queued' AND a.actor = 'webhook:' || w.provider OR a.action = ANY($3)))`,
+		workItemID, at, []string{AuditWorkItemRequeued, AuditOwnWorkStarted, AuditOwnWorkHandedOver}).Scan(&given)
 	return given, err
 }
 
@@ -122,7 +126,9 @@ func (s *Store) GivenToPloegAfter(ctx context.Context, workItemID int64, at time
 // with a running Run, or in any other state, is left as it is and reported
 // with Withdrawn false. The item becomes withdrawn, any pending Run is
 // cancelled, and the change is audited as work_item.withdrawn with reason
-// withdrawn_closed. Operator-owned items return ErrOperatorOwned.
+// withdrawn_closed. Work the person did themselves (ADR-0225) becomes done
+// instead, audited as work_item.done. Operator-owned items return
+// ErrOperatorOwned.
 func (s *Store) SettleClosedInTracker(ctx context.Context, workItemID int64, actor string) (Withdrawal, error) {
 	out := Withdrawal{WorkItemID: workItemID}
 	tx, err := s.pool.Begin(ctx)
@@ -132,10 +138,10 @@ func (s *Store) SettleClosedInTracker(ctx context.Context, workItemID int64, act
 	defer tx.Rollback(ctx) //nolint:errcheck
 
 	var state string
-	var operatorOwned, running bool
-	err = tx.QueryRow(ctx, `SELECT state, operator_owned,
+	var operatorOwned, running, ownWork bool
+	err = tx.QueryRow(ctx, `SELECT state, operator_owned, `+ownWorkActive("work_items.id")+`,
 		EXISTS(SELECT 1 FROM agent_runs WHERE work_item_id = work_items.id AND state = 'running' AND role <> 'ask')
-		FROM work_items WHERE id = $1 FOR UPDATE`, workItemID).Scan(&state, &operatorOwned, &running)
+		FROM work_items WHERE id = $1 FOR UPDATE`, workItemID).Scan(&state, &operatorOwned, &ownWork, &running)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrWorkItemNotFound
 	}
@@ -161,17 +167,21 @@ func (s *Store) SettleClosedInTracker(ctx context.Context, workItemID int64, act
 		return out, err
 	}
 	out.CancelledRuns = tag.RowsAffected()
-	if _, err := tx.Exec(ctx, `UPDATE work_items SET state = 'withdrawn', next_eligible_at = NULL, updated_at = now() WHERE id = $1`, workItemID); err != nil {
+	settled := work.StateWithdrawn
+	if ownWork {
+		settled = work.StateDone
+	}
+	if _, err := tx.Exec(ctx, `UPDATE work_items SET state = $2, next_eligible_at = NULL, updated_at = now() WHERE id = $1`, workItemID, settled); err != nil {
 		return out, err
 	}
 	detail := map[string]any{"reason": CloseReasonWithdrawnClosed, "previous_state": state, "cancelled_pending": out.CancelledRuns}
 	if out.ShiftID != 0 {
 		detail["shift"] = out.ShiftID
 	}
-	if err := audit(ctx, tx, actor, "work_item.withdrawn", &workItemID, detail); err != nil {
+	if err := audit(ctx, tx, actor, "work_item."+string(settled), &workItemID, detail); err != nil {
 		return out, err
 	}
-	out.State, out.Withdrawn = work.StateWithdrawn, true
+	out.State, out.Withdrawn = settled, true
 	return out, tx.Commit(ctx)
 }
 
@@ -224,7 +234,9 @@ func (s *Store) ClaimStoppedTrackerChecks(ctx context.Context, providers []strin
 // its review is settled by closing its tracker task; one that no tracker holds
 // has no task to close, so it is withdrawn here, and so is one whose task
 // another version settled, or whose task Ploeg can no longer read
-// (WithdrawGuard.TaskOutOfReach). Operator-owned items return ErrOperatorOwned.
+// (WithdrawGuard.TaskOutOfReach). Work a person does themselves (ADR-0225)
+// ends when they cancel it, and an unassignment leaves it alone.
+// Operator-owned items return ErrOperatorOwned.
 func (s *Store) WithdrawWorkItem(ctx context.Context, workItemID int64, teams []string, actor, closeReason string) (Withdrawal, error) {
 	return s.WithdrawWorkItemGuarded(ctx, workItemID, teams, actor, closeReason, WithdrawGuard{})
 }
@@ -252,11 +264,11 @@ func (s *Store) WithdrawWorkItemGuarded(ctx context.Context, workItemID int64, t
 	defer tx.Rollback(ctx) //nolint:errcheck
 
 	var state string
-	var operatorOwned bool
+	var operatorOwned, ownWork bool
 	var kind work.Kind
 	var provider string
-	err = tx.QueryRow(ctx, `SELECT state, operator_owned, kind, provider FROM work_items
-		WHERE id = $1 AND ($2::text[] IS NULL OR team = ANY($2)) FOR UPDATE`, workItemID, teams).Scan(&state, &operatorOwned, &kind, &provider)
+	err = tx.QueryRow(ctx, `SELECT state, operator_owned, kind, provider, `+ownWorkActive("work_items.id")+` FROM work_items
+		WHERE id = $1 AND ($2::text[] IS NULL OR team = ANY($2)) FOR UPDATE`, workItemID, teams).Scan(&state, &operatorOwned, &kind, &provider, &ownWork)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrWorkItemNotFound
 	}
@@ -291,6 +303,10 @@ func (s *Store) WithdrawWorkItemGuarded(ctx context.Context, workItemID int64, t
 	if guard.ExpectedShiftID != 0 && guard.ExpectedShiftID != out.ShiftID {
 		return out, ErrShiftMismatch
 	}
+	out.OwnWork = ownWork
+	if ownWork && closeReason == CloseReasonWithdrawnUnassigned {
+		return out, tx.Commit(ctx)
+	}
 	live := out.ShiftID != 0
 	switch out.State {
 	case work.StateDone, work.StateWithdrawn:
@@ -301,7 +317,7 @@ func (s *Store) WithdrawWorkItemGuarded(ctx context.Context, workItemID int64, t
 	case work.StateIngested, work.StateQueued, work.StateActive:
 		live = true
 	case work.StateNeedsHuman, work.StateAwaitingReview, work.StateStale:
-		live = live || kind == work.KindPrepareRepository || work.HeldByNoTracker(provider) || guard.TaskOutOfReach
+		live = live || kind == work.KindPrepareRepository || work.HeldByNoTracker(provider) || guard.TaskOutOfReach || ownWork
 	case work.StateProposed:
 		live = live || kind == work.KindPrepareRepository
 	}

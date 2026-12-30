@@ -978,6 +978,45 @@ first writing Run of the reopened Round gets `handback: {branch,
 yieldedCommit}` on its claim: the worker checks the branch out at the
 person's head and names the commits they added.
 
+## A person does the work themselves
+
+[ADR-0225](../adrs/0225-a-person-does-a-work-item-themselves-and-ploeg-reads-their-pull-request-on-it.md)
+(proposed) gives work a person does without an agent a Work Item. Every
+command needs an execute-capable consumer and `X-Ploeg-Actor`, and answers
+`{ownWork, created, replayed}`.
+
+| Command | Body | Does |
+| --- | --- | --- |
+| `POST /api/v1/operator/own-work` | `requestId`, and `workItemId`, or `team`, `target` and either `task` or `title`; optional `description`, `branch`, `reviewWhenOpened` | Records that the person does it. 201 when it made the Work Item, else 200 |
+| `POST …/work-items/{id}/own-work/pull-request` | `number` | Takes an open pull request Ploeg did not find by its branch |
+| `POST …/work-items/{id}/own-work/review` | optional `budgetUsd` | Has the Team's reading Roles read the pull request. A review that already runs answers `replayed: true` |
+| `POST …/work-items/{id}/own-work/hand-over` | optional `budgetUsd` | Gives the work to the Team's agents, on the person's branch when it has a pull request |
+| `POST …/work-items/{id}/own-work/finish` | none | Settles the Work Item at `done`, for work without a pull request |
+
+A `task` names a tracker connection the consumer may read (`readTrackers`)
+and the task's id there. Only `review` and `hand-over` can spend, at most
+`budgetUsd` or else the consumer's `maxBudgetUsd`.
+
+Every Work Item carries `ownWork`: null when no person did it, else `by`,
+`branch`, `startedAt`, `pullRequest`, `reviewWhenOpened`, `reviewRequestedAt`,
+`handedOverAt` and `canReview`. While `handedOverAt` is null the work is the
+person's. Read the state with it: `needs_human` says that they are on it or
+that it is their turn again, `queued` and `active` that their pull request is
+being read, and `awaiting_review` that it can be merged. The delivery facts
+carry `ownWork` with `startedAt` and `handedOverAt` only, so that figures can
+leave this work out without naming anybody.
+
+Refusals change nothing: 400 `invalid_own_work`, `invalid_pull_request`,
+`invalid_budget` or `budget_above_limit`; 404 `not_found`,
+`unknown_connection` or `pull_request_not_found`; 409 `request_conflict`,
+`agents_work_on_it`, `awaits_review`, `another_persons_work`, `not_own_work`,
+`no_pull_request`, `review_running`, `pull_request_taken`,
+`pull_request_not_open`, `task_closed`, `operator_owned`, `state_changed` or
+`team_without_sponsor`; 422 `unknown_target`, `pull_request_from_fork`,
+`team_cannot_review`, `team_not_dispatched` or `target_not_ready`; 502
+`forge_unavailable` or `tracker_unavailable`. A requeue of a Work Item a
+person does answers 409 `own_work`; `hand-over` is that command.
+
 ## Notes and their provenance
 
 [ADR-0122](../adrs/0122-every-note-carries-its-provenance-untrusted-text-is-quoted-and-a-wider-level-needs-evidence-or-a-person.md)

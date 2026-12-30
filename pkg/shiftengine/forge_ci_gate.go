@@ -461,6 +461,10 @@ func (e *Engine) gateOnForgeCI(ctx context.Context, si store.ShiftInfo, tp plan.
 	case ciPark:
 		return true, e.close(ctx, si, step.reason, step.message, false, reports)
 	case ciFix:
+		if si.OwnWork {
+			return true, e.close(ctx, si, reasonCINotPassed, "the forge's CI failed on the pull request: "+
+				checkList(step.reading.failing)+". No agent works on it, so whoever opened it can finish it", false, reports)
+		}
 		aPersons, err := aPersonsChange(ctx, e.Store, fp, repo, si.Branch, pr, step.reading.headSHA)
 		if err != nil {
 			e.Log.Warn("forge CI gate: whose change the head holds is unknown", "shift", si.ID, "head", step.reading.headSHA, "err", err)
@@ -518,7 +522,7 @@ func (e *Engine) heldForOtherChecks(ctx context.Context, si store.ShiftInfo, rea
 // CI and the review read the same commit. The gate reads the outcome, so CI
 // that cannot be read now is left to it.
 func (e *Engine) startCIDuringReview(ctx context.Context, si store.ShiftInfo, tp plan.TeamPlan) error {
-	if !e.StartsCI || si.Origin == work.OriginPullRequest || !reviewsTheWriting(si.Round, tp) {
+	if !e.StartsCI || si.ReadsOnly() || !reviewsTheWriting(si.Round, tp) {
 		return nil
 	}
 	inherited, err := e.Store.InheritedDelivery(ctx, si.ID)

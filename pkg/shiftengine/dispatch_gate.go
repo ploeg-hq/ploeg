@@ -41,7 +41,12 @@ type sweepAllowance struct{ premiseChecks int }
 // now: none of its tracker dependencies is open, and its Team's premise
 // check, when it has one, has a verdict (ADR-0123). A version waits until the
 // first version of its task passed both, and is not asked again (ADR-0215).
+// Reading the pull request of a person who did the work themselves waits for
+// nothing (ADR-0225).
 func (e *Engine) admit(ctx context.Context, workItemID int64, item work.WorkItem, sweep *sweepAllowance) (bool, error) {
+	if item.OwnWork {
+		return true, nil
+	}
 	if item.VersionOf != "" {
 		waits, err := e.Store.FirstVersionWaits(ctx, workItemID)
 		return err == nil && !waits, err

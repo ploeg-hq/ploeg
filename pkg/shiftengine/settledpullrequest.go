@@ -55,7 +55,7 @@ func (e *Engine) closeForSettledPullRequest(ctx context.Context, si store.ShiftI
 	if err := e.close(ctx, si, closeReason, message, false, reports); err != nil {
 		return false, err
 	}
-	if e.OutcomeNotes {
+	if e.OutcomeNotes && !si.OwnWork {
 		if err := e.Store.ReviewOutcomeNote(ctx, si.WorkItemID, pr, state == provider.PullRequestMerged, time.Now()); err != nil {
 			e.Log.Error("review outcome note not recorded; later Runs miss it", "work_item", si.WorkItemID, "pr", pr, "err", err)
 		}

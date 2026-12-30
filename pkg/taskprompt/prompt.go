@@ -113,9 +113,7 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
        "findings": "<your review, markdown>"}
 
   The findings field is the whole point of your run: be specific, name files
-  and lines, state the consequence, and say what you would change. Another
-  agent acts on this text without ever seeing your session, and a human reads
-  it on the %[1]s.
+  and lines, state the consequence, and say what you would change. %[2]s
 - Keep the review short. Write only what must change, what a person must
   decide and what you could not check. Do not list what is right, retell the
   diff or repeat an earlier review: "approve" already says that the rest is
@@ -125,8 +123,7 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
       "request_changes"  something must change before this can be merged
   "outcome" stays "no_change_needed" with either verdict: it says that you
   changed nothing.
-  A request for changes sends the work back to the writer ONE more time, with
-  your findings attached, up to a configured limit. Use it when you found
+  %[3]s Use it when you found
   something that must change — not for preferences, and not to be thorough.
   If you are unsure, omit the verdict: the work then goes to a human as it
   stands.
@@ -140,7 +137,7 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 - If the work cannot be reviewed at all, write
   {"outcome": "stuck", "stuckReason": "<why, and what a person must do>"}
   to that file instead. A person then decides.
-`+keepCustomersOut+"\n"+keepCustomersOutOfTheChange, noun)
+`+keepCustomersOut+"\n"+keepCustomersOutOfTheChange, noun, whoActsOnFindings(item, noun), whatARequestForChangesDoes(item))
 		writeBlackboardContract(&b, spec, false)
 		// The pull request the findings will land on. A reader was never told
 		// it existed, which made "review the pull request" unsayable — it
@@ -863,4 +860,24 @@ func writeRebaseOntoBase(b *strings.Builder, base, noun string) {
   a branch that merges cleanly itself, and a conflict you leave reaches a
   person, never a reviewer.
 `, base, noun, keepOthersCommits)
+}
+
+func whoActsOnFindings(item work.WorkItem, noun string) string {
+	if item.OwnWork {
+		return `A
+  person made this change themselves and reads your review on the ` + noun + `.
+  No agent acts on it, so write it to them.`
+	}
+	return `Another
+  agent acts on this text without ever seeing your session, and a human reads
+  it on the ` + noun + `.`
+}
+
+func whatARequestForChangesDoes(item work.WorkItem) string {
+	if item.OwnWork {
+		return `A request for changes leaves the work with the person who made the change,
+  with your findings on their pull request.`
+	}
+	return `A request for changes sends the work back to the writer ONE more time, with
+  your findings attached, up to a configured limit.`
 }

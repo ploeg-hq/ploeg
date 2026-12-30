@@ -20,7 +20,9 @@ import (
 // directly and covers deliveries that never arrived. It also follows a Work
 // Item the forge CI gate parked in needs_human with its pull request open
 // (ADR-0189): a merge settles it as done, and CI that passes on the head it
-// was delivered at returns it to awaiting_review.
+// was delivered at returns it to awaiting_review. The open pull request of a
+// person who does the work themselves (ADR-0225) is only read: no CI gate, no
+// rebase and no request for changes acts on it.
 type ReviewWatch struct {
 	Store *store.Store
 	// Forges is keyed like Engine.Forges: by forge instance id, and by dialect
@@ -148,6 +150,9 @@ func (w *ReviewWatch) Reconcile(ctx context.Context) {
 			if reportsMergeability {
 				w.recordMergeCheck(ctx, t, read)
 			}
+			if t.item.OwnWork {
+				continue
+			}
 			if w.Requests != nil && t.item.Origin != work.OriginPullRequest && t.item.Branch != "" {
 				w.Requests.HearRequestsForChanges(ctx, t.forge.Name(), t.repo, t.item.Branch, t.pr, facts.HeadSHA)
 			}
@@ -188,6 +193,9 @@ func (w *ReviewWatch) targets(items []store.ReviewItem) []reviewTarget {
 		}
 		repo := it.Target.Owner + "/" + it.Target.Repo
 		link, pr := store.RunPullRequest(it.Delivery, it.Links, repo)
+		if it.OwnWork {
+			link, pr = it.SourceURL, it.SourcePR
+		}
 		if pr == 0 && it.Origin == work.OriginPullRequest {
 			// The item reads a pull request someone else opened
 			// (ADR-0109): a merge or close of that pull request settles it.
@@ -350,7 +358,7 @@ func (w *ReviewWatch) recordMergeCheck(ctx context.Context, t reviewTarget, read
 			"work_item", t.item.WorkItemID, "repo", t.repo, "pr", t.pr, "err", err)
 		return
 	}
-	if !check.Entered || w.Conflicts == nil || t.item.Origin == work.OriginPullRequest || t.item.Branch == "" {
+	if !check.Entered || w.Conflicts == nil || t.item.Origin == work.OriginPullRequest || t.item.OwnWork || t.item.Branch == "" {
 		return
 	}
 	base := read.BaseBranch
@@ -367,7 +375,7 @@ func (w *ReviewWatch) settle(ctx context.Context, t reviewTarget, next work.Stat
 	}
 	w.log().Info("review settled", "work_item", t.item.WorkItemID, "state", string(next),
 		"repo", t.repo, "pr", t.pr, "reason", reason)
-	if w.OutcomeNotes {
+	if w.OutcomeNotes && !t.item.OwnWork {
 		if err := w.Store.ReviewOutcomeNote(ctx, t.item.WorkItemID, t.pr, next == work.StateDone, time.Now()); err != nil {
 			w.log().Error("review outcome note not recorded; later Runs miss it", "work_item", t.item.WorkItemID, "pr", t.pr, "err", err)
 		}
@@ -412,19 +420,20 @@ func readinessWord(r target.Readiness, seen bool) string {
 
 func (w *ReviewWatch) notify(ctx context.Context, t reviewTarget, next work.State) {
 	tp, externalID, version, ok := w.trackerTask(ctx, t)
-	if !ok || version && next != work.StateDone {
+	if !ok || (version || t.item.OwnWork) && next != work.StateDone {
 		return
 	}
-	tellTrackerSettled(ctx, w.log().With("work_item", t.item.WorkItemID), tp, externalID, settledNotice{next: next, link: t.link, markDone: w.MarkTrackerDone})
+	tellTrackerSettled(ctx, w.log().With("work_item", t.item.WorkItemID), tp, externalID, settledNotice{next: next, link: t.link, markDone: w.MarkTrackerDone, ownWork: t.item.OwnWork})
 }
 
 // settledNotice is what the tracker hears once a person merged or closed a
 // pull request. rejection is the review that asked for changes nobody made
-// before that.
+// before that, and ownWork says that no agent worked on it (ADR-0225).
 type settledNotice struct {
 	next      work.State
 	link      string
 	markDone  bool
+	ownWork   bool
 	rejection *store.RunReport
 }
 
@@ -465,6 +474,8 @@ func (n settledNotice) message(moved bool) string {
 		b.WriteString("This task now waits for a person. To start a new attempt, take Ploeg's account off it and assign it again.\n")
 	case n.markDone && !moved:
 		b.WriteString("Ploeg could not mark this task done in the tracker. Please do that yourself: tasks that wait for this one do not start before.\n")
+	case n.markDone && n.ownWork:
+		b.WriteString("Ploeg marked the item done.\n")
 	case n.markDone:
 		b.WriteString("Ploeg marked the item done. If something is still missing, say so in a comment, take Ploeg's account off the task and assign it again.\n")
 	default:

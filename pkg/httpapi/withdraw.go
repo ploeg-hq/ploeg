@@ -206,7 +206,7 @@ func (s *Server) handleOperatorCancel(w http.ResponseWriter, r *http.Request) {
 	}
 	var prepared *store.PrepareCancelled
 	if wd.Withdrawn {
-		if !guard.TaskOutOfReach {
+		if !guard.TaskOutOfReach && !wd.OwnWork {
 			s.notifyWithdrawn(r.Context(), id, actor)
 		}
 		prepared = s.closePreparePullRequest(r.Context(), id, actor)

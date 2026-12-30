@@ -213,7 +213,7 @@ func (s *Server) clientClaimBody(w http.ResponseWriter, r *http.Request, claim s
 	if base == "" {
 		base = "main"
 	}
-	branchExists := claim.BranchExists || claim.Item.Origin == work.OriginPullRequest
+	branchExists := claim.BranchExists || claim.Item.ReadsOnly()
 	ref := base
 	if branchExists && claim.Branch != "" {
 		ref = claim.Branch
