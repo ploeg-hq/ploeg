@@ -260,7 +260,7 @@
         },
         "ownWork": {
           "type": "boolean",
-          "description": "true while a person does this item themselves (ADR-0225): the Run only reads their pull request, sourcePr on sourceBranch; absent otherwise"
+          "description": "true while a person does this item themselves (ADR-0227): the Run only reads their pull request, sourcePr on sourceBranch; absent otherwise"
         },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

@@ -21,7 +21,7 @@ import (
 // Item the forge CI gate parked in needs_human with its pull request open
 // (ADR-0189): a merge settles it as done, and CI that passes on the head it
 // was delivered at returns it to awaiting_review. The open pull request of a
-// person who does the work themselves (ADR-0225) is only read: no CI gate, no
+// person who does the work themselves (ADR-0227) is only read: no CI gate, no
 // rebase and no request for changes acts on it.
 type ReviewWatch struct {
 	Store *store.Store
@@ -218,20 +218,27 @@ func (w *ReviewWatch) targets(items []store.ReviewItem) []reviewTarget {
 }
 
 func (w *ReviewWatch) recordFacts(ctx context.Context, t reviewTarget, facts provider.PullRequestFacts) (*provider.CommitStatus, error) {
-	ci, ciErr := forgefacts.CI(ctx, t.forge, t.repo, facts.HeadSHA)
+	return recordPullRequest(ctx, w.Store, w.log(), t.forge,
+		forgefacts.PullRequest{Forge: t.forge.Name(), Repo: t.repo, Number: t.pr, WorkItemID: t.item.WorkItemID}, facts)
+}
+
+// recordPullRequest keeps what the forge said about a pull request, with the
+// checks and the changed paths of its head. It returns the checks, and why
+// they could not be read.
+func recordPullRequest(ctx context.Context, st *store.Store, log *slog.Logger, fp provider.ForgeProvider, pr forgefacts.PullRequest, facts provider.PullRequestFacts) (*provider.CommitStatus, error) {
+	ci, ciErr := forgefacts.CI(ctx, fp, pr.Repo, facts.HeadSHA)
 	if ciErr != nil {
-		w.log().Warn("review reconcile: commit status unavailable",
-			"work_item", t.item.WorkItemID, "repo", t.repo, "pr", t.pr, "head", facts.HeadSHA, "err", ciErr)
+		log.Warn("commit status unavailable",
+			"work_item", pr.WorkItemID, "repo", pr.Repo, "pr", pr.Number, "head", facts.HeadSHA, "err", ciErr)
 	}
-	pr := forgefacts.PullRequest{Forge: t.forge.Name(), Repo: t.repo, Number: t.pr, WorkItemID: t.item.WorkItemID}
-	if _, err := w.Store.RecordPullRequestFacts(ctx, forgefacts.Facts(pr, facts, ci, time.Now())); err != nil {
-		w.log().Error("review reconcile: pull request facts not recorded",
-			"work_item", t.item.WorkItemID, "repo", t.repo, "pr", t.pr, "err", err)
+	if _, err := st.RecordPullRequestFacts(ctx, forgefacts.Facts(pr, facts, ci, time.Now())); err != nil {
+		log.Error("pull request facts not recorded",
+			"work_item", pr.WorkItemID, "repo", pr.Repo, "pr", pr.Number, "err", err)
 		return ci, ciErr
 	}
-	if err := forgefacts.RecordChangedPaths(ctx, w.Store, t.forge, pr, facts.HeadSHA); err != nil {
-		w.log().Warn("review reconcile: changed paths not recorded; they stay unknown",
-			"work_item", t.item.WorkItemID, "repo", t.repo, "pr", t.pr, "head", facts.HeadSHA, "err", err)
+	if err := forgefacts.RecordChangedPaths(ctx, st, fp, pr, facts.HeadSHA); err != nil {
+		log.Warn("changed paths not recorded; they stay unknown",
+			"work_item", pr.WorkItemID, "repo", pr.Repo, "pr", pr.Number, "head", facts.HeadSHA, "err", err)
 	}
 	return ci, ciErr
 }
@@ -428,7 +435,7 @@ func (w *ReviewWatch) notify(ctx context.Context, t reviewTarget, next work.Stat
 
 // settledNotice is what the tracker hears once a person merged or closed a
 // pull request. rejection is the review that asked for changes nobody made
-// before that, and ownWork says that no agent worked on it (ADR-0225).
+// before that, and ownWork says that no agent worked on it (ADR-0227).
 type settledNotice struct {
 	next      work.State
 	link      string

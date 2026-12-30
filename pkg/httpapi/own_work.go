@@ -51,7 +51,7 @@ func (s *Server) registerOwnWork(mux *http.ServeMux) {
 }
 
 // handleStartOwnWork records that the person a request names does the work
-// themselves (ADR-0225). It starts no agent and spends nothing.
+// themselves (ADR-0227). It starts no agent and spends nothing.
 func (s *Server) handleStartOwnWork(w http.ResponseWriter, r *http.Request) {
 	p, actor, ok := executionActor(w, r)
 	if !ok {

@@ -1124,7 +1124,7 @@
               "type": "null"
             }
           ],
-          "description": "The work a person does or did on this Work Item themselves (ADR-0225); null when nobody did. Absent from Ploeg releases that predate the field."
+          "description": "The work a person does or did on this Work Item themselves (ADR-0227); null when nobody did. Absent from Ploeg releases that predate the field."
         }
       }
     },
@@ -1544,6 +1544,10 @@
         "limits": {
           "$ref": "#/$defs/runLimits",
           "description": "The limits that stop the Run's prompt, as its worker reported them when the prompt started (ADR-0114, proposed), written once. Absent, never null or zero, when unknown: the prompt has not started, the worker is older than ADR-0114, the Run is an Ask or an operator execution, or it was recorded before ploegd kept limits."
+        },
+        "equipment": {
+          "$ref": "#/$defs/runEquipment",
+          "description": "What the Run's agent was given to work with, as its worker reported it when the prompt started (ADR-0225, proposed), written once. Absent, never null, when unknown: the prompt has not started, the worker is older than ADR-0225, the harness is claude-environment, or the Run was recorded before migration 0124. The Run list does not carry it."
         },
         "findingItems": {
           "type": "array",
@@ -3609,7 +3613,7 @@
               "type": "null"
             }
           ],
-          "description": "When a person did the Work Item themselves (ADR-0225): between startedAt and handedOverAt, or until now when that is null, no agent wrote on it and its Shifts only read. Null when nobody did. It names no person. Optional: absent from older Ploeg releases."
+          "description": "When a person did the Work Item themselves (ADR-0227): between startedAt and handedOverAt, or until now when that is null, no agent wrote on it and its Shifts only read. Null when nobody did. It names no person. Optional: absent from older Ploeg releases."
         }
       }
     },
@@ -6090,6 +6094,132 @@
       ],
       "description": "Cost Status, the one value set for every cost Ploeg reports (ADR-0093). observed: spend seen so far that can still move, because the Run or Ask is live or its account has not settled. provisional: settled once and still inside the correction window, so a late gateway charge may raise it. settled: final. unknown: Ploeg has no trustworthy figure, which is never zero. A place that cannot reach a value says which subset it uses."
     },
+    "runEquipment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "skills",
+        "tools",
+        "plugins",
+        "instructions",
+        "omitted"
+      ],
+      "description": "What the Run's agent was given to work with when its prompt started (ADR-0225). It says what was offered, never what the agent opened or called.",
+      "properties": {
+        "skills": {
+          "type": "array",
+          "maxItems": 200,
+          "description": "The skills the agent could open.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "source"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "The skill's name: its directory."
+              },
+              "source": {
+                "enum": [
+                  "ploeg",
+                  "registry",
+                  "plugin",
+                  "repository"
+                ],
+                "description": "ploeg ships with the worker, registry is a skill source of the tool registry (ADR-0199), plugin came with a Claude Code plugin of the Team (ADR-0139) and repository stands in the clone, in a directory the harness loads skills from."
+              },
+              "from": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "The key of the registry's skill source, the name of the plugin, or the repository directory it came from. Absent for ploeg."
+              },
+              "digest": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "sha256: of the skill's SKILL.md, or of the whole bundle for registry. Absent for plugin."
+              }
+            }
+          }
+        },
+        "tools": {
+          "type": "array",
+          "maxItems": 100,
+          "description": "The tools the agent was connected to beside those of the harness itself.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "source"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "The key of a registered MCP server, or the name of an MCP access group of the model gateway."
+              },
+              "source": {
+                "enum": [
+                  "registry",
+                  "gateway"
+                ],
+                "description": "registry is an MCP server of the tool registry (ADR-0199), gateway an MCP access group the Run's model key was minted with (ADR-0078)."
+              }
+            }
+          }
+        },
+        "plugins": {
+          "type": "array",
+          "maxItems": 50,
+          "description": "The Claude Code plugins loaded into the Run (ADR-0139).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "The plugin's name in its marketplace."
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "The version its plugin.json states. Absent when it states none."
+              }
+            }
+          }
+        },
+        "instructions": {
+          "type": "array",
+          "maxItems": 200,
+          "description": "The repository's instruction files the agent was handed: the root file the harness reads by itself, and each rule for part of the code that it loads or was told about.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Slash-separated path relative to the repository root."
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many entries were left out because a list was full or an entry fell outside its bounds."
+        }
+      }
+    },
     "runLimits": {
       "type": "object",
       "additionalProperties": false,
@@ -8425,7 +8555,7 @@
         "handedOverAt",
         "canReview"
       ],
-      "description": "The work a person does, or did, on this Work Item themselves (ADR-0225). It is theirs while handedOverAt is null: no agent writes on their branch, and a Shift only reads their pull request.",
+      "description": "The work a person does, or did, on this Work Item themselves (ADR-0227). It is theirs while handedOverAt is null: no agent writes on their branch, and a Shift only reads their pull request.",
       "properties": {
         "by": {
           "type": "string",
@@ -8484,7 +8614,7 @@
       "required": [
         "requestId"
       ],
-      "description": "Body of POST /api/v1/operator/own-work (ADR-0225). It names either a Work Item that exists, by workItemId alone, or new work: a team and a target with either a task or a title. It starts no agent and spends nothing. Needs X-Ploeg-Actor.",
+      "description": "Body of POST /api/v1/operator/own-work (ADR-0227). It names either a Work Item that exists, by workItemId alone, or new work: a team and a target with either a task or a title. It starts no agent and spends nothing. Needs X-Ploeg-Actor.",
       "properties": {
         "requestId": {
           "type": "string",
@@ -8556,7 +8686,7 @@
       "required": [
         "number"
       ],
-      "description": "Body of POST /api/v1/operator/work-items/{id}/own-work/pull-request (ADR-0225): the open pull request that holds the person's work, for one Ploeg did not find by its branch.",
+      "description": "Body of POST /api/v1/operator/work-items/{id}/own-work/pull-request (ADR-0227): the open pull request that holds the person's work, for one Ploeg did not find by its branch.",
       "properties": {
         "number": {
           "type": "integer",
@@ -8569,7 +8699,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": [],
-      "description": "Body of POST /api/v1/operator/work-items/{id}/own-work/review and .../own-work/hand-over (ADR-0225). It may be empty.",
+      "description": "Body of POST /api/v1/operator/work-items/{id}/own-work/review and .../own-work/hand-over (ADR-0227). It may be empty.",
       "properties": {
         "budgetUsd": {
           "type": "number",
@@ -8587,7 +8717,7 @@
         "created",
         "replayed"
       ],
-      "description": "Answer of every own-work command (ADR-0225).",
+      "description": "Answer of every own-work command (ADR-0227).",
       "properties": {
         "schemaVersion": {
           "const": "1.0"

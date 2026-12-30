@@ -306,7 +306,7 @@ func (e *Engine) planFor(team string) (tp plan.TeamPlan, ok, synthesized bool) {
 }
 
 // planForItem is planFor, except that a Work Item whose pull request somebody
-// else writes (readsOnly: ADR-0109, ADR-0225) gets only the reading Roles of
+// else writes (readsOnly: ADR-0109, ADR-0227) gets only the reading Roles of
 // its Team's review Round: nothing may write to that pull request's branch,
 // and no verdict re-opens a writer. A Team whose plan has no such Round cannot
 // read, and the item is not planned. A prepare_repository Work Item runs no

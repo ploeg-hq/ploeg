@@ -282,12 +282,12 @@ type OperatorItem struct {
 	Harness   *string `json:"harness"`
 	VersionOf *string `json:"versionOf"`
 	// OwnWork is the work a person does or did on this Work Item themselves
-	// (ADR-0225), nil when nobody did.
+	// (ADR-0227), nil when nobody did.
 	OwnWork *OperatorOwnWork `json:"ownWork"`
 }
 
 // OperatorOwnWork is the work a person does on a Work Item themselves
-// (ADR-0225). They still do it while HandedOverAt is nil. CanReview says
+// (ADR-0227). They still do it while HandedOverAt is nil. CanReview says
 // whether the Work Item's Team can read their pull request.
 type OperatorOwnWork struct {
 	By                string                  `json:"by"`
@@ -429,11 +429,14 @@ type OperatorRun struct {
 	FindingAnswers  []harness.FindingAnswer  `json:"findingAnswers"`
 	Questions       []harness.Question       `json:"questions"`
 	QuestionAnswers []harness.QuestionAnswer `json:"questionAnswers"`
+	// Equipment is what the Run's agent was given to work with (ADR-0225);
+	// nil, and absent from the JSON, when unknown.
+	Equipment *work.RunEquipment `json:"equipment,omitempty"`
 }
 
 const operatorRunBlackboardJSON = `jsonb_build_object(
 	'findingItems', COALESCE(r.finding_items, '[]'::jsonb), 'findingAnswers', COALESCE(r.finding_answers, '[]'::jsonb),
-	'questions', COALESCE(r.questions, '[]'::jsonb), 'questionAnswers', COALESCE(r.question_answers, '[]'::jsonb))`
+	'questions', COALESCE(r.questions, '[]'::jsonb), 'questionAnswers', COALESCE(r.question_answers, '[]'::jsonb), 'equipment', r.equipment)`
 
 type OperatorCheckpoint struct {
 	ID         string    `json:"id"`
@@ -555,7 +558,7 @@ const operatorPullRequestURL = `COALESCE(
 	(SELECT NULLIF(left(o.pull_request_url, 4096), '') FROM own_work o WHERE o.work_item_id = i.id))`
 
 // operatorOwnWorkJSON is the work a person does on a Work Item themselves
-// (ADR-0225).
+// (ADR-0227).
 const operatorOwnWorkJSON = `(SELECT jsonb_build_object('by', left(o.person, 256), 'branch', left(o.branch, 1024), 'startedAt', o.started_at,
 	'pullRequest', CASE WHEN o.pull_request <> 0 THEN jsonb_build_object('number', o.pull_request, 'url', left(o.pull_request_url, 4096)) END,
 	'reviewWhenOpened', o.review_when_opened, 'reviewRequestedAt', o.review_requested_at, 'handedOverAt', o.handed_over_at)

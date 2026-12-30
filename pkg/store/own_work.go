@@ -16,7 +16,7 @@ import (
 // a person does it themselves.
 const OwnWorkRouteRule = "own-work"
 
-// The audit actions of work a person does themselves (ADR-0225).
+// The audit actions of work a person does themselves (ADR-0227).
 const (
 	AuditOwnWorkStarted     = "work_item.own_work_started"
 	AuditOwnPullRequest     = "work_item.own_pull_request_bound"
@@ -51,7 +51,7 @@ var (
 )
 
 // OwnWork is what Ploeg knows about a Work Item a person does themselves
-// (ADR-0225). PullRequest is zero until Ploeg found their pull request.
+// (ADR-0227). PullRequest is zero until Ploeg found their pull request.
 type OwnWork struct {
 	WorkItemID        int64
 	Person            string
@@ -120,7 +120,7 @@ func (in StartOwnWork) fingerprint() string {
 	return executionFingerprint([]any{in.WorkItemID, task, text, in.Item.Team, target, in.Branch, in.ReviewWhenOpened})
 }
 
-// StartOwnWork records that a person does work themselves (ADR-0225). It
+// StartOwnWork records that a person does work themselves (ADR-0227). It
 // makes the Work Item when Ploeg has none, starts no Run and spends nothing.
 // A Work Item that stopped becomes the person's; one agents work on is
 // ErrPloegWorksOnIt, one whose pull request by an agent waits for review
@@ -447,7 +447,7 @@ type OwnWorkCommand struct {
 }
 
 // RequestOwnReview queues a Shift in which the Team's reading Roles read the
-// person's pull request and nothing writes to it (ADR-0225).
+// person's pull request and nothing writes to it (ADR-0227).
 func (s *Store) RequestOwnReview(ctx context.Context, cmd OwnWorkCommand) (OwnWork, error) {
 	return s.queueOwnWork(ctx, cmd, func(o OwnWork) error {
 		if o.PullRequest == 0 {
@@ -458,7 +458,7 @@ func (s *Store) RequestOwnReview(ctx context.Context, cmd OwnWorkCommand) (OwnWo
 }
 
 // HandOverOwnWork ends the person's own work and queues the Work Item for its
-// Team's whole plan (ADR-0225). The agents go on with the person's branch when
+// Team's whole plan (ADR-0227). The agents go on with the person's branch when
 // it has a pull request, and start a branch of their own otherwise.
 func (s *Store) HandOverOwnWork(ctx context.Context, cmd OwnWorkCommand) (OwnWork, error) {
 	return s.queueOwnWork(ctx, cmd, func(OwnWork) error { return nil }, endOwnWorkSQL, AuditOwnWorkHandedOver)

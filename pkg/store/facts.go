@@ -99,7 +99,7 @@ type FactsWorkItem struct {
 	Target           *FactsTarget      `json:"target"`
 	Epics            []json.RawMessage `json:"epics"`
 	Withdrawals      []json.RawMessage `json:"withdrawals"`
-	// OwnWork is when a person did the Work Item themselves (ADR-0225), nil
+	// OwnWork is when a person did the Work Item themselves (ADR-0227), nil
 	// when nobody did. It names no person: figures are about the work.
 	OwnWork *FactsOwnWork `json:"ownWork"`
 }

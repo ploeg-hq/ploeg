@@ -98,6 +98,14 @@ An immutable proposed repository tree with a canonical commit on an approved bas
 
 **See also:** [Operator Execution](#operator-execution), [Verification Receipt](#verification-receipt), [Publication Operation](#publication-operation)  
 
+## Equipment
+*Context: Harness*
+
+What a Run's agent was given to work with when its prompt started: the skills, tools, plugins and instruction files (ADR-0225, proposed). It says what was offered, never what the agent opened or called.
+
+**Do not use:** toolbox, loadout  
+**See also:** [Harness](#harness), [Run](#run), [Checkpoint](#checkpoint)  
+
 ## Executor
 *Context: Execution*
 
@@ -219,7 +227,7 @@ The output contract of an Agent Container: Outcome, summary, links, and optional
 ## Own Work
 *Context: Dispatch*
 
-Work a person does on a Work Item themselves, without an agent (ADR-0225, proposed). It starts no Run and spends nothing. Ploeg follows the pull request from the person's branch, and a Shift on it only reads that pull request. It ends with the merge, when the person says it is done, or when they hand it over to a Team's agents.
+Work a person does on a Work Item themselves, without an agent (ADR-0227, proposed). It starts no Run and spends nothing. Ploeg follows the pull request from the person's branch, and a Shift on it only reads that pull request. It ends with the merge, when the person says it is done, or when they hand it over to a Team's agents.
 
 **Do not use:** manual work, human run  
 **See also:** [Work Item](#work-item), [Pull Request Reading](#pull-request-reading), [Shift](#shift)  

@@ -552,3 +552,54 @@ func proposedItems(t *testing.T, ploegd http.Handler) []string {
 	}
 	return []string{page[0].ID, page[1].ID}
 }
+
+func TestOnlyAClientThatAlwaysAsksIsConfirmedWithAnApproveButton(t *testing.T) {
+	pressApprove := func(client *mcp.Implementation) *mcp.ElicitResult {
+		encoded, err := json.Marshal(confirmSchema(client))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var form struct {
+			Properties map[string]struct {
+				Enum    []string
+				Default any
+			}
+			Required []string
+		}
+		if err := json.Unmarshal(encoded, &form); err != nil {
+			t.Fatal(err)
+		}
+		content := map[string]any{}
+		for name, field := range form.Properties {
+			if field.Default != nil {
+				t.Fatalf("%s is answered before the person reads it: %v", name, field.Default)
+			}
+			for _, choice := range field.Enum {
+				if strings.EqualFold(choice, "approve") {
+					content[name] = choice
+				}
+			}
+		}
+		for _, name := range form.Required {
+			if content[name] == nil {
+				return &mcp.ElicitResult{Action: "cancel"}
+			}
+		}
+		return &mcp.ElicitResult{Action: "accept", Content: content}
+	}
+	claudeCode := &mcp.Implementation{Name: "claude-code", Version: "2.1.358"}
+	if answer := pressApprove(claudeCode); !approved(claudeCode, answer) {
+		t.Fatalf("the Approve button's answer %v does not confirm in Claude Code", answer)
+	}
+	for _, client := range []*mcp.Implementation{nil, {Name: "codex-mcp-client", Version: "0.180.0"}, {Name: "some-client"}} {
+		if answer := pressApprove(client); answer.Action != "cancel" || approved(client, answer) {
+			t.Fatalf("an Approve button nobody pressed answers %v for %v", answer, client)
+		}
+		if approved(client, &mcp.ElicitResult{Action: "accept", Content: map[string]any{confirmFieldName: approveChoice}}) {
+			t.Fatalf("%v confirms with a choice it was not given", client)
+		}
+		if !approved(client, &mcp.ElicitResult{Action: "accept", Content: map[string]any{confirmFieldName: true}}) {
+			t.Fatalf("a ticked box does not confirm for %v", client)
+		}
+	}
+}

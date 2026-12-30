@@ -25,7 +25,7 @@ type BranchOwner struct {
 	// reads and never writes to (ADR-0109).
 	Origin work.Origin
 	// OwnWork is set while a person does the Work Item themselves, so the
-	// branch is theirs and no agent changes it (ADR-0225).
+	// branch is theirs and no agent changes it (ADR-0227).
 	OwnWork bool
 	// Provider is the tracker that holds the Work Item, or one of the
 	// providers work.HeldByNoTracker names.

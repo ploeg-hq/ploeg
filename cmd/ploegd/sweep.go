@@ -247,7 +247,7 @@ func reviewClaim(every time.Duration) time.Duration {
 
 // ownWorkLoop looks for the pull requests of work people do themselves on the
 // review interval, so one whose webhook never arrived is found within one
-// interval (ADR-0225).
+// interval (ADR-0227).
 func ownWorkLoop(ctx context.Context, watch *shiftengine.OwnWorkWatch, every time.Duration) {
 	if every <= 0 {
 		return

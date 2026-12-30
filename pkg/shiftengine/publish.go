@@ -179,7 +179,7 @@ func (e *Engine) thread(ctx context.Context, si store.ShiftInfo, reports []store
 	_, pr := pullRequest(reports, repo)
 	if pr == 0 && (item.Origin == work.OriginPullRequest || si.OwnWork) {
 		// The Shift reads a pull request a person or a bot opened (ADR-0109,
-		// ADR-0225): the thread is that pull request, recorded by Ploeg, not
+		// ADR-0227): the thread is that pull request, recorded by Ploeg, not
 		// by a Run.
 		pr = item.SourcePR
 	}

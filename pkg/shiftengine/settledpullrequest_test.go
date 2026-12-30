@@ -60,6 +60,10 @@ func TestAPullRequestAPersonSettledDuringTheReviewIsNotOfferedAgain(t *testing.T
 			if got := closeReason(t, id); got != tc.wantReason {
 				t.Errorf("close reason = %q, want %q", got, tc.wantReason)
 			}
+			var recorded string
+			if err := testPool.QueryRow(context.Background(), `SELECT state FROM pull_requests WHERE work_item_id = $1`, id).Scan(&recorded); err != nil || recorded != string(tc.state) {
+				t.Errorf("the pull request is on record as %q (%v), want %q", recorded, err, tc.state)
+			}
 			if got := lastTrackerComment(t, tracker); !strings.Contains(got, tc.wantComment) {
 				t.Errorf("the tracker reads %q, want %q", got, tc.wantComment)
 			}

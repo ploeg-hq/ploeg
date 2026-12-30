@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/ploeg-hq/ploeg/pkg/forgefacts"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -39,13 +40,13 @@ func (e *Engine) closeForSettledPullRequest(ctx context.Context, si store.ShiftI
 	if pr == 0 {
 		return false, nil
 	}
-	state, err := fp.PullRequestState(ctx, repo, pr)
+	facts, err := fp.PullRequestFacts(ctx, repo, pr)
 	if err != nil {
 		e.Log.Warn("pull request state unavailable; the shift goes on", "shift", si.ID, "repo", repo, "pr", pr, "err", err)
 		return false, nil
 	}
 	closeReason, message := reasonPullRequestMerged, "a person merged the pull request while agents still worked on it"
-	switch state {
+	switch facts.State {
 	case provider.PullRequestMerged:
 	case provider.PullRequestClosed:
 		closeReason, message = store.CloseReasonPullRequestClosed, "a person closed the pull request while agents still worked on it"
@@ -55,8 +56,11 @@ func (e *Engine) closeForSettledPullRequest(ctx context.Context, si store.ShiftI
 	if err := e.close(ctx, si, closeReason, message, false, reports); err != nil {
 		return false, err
 	}
+	// The review watch follows no pull request that is merged or closed, so
+	// this is the last read of it on a forge that sends no webhooks.
+	recordPullRequest(ctx, e.Store, e.Log, fp, forgefacts.PullRequest{Forge: fp.Name(), Repo: repo, Number: pr, WorkItemID: si.WorkItemID}, facts) //nolint:errcheck
 	if e.OutcomeNotes && !si.OwnWork {
-		if err := e.Store.ReviewOutcomeNote(ctx, si.WorkItemID, pr, state == provider.PullRequestMerged, time.Now()); err != nil {
+		if err := e.Store.ReviewOutcomeNote(ctx, si.WorkItemID, pr, facts.State == provider.PullRequestMerged, time.Now()); err != nil {
 			e.Log.Error("review outcome note not recorded; later Runs miss it", "work_item", si.WorkItemID, "pr", pr, "err", err)
 		}
 	}

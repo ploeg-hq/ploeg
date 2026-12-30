@@ -8,7 +8,7 @@ verified_by: "Ran every request below in pkg/httpapi/own_work_test.go against a 
 
 # Do a Work Item yourself
 
-Use this when a person does a task without handing it to an agent, in a terminal, an editor or a cockpit for several agents, and wants it to count like the rest: one Work Item, a review by the Team's reader, and the film and result per criterion on their own pull request. The decisions are in [ADR-0225](../adrs/0225-a-person-does-a-work-item-themselves-and-ploeg-reads-their-pull-request-on-it.md); the exact requests in the [contract](../contracts/README.md#a-person-does-the-work-themselves).
+Use this when a person does a task without handing it to an agent, in a terminal, an editor or a cockpit for several agents, and wants it to count like the rest: one Work Item, a review by the Team's reader, and the film and result per criterion on their own pull request. The decisions are in [ADR-0227](../adrs/0227-a-person-does-a-work-item-themselves-and-ploeg-reads-their-pull-request-on-it.md); the exact requests in the [contract](../contracts/README.md#a-person-does-the-work-themselves).
 
 A consumer such as a web application makes these calls for the person. The examples use `curl` with a consumer that may execute (`execute: true`) and, for a tracker task, read the tracker (`readTrackers`).
 

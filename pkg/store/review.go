@@ -50,7 +50,7 @@ type ReviewItem struct {
 	// re-inspects its target (ADR-0194).
 	Kind work.Kind
 	// OwnWork is set when a person does the Work Item themselves: SourcePR is
-	// then their pull request and SourceURL its page (ADR-0225).
+	// then their pull request and SourceURL its page (ADR-0227).
 	OwnWork   bool
 	SourceURL string
 	// FollowUpOpen is set while a Follow-Up of this Work Item is still to
@@ -71,7 +71,7 @@ const ciParkedWhere = `(w.state = 'needs_human' AND EXISTS (
 		  AND cs.closed_at IS NOT NULL AND cs.close_reason IN ('ci_not_passed', 'ci_not_finished')))`
 
 // ownPullRequestWhere matches a row w of work_items whose person still changes
-// the pull request they opened for it (ADR-0225).
+// the pull request they opened for it (ADR-0227).
 const ownPullRequestWhere = `(w.state = 'needs_human' AND w.source_pr <> 0 AND ` + ownWorkWhere + `)`
 
 // reviewWatchedWhere matches a row w of work_items the review watch settles.
@@ -175,7 +175,7 @@ func (s *Store) reviewItems(ctx context.Context, query string, args ...any) ([]R
 // its pull request is merged or closed. A CI-parked item that stays in
 // needs_human gets CloseReasonPullRequestClosed on its last Shift, so it is
 // settled once. The closed pull request of a person who does the work
-// themselves is forgotten, so the next one they open is found (ADR-0225). It
+// themselves is forgotten, so the next one they open is found (ADR-0227). It
 // reports whether this call made the move, so the webhook
 // and the reconcile sweep notify the tracker once between them.
 func (s *Store) SettleReview(ctx context.Context, workItemID int64, next work.State, reason string) (bool, error) {

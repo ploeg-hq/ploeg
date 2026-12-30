@@ -460,6 +460,32 @@ after its own clock. `limits` is absent, never null or zero, when unknown:
 before the prompt starts, from an older worker, for an Ask or an operator
 execution, and for every Run recorded before migration 0059.
 
+A Run's detail, a Work Item's detail and its facts may also carry
+`equipment`, what the agent was given to work with
+([ADR-0225](../adrs/0225-a-run-records-the-skills-tools-and-instructions-its-agent-was-given.md)):
+
+```json
+{
+  "skills": [
+    {"name": "ploeg-verify-before-handoff", "source": "ploeg", "digest": "sha256:..."},
+    {"name": "house-style", "source": "registry", "from": "house", "digest": "sha256:..."},
+    {"name": "modules", "source": "repository", "from": ".agents/skills", "digest": "sha256:..."}
+  ],
+  "tools": [{"name": "tracker", "source": "registry"}],
+  "plugins": [],
+  "instructions": ["AGENTS.md", ".claude/rules/php.md"],
+  "omitted": 0
+}
+```
+
+The worker sends it in the same `prompt_started` checkpoint and ploegd keeps
+the first report (migration 0124). It says what the agent was offered, never
+what it opened or called. A skill or a root instruction file of the
+repository is named only where the harness loads it by itself. `equipment` is
+absent, never null, when unknown: before the prompt starts, from an older
+worker, for `claude-environment`, and for every Run recorded before migration
+0124. The Run list never carries it.
+
 The agent is told the same limits before its prompt starts
 ([ADR-0133](../adrs/0133-a-run-is-told-its-limits-at-the-start-and-its-own-status-on-every-model-call.md)).
 The task prompt's `## Your Run` section states the time limit, the idle
@@ -980,7 +1006,7 @@ person's head and names the commits they added.
 
 ## A person does the work themselves
 
-[ADR-0225](../adrs/0225-a-person-does-a-work-item-themselves-and-ploeg-reads-their-pull-request-on-it.md)
+[ADR-0227](../adrs/0227-a-person-does-a-work-item-themselves-and-ploeg-reads-their-pull-request-on-it.md)
 (proposed) gives work a person does without an agent a Work Item. Every
 command needs an execute-capable consumer and `X-Ploeg-Actor`, and answers
 `{ownWork, created, replayed}`.

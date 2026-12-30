@@ -370,7 +370,7 @@ func (s *Store) ShiftRestartBrief(ctx context.Context, shiftID int64) (RestartBr
 // InheritedDelivery returns, for a Shift an operator requeue opened past its
 // plan's first Round, LastDelivery before that Shift, so the Rounds it skipped
 // still count as having delivered the pull request. A Shift that reads a
-// person's own work inherits their pull request (ADR-0225). Any other Shift
+// person's own work inherits their pull request (ADR-0227). Any other Shift
 // inherits nothing.
 func (s *Store) InheritedDelivery(ctx context.Context, shiftID int64) ([]RunReport, error) {
 	if own, err := s.ownDelivery(ctx, shiftID); err != nil || own != nil {

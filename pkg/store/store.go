@@ -196,7 +196,7 @@ func audit(ctx context.Context, tx pgx.Tx, actor, action string, workItemID *int
 // refreshes the mirror; re-assignment of a finished item (done, stale,
 // needs_human, awaiting_review, withdrawn) is a fresh human mandate — it re-queues the item and resets
 // the attempt budget (VIK-588). An assignment ends the work a person does on
-// the item themselves (ADR-0225). The returned state is the item's actual
+// the item themselves (ADR-0227). The returned state is the item's actual
 // post-upsert state so callers can log the truth.
 func (s *Store) IngestAssigned(ctx context.Context, item work.WorkItem) (int64, work.State, error) {
 	tx, err := s.pool.Begin(ctx)
@@ -541,6 +541,11 @@ func (s *Store) Checkpoint(ctx context.Context, runToken string, cp work.Checkpo
 			return err
 		}
 		detail["limits"] = cp.Limits
+	}
+	if cp.Equipment != nil {
+		if err := recordRunEquipment(ctx, tx, runToken, *cp.Equipment); err != nil {
+			return err
+		}
 	}
 	if cp.PlannedPaths != nil {
 		if _, err := recordPlannedPaths(ctx, tx, runToken, cp.PlannedPaths); err != nil {

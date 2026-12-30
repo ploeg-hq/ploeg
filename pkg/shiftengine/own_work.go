@@ -22,7 +22,7 @@ var (
 	ErrForgeUnread = errors.New("the forge did not describe the pull request")
 )
 
-// OwnWorkWatch follows Work Items a person does themselves (ADR-0225). It
+// OwnWorkWatch follows Work Items a person does themselves (ADR-0227). It
 // finds the pull request they open from their branch, and starts the review
 // they asked for in advance. Reconcile lists the open pull requests of each
 // repository with such work on a timer; Consider takes one pull request a

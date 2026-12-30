@@ -537,6 +537,15 @@ terms:
     context: Harness
     see_also: [Harness Adapter, Agent Container, Model]
 
+  - name: Equipment
+    definition: >
+      What a Run's agent was given to work with when its prompt started: the
+      skills, tools, plugins and instruction files (ADR-0225, proposed). It
+      says what was offered, never what the agent opened or called.
+    context: Harness
+    avoid: [toolbox, loadout]
+    see_also: [Harness, Run, Checkpoint]
+
   - name: Model
     definition: >
       The trained system a Harness sends requests to through the model
@@ -615,7 +624,7 @@ terms:
   - name: Own Work
     definition: >
       Work a person does on a Work Item themselves, without an agent
-      (ADR-0225, proposed). It starts no Run and spends nothing. Ploeg
+      (ADR-0227, proposed). It starts no Run and spends nothing. Ploeg
       follows the pull request from the person's branch, and a Shift on it
       only reads that pull request. It ends with the merge, when the person
       says it is done, or when they hand it over to a Team's agents.

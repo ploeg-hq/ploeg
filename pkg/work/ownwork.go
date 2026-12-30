@@ -23,7 +23,7 @@ var (
 )
 
 // OwnBranch is the branch a person starts for a Work Item they do themselves
-// (ADR-0225). It names the tracker's reference when that has the form
+// (ADR-0227). It names the tracker's reference when that has the form
 // trackers link on, such as VIK-624, and the Work Item otherwise.
 func OwnBranch(item WorkItem) string {
 	named := "work-item-" + item.ID

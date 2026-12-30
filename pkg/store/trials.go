@@ -74,7 +74,7 @@ func (r runRequest) trying(trial work.RoleTrial) runRequest {
 }
 
 // wantsTask reports whether the trial takes this Work Item, which never holds
-// for work a person does themselves (ADR-0225). A Run that Ploeg
+// for work a person does themselves (ADR-0227). A Run that Ploeg
 // withdrew before a worker started it does not count. It holds the trial until
 // the transaction ends, so two Shifts cannot both take its last task.
 func wantsTask(ctx context.Context, tx pgx.Tx, team string, workItemID int64, trial work.RoleTrial) (bool, error) {

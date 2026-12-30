@@ -311,7 +311,7 @@
               "type": "null"
             }
           ],
-          "description": "The work a person does or did on this Work Item themselves (ADR-0225); null when nobody did. Absent from Ploeg releases that predate the field."
+          "description": "The work a person does or did on this Work Item themselves (ADR-0227); null when nobody did. Absent from Ploeg releases that predate the field."
         }
       }
     },
@@ -964,7 +964,7 @@
         "handedOverAt",
         "canReview"
       ],
-      "description": "The work a person does, or did, on this Work Item themselves (ADR-0225). It is theirs while handedOverAt is null: no agent writes on their branch, and a Shift only reads their pull request.",
+      "description": "The work a person does, or did, on this Work Item themselves (ADR-0227). It is theirs while handedOverAt is null: no agent writes on their branch, and a Shift only reads their pull request.",
       "properties": {
         "by": {
           "type": "string",

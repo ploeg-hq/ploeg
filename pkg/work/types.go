@@ -307,7 +307,7 @@ type WorkItem struct {
 	// SourcePR is the pull request number a Follow-Up refers to; zero when the
 	// forge event did not name one.
 	SourcePR int `json:"sourcePr,omitempty"`
-	// OwnWork is set while a person does this Work Item themselves (ADR-0225):
+	// OwnWork is set while a person does this Work Item themselves (ADR-0227):
 	// a Shift on it only reads their pull request, SourcePR on SourceBranch.
 	OwnWork   bool      `json:"ownWork,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
@@ -328,7 +328,7 @@ type WorkItem struct {
 
 // ReadsOnly reports whether the pull request of the Work Item is one somebody
 // else writes: a Shift on it only reads that pull request (ADR-0109,
-// ADR-0225).
+// ADR-0227).
 func (w WorkItem) ReadsOnly() bool { return w.OwnWork || w.Origin == OriginPullRequest }
 
 // RepairsPullRequest reports whether the Work Item is a Follow-Up on another
@@ -403,10 +403,14 @@ type Checkpoint struct {
 	// Board is what the Run's briefing was read at and held, sent with the
 	// briefed checkpoint (ADR-0124).
 	Board *BoardBriefing `json:"board,omitempty"`
+
+	// Equipment is what the Run's agent was given to work with, sent with
+	// the prompt_started checkpoint (ADR-0225).
+	Equipment *RunEquipment `json:"equipment,omitempty"`
 }
 
 // PhasePromptStarted is the checkpoint phase a worker writes when the
-// agent's prompt starts, carrying the Run's limits.
+// agent's prompt starts, carrying the Run's limits and equipment.
 const PhasePromptStarted = "prompt_started"
 
 // RunLimits are the limits that stop a Run's prompt (ADR-0114). PromptSeconds

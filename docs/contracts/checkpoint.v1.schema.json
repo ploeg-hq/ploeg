@@ -8,7 +8,7 @@
     "workItemId": { "type": "string" },
     "phase": {
       "type": "string",
-      "description": "e.g. branch_created, changes_made, pr_opened; prompt_started carries limits (ADR-0114) and briefed carries board (ADR-0124)"
+      "description": "e.g. branch_created, changes_made, pr_opened; prompt_started carries limits (ADR-0114) and equipment (ADR-0225), and briefed carries board (ADR-0124)"
     },
     "branch": { "type": "string" },
     "prUrl": { "type": "string" },
@@ -47,6 +47,132 @@
       "description": "The repository paths the Run plans to change, when it knows them before it pushes (ADR-0123). A path ending in / names a directory. ploegd keeps the newest list per live Shift, at most 100 distinct paths, and names it to other Runs working in the same repository. Optional: absent means unknown, not none.",
       "maxItems": 100,
       "items": { "type": "string", "minLength": 1, "maxLength": 1024 }
+    },
+    "equipment": {
+      "type": "object",
+      "description": "Sent with the prompt_started phase. What the Run's agent was given to work with when its prompt started (ADR-0225). It says what was offered, never what the agent opened or called. ploegd records the first report on the Run; an entry outside its bounds is left out and counted in omitted. Absent when the worker cannot tell, as for claude-environment.",
+      "properties": {
+        "skills": {
+          "type": "array",
+          "maxItems": 200,
+          "description": "The skills the agent could open.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "source"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "The skill's name: its directory."
+              },
+              "source": {
+                "enum": [
+                  "ploeg",
+                  "registry",
+                  "plugin",
+                  "repository"
+                ],
+                "description": "ploeg ships with the worker, registry is a skill source of the tool registry (ADR-0199), plugin came with a Claude Code plugin of the Team (ADR-0139) and repository stands in the clone, in a directory the harness loads skills from."
+              },
+              "from": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "The key of the registry's skill source, the name of the plugin, or the repository directory it came from. Absent for ploeg."
+              },
+              "digest": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "sha256: of the skill's SKILL.md, or of the whole bundle for registry. Absent for plugin."
+              }
+            }
+          }
+        },
+        "tools": {
+          "type": "array",
+          "maxItems": 100,
+          "description": "The tools the agent was connected to beside those of the harness itself.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "source"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "The key of a registered MCP server, or the name of an MCP access group of the model gateway."
+              },
+              "source": {
+                "enum": [
+                  "registry",
+                  "gateway"
+                ],
+                "description": "registry is an MCP server of the tool registry (ADR-0199), gateway an MCP access group the Run's model key was minted with (ADR-0078)."
+              }
+            }
+          }
+        },
+        "plugins": {
+          "type": "array",
+          "maxItems": 50,
+          "description": "The Claude Code plugins loaded into the Run (ADR-0139).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "The plugin's name in its marketplace."
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "description": "The version its plugin.json states. Absent when it states none."
+              }
+            }
+          }
+        },
+        "instructions": {
+          "type": "array",
+          "maxItems": 200,
+          "description": "The repository's instruction files the agent was handed: the root file the harness reads by itself, and each rule for part of the code that it loads or was told about.",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "Slash-separated path relative to the repository root."
+          }
+        },
+        "omitted": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many entries were left out because a list was full or an entry fell outside its bounds."
+        }
+      },
+      "required": [
+        "skills",
+        "tools",
+        "plugins",
+        "instructions",
+        "omitted"
+      ],
+      "additionalProperties": false
     },
     "board": {
       "type": "object",

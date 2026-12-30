@@ -694,7 +694,7 @@ func startPendingRun(ctx context.Context, tx pgx.Tx, p pendingRun, ttl time.Dura
 		it.Target = &tg
 	}
 	// The branch under review of a pull request a person or a bot opened
-	// exists before any Run (ADR-0109, ADR-0225); its reader never runs
+	// exists before any Run (ADR-0109, ADR-0227); its reader never runs
 	// before the author.
 	if it.Origin == work.OriginPullRequest || it.OwnWork {
 		preAuthor = false
@@ -994,7 +994,7 @@ type ShiftInfo struct {
 	// round (ADR-0194).
 	Kind work.Kind
 	// OwnWork marks a Shift that reads the pull request of a person who does
-	// the Work Item themselves: it runs only reading Roles (ADR-0225).
+	// the Work Item themselves: it runs only reading Roles (ADR-0227).
 	OwnWork bool
 }
 

@@ -65,7 +65,7 @@ func (s *Server) forgeEventOwner(ctx context.Context, providerName string, ev pr
 	}
 	if found && (owner.Origin == work.OriginPullRequest || owner.OwnWork) {
 		// The branch belongs to a pull request a person or a bot opened,
-		// which a Team reads and never writes to (ADR-0109, ADR-0225): no
+		// which a Team reads and never writes to (ADR-0109, ADR-0227): no
 		// repair, no rework.
 		s.Log.Debug("forge event is on a pull request Ploeg only reads", "provider", providerName, "kind", ev.Kind,
 			"repo", ev.Repo, "branch", ev.Branch, "work_item", owner.WorkItemID)

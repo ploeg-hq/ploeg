@@ -126,7 +126,7 @@ func (s *Store) GivenToPloegAfter(ctx context.Context, workItemID int64, at time
 // with a running Run, or in any other state, is left as it is and reported
 // with Withdrawn false. The item becomes withdrawn, any pending Run is
 // cancelled, and the change is audited as work_item.withdrawn with reason
-// withdrawn_closed. Work the person did themselves (ADR-0225) becomes done
+// withdrawn_closed. Work the person did themselves (ADR-0227) becomes done
 // instead, audited as work_item.done. Operator-owned items return
 // ErrOperatorOwned.
 func (s *Store) SettleClosedInTracker(ctx context.Context, workItemID int64, actor string) (Withdrawal, error) {
@@ -234,7 +234,7 @@ func (s *Store) ClaimStoppedTrackerChecks(ctx context.Context, providers []strin
 // its review is settled by closing its tracker task; one that no tracker holds
 // has no task to close, so it is withdrawn here, and so is one whose task
 // another version settled, or whose task Ploeg can no longer read
-// (WithdrawGuard.TaskOutOfReach). Work a person does themselves (ADR-0225)
+// (WithdrawGuard.TaskOutOfReach). Work a person does themselves (ADR-0227)
 // ends when they cancel it, and an unassignment leaves it alone.
 // Operator-owned items return ErrOperatorOwned.
 func (s *Store) WithdrawWorkItem(ctx context.Context, workItemID int64, teams []string, actor, closeReason string) (Withdrawal, error) {
