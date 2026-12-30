@@ -264,6 +264,10 @@ func (a *Adapter) Run(ctx context.Context, spec harness.TaskSpec, env harness.Ru
 		env.AgentInfo(harness.HarnessAgent{Name: info.Name, Version: info.Version})
 	}
 
+	if !initResp.AgentCapabilities.McpCapabilities.Http {
+		env.LLM = env.LLM.WithoutTools()
+	}
+
 	// --- session/new ---
 	res.phase = phaseNewSess
 	if setAside != nil {

@@ -113,4 +113,4 @@ On 2026-10-24 each image built from `development` scanned at zero findings of an
 | CVE-2026-154740, CVE-2026-154739 | `sqlite-libs` | agent-runner | `inline_mitigations_already_exist`: Python can reach the flaw, but the worst case is a crashed Run or code the agent can already run, in one Run's own container | Wolfi publishes a fixed sqlite build |
 | CVE-2026-157324 | `busybox` | agent-runner, claude-runner | `vulnerable_code_not_present`: the flaw is in the httpd applet, and Wolfi builds BusyBox without it | Wolfi publishes a fixed busybox build |
 
-The sqlite and busybox statements name the package without a version, because Wolfi rebuilds them often and the reasoning does not depend on the build.
+The sqlite and busybox statements name the package without a version, because Wolfi rebuilds them often and the reasoning does not depend on the build. For busybox both Dockerfiles check it: their build fails when `busybox --list` names httpd.

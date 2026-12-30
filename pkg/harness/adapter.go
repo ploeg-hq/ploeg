@@ -144,6 +144,8 @@ type PromptStart struct {
 	At     time.Time
 	Prompt time.Duration
 	Idle   time.Duration
+	// Tools are the tools the agent is connected to beside its own.
+	Tools []work.EquippedTool
 }
 
 // ReportPromptStart tells env.PromptStarted that the prompt starts now. The
@@ -160,7 +162,7 @@ func ReportPromptStart(ctx context.Context, env RunEnv, prompt, idle time.Durati
 			prompt = left
 		}
 	}
-	env.PromptStarted(PromptStart{At: now, Prompt: max(prompt, 0), Idle: max(idle, 0)})
+	env.PromptStarted(PromptStart{At: now, Prompt: max(prompt, 0), Idle: max(idle, 0), Tools: env.LLM.ConnectedTools()})
 }
 
 // PromptLimiter is implemented by an Adapter that stops its prompt by limits
@@ -213,10 +215,38 @@ type LLMEnv struct {
 	// was minted with MCP access groups. An adapter that supports it connects
 	// to this one server with APIKey and to no other (ADR-0078). "" = no MCP.
 	MCPURL string
+	// MCPAccessGroups are the groups of the gateway's own MCP servers that
+	// the Run's key was minted with, which MCPURL serves.
+	MCPAccessGroups []string
 	// MCPServers are the registered MCP servers the Run reaches through its
 	// credential gateway (ADR-0199): each at the gateway's URL, with APIKey,
 	// the Run's capability, as its bearer. No server credential is here.
 	MCPServers []MCPServer
+}
+
+// ConnectedTools names what an adapter that supports MCP connects to: each
+// registered server by its key and each access group of the gateway's own
+// servers. It is empty without a key, because no adapter connects without one.
+func (l LLMEnv) ConnectedTools() []work.EquippedTool {
+	if l.APIKey == "" {
+		return nil
+	}
+	var out []work.EquippedTool
+	for _, s := range l.MCPServers {
+		out = append(out, work.EquippedTool{Name: s.Name, Source: work.ToolsFromRegistry})
+	}
+	if l.MCPURL != "" {
+		for _, group := range l.MCPAccessGroups {
+			out = append(out, work.EquippedTool{Name: group, Source: work.ToolsFromGateway})
+		}
+	}
+	return out
+}
+
+// WithoutTools is l for an agent that connects to no MCP server.
+func (l LLMEnv) WithoutTools() LLMEnv {
+	l.MCPURL, l.MCPAccessGroups, l.MCPServers = "", nil, nil
+	return l
 }
 
 // MCPServer is one MCP server a harness connects to through the gateway.
