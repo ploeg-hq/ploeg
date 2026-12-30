@@ -60,7 +60,7 @@ func transcribe(rec *transcript.Recorder, line []byte) {
 }
 
 // inputSummary is the one line that says what a tool call was asked to do:
-// its command, path, query or URL when the input names one, else the input
+// its command, pattern, query, path or URL when the input names one, else the input
 // as compact JSON and false. OpenCode and Claude Code announce a call before
 // its input is complete, with {} or only a working directory.
 func inputSummary(raw json.RawMessage) (string, bool) {
@@ -73,7 +73,7 @@ func inputSummary(raw json.RawMessage) (string, bool) {
 	}
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) == nil {
-		for _, key := range []string{"command", "cmd", "path", "file_path", "filePath", "file", "query", "pattern", "url"} {
+		for _, key := range []string{"command", "cmd", "pattern", "query", "path", "file_path", "filePath", "file", "url"} {
 			v, ok := fields[key]
 			if !ok {
 				continue
