@@ -70,6 +70,10 @@ type TaskSpec struct {
 	// because a person has yet to choose between it and other versions of the
 	// same task (ADR-0233). It is not part of the published Task Spec.
 	OpensDraft bool `json:"-"`
+	// ChangeRequest is what the pull request under review says of itself, for
+	// a reading Run, which has no forge credential to read it with. It is not
+	// part of the published Task Spec.
+	ChangeRequest *ChangeRequestText `json:"-"`
 	// ContextIndex is the index of the unpacked context as the prompt
 	// carries it. The worker composes the prompt; it is not part of the
 	// published Task Spec.
@@ -328,6 +332,9 @@ const (
 	OpenSpecSourceFiles = "files"
 )
 
+// ChangeRequestText is a pull request's title and description.
+type ChangeRequestText struct{ Title, Description string }
+
 type RepoRef struct {
 	Forge      string `json:"forge,omitempty"`
 	ForgeURL   string `json:"forgeUrl"`
@@ -378,6 +385,11 @@ type OutcomeReport struct {
 	// and ploegd ignores them from a reading Role.
 	Problem  string `json:"problem,omitempty"`
 	Solution string `json:"solution,omitempty"`
+	// DoneWhen is a writing Run's proof for each thing the Work Item asked
+	// (ADR-0234): what a person looks at instead of the diff. Ploeg shows it
+	// when the pull request's description holds no such table of its own.
+	// Ignored from a reading Role.
+	DoneWhen []DoneWhen `json:"doneWhen,omitempty"`
 	// CreatedWorkItems are Work Items this Run proposes (Product R12): a
 	// split, a clarification that makes work Ready, or work it discovered.
 	// Ploeg stores each within the Team's created-work limits and records a

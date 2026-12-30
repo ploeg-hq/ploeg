@@ -100,3 +100,4 @@ ADR-0125 stands. Its walkthrough would give the steps in the Run's report instea
 * The request: the owner, 2026-12-29.
 * Set up: [Show the change before a person reviews it](../how-to/show-a-change-before-review.md).
 * GitLab's calls: [run a job](https://docs.gitlab.com/api/jobs/#run-a-job) and [download a single artifact file](https://docs.gitlab.com/api/job_artifacts/), read on 2026-12-29.
+* 2026-12-30: amended in part by [0234](0234-ploeg-tells-an-agent-only-what-it-cannot-know-and-the-repository-decides-what-the-work-looks-like.md) (proposed): the criteria come from the writer's report (`doneWhen`) when the description has no "Done when" table. A repository whose job reads the table asks for it in its own `AGENTS.md`.

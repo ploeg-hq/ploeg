@@ -15,7 +15,7 @@ func TestEveryRunIsToldToKeepWhoTheCustomerIsOutOfWhatItWrites(t *testing.T) {
 		"reader up front":   Compose(hostileSpec(), false, "", false),
 		"repository writer": Compose(prepareSpec(), true, "", false),
 	} {
-		if n := strings.Count(prompt, "The Work Item can quote a customer. Whatever you write, in code, tests,"); n != 1 {
+		if n := strings.Count(prompt, "The Work Item can quote a customer. Never write their name, e-mail address,"); n != 1 {
 			t.Errorf("%s is told %d times to keep a customer's details out, want once", name, n)
 		}
 	}

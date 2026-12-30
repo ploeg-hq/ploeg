@@ -53,6 +53,30 @@ func TestGitLabMergeRequestFromAForkIsNotTheRunsMergeRequest(t *testing.T) {
 	}
 }
 
+func TestEveryForgeNamesThePullRequestsTitleAndDescription(t *testing.T) {
+	want := harness.ChangeRequestText{Title: "Add a health check", Description: "Closes the gap."}
+	const pull = `[{"number":7,"html_url":"https://forge/x/y/pulls/7","title":"Add a health check","body":"Closes the gap.",
+		"head":{"ref":"b","repo":{"full_name":"x/y"}},"base":{"ref":"main","repo":{"full_name":"x/y"}}}]`
+	for forge, body := range map[string]string{
+		harness.ForgeForgejo: pull,
+		harness.ForgeGitHub:  pull,
+		harness.ForgeGitLab:  `[{"iid":3,"web_url":"https://gl/x/y/-/merge_requests/3","title":"Add a health check","description":"Closes the gap.","source_branch":"b","target_branch":"main"}]`,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Path, "/repository/branches/") {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write([]byte(body))
+		}))
+		got, err := findOpenChangeRequest(harness.RepoRef{Forge: forge, ForgeURL: srv.URL, Owner: "x", Name: "y", BaseBranch: "main"}, "tok", "b")
+		srv.Close()
+		if err != nil || got.Text != want {
+			t.Errorf("%s: text = %+v, err = %v", forge, got.Text, err)
+		}
+	}
+}
+
 func TestAPushGitLabHasNotShownOnTheMergeRequestYetIsStillTheRunsDelivery(t *testing.T) {
 	const branch = "/api/v4/projects/g%2Fp/repository/branches/agent%2Fvik-1"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

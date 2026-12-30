@@ -1414,6 +1414,7 @@ func (s *Server) applyOutcome(ctx context.Context, token string, req harness.Out
 	}
 	report := store.Report(req.Outcome, req.Summary, req.StuckReason, req.Links, usage, failureReason).
 		WithFindings(req.Findings).WithVerdict(req.Verdict).WithProblemAndSolution(req.Problem, req.Solution).
+		WithDoneWhen(req.DoneWhen).
 		WithVerification(req.Verification).WithDelivery(req.Delivery).
 		WithBlackboard(req.FindingItems, req.FindingAnswers, req.Questions, req.QuestionAnswers).
 		WithCommentAnswers(req.CommentAnswers).

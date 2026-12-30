@@ -191,3 +191,4 @@ small, and produces evidence the author of the change cannot edit.
   [0030](0030-target-repository-instructions-rank-below-the-delivery-contract.md),
   [0034](0034-the-harness-gets-placeholders-the-worker-keeps-credentials.md).
 * 2026-11-27: owner decision: accepted; the code on `development` matches the text: the embedded skills in `pkg/harness/skills/skills.go`, `ParseVerifyCommands` (`PLOEG_VERIFY_COMMANDS`) in `pkg/worker/verify.go`, and `pkg/worker/toolchain.go`, with `verify_test.go` and `toolchain_test.go`.
+* 2026-12-30: amended in part by [0234](0234-ploeg-tells-an-agent-only-what-it-cannot-know-and-the-repository-decides-what-the-work-looks-like.md) (proposed): the embedded skills are gone, because how to verify and how to review is the repository's to say. The mounted toolchain and the verification the worker runs stand.

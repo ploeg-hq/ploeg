@@ -368,7 +368,7 @@ func runSupportSection(skillPaths []string, tcs []Toolchain, cmds []string, writ
 	var b strings.Builder
 	b.WriteString("\n## What Ploeg provides in this sandbox\n\n")
 	if len(skillPaths) > 0 {
-		b.WriteString("- Skills from Ploeg (Agent Skills format). Your tool may have loaded them\n  already; if not, read each one before you start:\n")
+		b.WriteString("- Skills your Team chose for this work (Agent Skills format). Your tool may\n  have loaded them already:\n")
 		for _, p := range skillPaths {
 			fmt.Fprintf(&b, "    %s\n", p)
 		}
@@ -382,9 +382,7 @@ func runSupportSection(skillPaths []string, tcs []Toolchain, cmds []string, writ
 			fmt.Fprintf(&b, "      %s\n", c)
 		}
 		if writes {
-			b.WriteString("  Run it before every push and commit only when it passes. Ploeg runs the\n  same checks after you finish and posts the result on the pull request.\n")
-		} else {
-			b.WriteString("  Run it on the checkout before you decide your verdict.\n")
+			b.WriteString("  Ploeg runs the same checks after you finish and posts the result on the\n  pull request.\n")
 		}
 	}
 	return b.String()

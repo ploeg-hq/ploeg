@@ -26,6 +26,7 @@ type changeRequest struct {
 	HeadBranch string
 	BaseBranch string
 	HeadSHA    string
+	Text       harness.ChangeRequestText
 	fromFork   bool
 }
 
@@ -153,6 +154,8 @@ func listGitHubPullRequestsPage(ref harness.RepoRef, token, target string) ([]ch
 	}
 	var raw []struct {
 		HTMLURL string    `json:"html_url"`
+		Title   string    `json:"title"`
+		Body    string    `json:"body"`
 		Number  int       `json:"number"`
 		Head    branchRef `json:"head"`
 		Base    branchRef `json:"base"`
@@ -174,7 +177,7 @@ func listGitHubPullRequestsPage(ref harness.RepoRef, token, target string) ([]ch
 		}
 		headRepo := repoName(p.Head)
 		pulls = append(pulls, changeRequest{URL: p.HTMLURL, Number: p.Number, HeadBranch: p.Head.Ref, BaseBranch: p.Base.Ref,
-			HeadSHA: p.Head.SHA, fromFork: headRepo == "" || differentRepository(headRepo, baseRepo)})
+			HeadSHA: p.Head.SHA, Text: harness.ChangeRequestText{Title: p.Title, Description: p.Body}, fromFork: headRepo == "" || differentRepository(headRepo, baseRepo)})
 	}
 	return pulls, githubapi.NextLink(resp.Header), nil
 }
@@ -218,6 +221,8 @@ func listForgejoPullRequestsPage(ref harness.RepoRef, token string, page int) (p
 	}
 	var raw []struct {
 		HTMLURL string    `json:"html_url"`
+		Title   string    `json:"title"`
+		Body    string    `json:"body"`
 		Number  int       `json:"number"`
 		Head    branchRef `json:"head"`
 		Base    branchRef `json:"base"`
@@ -243,7 +248,7 @@ func listForgejoPullRequestsPage(ref harness.RepoRef, token string, page int) (p
 			baseRepo = ref.ProjectPath()
 		}
 		pulls = append(pulls, changeRequest{URL: p.HTMLURL, Number: p.Number, HeadBranch: p.Head.Ref, BaseBranch: p.Base.Ref,
-			HeadSHA: p.Head.SHA, fromFork: differentRepository(repoName(p.Head), baseRepo)})
+			HeadSHA: p.Head.SHA, Text: harness.ChangeRequestText{Title: p.Title, Description: p.Body}, fromFork: differentRepository(repoName(p.Head), baseRepo)})
 	}
 	return pulls, total, nil
 }
@@ -259,6 +264,8 @@ func listGitLabMergeRequests(ref harness.RepoRef, token, sourceBranch string) ([
 
 	var merges []struct {
 		WebURL          string `json:"web_url"`
+		Title           string `json:"title"`
+		Description     string `json:"description"`
 		IID             int    `json:"iid"`
 		SourceBranch    string `json:"source_branch"`
 		TargetBranch    string `json:"target_branch"`
@@ -273,7 +280,7 @@ func listGitLabMergeRequests(ref harness.RepoRef, token, sourceBranch string) ([
 	for _, m := range merges {
 		fork := m.SourceProjectID != 0 && m.TargetProjectID != 0 && m.SourceProjectID != m.TargetProjectID
 		open = append(open, changeRequest{URL: m.WebURL, Number: m.IID, HeadBranch: m.SourceBranch, BaseBranch: m.TargetBranch,
-			HeadSHA: m.SHA, fromFork: fork})
+			HeadSHA: m.SHA, Text: harness.ChangeRequestText{Title: m.Title, Description: m.Description}, fromFork: fork})
 	}
 	return open, nil
 }

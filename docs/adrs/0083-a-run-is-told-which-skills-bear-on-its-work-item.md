@@ -78,3 +78,4 @@ Chosen option: "The worker selects skills with the knowledge pack's matcher and 
 * 2026-10-11 — Accepted by the owner. Implementation follows the change's tasks.
 * The 4-of-10 and 10-of-10 figures come from Unfold pull request #308's probes (Haiku 5.5, a Forgejo workflow rule).
 * Refines [ADR-0035](0035-runs-get-ploeg-owned-skills-mounted-toolchains-and-worker-verification.md); related: [ADR-0065](0065-a-run-is-briefed-with-an-okf-knowledge-pack-written-outside-the-clone.md), [ADR-0030](0030-target-repository-instructions-rank-below-the-delivery-contract.md).
+* 2026-12-30: amended in part by [0234](0234-ploeg-tells-an-agent-only-what-it-cannot-know-and-the-repository-decides-what-the-work-looks-like.md) (proposed): Ploeg has no role skills any more, so there are none to keep in every selection. Skills of the registry, the Team's plugins and the repository stand.

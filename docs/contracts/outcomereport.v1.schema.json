@@ -250,6 +250,14 @@
       "items": {
         "$ref": "#/$defs/commentAnswer"
       }
+    },
+    "doneWhen": {
+      "type": "array",
+      "maxItems": 30,
+      "description": "A writing Run's proof for each thing the Work Item asked (ADR-0234). Ploeg hands it on as the change proof's criteria when the pull request's description holds no \"Done when\" table of its own. Ignored from a reading Role. Agent text; untrusted. Optional.",
+      "items": {
+        "$ref": "#/$defs/doneWhen"
+      }
     }
   },
   "$defs": {
@@ -581,6 +589,31 @@
       "required": ["findingId", "status"],
       "if": { "properties": { "status": { "const": "disagree" } } },
       "then": { "required": ["reason"], "properties": { "reason": { "minLength": 1, "pattern": "\\S" } } },
+      "additionalProperties": false
+    },
+    "doneWhen": {
+      "type": "object",
+      "properties": {
+        "criterion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600,
+          "description": "One thing the Work Item asks"
+        },
+        "proof": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "The test or the measurement that shows it, or why nothing does"
+        },
+        "where": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Where a person sees it; absent when no page shows it"
+        }
+      },
+      "required": [
+        "criterion"
+      ],
       "additionalProperties": false
     },
     "commentAnswer": {

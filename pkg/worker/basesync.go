@@ -321,6 +321,6 @@ func fastCheckSection(cmds []string) string {
 	for _, c := range cmds {
 		fmt.Fprintf(&b, "      %s\n", c)
 	}
-	b.WriteString("  Run it after every rebase onto the base branch and before you push.\n")
+	b.WriteString("  Ploeg runs it when it brings your branch up to date with the base branch.\n")
 	return b.String()
 }

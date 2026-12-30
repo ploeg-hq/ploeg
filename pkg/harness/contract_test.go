@@ -314,6 +314,7 @@ func TestOutcomeReport_MatchesSchema(t *testing.T) {
 		Questions:       []Question{{To: AskPerson, Text: "which locale?", Background: "a.go", Options: []QuestionOption{{Answer: "Dutch", Consequence: "as now", Advised: true}, {Answer: "English"}}}, {To: AskReviewer, Text: "cache?"}},
 		QuestionAnswers: []QuestionAnswer{{QuestionID: "q10-2", Answer: "yes"}},
 		CommentAnswers:  []CommentAnswer{{CommentID: "1801", Answer: "It is 9.50 now."}},
+		DoneWhen:        []DoneWhen{{Criterion: "An order can be saved", Proof: "saves an order", Where: "/orders"}},
 	}
 	if err := ValidateBlackboard(full); err != nil {
 		t.Errorf("full OutcomeReport fails ValidateBlackboard: %v", err)

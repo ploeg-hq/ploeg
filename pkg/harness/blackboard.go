@@ -127,7 +127,17 @@ const (
 	MaxQuestionAnswerLen = 4000
 	MaxCommentAnswers    = 50
 	MaxCommentAnswerLen  = 2000
+	MaxDoneWhen          = 30
+	MaxDoneWhenLen       = 600
 )
+
+// DoneWhen is one thing a Work Item asked, with what shows that it is met and
+// where a person sees it. An agent wrote all three.
+type DoneWhen struct {
+	Criterion string `json:"criterion"`
+	Proof     string `json:"proof,omitempty"`
+	Where     string `json:"where,omitempty"`
+}
 
 // BlackboardIDPattern is the shape of the ids ploegd assigns: f<run>-<n> for a
 // finding and q<run>-<n> for a question, where run is the Run's id.
@@ -239,6 +249,18 @@ func (a CommentAnswer) validate() error {
 	return nil
 }
 
+func (d DoneWhen) validate() error {
+	if strings.TrimSpace(d.Criterion) == "" {
+		return fmt.Errorf("criterion must not be empty")
+	}
+	for _, text := range []string{d.Criterion, d.Proof, d.Where} {
+		if utf8.RuneCountInString(text) > MaxDoneWhenLen {
+			return fmt.Errorf("a text exceeds %d characters", MaxDoneWhenLen)
+		}
+	}
+	return nil
+}
+
 // ValidateBlackboard checks a report's findings, answers and questions
 // against the contract. ploegd refuses a report that fails it; the worker
 // drops the failing entries first (SanitizeBlackboard), so only a report
@@ -284,6 +306,14 @@ func ValidateBlackboard(r OutcomeReport) error {
 			return fmt.Errorf("commentAnswers[%d]: %w", i, err)
 		}
 	}
+	if len(r.DoneWhen) > MaxDoneWhen {
+		return fmt.Errorf("doneWhen has %d entries; at most %d are accepted", len(r.DoneWhen), MaxDoneWhen)
+	}
+	for i, d := range r.DoneWhen {
+		if err := d.validate(); err != nil {
+			return fmt.Errorf("doneWhen[%d]: %w", i, err)
+		}
+	}
 	return nil
 }
 
@@ -303,6 +333,10 @@ func SanitizeBlackboard(r OutcomeReport) (OutcomeReport, int) {
 		r.CommentAnswers[i].Answer = clipText(r.CommentAnswers[i].Answer, MaxCommentAnswerLen)
 	}
 	r.CommentAnswers, dropped = keepValid(r.CommentAnswers, MaxCommentAnswers, CommentAnswer.validate, dropped)
+	for i, d := range r.DoneWhen {
+		r.DoneWhen[i] = DoneWhen{Criterion: clipText(d.Criterion, MaxDoneWhenLen), Proof: clipText(d.Proof, MaxDoneWhenLen), Where: clipText(d.Where, MaxDoneWhenLen)}
+	}
+	r.DoneWhen, dropped = keepValid(r.DoneWhen, MaxDoneWhen, DoneWhen.validate, dropped)
 	return r, dropped
 }
 

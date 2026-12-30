@@ -23,7 +23,6 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/gatewaycontract"
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/harness/claudeplugins"
-	"github.com/ploeg-hq/ploeg/pkg/harness/skills"
 	"github.com/ploeg-hq/ploeg/pkg/knowledge"
 	"github.com/ploeg-hq/ploeg/pkg/litellm"
 	"github.com/ploeg-hq/ploeg/pkg/llmbroker"
@@ -110,7 +109,7 @@ type Config struct {
 	// RepositoryReads is what the harness takes from the clone by itself.
 	RepositoryReads RepositoryReads
 	// SkillDirs are the directories under the Run's HOME where the harness
-	// discovers skills, besides skills.CanonicalDir.
+	// discovers skills, besides canonicalSkillDir.
 	SkillDirs []string
 	// KnowledgeDirs are OKF bundles every Run may be briefed from
 	// (PLOEG_KNOWLEDGE_DIRS), besides the repository's own.
@@ -559,6 +558,9 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		w.Log.Warn("pre-run PR lookup failed", "err", priorErr)
 	}
 	priorPR := prior.URL
+	if !writes && priorPR != "" {
+		spec.ChangeRequest = &prior.Text
+	}
 	if priorErr == nil && priorPR == "" && branch != "" {
 		elsewhere, err := openOntoAnotherBase(ref, forgeToken, branch)
 		if err != nil {
@@ -614,17 +616,6 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		w.Log.Info("briefed from the OpenSpec change", "change", brief.Change, "source", brief.Source, "bytes", len(brief.Brief))
 	}
 	planner := claimed.Planner && !writes
-	skillSet, err := skills.ForRun(writes, planner)
-	if !writes && !planner && item.Origin == work.OriginPullRequest {
-		skillSet, err = skills.ForPullRequestReader()
-	}
-	if err != nil {
-		return stuckReport("could not load Ploeg's skills", err.Error())
-	}
-	skillPaths, err := skills.Install(home, w.Cfg.SkillDirs, skillSet)
-	if err != nil {
-		return stuckReport("could not install Ploeg's skills", err.Error())
-	}
 	gatewayMCP := ""
 	if w.Cfg.CredentialGateway {
 		gatewayMCP = w.Cfg.GatewayMCPURL
@@ -633,7 +624,6 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	if w.API != nil {
 		registry = loadRegistryTools(ctx, w.API, claimed.RunToken, home, w.Cfg.SkillDirs, gatewayMCP)
 	}
-	skillPaths = append(skillPaths, registry.SkillPaths...)
 	for _, note := range registry.Notes {
 		w.Log.Warn("registry tools", "note", note)
 	}
@@ -663,7 +653,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		runEnv = append(runEnv, fastCheckScriptEnv+"="+script)
 		scripts = append(scripts, harness.Script{Env: fastCheckScriptEnv, Path: script})
 	}
-	runEnv = append(runEnv, skillsDirectoryEnv+"="+filepath.Join(home, skills.CanonicalDir))
+	runEnv = append(runEnv, skillsDirectoryEnv+"="+filepath.Join(home, canonicalSkillDir))
 	runEnv = append(runEnv, contextEnv...)
 	leaks := leakScope{run: trace, workItem: item.ExternalID, log: w.Log, watch: newLeakWatch()}
 	forgeCred.guard = func(token string) { leaks.watch.guard(credentialForgeToken, token) }
@@ -698,7 +688,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	}
 	var support string
 	if !planner {
-		support = runSupportSection(skillPaths, w.Cfg.Toolchains, verifyCommands, writes) + fastCheckSection(fastCheck)
+		support = runSupportSection(registry.SkillPaths, w.Cfg.Toolchains, verifyCommands, writes) + fastCheckSection(fastCheck)
 		if !w.Cfg.PathRulesLoaded {
 			rules, err := readPathRules(cloneDir)
 			if err != nil {
@@ -717,9 +707,6 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 			}
 			var invitation strings.Builder
 			writeLearningsInvitation(&invitation, mode)
-			if writes {
-				writeLastingLessonRule(&invitation)
-			}
 			support += invitation.String()
 		}
 	}
@@ -776,9 +763,9 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	plugins := w.installClaudePlugins(ctx, scratchDir)
 	pluginDirs := claudeplugins.Dirs(plugins)
 	defer w.startPluginRunIdentity(ctx, claimed, plugins).Close()
-	w.Log.Info("prepared the Run's sandbox", "skills", len(skillSet), "claude_plugins", len(pluginDirs), "toolchains", len(w.Cfg.Toolchains), "verify_commands", len(verifyCommands))
+	w.Log.Info("prepared the Run's sandbox", "skills", len(registry.SkillPaths), "claude_plugins", len(pluginDirs), "toolchains", len(w.Cfg.Toolchains), "verify_commands", len(verifyCommands))
 	equipment := runEquipment{reads: w.Cfg.RepositoryReads, cloneDir: cloneDir, instructions: instructions.Files,
-		rulesTold: w.Cfg.PathRulesLoaded || !planner, ploeg: skillSet, registry: registry.Skills, plugins: plugins}
+		rulesTold: w.Cfg.PathRulesLoaded || !planner, registry: registry.Skills, plugins: plugins}
 	// The Shift's authorization is the ceiling the credential must be minted
 	// at: min(roleCap, poolRemaining), computed under the Shift row lock
 	// (ADR-0012). Zero = no Shift authorized this run, so the env budget
@@ -1253,6 +1240,9 @@ func resolveOutcome(adapterName string, report harness.OutcomeReport, runErr, ct
 		}
 		if r.CommentAnswers == nil {
 			r.CommentAnswers = report.CommentAnswers
+		}
+		if r.DoneWhen == nil {
+			r.DoneWhen = report.DoneWhen
 		}
 		return r
 	}
