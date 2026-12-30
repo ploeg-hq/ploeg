@@ -24,6 +24,8 @@ func TestComposePrompt_ReadsAPullRequestWithoutAReviewLoop(t *testing.T) {
 		`"createdWorkItems"`,
 		"No fix Round follows either",
 		"Do NOT modify, commit or push anything",
+		"in\n  a table with one row per thread",
+		"holds, does not hold, already fixed, cannot tell",
 		"## Repository instructions",
 	} {
 		if !strings.Contains(prompt, want) {

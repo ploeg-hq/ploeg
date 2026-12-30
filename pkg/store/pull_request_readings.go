@@ -2,11 +2,14 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -32,6 +35,11 @@ type PullRequestReading struct {
 	// PullRequestTitle is the pull request's own title. A changed title is
 	// what makes Ploeg read the same pull request again.
 	PullRequestTitle string
+	// Again reads a pull request that was read before once more, whatever its
+	// title says.
+	Again bool
+	// Silent posts nothing of this reading on the pull request.
+	Silent bool
 	// MaxOpen caps the readings of this target queued or running at
 	// once; MaxReviews caps the Shifts one pull request gets.
 	MaxOpen    int
@@ -45,7 +53,7 @@ const (
 	// PullRequestReadingCreated means a new Work Item is queued.
 	PullRequestReadingCreated PullRequestReadingResult = "created"
 	// PullRequestReadingRequeued means the pull request's Work Item is queued
-	// again because the pull request's title changed.
+	// again because the pull request changed.
 	PullRequestReadingRequeued PullRequestReadingResult = "requeued"
 	// PullRequestReadingUnchanged means the pull request was read with
 	// this title already.
@@ -122,7 +130,7 @@ func (s *Store) EnsurePullRequestReading(ctx context.Context, req PullRequestRea
 	switch {
 	case live || state == string(work.StateQueued) || state == string(work.StateActive) || state == string(work.StateIngested):
 		return id, item, PullRequestReadingLive, tx.Commit(ctx)
-	case title != nil && *title == req.PullRequestTitle:
+	case !req.Again && title != nil && *title == req.PullRequestTitle:
 		return id, item, PullRequestReadingUnchanged, tx.Commit(ctx)
 	case reviewed >= req.MaxReviews:
 		return id, item, PullRequestReadingCapped, tx.Commit(ctx)
@@ -130,9 +138,9 @@ func (s *Store) EnsurePullRequestReading(ctx context.Context, req PullRequestRea
 	tag, err := tx.Exec(ctx, `
 		UPDATE work_items
 		SET state = 'queued', attempts = 0, infra_failures = 0, next_eligible_at = NULL,
-			title = $2, description = $3, priority = $4, team = $5, source_branch = $6, updated_at = now()
+			title = $2, description = $3, priority = $4, team = $5, source_branch = $6, silent = $7, updated_at = now()
 		WHERE id = $1 AND state IN ('awaiting_review', 'needs_human', 'stale', 'done') AND NOT operator_owned`,
-		id, req.Title, req.Description, req.Priority, req.Team, req.HeadBranch)
+		id, req.Title, req.Description, req.Priority, req.Team, req.HeadBranch, req.Silent)
 	if err != nil {
 		return 0, work.WorkItem{}, "", err
 	}
@@ -147,7 +155,7 @@ func (s *Store) EnsurePullRequestReading(ctx context.Context, req PullRequestRea
 		return 0, work.WorkItem{}, "", err
 	}
 	if err := audit(ctx, tx, "ploegd:dependency-updates", "pull_request_reading.requeued", &id, map[string]any{
-		"repo": repo, "pr": req.Number, "team": req.Team, "title": req.PullRequestTitle, "reviews": reviewed, "cap": req.MaxReviews,
+		"repo": repo, "pr": req.Number, "team": req.Team, "title": req.PullRequestTitle, "reviews": reviewed, "cap": req.MaxReviews, "silent": req.Silent,
 	}); err != nil {
 		return 0, work.WorkItem{}, "", err
 	}
@@ -155,7 +163,7 @@ func (s *Store) EnsurePullRequestReading(ctx context.Context, req PullRequestRea
 	if err != nil {
 		return 0, work.WorkItem{}, "", err
 	}
-	item.State, item.Team, item.Title, item.Description, item.Priority, item.SourceBranch = work.StateQueued, req.Team, req.Title, req.Description, req.Priority, req.HeadBranch
+	item.State, item.Team, item.Title, item.Description, item.Priority, item.SourceBranch, item.Silent = work.StateQueued, req.Team, req.Title, req.Description, req.Priority, req.HeadBranch, req.Silent
 	return id, item, PullRequestReadingRequeued, tx.Commit(ctx)
 }
 
@@ -189,18 +197,19 @@ func (s *Store) createPullRequestReading(ctx context.Context, tx pgx.Tx, req Pul
 		RouteRule:    "dependency-updates",
 		SourceBranch: req.HeadBranch,
 		SourcePR:     req.Number,
+		Silent:       req.Silent,
 	}
 	t := req.Target
 	item.Target = &t
 	var id int64
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO work_items (provider, external_id, team, state, origin, priority, title, description, url,
-			target_forge, target_owner, target_repo, target_base_branch, route_rule, source_branch, source_pr)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+			target_forge, target_owner, target_repo, target_base_branch, route_rule, source_branch, source_pr, silent)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 		RETURNING id`,
 		item.Provider, item.ExternalID, item.Team, string(item.State), string(item.Origin), item.Priority,
 		item.Title, item.Description, item.URL, t.Forge, t.Owner, t.Repo, t.BaseBranch, item.RouteRule,
-		item.SourceBranch, item.SourcePR).Scan(&id); err != nil {
+		item.SourceBranch, item.SourcePR, item.Silent).Scan(&id); err != nil {
 		return 0, work.WorkItem{}, "", err
 	}
 	item.ID = fmt.Sprint(id)
@@ -217,9 +226,91 @@ func (s *Store) createPullRequestReading(ctx context.Context, tx pgx.Tx, req Pul
 	}
 	if err := audit(ctx, tx, "ploegd:dependency-updates", "pull_request_reading.created", &id, map[string]any{
 		"repo": repo, "pr": req.Number, "team": req.Team, "author": req.Author, "title": req.PullRequestTitle,
-		"branch": req.HeadBranch, "open": open + 1, "cap": req.MaxOpen,
+		"branch": req.HeadBranch, "open": open + 1, "cap": req.MaxOpen, "silent": req.Silent,
 	}); err != nil {
 		return 0, work.WorkItem{}, "", err
 	}
 	return id, item, PullRequestReadingCreated, tx.Commit(ctx)
+}
+
+// PullRequestSnapshot is a pull request as a Shift that reads it was given it:
+// the head, and the review threads that stood on it.
+type PullRequestSnapshot struct {
+	HeadSHA string
+	// UpdatedAt is the forge's own time of the last change by then.
+	UpdatedAt time.Time
+	Threads   []provider.ReviewThread
+	// ThreadsUnread is set when the forge has review threads and they could
+	// not be read.
+	ThreadsUnread bool
+}
+
+// RecordPullRequestSnapshot keeps what the Runs of a reading Shift are given.
+// The first one counts, so every Run of the Shift and a later replay see the
+// same.
+func (s *Store) RecordPullRequestSnapshot(ctx context.Context, shiftID int64, snap PullRequestSnapshot) error {
+	if snap.Threads == nil {
+		snap.Threads = []provider.ReviewThread{}
+	}
+	threads, err := json.Marshal(snap.Threads)
+	if err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `INSERT INTO pull_request_readings (shift_id, head_sha, updated_at, threads, threads_unread)
+		VALUES ($1, $2, $3, $4, $5) ON CONFLICT (shift_id) DO NOTHING`, shiftID, snap.HeadSHA, snap.UpdatedAt, threads, snap.ThreadsUnread)
+	return err
+}
+
+// PullRequestSnapshotOfShift returns what the Runs of a Shift were given of the
+// pull request they read, or nil when nothing was recorded.
+func (s *Store) PullRequestSnapshotOfShift(ctx context.Context, shiftID int64) (*PullRequestSnapshot, error) {
+	return scanPullRequestSnapshot(s.pool.QueryRow(ctx, `SELECT head_sha, updated_at, threads, threads_unread
+		FROM pull_request_readings WHERE shift_id = $1`, shiftID))
+}
+
+func scanPullRequestSnapshot(row pgx.Row) (*PullRequestSnapshot, error) {
+	var snap PullRequestSnapshot
+	var threads []byte
+	err := row.Scan(&snap.HeadSHA, &snap.UpdatedAt, &threads, &snap.ThreadsUnread)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	snap.UpdatedAt = snap.UpdatedAt.UTC()
+	return &snap, json.Unmarshal(threads, &snap.Threads)
+}
+
+// ReadPullRequest is what Ploeg knows about a pull request it read before.
+type ReadPullRequest struct {
+	// Live is set while a reading is queued or running.
+	Live bool
+	// Shifts counts the readings so far.
+	Shifts int
+	// Last is what the newest reading was given, nil when none started.
+	Last *PullRequestSnapshot
+}
+
+// PullRequestReadBefore returns what Ploeg knows about its readings of a pull
+// request, or nil when it never queued one.
+func (s *Store) PullRequestReadBefore(ctx context.Context, forge string, target work.Target, number int) (*ReadPullRequest, error) {
+	var id int64
+	var read ReadPullRequest
+	err := s.pool.QueryRow(ctx, `
+		SELECT w.id, w.state IN ('ingested', 'queued', 'active'), (SELECT count(*) FROM shifts WHERE work_item_id = w.id)
+		FROM pull_requests p JOIN work_items w ON w.id = p.work_item_id
+		WHERE p.forge = $1 AND p.repo_owner = $2 AND p.repo_name = $3 AND p.number = $4`,
+		forge, target.Owner, target.Repo, number).Scan(&id, &read.Live, &read.Shifts)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	read.Last, err = scanPullRequestSnapshot(s.pool.QueryRow(ctx, `
+		SELECT r.head_sha, r.updated_at, r.threads, r.threads_unread
+		FROM pull_request_readings r JOIN shifts sh ON sh.id = r.shift_id
+		WHERE sh.work_item_id = $1 ORDER BY sh.id DESC LIMIT 1`, id))
+	return &read, err
 }

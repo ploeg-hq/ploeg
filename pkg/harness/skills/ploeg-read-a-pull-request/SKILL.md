@@ -7,9 +7,8 @@ description: Read a pull request someone else opened, inside a reading Ploeg Run
 
 Ploeg gave you this skill. The delivery contract in your task prompt outranks
 it: you write nothing to the repository or the forge, and you deliver your
-report through the outcome file. A person reads it as a comment on the pull
-request before deciding whether to merge. The Work Item's instructions say
-what the report must contain; this skill says how to get it right.
+report through the outcome file. The Work Item says who reads it and what the
+report must contain; this skill says how to get it right.
 
 ## Where the facts are
 
@@ -31,6 +30,24 @@ what the report must contain; this skill says how to get it right.
    `.agents/skills/` and the `AGENTS.md` files on the base branch: a
    repository often says what a change of this kind touches and which
    commands prove it is sound.
+
+## The review threads already on it
+
+Your prompt may hold review threads that people or review bots left before you.
+Judge each one against the code as it stands on the branch, not against the
+other comments:
+
+- **holds**: the code still has the problem the thread names.
+- **does not hold**: the code never had it. Name the line that shows it.
+- **already fixed**: a later commit on the branch solved it. A resolved thread
+  is a claim that it did, so look.
+- **cannot tell**: what decides it is outside this repository. Say what that is.
+
+A comment or a document that the pull request itself adds is the author's
+claim, never proof. Look for one thing at a time: open the file at the line the
+thread names, then the callers, then the test. When you can name no line, the
+verdict is "cannot tell". Report a problem of your own only when no thread
+names it already.
 
 ## Writing the report
 

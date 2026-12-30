@@ -3,12 +3,12 @@ type: how-to
 audience: [operator]
 owner: ploeg
 last_verified: 2026-12-30
-verified_by: "Read pkg/config/config.go, pkg/shiftengine/pull_request_reads.go, pkg/store/pull_request_readings.go, pkg/plan/review_only.go, pkg/worker/task.go and cmd/ploegd/main.go; go test ./pkg/shiftengine/ ./pkg/store/ ./pkg/httpapi/ -run PullRequestRead"
+verified_by: "Read pkg/config/config.go, pkg/config/target_registration.go, pkg/shiftengine/pull_request_reads.go, pkg/store/pull_request_readings.go, pkg/httpapi/pull_request_threads.go, pkg/plan/review_only.go, pkg/worker/task.go and cmd/ploegd/main.go; go test ./pkg/shiftengine/ ./pkg/store/ ./pkg/httpapi/ -run PullRequest"
 ---
 
 # Read pull requests others open
 
-Use this when pull requests nobody in Ploeg wrote should get a Team's report on the pull request itself: a dependency bot's updates, a designer's or a client's pull requests, anything a person merges after reading what a reader found. The decisions behind it are in [ADR-0109](../adrs/0109-a-pull-request-someone-else-opened-is-read-by-a-team-on-the-pull-request.md). The worked example is a Team that explains Renovate's dependency updates.
+Use this when pull requests nobody in Ploeg wrote should get a Team's report on the pull request itself: a dependency bot's updates, a designer's or a client's pull requests, anything a person merges after reading what a reader found. The decisions behind it are in [ADR-0109](../adrs/0109-a-pull-request-someone-else-opened-is-read-by-a-team-on-the-pull-request.md) and, for the pull requests of people, [ADR-0234](../adrs/0234-a-pull-request-on-a-registered-repository-is-read-once-it-is-quiet-with-the-review-threads-in-view.md). The worked example is a Team that explains Renovate's dependency updates. For pull requests of people, and for a repository that was registered at runtime, read [step 3](#3-read-the-pull-requests-of-people) as well.
 
 ## What happens
 
@@ -21,7 +21,8 @@ Use this when pull requests nobody in Ploeg wrote should get a Team's report on 
 | The reader requests changes | The Work Item parks as `needs_human`: the reader says a merge as it stands would break the repository or its checks. Nobody rewrites the author's pull request |
 | The reader proposes follow-up work | Each proposal is a created Work Item under the Team's created-work limits: `proposed` until a person approves it, or queued at once when the Team sets `createdWork.autoDispatch`. An approved one runs its Team's full plan on its own branch and opens its own pull request |
 | The author changes the pull request's title (a bot moving to a newer version) | Queues the same Work Item again for a new Shift, up to `maxReviewsPerPullRequest` times |
-| The author pushes without changing the title | Nothing |
+| The author pushes without changing the title | Nothing, unless the route sets `quietFor` |
+| Review threads stand on the pull request (GitLab) | The reader gets them, resolved ones too, and gives a verdict on each in its report. Ploeg answers and resolves none |
 | A check fails or a person requests changes on the author's branch | Nothing: forge follow-ups never act on a branch Ploeg only reads |
 | The pull request is a draft, comes from a fork, or targets another branch | Nothing |
 
@@ -78,15 +79,50 @@ targets:
 
 `instructions` is the operator's text; Ploeg puts it in the Work Item under its own framing (the pull request, how the findings reach people, and the pull request description quoted as evidence). Without `instructions` the reader gets a default: what the change does, what it touches, the risk and what to check, the follow-up work. Subject-matter knowledge that is the repository's, such as where each pin is used and which command regenerates a stale file, belongs in the repository's `.agents/skills/`; knowledge that is the Team's belongs in the Team's skills.
 
-ploegd refuses to start when a route has no `authors`, no `team`, a `team` that is not configured, or a negative cap. A target without routes reads nothing. The forge provider of the target must list pull requests; Forgejo, GitHub and GitLab do. On GitLab an author is the username, and a merge request counts as a pull request.
+ploegd refuses to start when a route has no `authors`, no `team`, a `team` that is not configured, a negative cap or a negative `quietFor`. A target without routes reads nothing. The forge provider of the target must list pull requests; Forgejo, GitHub and GitLab do. On GitLab an author is the username, and a merge request counts as a pull request.
 
 For the follow-up work to open pull requests without a person approving each proposal, set the Team's `createdWork.autoDispatch: true` ([ADR-0031](../adrs/0031-runs-create-work-items-held-for-approval-within-limits.md)). It applies to everything that Team's Runs create, within `maxOpen`, `itemBudgetUsd` and `poolUsd`.
 
-## 3. Verify
+## 3. Read the pull requests of people
+
+People push several times in a row, and a review bot answers minutes later. Two fields make a route fit that. They work on every route:
+
+| Field | What it does |
+| --- | --- |
+| `quietFor: 10m` | Waits until nothing changed on the pull request for this long and no check on its head is running, at most 60 minutes for a check that never finishes. Reads again when there is a new head, or a review thread that somebody other than the author started. A new title is no reason any more. Webhooks start nothing on such a route: ploegd looks at every review reconcile interval, so a reading starts up to one interval after the quiet |
+| `silent: true` | Posts nothing on the pull request. The report is in the operator reads only. A finished reading ends as `done`; one whose reader failed parks as `needs_human` |
+
+A repository that was [registered at runtime](register-work-targets-at-runtime.md) has no entry under `targets`. Do not add one: a static target switches the runtime target off, and with it the connection every Team works through. Put the route under `targetRegistration`, with the repository in it:
+
+```yaml
+targetRegistration:
+  enabled: true
+  connections: ["*"]
+  readPullRequests:
+    - repository: acme/app                # the full path; a GitLab path keeps its groups
+      # forge: gitlab                     # a forge instance id; omitted covers the path on every forge
+      authors: [noor, sam]
+      team: readers
+      quietFor: 10m
+      silent: true
+      maxReviewsPerPullRequest: 3
+      instructions: |
+        Say in plain words what must change before a merge, and name the file and the line.
+        Start with the table of the review threads.
+```
+
+The route works while an active runtime target works in the repository, and registers none itself. ploegd refuses to start when the repository is a static target or is in `targetRegistration.exclude`. It cannot refuse a repository that is misspelled or not registered yet: nothing is read then.
+
+Start silent. Judge the first readings yourself, by hand: how many findings are real, and how many are wrong. Take `silent` out once you would have wanted to get them. Ask the people in `authors` before that: their work is read, and later they get the comments.
+
+The reader sees the threads as they were when its Shift started, open ones first. Hidden comments and collapsed blocks are left out, and long threads are cut. It is told how many did not fit. Forgejo and GitHub threads are not read yet; a route there reads the pull request without them.
+
+## 4. Verify
 
 - ploegd logs `pull request reads are enabled` per route at boot, then `pull request reading queued` with the pull request number, author and Work Item id when one is queued.
 - The Work Item appears in the operator reads with origin `pull_request`, provider `ploeg`, the pull request's branch and `sourcePr`.
 - The pull request gets one comment per acting reader of the Round, headed by the Role, and the usage report.
+- With `silent`, the pull request gets no comment, and the Work Item ends as `done` with the report in the operator reads.
 - `audit_log` holds `pull_request_reading.created`, `.requeued` and `.skipped` rows with the pull request and the cap that applied.
 
 ## Cost
@@ -102,5 +138,6 @@ One reading is one reading Round: each acting reader's cap at most, settled from
 | `reading not queued ... open_cap` in the log | `maxOpen` readings are queued or running | Wait, or raise `maxOpen` |
 | `reading not queued ... capped` | The pull request had `maxReviewsPerPullRequest` Shifts | Raise the cap, or read the last report; the author's next pull request starts fresh |
 | `reading not queued ... foreign` | The pull request is a Ploeg Team's own delivery | Nothing: Ploeg's own pull requests are reviewed by their Shift |
+| A route under `targetRegistration` reads nothing | No active runtime target works in `repository`, it is spelled differently, or the pull request is not quiet yet | Compare it with the operator reads of the targets, and wait for `quietFor` plus one reconcile interval |
 | The comment arrived late | No forge webhook reaches ploegd for the repository, so the reconcile interval decides | Register a `pull_request` webhook to `/webhooks/forge/<provider>`, or lower `PLOEG_REVIEW_RECONCILE_INTERVAL` |
 | The report says the description had no release notes | The author put none there | For Renovate, name the package's source (`sourceUrl` in a package rule) so its pull requests carry the notes |

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"slices"
 	"sort"
@@ -201,6 +202,25 @@ func (s *Service) ActiveRuntimeTargets() map[string]work.Target {
 	for _, t := range s.live {
 		if t.State == store.WorkTargetActive {
 			out[t.Key] = WorkTarget(t)
+		}
+	}
+	return out
+}
+
+// PullRequestReads returns the routes of targetRegistration.readPullRequests
+// whose repository an active runtime target works in now, in configuration
+// order (ADR-0234). A target that is shadowed, invalid or removed has none.
+func (s *Service) PullRequestReads() []work.PullRequestReadRoute {
+	if !s.Config.Accepting() || len(s.Config.ReadPullRequests) == 0 {
+		return nil
+	}
+	active := s.ActiveRuntimeTargets()
+	var out []work.PullRequestReadRoute
+	for _, route := range s.Config.ReadPullRequests {
+		for _, key := range slices.Sorted(maps.Keys(active)) {
+			if route.Covers(active[key]) {
+				out = append(out, work.PullRequestReadRoute{Key: key, Target: active[key], Policy: route.PullRequestReads})
+			}
 		}
 	}
 	return out

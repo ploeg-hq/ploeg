@@ -649,14 +649,22 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 	}
 	srv.OwnWork = ownWork
 	var readPullRequests *shiftengine.PullRequestReadWatch
-	if routes := cfg.PullRequestReads(); len(routes) > 0 {
+	if routes, registered := cfg.PullRequestReads(), cfg.RegisteredPullRequestReads(); len(routes)+len(registered) > 0 {
 		if engine == nil || len(forges) == 0 {
-			return fmt.Errorf("targets with readPullRequests need the shift engine and a forge provider")
+			return fmt.Errorf("readPullRequests needs the shift engine and a forge provider")
 		}
 		readPullRequests = &shiftengine.PullRequestReadWatch{
 			Store: st, Forges: forges, DefaultForge: forgeID, Routes: routes, Plans: plans, Engine: engine, Log: log,
 		}
+		if workTargets != nil {
+			readPullRequests.Registered = workTargets.PullRequestReads
+		}
 		srv.PullRequestReads = readPullRequests
+		for _, r := range registered {
+			log.Info("pull request reads are enabled while a runtime target works in the repository",
+				"repo", r.Repository, "forge", r.Forge, "team", r.Team, "authors", r.Authors, "quiet_for", r.QuietFor,
+				"silent", r.Silent, "reconcile_every", reviewEvery)
+		}
 		for _, r := range routes {
 			log.Info("pull request reads are enabled", "target", r.Key,
 				"repo", r.Target.Owner+"/"+r.Target.Repo, "team", r.Policy.Team, "authors", r.Policy.Authors,

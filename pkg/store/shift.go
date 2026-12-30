@@ -1004,6 +1004,8 @@ type ShiftInfo struct {
 	// OwnWork marks a Shift that reads the pull request of a person who does
 	// the Work Item themselves: it runs only reading Roles (ADR-0227).
 	OwnWork bool
+	// Silent marks a Shift whose findings stay in Ploeg (ADR-0234).
+	Silent bool
 }
 
 // ReadsOnly reports whether the Shift reads a pull request somebody else
@@ -1015,7 +1017,7 @@ func (si ShiftInfo) ReadsOnly() bool { return si.OwnWork || si.Origin == work.Or
 // outcome report and its evaluation would strand the Shift forever (R2).
 func (s *Store) LiveShifts(ctx context.Context) ([]ShiftInfo, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT s.id, s.work_item_id, s.team, s.round, s.branch, w.origin, w.kind, s.reads_own_work FROM shifts s
+		SELECT s.id, s.work_item_id, s.team, s.round, s.branch, w.origin, w.kind, s.reads_own_work, w.silent FROM shifts s
 		JOIN work_items w ON w.id = s.work_item_id
 		WHERE s.closed_at IS NULL AND NOT EXISTS(SELECT 1 FROM operator_executions e WHERE e.shift_id=s.id) ORDER BY s.id`)
 	if err != nil {
@@ -1025,7 +1027,7 @@ func (s *Store) LiveShifts(ctx context.Context) ([]ShiftInfo, error) {
 	var out []ShiftInfo
 	for rows.Next() {
 		var si ShiftInfo
-		if err := rows.Scan(&si.ID, &si.WorkItemID, &si.Team, &si.Round, &si.Branch, &si.Origin, &si.Kind, &si.OwnWork); err != nil {
+		if err := rows.Scan(&si.ID, &si.WorkItemID, &si.Team, &si.Round, &si.Branch, &si.Origin, &si.Kind, &si.OwnWork, &si.Silent); err != nil {
 			return nil, err
 		}
 		out = append(out, si)
@@ -1106,7 +1108,7 @@ func (s *Store) ShiftInfoByID(ctx context.Context, shiftID int64) (ShiftInfo, er
 }
 
 const liveShiftForItemQuery = `
-		SELECT s.id, s.work_item_id, s.team, s.round, s.branch, w.origin, w.kind, s.reads_own_work FROM shifts s
+		SELECT s.id, s.work_item_id, s.team, s.round, s.branch, w.origin, w.kind, s.reads_own_work, w.silent FROM shifts s
 		JOIN work_items w ON w.id = s.work_item_id
 		WHERE s.work_item_id = $1 AND s.closed_at IS NULL AND NOT EXISTS(SELECT 1 FROM operator_executions e WHERE e.shift_id=s.id)`
 
@@ -1116,7 +1118,7 @@ const liveShiftForItemQuery = `
 func (s *Store) LiveShiftForItem(ctx context.Context, workItemID int64) (*ShiftInfo, error) {
 	var si ShiftInfo
 	err := s.pool.QueryRow(ctx, liveShiftForItemQuery, workItemID).
-		Scan(&si.ID, &si.WorkItemID, &si.Team, &si.Round, &si.Branch, &si.Origin, &si.Kind, &si.OwnWork)
+		Scan(&si.ID, &si.WorkItemID, &si.Team, &si.Round, &si.Branch, &si.Origin, &si.Kind, &si.OwnWork, &si.Silent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

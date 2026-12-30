@@ -555,6 +555,9 @@ func (f *File) validatePullRequestReads(d work.PullRequestReads) error {
 	if d.MaxOpen < 0 || d.MaxReviewsPerPullRequest < 0 {
 		return fmt.Errorf("maxOpen and maxReviewsPerPullRequest must be 0 (the default) or more")
 	}
+	if d.QuietFor < 0 {
+		return fmt.Errorf("quietFor must not be negative")
+	}
 	return nil
 }
 

@@ -16,6 +16,7 @@ type pullSummary struct {
 	Body    string `json:"body"`
 	HTMLURL string `json:"html_url"`
 	Draft   bool   `json:"draft"`
+	Updated string `json:"updated_at"`
 	User    struct {
 		Login string `json:"login"`
 	} `json:"user"`
@@ -34,7 +35,8 @@ type pullSummary struct {
 func (p pullSummary) summary(repo string) provider.PullRequestSummary {
 	return provider.PullRequestSummary{Number: p.Number, Title: p.Title, Body: p.Body, Author: p.User.Login, Draft: p.Draft,
 		HeadBranch: p.Head.Ref, HeadSHA: p.Head.Sha, BaseBranch: p.Base.Ref, URL: p.HTMLURL,
-		FromFork: p.Head.Repo.FullName != "" && !strings.EqualFold(p.Head.Repo.FullName, repo)}
+		FromFork:  p.Head.Repo.FullName != "" && !strings.EqualFold(p.Head.Repo.FullName, repo),
+		UpdatedAt: provider.ForgeTimeOrZero(p.Updated)}
 }
 
 // ListOpenPullRequests lists the open pull requests of repo whose head is a

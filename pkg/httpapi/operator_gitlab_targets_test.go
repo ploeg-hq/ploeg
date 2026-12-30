@@ -39,6 +39,8 @@ type projectGitLab struct {
 	notes  []map[string]any
 	level  int
 	url    string
+	// gets answers a GET of a path under the project.
+	gets map[string]any
 }
 
 func (f *projectGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -96,6 +98,10 @@ func (f *projectGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mints = append(f.mints, body)
 		answer(201, map[string]any{"id": 77, "token": "run-pat-77", "expires_at": body["expires_at"]})
 	default:
+		if held, ok := f.gets[strings.TrimPrefix(path, "/projects/acme%2Fteam%2Fapp")]; ok && r.Method == "GET" {
+			answer(200, held)
+			return
+		}
 		answer(404, map[string]string{"message": "404 Not Found"})
 	}
 }

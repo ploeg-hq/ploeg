@@ -937,12 +937,12 @@ func (s *Store) WorkItem(ctx context.Context, id int64) (work.WorkItem, error) {
 		SELECT provider, external_id, revision, team, state, origin, priority, title, description, url,
 			external_scope, target_forge, target_owner, target_repo, target_base_branch, route_rule, route_hint,
 			COALESCE(source_work_item_id::text, ''), source_branch, source_pr, kind, COALESCE(harness_requested, ''),
-			COALESCE(version_of::text, ''), role_choices, role_instructions, `+ownWorkActive("work_items.id")+`
+			COALESCE(version_of::text, ''), role_choices, role_instructions, `+ownWorkActive("work_items.id")+`, silent
 		FROM work_items WHERE id = $1`, id).
 		Scan(&it.Provider, &it.ExternalID, &it.Revision, &it.Team, &it.State, &it.Origin,
 			&it.Priority, &it.Title, &it.Description, &it.URL,
 			&it.ExternalScope, &t.Forge, &t.Owner, &t.Repo, &t.BaseBranch, &it.RouteRule, &it.RouteHint,
-			&it.SourceWorkItemID, &it.SourceBranch, &it.SourcePR, &it.Kind, &it.Harness, &it.VersionOf, &choices.choices, &choices.instructions, &it.OwnWork)
+			&it.SourceWorkItemID, &it.SourceBranch, &it.SourcePR, &it.Kind, &it.Harness, &it.VersionOf, &choices.choices, &choices.instructions, &it.OwnWork, &it.Silent)
 	if err != nil {
 		return work.WorkItem{}, err
 	}

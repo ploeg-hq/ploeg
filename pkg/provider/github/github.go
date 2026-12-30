@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/githubapi"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
@@ -274,6 +273,7 @@ type pullRequest struct {
 	MergedAt       string `json:"merged_at"`
 	ClosedAt       string `json:"closed_at"`
 	CreatedAt      string `json:"created_at"`
+	UpdatedAt      string `json:"updated_at"`
 	Draft          *bool  `json:"draft"`
 	Mergeable      *bool  `json:"mergeable"`
 	MergeableState string `json:"mergeable_state"`
@@ -417,7 +417,7 @@ func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider
 			for _, s := range page.Statuses {
 				if state, known := statusState(s.State); known {
 					add(provider.CommitCheck{Context: s.Context, State: state, Description: s.Description,
-						TargetURL: s.TargetURL, UpdatedAt: forgeTimeOrZero(s.UpdatedAt)})
+						TargetURL: s.TargetURL, UpdatedAt: provider.ForgeTimeOrZero(s.UpdatedAt)})
 				}
 			}
 			return len(page.Statuses) > 0, nil
@@ -436,7 +436,7 @@ func (p *Provider) CommitStatus(ctx context.Context, repo, sha string) (provider
 			for _, run := range page.CheckRuns {
 				if state, known := run.state(); known {
 					add(provider.CommitCheck{Context: run.Name, State: state, Description: run.Output.Title,
-						TargetURL: run.DetailsURL, Cancelled: run.cancelled(), UpdatedAt: forgeTimeOrZero(run.CompletedAt)})
+						TargetURL: run.DetailsURL, Cancelled: run.cancelled(), UpdatedAt: provider.ForgeTimeOrZero(run.CompletedAt)})
 				}
 			}
 			return len(page.CheckRuns) > 0, nil
@@ -473,13 +473,6 @@ type checkRun struct {
 
 func (c checkRun) cancelled() bool {
 	return c.Status == "completed" && c.Conclusion == "cancelled"
-}
-
-func forgeTimeOrZero(s string) time.Time {
-	if t := provider.ParseForgeTime(s); t != nil {
-		return *t
-	}
-	return time.Time{}
 }
 
 const reRunMaxPages = 5

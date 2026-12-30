@@ -15,7 +15,8 @@ import (
 func (pr pullRequest) summary(repo string) provider.PullRequestSummary {
 	return provider.PullRequestSummary{Number: pr.Number, Title: pr.Title, Body: pr.Body, Author: pr.User.name(),
 		Draft: pr.Draft != nil && *pr.Draft, HeadBranch: pr.Head.Ref, HeadSHA: pr.Head.SHA, BaseBranch: pr.Base.Ref, URL: pr.HTMLURL,
-		FromFork: pr.Head.Repo == nil || !strings.EqualFold(pr.Head.Repo.FullName, repo)}
+		FromFork:  pr.Head.Repo == nil || !strings.EqualFold(pr.Head.Repo.FullName, repo),
+		UpdatedAt: provider.ForgeTimeOrZero(pr.UpdatedAt)}
 }
 
 // ListOpenPullRequests lists the open pull requests of repo whose head is a

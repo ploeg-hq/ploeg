@@ -175,6 +175,9 @@ func (e *Engine) thread(ctx context.Context, si store.ShiftInfo, reports []store
 	if item.Target == nil {
 		return prThread{}, "work item has no resolved target"
 	}
+	if item.Silent {
+		return prThread{}, "the reading is silent"
+	}
 	repo := item.Target.Owner + "/" + item.Target.Repo
 	_, pr := pullRequest(reports, repo)
 	if pr == 0 && (item.Origin == work.OriginPullRequest || si.OwnWork) {

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ploeg-hq/ploeg/pkg/connection"
+	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
 // DefaultMaxRuntimeTargets is how many live runtime Work Targets a Tenant
@@ -35,6 +36,35 @@ type TargetRegistration struct {
 	RequireClaims map[string][]string `yaml:"requireClaims"`
 	// StepUp is the authentication the person's token must show.
 	StepUp *connection.StepUp `yaml:"stepUp"`
+	// ReadPullRequests routes the open pull requests of listed authors on a
+	// repository registered at runtime to a Team that reads them, as
+	// targets.<key>.readPullRequests does for a static target (ADR-0234).
+	ReadPullRequests []RegisteredPullRequestReads `yaml:"readPullRequests"`
+}
+
+// RegisteredPullRequestReads is one route on a repository somebody registers
+// at runtime. It takes effect while an active runtime target works in
+// Repository, and never registers one.
+type RegisteredPullRequestReads struct {
+	// Repository is the full path on the forge.
+	Repository string `yaml:"repository"`
+	// Forge is the forge instance id; empty covers Repository on every one.
+	Forge                 string `yaml:"forge"`
+	work.PullRequestReads `yaml:",inline"`
+}
+
+// Covers reports whether the route reads the pull requests of t.
+func (r RegisteredPullRequestReads) Covers(t work.Target) bool {
+	return strings.EqualFold(r.Repository, t.Owner+"/"+t.Repo) && (r.Forge == "" || r.Forge == t.Forge)
+}
+
+// RegisteredPullRequestReads returns the routes on repositories registered at
+// runtime, in configuration order.
+func (f *File) RegisteredPullRequestReads() []RegisteredPullRequestReads {
+	if !f.TargetRegistration.Accepting() {
+		return nil
+	}
+	return f.TargetRegistration.ReadPullRequests
 }
 
 // Limit is the number of live runtime targets a Tenant may hold.
@@ -115,5 +145,29 @@ func (f *File) validateTargetRegistration() error {
 	if s := t.StepUp; s != nil && s.MaxAge < 0 {
 		return fmt.Errorf("targetRegistration.stepUp.maxAge: must not be negative")
 	}
+	for i, route := range t.ReadPullRequests {
+		if err := f.validateRegisteredPullRequestReads(route); err != nil {
+			return fmt.Errorf("targetRegistration.readPullRequests[%d]: %w", i, err)
+		}
+	}
 	return nil
+}
+
+func (f *File) validateRegisteredPullRequestReads(r RegisteredPullRequestReads) error {
+	t := f.TargetRegistration
+	switch {
+	case !t.Enabled:
+		return fmt.Errorf("needs targetRegistration.enabled")
+	case !ownerName(r.Repository) || !excludedRepository.MatchString(r.Repository) || strings.HasSuffix(r.Repository, "/*"):
+		return fmt.Errorf("repository %q is not a full repository path such as acme/shop", r.Repository)
+	case t.Excludes(r.Repository):
+		return fmt.Errorf("repository %q is excluded by targetRegistration.exclude", r.Repository)
+	}
+	for _, key := range sortedTargetKeys(f.Targets) {
+		static := f.Targets[key]
+		if strings.EqualFold(static.Repo, r.Repository) && (r.Forge == "" || static.Forge == "" || r.Forge == static.Forge) {
+			return fmt.Errorf("repository %q is the static target %q, which wins over a runtime target: put the route in targets.%s.readPullRequests", r.Repository, key, key)
+		}
+	}
+	return f.validatePullRequestReads(r.PullRequestReads)
 }

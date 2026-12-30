@@ -1179,6 +1179,9 @@ func (s *Server) runBriefing(ctx context.Context, run *store.ClaimedRun) ([]harn
 	} else {
 		in.CatchUps = catchUps
 	}
+	if in.Reading, err = s.pullRequestSnapshot(ctx, run); err != nil {
+		s.Log.Error("pull request snapshot not kept; run proceeds without the review threads", "shift", run.ShiftID, "err", err)
+	}
 	briefing := shiftBriefing(in, run.Round)
 	fixRound, brief := run.Round, forgeCIBriefing
 	if !run.Writes {

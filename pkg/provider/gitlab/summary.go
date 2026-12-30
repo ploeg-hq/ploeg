@@ -31,12 +31,13 @@ type mergeRequestSummary struct {
 	SHA             string `json:"sha"`
 	SourceProjectID int64  `json:"source_project_id"`
 	TargetProjectID int64  `json:"target_project_id"`
+	UpdatedAt       string `json:"updated_at"`
 }
 
 func (m mergeRequestSummary) summary() provider.PullRequestSummary {
 	return provider.PullRequestSummary{Number: m.IID, Title: m.Title, Body: m.Description, Author: m.Author.Username, Draft: m.Draft,
 		HeadBranch: m.SourceBranch, HeadSHA: m.SHA, BaseBranch: m.TargetBranch, URL: m.WebURL,
-		FromFork: m.SourceProjectID != m.TargetProjectID}
+		FromFork: m.SourceProjectID != m.TargetProjectID, UpdatedAt: provider.ForgeTimeOrZero(m.UpdatedAt)}
 }
 
 // ListOpenPullRequests lists the open merge requests of repo whose source
