@@ -127,6 +127,13 @@ func TestTranscribeKeepsTheInputThatNamesWhatACallDoes(t *testing.T) {
 			want: "pending=|in_progress=src/cart.js",
 		},
 		{
+			name: "a search says what it looked for, not where",
+			updates: []string{
+				`{"sessionUpdate":"tool_call","toolCallId":"t1","title":"grep","kind":"search","status":"in_progress","rawInput":{"path":"src","pattern":"roundHalf"}}`,
+			},
+			want: "in_progress=roundHalf",
+		},
+		{
 			name: "an input that grows without naming a target is recorded in full",
 			updates: []string{
 				`{"sessionUpdate":"tool_call","toolCallId":"t1","title":"note","status":"pending","rawInput":{"title":"a"}}`,
