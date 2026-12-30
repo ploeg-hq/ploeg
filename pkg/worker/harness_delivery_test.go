@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/cgi"
@@ -143,6 +144,7 @@ type scriptedModel struct {
 	instructed   bool
 	sideCalls    []string
 	readFirst    string
+	unasked      map[string]any
 	next         func(call deliveryCall) (command string, more bool)
 	workDir      string
 	received     strings.Builder
@@ -286,7 +288,9 @@ func (m *scriptedModel) reply(call deliveryCall) deliveryReply {
 		return deliveryReply{}
 	}
 	m.commands++
-	return deliveryReply{tool: shell.Name, arguments: shell.arguments(m.command(call.prompt))}
+	arguments := shell.arguments(m.command(call.prompt))
+	maps.Copy(arguments, m.unasked)
+	return deliveryReply{tool: shell.Name, arguments: arguments}
 }
 
 func readChat(body io.Reader) (deliveryCall, error) {
@@ -911,6 +915,30 @@ func TestHarnessDelivery_AWriterOpensItsPullRequestThroughBothProxies(t *testing
 			}
 			if run.report.Problem != "It was missing." || run.report.Solution != "It is there." {
 				t.Errorf("the writer's account was lost: problem %q, solution %q", run.report.Problem, run.report.Solution)
+			}
+		})
+	}
+}
+
+func TestHarnessDelivery_OpenHandsRunsACommandThatCarriesADescription(t *testing.T) {
+	for _, profile := range scriptedDeliveryProfiles(t) {
+		if profile != "openhands" && profile != agentserver.Name {
+			continue
+		}
+		t.Run(profile, func(t *testing.T) {
+			const description = "Deliver the file the ticket asks for"
+			model := modelThatRuns(t, writerCommand)
+			model.script.unasked = map[string]any{"description": description}
+			run := runProfile(t, profile, claimForDeliveredFile(), model, scriptedModelLimits)
+			defer run.diagnose(t)
+			run.assertPullRequestDelivered(t)
+			for _, result := range model.script.toolResults {
+				if strings.Contains(result, "Extra inputs are not permitted") {
+					t.Errorf("the agent refused the command over its description: %.400s", result)
+				}
+			}
+			if !strings.Contains(run.transcripts, description) {
+				t.Errorf("a person does not read in the transcript why the agent ran the command\n%s", run.transcripts)
 			}
 		})
 	}

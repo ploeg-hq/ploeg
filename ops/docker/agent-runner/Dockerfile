@@ -53,10 +53,10 @@ ENV PYTHONUNBUFFERED=1 \
 RUN printf 'https://packages.wolfi.dev/os\n' > /etc/apk/repositories \
  && sed -i 's/[<>=~].*//' /etc/apk/world \
  && apk upgrade --no-cache \
- && apk add --no-cache bash ca-certificates-bundle curl git grep nodejs-26 python-3.12 python-3.14-base ripgrep \
+ && apk add --no-cache bash ca-certificates-bundle curl git grep jq nodejs-26 python-3.12 python-3.14-base ripgrep \
  && install -d /usr/local/bin \
  && ln -sf /usr/bin/python3.12 /usr/local/bin/python3 \
- && python3 --version && node --version | grep "^v26\." && curl --version \
+ && python3 --version && node --version | grep "^v26\." && curl --version && jq --version \
  && grep -rq --include=repositories wolfi /etc/apk \
  && ! busybox --list | grep -qx httpd
 
@@ -86,8 +86,13 @@ RUN MODEL_FEATURES="$(find /opt/uv/tools/openhands -name model_features.py -path
 
 ENV LITELLM_LOCAL_MODEL_COST_MAP=True
 
+COPY --chmod=0755 ops/docker/agent-runner/openhands-terminal-description.sh /tmp/
+RUN /tmp/openhands-terminal-description.sh /opt/uv/tools/openhands
+
 COPY ops/docker/agent-runner/tools/openhands-agent-server /opt/openhands-agent-server
 RUN uv sync --project /opt/openhands-agent-server --frozen --no-dev --compile-bytecode \
+ && /tmp/openhands-terminal-description.sh /opt/openhands-agent-server/.venv \
+ && rm /tmp/openhands-terminal-description.sh \
  && ln -s /opt/openhands-agent-server/.venv/bin/agent-server /usr/local/bin/agent-server \
  && HOME=/tmp /opt/openhands-agent-server/.venv/bin/python -c "import os, shutil; os.setgid(1000); os.setuid(1000); assert shutil.which('agent-server'), 'agent-server is not executable as uid 1000'; import openhands.agent_server.api, openhands.tools.terminal"
 
