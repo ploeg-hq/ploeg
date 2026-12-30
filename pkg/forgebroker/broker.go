@@ -58,10 +58,15 @@ type EndedRuns func(ctx context.Context, runs []string) ([]string, error)
 
 // MintRequest describes the forge rights one Run needs.
 type MintRequest struct {
-	// RunToken identifies the Run; its first 12 hex become the token name, so
+	// RunToken identifies the Run; its first 12 hex go with the token, so
 	// a token in the forge's UI can be traced to a Run, a Shift and a ticket
 	// the same way the LiteLLM alias is.
 	RunToken string
+	// Name is what people call the Run (runname.Run.Account). GitLab shows a
+	// token's name as the author of what the Run does there; the brokers of
+	// forges that do not show it leave it out. Empty names the token by the
+	// RunToken alone.
+	Name string
 	// Owner and Repo scope the token to exactly one repository. A credential
 	// that can reach a second repo is the blast radius this package exists to
 	// remove.

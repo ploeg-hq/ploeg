@@ -183,7 +183,7 @@ func (s *Server) handleClaudeForgeCredential(w http.ResponseWriter, r *http.Requ
 	claim, err := s.mintConnection(r.Context(), &sessionTarget)
 	var cred forgebroker.Credential
 	if err == nil {
-		cred, err = s.ForgeCreds.Mint(r.Context(), forgebroker.MintRequest{RunToken: run.RunToken, Owner: run.Owner, Repo: run.Repo, Forge: mintForge, Connection: claim.Connection, RepositoryID: claim.RepositoryID})
+		cred, err = s.ForgeCreds.Mint(r.Context(), forgebroker.MintRequest{RunToken: run.RunToken, Name: s.runAccount(r.Context(), run.RunToken), Owner: run.Owner, Repo: run.Repo, Forge: mintForge, Connection: claim.Connection, RepositoryID: claim.RepositoryID})
 		s.mintRefusedByGrant(r.Context(), &sessionTarget, claim.Connection, err)
 	}
 	if err != nil {

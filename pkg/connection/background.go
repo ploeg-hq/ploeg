@@ -190,7 +190,8 @@ func invalidReport(at time.Time, reason string) ProbeReport {
 }
 
 // Reconcile is the hourly pass: it refreshes and probes every store-backed
-// connection, deletes the PKCE verifiers of ended flows, and deletes store
+// connection, gives the service accounts Ploeg made its name and picture,
+// deletes the PKCE verifiers of ended flows, and deletes store
 // paths under Ploeg's prefix that nothing references and that are older
 // than an hour.
 func (s *Service) Reconcile(ctx context.Context) {
@@ -206,8 +207,14 @@ func (s *Service) Reconcile(ctx context.Context) {
 		if row.State == StateAwaitingConsent {
 			continue
 		}
-		if err := s.applyProbe(ctx, row, s.probeRow(ctx, row), "connection:"+row.ID, nil); err != nil {
+		report := s.probeRow(ctx, row)
+		if err := s.applyProbe(ctx, row, report, "connection:"+row.ID, nil); err != nil {
 			s.log().Error("connection probe not recorded", "connection", row.ID, "err", err)
+		}
+		if row.Method == MethodGitLabServiceAccount && report.State == StateActive {
+			if cred, _, err := s.credentialFor(ctx, row); err == nil {
+				s.present(ctx, row.Kind, s.Instances[row.Instance], cred.Token)
+			}
 		}
 	}
 	ended, err := s.Store.EndedFlowVerifiers(ctx)

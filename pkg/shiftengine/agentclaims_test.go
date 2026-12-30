@@ -267,13 +267,13 @@ func TestTheUsageReportSaysHowToSendTheWorkBack(t *testing.T) {
 	}
 }
 
-func TestAReadersCommentOpensWithItsVerdict(t *testing.T) {
+func TestAReadersCommentOpensWithWhoReadAndItsVerdict(t *testing.T) {
 	for verdict, heading := range map[string]string{
-		harness.VerdictApprove:        "### reviewer — round 3: approved\n",
-		harness.VerdictRequestChanges: "### reviewer — round 3: asks for changes\n",
-		"":                            "### reviewer — round 3\n",
+		harness.VerdictApprove:        "### reviewer · OpenCode · run 9 — round 3: approved\n",
+		harness.VerdictRequestChanges: "### reviewer · OpenCode · run 9 — round 3: asks for changes\n",
+		"":                            "### reviewer · OpenCode · run 9 — round 3\n",
 	} {
-		got := findingsComment(store.RunReport{RunID: 9, Role: "reviewer", Round: 3, Verdict: verdict, Findings: "Looks right."})
+		got := findingsComment(store.RunReport{RunID: 9, Role: "reviewer", Harness: "acp", Profile: "opencode", Round: 3, Verdict: verdict, Findings: "Looks right."})
 		if !strings.Contains(got, heading) {
 			t.Errorf("verdict %q: comment = %q, want the heading %q", verdict, got, heading)
 		}

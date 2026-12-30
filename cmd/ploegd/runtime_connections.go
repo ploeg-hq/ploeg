@@ -29,7 +29,7 @@ func connectors() map[string]provider.Connector {
 	return map[string]provider.Connector{
 		"clickup": {Authorizer: clickup.Connector{}, Prober: clickup.Connector{}, HandOverAgent: true},
 		"gitlab": {Authorizer: gitlab.Connector{}, Prober: gitlab.Connector{}, Repos: gitlab.Connector{}, Grants: gitlab.Connector{},
-			ServiceAccounts: gitlab.Connector{}, Rotator: gitlab.Connector{}, Hooks: gitlab.Connector{}},
+			ServiceAccounts: gitlab.Connector{}, Presenter: gitlab.Connector{}, Rotator: gitlab.Connector{}, Hooks: gitlab.Connector{}},
 		"forgejo": {Authorizer: forgejo.Connector{}, Prober: forgejo.Connector{}, Repos: forgejo.Connector{}, Grants: forgejo.Connector{}},
 		"github":  {Prober: github.Connector{}, Manifest: github.Connector{}, Repos: github.Connector{}, Grants: github.Connector{}},
 	}

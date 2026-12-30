@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
+	"github.com/ploeg-hq/ploeg/pkg/runname"
 	"github.com/ploeg-hq/ploeg/pkg/store"
 )
 
@@ -128,6 +129,18 @@ func (s *Service) ownServiceAccount(ctx context.Context, id string) string {
 	return account.Login
 }
 
+// present makes the service account token belongs to look like Ploeg to the
+// people of the forge. The connection works the same without it.
+func (s *Service) present(ctx context.Context, kind string, inst provider.ConnectionInstance, token string) {
+	presenter := s.Connectors[kind].Presenter
+	if presenter == nil {
+		return
+	}
+	if err := presenter.PresentAccount(ctx, inst, token); err != nil {
+		s.log().Warn("a service account did not get Ploeg's name and picture; the next hourly pass tries again", "kind", kind, "instance", inst.ID, "err", err)
+	}
+}
+
 // completeServiceAccount turns the short-lived token of a group Owner or a
 // project Maintainer into a GitLab service account of that group or project
 // with its own token (ADR-0203). The Owner's
@@ -149,13 +162,9 @@ func (s *Service) completeServiceAccount(ctx context.Context, caller Caller, flo
 	if own := s.ownServiceAccount(ctx, start.Connection); own != "" {
 		username, former = own, ""
 	}
-	name := start.Label
-	if name == "" {
-		name = "Ploeg " + username
-	}
 	out, e := func() (Completed, *Error) {
 		grant, err := conn.ServiceAccounts.BootstrapServiceAccount(ctx, inst, provider.ServiceAccountRequest{OwnerToken: ownerToken, Group: group, Project: project, Reads: req.Reads,
-			Username: username, FormerUsername: former, Name: name, ExpiresAt: expires})
+			Username: username, FormerUsername: former, Name: runname.Ploeg, ExpiresAt: expires})
 		switch {
 		case errors.Is(err, provider.ErrVendorUnavailable):
 			return Completed{}, s.vendorUnavailable("Whatever was made was undone, because GitLab could not be reached to make the service account", start.Kind, start.Instance, err)
@@ -181,6 +190,7 @@ func (s *Service) completeServiceAccount(ctx context.Context, caller Caller, flo
 		if e != nil {
 			return Completed{}, e
 		}
+		s.present(ctx, start.Kind, inst, grant.Token)
 		done.ServiceAccount = &ServiceAccount{Username: grant.Account.Login, Group: grant.Group, TopGroup: grant.TopGroup, Project: project, Reads: readPaths(grant.Reads), Created: grant.CreatedUser, TokenExpiresAt: at}
 		return done, nil
 	}()

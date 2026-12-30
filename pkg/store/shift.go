@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/ploeg-hq/ploeg/pkg/harness"
+	"github.com/ploeg-hq/ploeg/pkg/runname"
 	"github.com/ploeg-hq/ploeg/pkg/spendcap"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
@@ -1254,8 +1255,12 @@ func closeShiftTx(ctx context.Context, tx pgx.Tx, shiftID int64, onlyAtRound *in
 // what, in which Round. Serves both consumers ADR-0011 names — the PR comment
 // and the next Round's prompt.
 type RunReport struct {
-	RunID  int64
-	Role   string
+	RunID int64
+	Role  string
+	// Harness and Profile are the keys the Run's worker claimed with, empty
+	// when it named none.
+	Harness, Profile string
+
 	Round  int
 	Writes bool
 	// Shadow is a reading Run whose verdict and findings are recorded and
@@ -1323,7 +1328,12 @@ func (s *Store) RoundReports(ctx context.Context, shiftID int64) ([]RunReport, e
 	return collectRunReports(rows)
 }
 
-const runReportColumns = `id, role, round, writes, shadow, COALESCE(outcome, ''), summary, findings, links, verdict, verification,
+// Name is what the Run is called, as on the forge account made for it.
+func (r RunReport) Name() string {
+	return runname.Run{ID: r.RunID, Role: r.Role, Harness: r.Harness, Profile: r.Profile}.String()
+}
+
+const runReportColumns = `id, role, COALESCE(harness, ''), COALESCE(harness_profile, ''), round, writes, shadow, COALESCE(outcome, ''), summary, findings, links, verdict, verification,
 		       COALESCE(failure_reason, ''), COALESCE(evidence_version, 0), delivery, finding_items, finding_answers,
 		       COALESCE(stuck_reason, ''), problem, solution, comment_answers, ` + handsOver + `, ` + handedOver
 
@@ -1343,7 +1353,7 @@ func collectRunReports(rows pgx.Rows) ([]RunReport, error) {
 	for rows.Next() {
 		var r RunReport
 		var verification, delivery, items, answers, commentAnswers []byte
-		if err := rows.Scan(&r.RunID, &r.Role, &r.Round, &r.Writes, &r.Shadow, &r.Outcome, &r.Summary, &r.Findings, &r.Links, &r.Verdict, &verification,
+		if err := rows.Scan(&r.RunID, &r.Role, &r.Harness, &r.Profile, &r.Round, &r.Writes, &r.Shadow, &r.Outcome, &r.Summary, &r.Findings, &r.Links, &r.Verdict, &verification,
 			&r.FailureReason, &r.EvidenceVersion, &delivery, &items, &answers, &r.StuckReason, &r.Problem, &r.Solution, &commentAnswers,
 			&r.HandsOver, &r.HandedOver); err != nil {
 			return nil, err

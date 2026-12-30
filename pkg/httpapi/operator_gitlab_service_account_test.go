@@ -31,6 +31,8 @@ type fakeGroupGitLab struct {
 	tokens       map[string]int64
 	revoked      map[string]bool
 	expires      map[string]string
+	names        map[int64]string
+	pictures     map[int64]bool
 	next         int64
 	failTokens   bool
 	failSelfDrop bool
@@ -40,7 +42,7 @@ type fakeGroupGitLab struct {
 
 func newFakeGroupGitLab(t *testing.T) *fakeGroupGitLab {
 	f := &fakeGroupGitLab{groups: map[string]int64{"acme": 10, "acme/team": 11}, accounts: map[int64]string{}, members: map[string]int{}, tokens: map[string]int64{glOwnerToken: 1},
-		revoked: map[string]bool{}, expires: map[string]string{}, next: 300}
+		revoked: map[string]bool{}, expires: map[string]string{}, names: map[int64]string{}, pictures: map[int64]bool{}, next: 300}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -62,6 +64,12 @@ func (f *fakeGroupGitLab) serve(w http.ResponseWriter, r *http.Request) {
 		answer(401, map[string]string{"message": "401 Unauthorized"})
 		return
 	}
+	if r.Method == "PUT" && r.URL.Path == "/api/v4/user/avatar" {
+		_, _, err := r.FormFile("avatar")
+		f.pictures[user] = err == nil
+		answer(200, map[string]any{})
+		return
+	}
 	var body map[string]any
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	path := strings.TrimPrefix(r.URL.EscapedPath(), "/api/v4")
@@ -72,7 +80,11 @@ func (f *fakeGroupGitLab) serve(w http.ResponseWriter, r *http.Request) {
 		if user == 1 {
 			name = "owner"
 		}
-		answer(200, map[string]any{"id": user, "username": name})
+		avatar := any(nil)
+		if f.pictures[user] {
+			avatar = f.srv.URL + "/uploads/-/system/user/avatar/1/ploeg.png"
+		}
+		answer(200, map[string]any{"id": user, "username": name, "name": f.names[user], "avatar_url": avatar})
 	case r.Method == "GET" && path == "/personal_access_tokens/self":
 		scopes := []string{"api", "self_rotate"}
 		answer(200, map[string]any{"id": 9, "scopes": scopes, "active": true, "user_id": user, "expires_at": f.expires[bearer]})
@@ -128,8 +140,12 @@ func (f *fakeGroupGitLab) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.next++
-		f.accounts[f.next] = body["username"].(string)
+		f.accounts[f.next], f.names[f.next] = body["username"].(string), body["name"].(string)
 		answer(201, map[string]any{"id": f.next, "username": body["username"]})
+	case len(parts) == 4 && parts[2] == "service_accounts" && r.Method == "PATCH" && parts[0] == "projects":
+		id, _ := strconv.ParseInt(parts[3], 10, 64)
+		f.names[id] = body["name"].(string)
+		answer(200, map[string]any{})
 	case len(parts) == 4 && parts[2] == "service_accounts" && r.Method == "DELETE":
 		id, _ := strconv.ParseInt(parts[3], 10, 64)
 		delete(f.accounts, id)
@@ -183,7 +199,7 @@ func (rig *connRig) gitlabServiceAccounts(t *testing.T) *fakeGroupGitLab {
 	rig.svc.Config.Allow = append(rig.svc.Config.Allow, connection.Allow{Port: "forge", Kind: "gitlab", Instance: "gitlab-main",
 		Methods: []string{connection.MethodGitLabServiceAccount, connection.MethodToken}})
 	c := gitlab.Connector{}
-	rig.svc.Connectors["gitlab"] = provider.Connector{Prober: c, Repos: c, Grants: c, ServiceAccounts: c, Rotator: c, Hooks: c}
+	rig.svc.Connectors["gitlab"] = provider.Connector{Prober: c, Repos: c, Grants: c, ServiceAccounts: c, Presenter: c, Rotator: c, Hooks: c}
 	return gl
 }
 
@@ -337,6 +353,34 @@ func TestAGitLabProjectGetsItsOwnAccountAndConnection(t *testing.T) {
 		}
 	}
 	rig.assertNoSecrets(glOwnerToken)
+}
+
+func TestTheAccountOfAConnectionShowsThatItIsPloeg(t *testing.T) {
+	rig := newConnRig(t)
+	gl := rig.gitlabServiceAccounts(t)
+	state := rig.startServiceAccount(t, "The forge account of acme/team/app")
+	if code, out := rig.call("POST", "/api/v1/operator/connection-flows/complete", rig.me(), map[string]any{"state": state, "token": glOwnerToken, "project": "acme/team/app"}); code != 201 {
+		t.Fatalf("complete = %d %v", code, out)
+	}
+	shown := func() (int64, string, bool) {
+		gl.mu.Lock()
+		defer gl.mu.Unlock()
+		for id := range gl.accounts {
+			return id, gl.names[id], gl.pictures[id]
+		}
+		return 0, "", false
+	}
+	id, name, picture := shown()
+	if name != "Ploeg" || !picture {
+		t.Fatalf("a new account is called %q, with Ploeg's picture %v", name, picture)
+	}
+	gl.mu.Lock()
+	gl.names[id], gl.pictures[id] = "The forge account of acme/team/app", false
+	gl.mu.Unlock()
+	rig.svc.Reconcile(context.Background())
+	if _, name, picture := shown(); name != "Ploeg" || !picture {
+		t.Fatalf("after the hourly pass an account an earlier release made is called %q, with Ploeg's picture %v", name, picture)
+	}
 }
 
 func TestAGitLabProjectsAccountMayReadWhatItsCIUses(t *testing.T) {
