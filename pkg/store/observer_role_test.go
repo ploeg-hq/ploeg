@@ -36,6 +36,7 @@ var observerReads = []string{
 	`SELECT team, count(*) FILTER (WHERE paused_at IS NOT NULL) FROM tracker_bindings GROUP BY team`,
 	`SELECT r.harness, c.tool, c.kind, c.program, c.missing_program, c.skill, c.status, c.exit_code, c.symptom, c.failure, sum(c.output_bytes),
 		avg(c.finished_at - c.started_at), min(c.seq) FROM run_tool_calls c JOIN agent_runs r ON r.id = c.run_id GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10`,
+	`SELECT run_id, agent, agent_version, model, result, start_seconds, work_seconds, model_seconds, read_tokens, cost_usd FROM run_facts`,
 	`SELECT run_id, name, source, comes_from FROM run_offered_skills`,
 	`SELECT run_id, name, source FROM run_offered_tools`,
 }

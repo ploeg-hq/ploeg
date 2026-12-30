@@ -38,6 +38,49 @@ SELECT r.id AS run_id, t.name, t.source
 FROM agent_runs r CROSS JOIN LATERAL jsonb_to_recordset(r.equipment -> 'tools') AS t (name TEXT, source TEXT)
 WHERE jsonb_typeof(r.equipment -> 'tools') = 'array';
 
+-- One row per Run with the figures every dashboard counts with, so two boards
+-- cannot disagree about them. result says who ended the Run: the agent
+-- (finished, stuck, agent_failed), the platform under it (platform_failed) or
+-- a person (yielded). read_tokens is all input the model read: Claude Code
+-- reports its cached input beside inputTokens, the other agents inside it, and
+-- an ACP agent that tells only how full its context is told no input at all.
+CREATE VIEW run_facts AS
+SELECT r.id AS run_id, r.work_item_id, r.shift_id, r.team, r.role, r.round, r.writes, r.shadow, r.verdict,
+    COALESCE(NULLIF(r.harness_profile, ''), NULLIF(r.harness, ''), 'unknown') AS agent,
+    COALESCE(NULLIF(r.harness_version, ''), 'unknown') AS agent_version,
+    COALESCE(NULLIF(r.model_selected, ''), NULLIF(r.configured_model, ''), 'unknown') AS model,
+    COALESCE(NULLIF(r.ploegd_version, ''), 'unknown') AS ploegd_version,
+    r.outcome, r.failure_reason,
+    CASE
+        WHEN r.state = 'running' THEN 'running'
+        WHEN r.outcome = 'yielded' THEN 'yielded'
+        WHEN r.outcome = 'stuck' THEN 'stuck'
+        WHEN r.outcome = 'failed' AND r.failure_reason IN ('infra_node', 'infra_llm', 'lease_lost', 'shared_budget_spent') THEN 'platform_failed'
+        WHEN r.outcome = 'failed' THEN 'agent_failed'
+        ELSE 'finished'
+    END AS result,
+    r.started_at, r.prompt_started_at, r.finished_at,
+    EXTRACT(EPOCH FROM r.prompt_started_at - r.started_at)::float8 AS start_seconds,
+    EXTRACT(EPOCH FROM r.finished_at - COALESCE(r.prompt_started_at, r.started_at))::float8 AS work_seconds,
+    (r.usage ->> 'apiDurationMs')::float8 / 1000 AS model_seconds,
+    (r.usage ->> 'turns')::bigint AS turns,
+    CASE
+        WHEN u.input IS NULL OR u.input = 0 THEN NULL
+        WHEN u.output = 0 AND u.input = u.peak THEN NULL
+        WHEN r.harness = 'claude-code' THEN u.input + COALESCE(u.cached, 0) + COALESCE(u.cache_written, 0)
+        ELSE u.input
+    END AS read_tokens,
+    u.cached AS cached_tokens, NULLIF(u.output, 0) AS written_tokens,
+    u.peak AS peak_context_tokens, NULLIF(u.context_window, 0) AS context_window_tokens,
+    COALESCE(a.settled_spend, a.reconciled_spend, a.observed_spend)::float8 AS cost_usd
+FROM agent_runs r
+LEFT JOIN run_llm_accounts a ON a.run_token = r.run_token
+CROSS JOIN LATERAL (SELECT
+    (r.usage ->> 'inputTokens')::bigint AS input, COALESCE((r.usage ->> 'outputTokens')::bigint, 0) AS output,
+    (r.usage ->> 'cacheReadInputTokens')::bigint AS cached, (r.usage ->> 'cacheCreationInputTokens')::bigint AS cache_written,
+    (r.usage ->> 'peakContextTokens')::bigint AS peak, (r.usage ->> 'contextWindowTokens')::bigint AS context_window) u
+WHERE r.state <> 'pending' AND r.started_at IS NOT NULL;
+
 CREATE OR REPLACE FUNCTION ploeg_grant_observer() RETURNS boolean
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -132,7 +175,7 @@ BEGIN
         missing_program, skill, status, exit_code, symptom, failure, output_bytes)
         ON run_tool_calls TO ploeg_observer;
 
-    GRANT SELECT ON run_offered_skills, run_offered_tools TO ploeg_observer;
+    GRANT SELECT ON run_facts, run_offered_skills, run_offered_tools TO ploeg_observer;
 
     RETURN true;
 END

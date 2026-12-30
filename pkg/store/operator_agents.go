@@ -126,11 +126,10 @@ const (
 // every team) that started since, busiest agent first.
 func (s *Store) OperatorAgents(ctx context.Context, teams []string, since time.Time) ([]OperatorAgentHealth, error) {
 	rows, err := s.pool.Query(ctx, `WITH runs AS (
-			SELECT r.id, COALESCE(NULLIF(r.harness_profile, ''), NULLIF(r.harness, ''), 'unknown') AS agent, COALESCE(r.harness_version, '') AS version,
-				COALESCE(NULLIF(r.model_selected, ''), r.configured_model, '') AS model, r.outcome,
-				EXTRACT(EPOCH FROM COALESCE(r.finished_at, now()) - COALESCE(r.prompt_started_at, r.started_at))::float8 AS seconds
-			FROM agent_runs r JOIN work_items i ON i.id = r.work_item_id
-			WHERE r.started_at >= $2 AND r.state <> 'pending' AND ($1::text[] IS NULL OR i.team = ANY($1))
+			SELECT f.run_id AS id, f.agent, f.agent_version AS version, f.model, f.outcome,
+				COALESCE(f.work_seconds, EXTRACT(EPOCH FROM now() - COALESCE(f.prompt_started_at, f.started_at)))::float8 AS seconds
+			FROM run_facts f JOIN work_items i ON i.id = f.work_item_id
+			WHERE f.started_at >= $2 AND ($1::text[] IS NULL OR i.team = ANY($1))
 		), calls AS (
 			SELECT u.agent, u.version, u.model, c.* FROM runs u JOIN run_tool_calls c ON c.run_id = u.id
 		), reasons AS (

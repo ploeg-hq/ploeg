@@ -660,6 +660,71 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "grafanaDashboards": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "ConfigMap",
+                "GrafanaDashboard"
+              ]
+            },
+            "datasourceUid": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_-]{1,40}$"
+            },
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "labels": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "folderAnnotation": {
+              "type": "string",
+              "minLength": 1
+            },
+            "instanceSelector": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          },
+          "if": {
+            "properties": {
+              "enabled": {
+                "const": true
+              },
+              "kind": {
+                "const": "GrafanaDashboard"
+              }
+            },
+            "required": [
+              "enabled",
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "instanceSelector": {
+                "minProperties": 1
+              }
+            },
+            "required": [
+              "instanceSelector"
+            ]
+          }
+        },
         "serviceMonitor": {
           "type": "object",
           "additionalProperties": false,

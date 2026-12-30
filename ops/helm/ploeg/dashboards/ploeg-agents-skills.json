@@ -1,0 +1,1581 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "What an agent was given to work with, and what it used. A skill nobody opens still takes room in every prompt.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "links": [
+    {
+      "asDropdown": true,
+      "icon": "external link",
+      "includeVars": true,
+      "keepTime": true,
+      "tags": [
+        "ploeg-agents"
+      ],
+      "targetBlank": false,
+      "title": "Agents",
+      "tooltip": "",
+      "type": "dashboards",
+      "url": ""
+    }
+  ],
+  "panels": [
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ploeg-db"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "text",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "noValue": "no data",
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ploeg-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH runs AS ( SELECT * FROM run_facts WHERE $__timeFilter(started_at) AND agent IN (${agent:sqlstring}) AND model IN (${model:sqlstring}) AND team IN (${team:sqlstring}) AND role IN (${role:sqlstring}) ), calls AS (SELECT r.agent, r.agent_version, r.model, r.team, r.role, r.result, c.run_id, c.seq, c.started_at, c.finished_at, c.tool, c.kind, c.program, c.missing_program, c.skill, c.exit_code, c.failure, c.output_bytes, COALESCE(EXTRACT(EPOCH FROM c.finished_at - c.started_at), 0)::float8 AS seconds FROM runs r JOIN run_tool_calls c ON c.run_id = r.run_id) , offered AS ( SELECT r.run_id, r.agent, r.result, s.name, s.source, s.comes_from FROM runs r JOIN run_offered_skills s ON s.run_id = r.run_id ), opened AS (SELECT run_id, agent, skill AS name, min(started_at) AS at, min(seq) AS seq FROM calls WHERE skill <> '' GROUP BY 1, 2, 3) SELECT count(*)::float8 / NULLIF(count(DISTINCT run_id), 0) FROM offered",
+          "refId": "A"
+        }
+      ],
+      "title": "Skills offered per Run",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ploeg-db"
+      },
+      "description": "",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "text",
+            "mode": "fixed"
+          },
+          "decimals": 1,
+          "noValue": "no data",
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 0
+      },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ploeg-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH runs AS ( SELECT * FROM run_facts WHERE $__timeFilter(started_at) AND agent IN (${agent:sqlstring}) AND model IN (${model:sqlstring}) AND team IN (${team:sqlstring}) AND role IN (${role:sqlstring}) ), calls AS (SELECT r.agent, r.agent_version, r.model, r.team, r.role, r.result, c.run_id, c.seq, c.started_at, c.finished_at, c.tool, c.kind, c.program, c.missing_program, c.skill, c.exit_code, c.failure, c.output_bytes, COALESCE(EXTRACT(EPOCH FROM c.finished_at - c.started_at), 0)::float8 AS seconds FROM runs r JOIN run_tool_calls c ON c.run_id = r.run_id) , offered AS ( SELECT r.run_id, r.agent, r.result, s.name, s.source, s.comes_from FROM runs r JOIN run_offered_skills s ON s.run_id = r.run_id ), opened AS (SELECT run_id, agent, skill AS name, min(started_at) AS at, min(seq) AS seq FROM calls WHERE skill <> '' GROUP BY 1, 2, 3) SELECT (SELECT count(*) FROM opened)::float8 / NULLIF(count(DISTINCT run_id), 0) FROM offered",
+          "refId": "A"
+        }
+      ],
+      "title": "Opened per Run",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ploeg-db"
+      },
+      "description": "Of the Runs that were offered at least one.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "text",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "noValue": "no data",
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 0
+      },
+      "id": 3,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ploeg-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH runs AS ( SELECT * FROM run_facts WHERE $__timeFilter(started_at) AND agent IN (${agent:sqlstring}) AND model IN (${model:sqlstring}) AND team IN (${team:sqlstring}) AND role IN (${role:sqlstring}) ), calls AS (SELECT r.agent, r.agent_version, r.model, r.team, r.role, r.result, c.run_id, c.seq, c.started_at, c.finished_at, c.tool, c.kind, c.program, c.missing_program, c.skill, c.exit_code, c.failure, c.output_bytes, COALESCE(EXTRACT(EPOCH FROM c.finished_at - c.started_at), 0)::float8 AS seconds FROM runs r JOIN run_tool_calls c ON c.run_id = r.run_id) , offered AS ( SELECT r.run_id, r.agent, r.result, s.name, s.source, s.comes_from FROM runs r JOIN run_offered_skills s ON s.run_id = r.run_id ), opened AS (SELECT run_id, agent, skill AS name, min(started_at) AS at, min(seq) AS seq FROM calls WHERE skill <> '' GROUP BY 1, 2, 3) SELECT (count(*) FILTER (WHERE NOT EXISTS (SELECT 1 FROM opened o WHERE o.run_id = f.run_id)))::float8 / NULLIF(count(*), 0) FROM (SELECT DISTINCT run_id FROM offered) f",
+          "refId": "A"
+        }
+      ],
+      "title": "Runs that opened none",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ploeg-db"
+      },
+      "description": "Offered to at least one Run in this period and opened by none.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "text",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "noValue": "no data",
+          "unit": "none"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 0
+      },
+      "id": 4,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ploeg-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH runs AS ( SELECT * FROM run_facts WHERE $__timeFilter(started_at) AND agent IN (${agent:sqlstring}) AND model IN (${model:sqlstring}) AND team IN (${team:sqlstring}) AND role IN (${role:sqlstring}) ), calls AS (SELECT r.agent, r.agent_version, r.model, r.team, r.role, r.result, c.run_id, c.seq, c.started_at, c.finished_at, c.tool, c.kind, c.program, c.missing_program, c.skill, c.exit_code, c.failure, c.output_bytes, COALESCE(EXTRACT(EPOCH FROM c.finished_at - c.started_at), 0)::float8 AS seconds FROM runs r JOIN run_tool_calls c ON c.run_id = r.run_id) , offered AS ( SELECT r.run_id, r.agent, r.result, s.name, s.source, s.comes_from FROM runs r JOIN run_offered_skills s ON s.run_id = r.run_id ), opened AS (SELECT run_id, agent, skill AS name, min(started_at) AS at, min(seq) AS seq FROM calls WHERE skill <> '' GROUP BY 1, 2, 3) SELECT count(DISTINCT name) FROM offered f WHERE NOT EXISTS (SELECT 1 FROM opened o WHERE o.name = f.name)",
+          "refId": "A"
+        }
+      ],
+      "title": "Skills nobody opened",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ploeg-db"
+      },
+      "description": "A skill that is opened after the agent changed a file comes too late to steer it.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "text",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "noValue": "no data",
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 0
+      },
+      "id": 5,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ploeg-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH runs AS ( SELECT * FROM run_facts WHERE $__timeFilter(started_at) AND agent IN (${agent:sqlstring}) AND model IN (${model:sqlstring}) AND team IN (${team:sqlstring}) AND role IN (${role:sqlstring}) ), calls AS (SELECT r.agent, r.agent_version, r.model, r.team, r.role, r.result, c.run_id, c.seq, c.started_at, c.finished_at, c.tool, c.kind, c.program, c.missing_program, c.skill, c.exit_code, c.failure, c.output_bytes, COALESCE(EXTRACT(EPOCH FROM c.finished_at - c.started_at), 0)::float8 AS seconds FROM runs r JOIN run_tool_calls c ON c.run_id = r.run_id) , offered AS ( SELECT r.run_id, r.agent, r.result, s.name, s.source, s.comes_from FROM runs r JOIN run_offered_skills s ON s.run_id = r.run_id ), opened AS (SELECT run_id, agent, skill AS name, min(started_at) AS at, min(seq) AS seq FROM calls WHERE skill <> '' GROUP BY 1, 2, 3), changed AS (SELECT run_id, min(started_at) AS at FROM calls WHERE kind = 'edit' GROUP BY 1) SELECT (count(*) FILTER (WHERE c.at IS NULL OR o.at < c.at))::float8 / NULLIF(count(*), 0) FROM opened o LEFT JOIN changed c ON c.run_id = o.run_id",
+          "refId": "A"
+        }
+      ],
+      "title": "Opened before a change",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ploeg-db"
+      },
+      "description": "Of every tool set connected to a Run, how many the agent called at least once.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "text",
+            "mode": "fixed"
+          },
+          "decimals": 0,
+          "noValue": "no data",
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 0
+      },
+      "id": 6,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value",
+        "wideLayout": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ploeg-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH runs AS ( SELECT * FROM run_facts WHERE $__timeFilter(started_at) AND agent IN (${agent:sqlstring}) AND model IN (${model:sqlstring}) AND team IN (${team:sqlstring}) AND role IN (${role:sqlstring}) ), calls AS (SELECT r.agent, r.agent_version, r.model, r.team, r.role, r.result, c.run_id, c.seq, c.started_at, c.finished_at, c.tool, c.kind, c.program, c.missing_program, c.skill, c.exit_code, c.failure, c.output_bytes, COALESCE(EXTRACT(EPOCH FROM c.finished_at - c.started_at), 0)::float8 AS seconds FROM runs r JOIN run_tool_calls c ON c.run_id = r.run_id) , called AS (SELECT DISTINCT run_id, replace(lower(tool), '-', '_') AS tool FROM calls), sets AS ( SELECT t.run_id, t.name, t.source, COALESCE(bool_or(strpos(c.tool, replace(lower(t.name), '-', '_')) > 0), false) AS used FROM runs r JOIN run_offered_tools t ON t.run_id = r.run_id LEFT JOIN called c ON c.run_id = r.run_id GROUP BY 1, 2, 3 ) SELECT (count(*) FILTER (WHERE used))::float8 / NULLIF(count(*), 0) FROM sets",
+          "refId": "A"
+        }
+      ],
+      "title": "Tool sets used",
+      "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ploeg-db"
+      },
+      "description": "Skills that were offered often and opened never stand on top: remove them, or rewrite the description that should make an agent open them.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "text",
+            "mode": "fixed"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": false,
+            "minWidth": 60
+          },
+          "noValue": "No Run says which skills it was offered"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": ""
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Agent"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 185
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Model"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 125
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Because"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 145
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Offered to"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Opened by"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 95
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Opened"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#338ced",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "basic",
+                  "type": "gauge",
+                  "valueDisplayMode": "text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Last opened"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 13,
+        "w": 24,
+        "x": 0,
+        "y": 4
+      },
+      "id": 7,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ploeg-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH runs AS ( SELECT * FROM run_facts WHERE $__timeFilter(started_at) AND agent IN (${agent:sqlstring}) AND model IN (${model:sqlstring}) AND team IN (${team:sqlstring}) AND role IN (${role:sqlstring}) ), calls AS (SELECT r.agent, r.agent_version, r.model, r.team, r.role, r.result, c.run_id, c.seq, c.started_at, c.finished_at, c.tool, c.kind, c.program, c.missing_program, c.skill, c.exit_code, c.failure, c.output_bytes, COALESCE(EXTRACT(EPOCH FROM c.finished_at - c.started_at), 0)::float8 AS seconds FROM runs r JOIN run_tool_calls c ON c.run_id = r.run_id) , offered AS ( SELECT r.run_id, r.agent, r.result, s.name, s.source, s.comes_from FROM runs r JOIN run_offered_skills s ON s.run_id = r.run_id ), opened AS (SELECT run_id, agent, skill AS name, min(started_at) AS at, min(seq) AS seq FROM calls WHERE skill <> '' GROUP BY 1, 2, 3) SELECT f.name AS \"Skill\", CASE source WHEN 'ploeg' THEN 'Ploeg itself' WHEN 'registry' THEN 'Skill bundle' WHEN 'plugin' THEN 'Plugin' WHEN 'repository' THEN 'The repository' ELSE source END AS \"From\", f.comes_from AS \"Where\", count(DISTINCT f.run_id) AS \"Offered to\", count(DISTINCT o.run_id) AS \"Opened by\", count(DISTINCT o.run_id)::float8 / count(DISTINCT f.run_id) AS \"Opened\", max(o.at) AS \"Last opened\" FROM offered f LEFT JOIN opened o ON (o.run_id, o.name) = (f.run_id, f.name) GROUP BY 1, 2, 3 ORDER BY 6, 4 DESC, 1 LIMIT 200",
+          "refId": "A"
+        }
+      ],
+      "title": "Every skill",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ploeg-db"
+      },
+      "description": "Share of the Runs offered the skill that opened it. One agent that opens nothing cannot see the skills or was not told about them.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-blues"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "mode": "basic",
+              "type": "color-background"
+            },
+            "filterable": false,
+            "minWidth": 60,
+            "wrapHeaderText": true
+          },
+          "decimals": 0,
+          "max": 1,
+          "min": 0,
+          "noValue": "No agent opened a skill",
+          "unit": "percentunit"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": ""
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Agent"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 185
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Model"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 125
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Because"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 145
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Skill\\Agent"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "Skill"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 17
+      },
+      "id": 8,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ploeg-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH runs AS ( SELECT * FROM run_facts WHERE $__timeFilter(started_at) AND agent IN (${agent:sqlstring}) AND model IN (${model:sqlstring}) AND team IN (${team:sqlstring}) AND role IN (${role:sqlstring}) ), calls AS (SELECT r.agent, r.agent_version, r.model, r.team, r.role, r.result, c.run_id, c.seq, c.started_at, c.finished_at, c.tool, c.kind, c.program, c.missing_program, c.skill, c.exit_code, c.failure, c.output_bytes, COALESCE(EXTRACT(EPOCH FROM c.finished_at - c.started_at), 0)::float8 AS seconds FROM runs r JOIN run_tool_calls c ON c.run_id = r.run_id) , offered AS ( SELECT r.run_id, r.agent, r.result, s.name, s.source, s.comes_from FROM runs r JOIN run_offered_skills s ON s.run_id = r.run_id ), opened AS (SELECT run_id, agent, skill AS name, min(started_at) AS at, min(seq) AS seq FROM calls WHERE skill <> '' GROUP BY 1, 2, 3) SELECT f.name AS \"Skill\", f.agent AS \"Agent\", count(DISTINCT o.run_id)::float8 / count(DISTINCT f.run_id) AS \"Opened\" FROM offered f LEFT JOIN opened o ON (o.run_id, o.name) = (f.run_id, f.name) WHERE f.name IN (SELECT name FROM opened) GROUP BY 1, 2 ORDER BY 2, 1",
+          "refId": "A"
+        }
+      ],
+      "title": "Which agent opens skills",
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "columnField": "Agent",
+            "emptyValue": "null",
+            "rowField": "Skill",
+            "valueField": "Opened"
+          }
+        }
+      ],
+      "type": "table"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 27
+      },
+      "id": 9,
+      "panels": [],
+      "title": "Does it help?",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ploeg-db"
+      },
+      "description": "Only Runs that were offered skills. This shows that two things go together, not that one causes the other: a Run that dies early opens nothing.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "text",
+            "mode": "fixed"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": false,
+            "minWidth": 60
+          },
+          "noValue": ""
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": ""
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Agent"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 185
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Model"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 125
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Because"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 145
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Runs"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Finished"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#338ced",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "basic",
+                  "type": "gauge",
+                  "valueDisplayMode": "text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Failed calls"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Typical time"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tokens read"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 14,
+        "x": 0,
+        "y": 28
+      },
+      "id": 10,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ploeg-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH runs AS ( SELECT * FROM run_facts WHERE $__timeFilter(started_at) AND agent IN (${agent:sqlstring}) AND model IN (${model:sqlstring}) AND team IN (${team:sqlstring}) AND role IN (${role:sqlstring}) ), calls AS (SELECT r.agent, r.agent_version, r.model, r.team, r.role, r.result, c.run_id, c.seq, c.started_at, c.finished_at, c.tool, c.kind, c.program, c.missing_program, c.skill, c.exit_code, c.failure, c.output_bytes, COALESCE(EXTRACT(EPOCH FROM c.finished_at - c.started_at), 0)::float8 AS seconds FROM runs r JOIN run_tool_calls c ON c.run_id = r.run_id) , offered AS ( SELECT r.run_id, r.agent, r.result, s.name, s.source, s.comes_from FROM runs r JOIN run_offered_skills s ON s.run_id = r.run_id ), opened AS (SELECT run_id, agent, skill AS name, min(started_at) AS at, min(seq) AS seq FROM calls WHERE skill <> '' GROUP BY 1, 2, 3), wrong AS (SELECT run_id, count(*) AS n, count(*) FILTER (WHERE failure <> '') AS failed FROM calls GROUP BY 1) SELECT CASE WHEN r.run_id IN (SELECT run_id FROM opened) THEN 'Opened a skill' ELSE 'Opened none' END AS \"Group\", count(*) AS \"Runs\", (count(*) FILTER (WHERE result = 'finished'))::float8 / NULLIF(count(*) FILTER (WHERE result <> 'running'), 0) AS \"Finished\", sum(w.failed)::float8 / NULLIF(sum(w.n), 0) AS \"Failed calls\", percentile_cont(0.5) WITHIN GROUP (ORDER BY r.work_seconds) AS \"Typical time\", percentile_cont(0.5) WITHIN GROUP (ORDER BY r.read_tokens) AS \"Tokens read\" FROM runs r LEFT JOIN wrong w ON w.run_id = r.run_id WHERE r.run_id IN (SELECT run_id FROM offered) GROUP BY 1 ORDER BY 1 DESC",
+          "refId": "A"
+        }
+      ],
+      "title": "Runs that opened a skill against Runs that did not",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ploeg-db"
+      },
+      "description": "The agent found a skill Ploeg did not give it, for example in its image or in the repository.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "text",
+            "mode": "fixed"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": false,
+            "minWidth": 60
+          },
+          "noValue": "None"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": ""
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Agent"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 185
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Model"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 125
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Because"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 145
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Runs"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Last opened"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "dateTimeFromNow"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 10,
+        "x": 14,
+        "y": 28
+      },
+      "id": 11,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ploeg-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH runs AS ( SELECT * FROM run_facts WHERE $__timeFilter(started_at) AND agent IN (${agent:sqlstring}) AND model IN (${model:sqlstring}) AND team IN (${team:sqlstring}) AND role IN (${role:sqlstring}) ), calls AS (SELECT r.agent, r.agent_version, r.model, r.team, r.role, r.result, c.run_id, c.seq, c.started_at, c.finished_at, c.tool, c.kind, c.program, c.missing_program, c.skill, c.exit_code, c.failure, c.output_bytes, COALESCE(EXTRACT(EPOCH FROM c.finished_at - c.started_at), 0)::float8 AS seconds FROM runs r JOIN run_tool_calls c ON c.run_id = r.run_id) , offered AS ( SELECT r.run_id, r.agent, r.result, s.name, s.source, s.comes_from FROM runs r JOIN run_offered_skills s ON s.run_id = r.run_id ), opened AS (SELECT run_id, agent, skill AS name, min(started_at) AS at, min(seq) AS seq FROM calls WHERE skill <> '' GROUP BY 1, 2, 3) SELECT o.name AS \"Skill\", o.agent AS \"Agent\", count(*) AS \"Runs\", max(o.at) AS \"Last opened\" FROM opened o WHERE EXISTS (SELECT 1 FROM offered f WHERE f.run_id = o.run_id) AND NOT EXISTS (SELECT 1 FROM offered f WHERE (f.run_id, f.name) = (o.run_id, o.name)) GROUP BY 1, 2 ORDER BY 3 DESC LIMIT 30",
+          "refId": "A"
+        }
+      ],
+      "title": "Opened, but not on the list of what was offered",
+      "type": "table"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 35
+      },
+      "id": 12,
+      "panels": [],
+      "title": "Tools",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ploeg-db"
+      },
+      "description": "MCP servers and access groups of the model gateway. Calls are recognised by the name of the set in the name of the tool.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "text",
+            "mode": "fixed"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": false,
+            "minWidth": 60
+          },
+          "noValue": "No tool sets were connected"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": ""
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Agent"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 185
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Model"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 125
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Because"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 145
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Connected to"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Used by"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Used"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "#338ced",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "mode": "basic",
+                  "type": "gauge",
+                  "valueDisplayMode": "text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 36
+      },
+      "id": 13,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ploeg-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH runs AS ( SELECT * FROM run_facts WHERE $__timeFilter(started_at) AND agent IN (${agent:sqlstring}) AND model IN (${model:sqlstring}) AND team IN (${team:sqlstring}) AND role IN (${role:sqlstring}) ), calls AS (SELECT r.agent, r.agent_version, r.model, r.team, r.role, r.result, c.run_id, c.seq, c.started_at, c.finished_at, c.tool, c.kind, c.program, c.missing_program, c.skill, c.exit_code, c.failure, c.output_bytes, COALESCE(EXTRACT(EPOCH FROM c.finished_at - c.started_at), 0)::float8 AS seconds FROM runs r JOIN run_tool_calls c ON c.run_id = r.run_id) , called AS (SELECT DISTINCT run_id, replace(lower(tool), '-', '_') AS tool FROM calls), sets AS ( SELECT t.run_id, t.name, t.source, COALESCE(bool_or(strpos(c.tool, replace(lower(t.name), '-', '_')) > 0), false) AS used FROM runs r JOIN run_offered_tools t ON t.run_id = r.run_id LEFT JOIN called c ON c.run_id = r.run_id GROUP BY 1, 2, 3 ) SELECT name AS \"Tool set\", CASE source WHEN 'gateway' THEN 'Model gateway' ELSE 'Registered' END AS \"Through\", count(*) AS \"Connected to\", count(*) FILTER (WHERE used) AS \"Used by\", (count(*) FILTER (WHERE used))::float8 / NULLIF(count(*), 0) AS \"Used\" FROM sets GROUP BY 1, 2 ORDER BY 3 DESC, 1 LIMIT 50",
+          "refId": "A"
+        }
+      ],
+      "title": "Connected tool sets",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "ploeg-db"
+      },
+      "description": "Every agent names its tools differently: Read, read and file_editor do the same.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-blues"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "mode": "basic",
+              "type": "color-background"
+            },
+            "filterable": false,
+            "minWidth": 60,
+            "wrapHeaderText": true
+          },
+          "decimals": 1,
+          "fieldMinMax": true,
+          "min": 0,
+          "noValue": "",
+          "unit": "none"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": ""
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Agent"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 185
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Model"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 125
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Because"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 145
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Tool\\Agent"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 260
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "text",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "Tool"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 13,
+        "w": 24,
+        "x": 0,
+        "y": 43
+      },
+      "id": 14,
+      "options": {
+        "cellHeight": "sm",
+        "footer": {
+          "show": false
+        },
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "ploeg-db"
+          },
+          "editorMode": "code",
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "WITH runs AS ( SELECT * FROM run_facts WHERE $__timeFilter(started_at) AND agent IN (${agent:sqlstring}) AND model IN (${model:sqlstring}) AND team IN (${team:sqlstring}) AND role IN (${role:sqlstring}) ), calls AS (SELECT r.agent, r.agent_version, r.model, r.team, r.role, r.result, c.run_id, c.seq, c.started_at, c.finished_at, c.tool, c.kind, c.program, c.missing_program, c.skill, c.exit_code, c.failure, c.output_bytes, COALESCE(EXTRACT(EPOCH FROM c.finished_at - c.started_at), 0)::float8 AS seconds FROM runs r JOIN run_tool_calls c ON c.run_id = r.run_id) , per AS (SELECT agent, count(*) AS n FROM runs GROUP BY 1), often AS (SELECT tool FROM calls GROUP BY 1 ORDER BY count(*) DESC LIMIT 25) SELECT c.tool AS \"Tool\", c.agent AS \"Agent\", count(*)::float8 / max(p.n) AS \"Calls\" FROM calls c JOIN per p ON p.agent = c.agent WHERE c.tool IN (SELECT tool FROM often) GROUP BY 1, 2 ORDER BY 2, 1",
+          "refId": "A"
+        }
+      ],
+      "title": "Calls per Run, by tool",
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "columnField": "Agent",
+            "emptyValue": "null",
+            "rowField": "Tool",
+            "valueField": "Calls"
+          }
+        }
+      ],
+      "type": "table"
+    }
+  ],
+  "refresh": "",
+  "schemaVersion": 41,
+  "tags": [
+    "ploeg",
+    "ploeg-agents"
+  ],
+  "templating": {
+    "list": [
+      {
+        "allValue": "agent",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "ploeg-db"
+        },
+        "definition": "",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Agent",
+        "multi": true,
+        "name": "agent",
+        "options": [],
+        "query": "SELECT DISTINCT agent FROM run_facts WHERE $__timeFilter(started_at) ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": "model",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "ploeg-db"
+        },
+        "definition": "",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Model",
+        "multi": true,
+        "name": "model",
+        "options": [],
+        "query": "SELECT DISTINCT model FROM run_facts WHERE $__timeFilter(started_at) ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": "team",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "ploeg-db"
+        },
+        "definition": "",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Team",
+        "multi": true,
+        "name": "team",
+        "options": [],
+        "query": "SELECT DISTINCT team FROM run_facts WHERE $__timeFilter(started_at) ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "allValue": "role",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "ploeg-db"
+        },
+        "definition": "",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Role",
+        "multi": true,
+        "name": "role",
+        "options": [],
+        "query": "SELECT DISTINCT role FROM run_facts WHERE $__timeFilter(started_at) ORDER BY 1",
+        "refresh": 2,
+        "sort": 1,
+        "type": "query"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "day",
+          "value": "day"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "label": "Per",
+        "multi": false,
+        "name": "per",
+        "options": [
+          {
+            "selected": false,
+            "text": "hour",
+            "value": "hour"
+          },
+          {
+            "selected": true,
+            "text": "day",
+            "value": "day"
+          },
+          {
+            "selected": false,
+            "text": "week",
+            "value": "week"
+          }
+        ],
+        "query": "hour,day,week",
+        "type": "custom"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-14d",
+    "to": "now"
+  },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Agents 5: skills and tools",
+  "uid": "ploeg-agents-skills",
+  "version": 1,
+  "weekStart": ""
+}

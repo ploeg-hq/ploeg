@@ -40,7 +40,8 @@ Chosen option: "**ploegd derives a row per tool call from the stored transcript,
 5. **Who derives it.** ploegd, every 20 seconds, for Runs whose transcript grew. `transcript.CallReader` is the version of the reading. Raising it makes ploegd read the transcripts it has again, newest first.
 6. **What the worker adds.** A transcript entry carries, when the harness says them, the tool's name (`tool`), the exit code (`exitCode`), how long the call worked (`tookMs`) and the size of an output that was cut (`size`). An older worker leaves them out, and ploegd reads what it can from the text.
 7. **The reads.** `GET /api/v1/operator/runs/{id}/tool-calls` for one Run and `GET /api/v1/operator/agents` for how each agent did in a window. Neither needs `readContent`. In `ploeg-mcp` these are `ploeg_run_steps`, which adds what was run and answered for a consumer that may read content, and `ploeg_agents`.
-8. **Dashboards** read the table without `call_id`, and two views, `run_offered_skills` and `run_offered_tools`, that show what [ADR-0225](0225-a-run-records-the-skills-tools-and-instructions-its-agent-was-given.md) recorded. Offered against opened is now a query.
+8. **Dashboards** read the table without `call_id`, and two views, `run_offered_skills` and `run_offered_tools`, that show what [ADR-0225](0225-a-run-records-the-skills-tools-and-instructions-its-agent-was-given.md) recorded. Offered against opened is now a query. A third view, `run_facts`, has one row per Run with the figures every dashboard counts with, so two of them cannot disagree about when a Run finished or what an agent read.
+9. **The chart ships seven dashboards** (`monitoring.grafanaDashboards`, off by default), generated from `internal/dashboards`: versions and results, what goes wrong, where the time goes, what the model reads, skills and tools, two agents side by side, and one Run. They live beside the schema they read, so one release changes both.
 
 ### Consequences
 
@@ -55,6 +56,7 @@ Chosen option: "**ploegd derives a row per tool call from the stored transcript,
 * `TestHarnessDelivery_ACommandThatDoesNotExistIsRecordedAsThat`: every qualified harness, as the real program, runs a command that does not exist and then one that works. Both must be recorded alike for all of them.
 * `go test ./pkg/transcript/`, `call_test.go`: the reasons, the programs and the skills, in the words each harness uses.
 * `go test ./pkg/store/`, `run_tool_calls_test.go` and `observer_role_test.go`: a growing transcript, a newer reader, and that dashboards read the rows and never the text.
+* `go test ./internal/dashboards/`: every query of every dashboard, as `ploeg_observer`, on the current schema with invented Runs, within ten seconds, and the shipped files equal to what the code makes. `scripts/test-chart-dashboards.sh` checks what the chart renders.
 * `go test ./pkg/httpapi/ ./cmd/ploeg-mcp/`: the reads against the published schema, within a consumer's Teams.
 
 ## Pros and Cons of the Options
@@ -80,4 +82,5 @@ Chosen option: "**ploegd derives a row per tool call from the stored transcript,
 ## More Information
 
 * 2026-12-30: built on the owner's request; this record waits for the owner's acceptance.
-* Code: [`pkg/transcript/call.go`](../../pkg/transcript/call.go), [`pkg/store/run_tool_calls.go`](../../pkg/store/run_tool_calls.go), [`pkg/store/operator_agents.go`](../../pkg/store/operator_agents.go), [`cmd/ploeg-mcp/steps.go`](../../cmd/ploeg-mcp/steps.go).
+* Code: [`pkg/transcript/call.go`](../../pkg/transcript/call.go), [`pkg/store/run_tool_calls.go`](../../pkg/store/run_tool_calls.go), [`pkg/store/operator_agents.go`](../../pkg/store/operator_agents.go), [`cmd/ploeg-mcp/steps.go`](../../cmd/ploeg-mcp/steps.go), [`internal/dashboards`](../../internal/dashboards).
+* [See how agents do in Grafana](../how-to/see-how-agents-do-in-grafana.md).

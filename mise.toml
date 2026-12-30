@@ -34,6 +34,14 @@ description = "Check PROVENANCE.md's record against this history and its frozen 
 run = "bash scripts/test-alert-rules.sh"
 description = "Make every chart alert fire, and stay quiet, on synthetic series (promtool test rules)"
 
+[tasks.dashboards]
+run = "go run ./internal/dashboards/generate ops/helm/ploeg/dashboards"
+description = "Write the Grafana dashboards about agents into the chart, from internal/dashboards"
+
+[tasks.dashboards-preview]
+run = "bash scripts/preview-dashboards.sh"
+description = "Show the Grafana dashboards about agents in a local Grafana, on invented Runs; needs Docker"
+
 [tasks.restore-drill]
 run = "go test -race -count=1 -v -run TestRestoreDrill ./pkg/worker/"
 description = "Back up a live database, destroy it, restore it and prove ploegd reconciles and fences every older lease; prints the measured RTO and RPO"

@@ -1,0 +1,5 @@
+# CI-only values: the Grafana Operator needs to know which Grafana to fill.
+monitoring:
+  grafanaDashboards:
+    enabled: true
+    kind: GrafanaDashboard
