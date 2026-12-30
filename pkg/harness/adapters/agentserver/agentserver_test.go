@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -231,6 +232,11 @@ type fakeRun struct {
 
 func runFake(t *testing.T, scenario string, reasoning EarlierReasoning, change func(context.CancelFunc, *harness.RunEnv)) fakeRun {
 	t.Helper()
+	return runFakeOn(t, freePort, scenario, reasoning, change)
+}
+
+func runFakeOn(t *testing.T, findPort func() (int, error), scenario string, reasoning EarlierReasoning, change func(context.CancelFunc, *harness.RunEnv)) fakeRun {
+	t.Helper()
 	var run fakeRun
 	scratch, requests := t.TempDir(), filepath.Join(t.TempDir(), "requests")
 	var mu sync.Mutex
@@ -253,6 +259,7 @@ func runFake(t *testing.T, scenario string, reasoning EarlierReasoning, change f
 		change(cancel, &env)
 	}
 	a := New(os.Args[0], reasoning)
+	a.findPort = findPort
 	a.pollEvery, a.settle, a.yieldGrace, a.termGrace = 10*time.Millisecond, 200*time.Millisecond, 200*time.Millisecond, time.Second
 	run.report, run.err = a.Run(ctx, harness.TaskSpec{TraceID: "ploeg-1", Branch: "b"}, env)
 	recorder.Close(t.Context())
@@ -332,6 +339,32 @@ func TestRun_HowAConversationEndsDecidesTheOutcome(t *testing.T) {
 				t.Errorf("got %+v, want %+v", run.report, want)
 			}
 		})
+	}
+}
+
+func TestRun_AServerWhosePortSomebodyTookGetsAnotherOne(t *testing.T) {
+	other, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	asked := 0
+	run := runFakeOn(t, func() (int, error) {
+		if asked++; asked == 1 {
+			return other.Addr().(*net.TCPAddr).Port, nil
+		}
+		return freePort()
+	}, "works", ReasoningSent, nil)
+	if run.err != nil || asked != 2 {
+		t.Errorf("asked for %d ports, got %+v, %v; want a second port and a finished conversation", asked, run.report, run.err)
+	}
+}
+
+func TestRun_AServerThatNeverStartsIsNotStartedAgain(t *testing.T) {
+	asked := 0
+	run := runFakeOn(t, func() (int, error) { asked++; return freePort() }, "never-ready", ReasoningSent, nil)
+	if run.err == nil || asked != 1 {
+		t.Errorf("asked for %d ports, err = %v; want one start", asked, run.err)
 	}
 }
 
