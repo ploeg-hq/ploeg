@@ -121,7 +121,7 @@ func (w *PullRequestReadWatch) forgeFor(route work.PullRequestReadRoute) (provid
 func (w *PullRequestReadWatch) read(ctx context.Context, route work.PullRequestReadRoute, fp provider.ForgeProvider, pr provider.PullRequestSummary) {
 	repo := route.Target.Owner + "/" + route.Target.Repo
 	switch {
-	case pr.Number <= 0, pr.Draft, !route.Policy.Reads(pr.Author):
+	case pr.Number <= 0, pr.Draft, pr.FromFork, !route.Policy.Reads(pr.Author):
 		return
 	case route.Target.BaseBranch != "" && pr.BaseBranch != "" && pr.BaseBranch != route.Target.BaseBranch:
 		return

@@ -2,7 +2,7 @@
 type: how-to
 audience: [operator]
 owner: ploeg
-last_verified: 2026-10-17
+last_verified: 2026-12-30
 verified_by: "Read pkg/config/config.go, pkg/shiftengine/pull_request_reads.go, pkg/store/pull_request_readings.go, pkg/plan/review_only.go, pkg/worker/task.go and cmd/ploegd/main.go; go test ./pkg/shiftengine/ ./pkg/store/ ./pkg/httpapi/ -run PullRequestRead"
 ---
 
@@ -78,7 +78,7 @@ targets:
 
 `instructions` is the operator's text; Ploeg puts it in the Work Item under its own framing (the pull request, how the findings reach people, and the pull request description quoted as evidence). Without `instructions` the reader gets a default: what the change does, what it touches, the risk and what to check, the follow-up work. Subject-matter knowledge that is the repository's, such as where each pin is used and which command regenerates a stale file, belongs in the repository's `.agents/skills/`; knowledge that is the Team's belongs in the Team's skills.
 
-ploegd refuses to start when a route has no `authors`, no `team`, a `team` that is not configured, or a negative cap. A target without routes reads nothing. The forge provider of the target must list pull requests; Forgejo does.
+ploegd refuses to start when a route has no `authors`, no `team`, a `team` that is not configured, or a negative cap. A target without routes reads nothing. The forge provider of the target must list pull requests; Forgejo, GitHub and GitLab do. On GitLab an author is the username, and a merge request counts as a pull request.
 
 For the follow-up work to open pull requests without a person approving each proposal, set the Team's `createdWork.autoDispatch: true` ([ADR-0031](../adrs/0031-runs-create-work-items-held-for-approval-within-limits.md)). It applies to everything that Team's Runs create, within `maxOpen`, `itemBudgetUsd` and `poolUsd`.
 
