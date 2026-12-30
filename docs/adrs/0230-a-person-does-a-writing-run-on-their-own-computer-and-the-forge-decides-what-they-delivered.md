@@ -53,7 +53,7 @@ The words "own computer" are the product's: a cockpit is one way to do the work 
 * Good, because the reviewer, the fix rounds, the change proof and the merge work as they did.
 * Bad, because the agent there can do what its person can do. Ploeg isolates nothing, watches for no leaked secret in its output, and cannot stop what it spends.
 * Bad, because the person needs push rights to the repository itself. A fork is not read.
-* Bad, because the checks a worker runs before it reports ([ADR-0046](0046-the-worker-verifies-a-writing-runs-checkout-and-ploegd-never-asks-the-agent.md)) do not run. The forge's CI and the reviewer are what is left.
+* Bad, because the checks a worker runs before it reports ([ADR-0035](0035-runs-get-ploeg-owned-skills-mounted-toolchains-and-worker-verification.md)) do not run. The forge's CI and the reviewer are what is left.
 * Neutral, because a Team behind a credential gateway ([ADR-0197](0197-no-credential-enters-a-run-pod-and-a-credential-gateway-outside-it-attaches-each-one-a-run-uses.md)) can offer it: the gateway guards Ploeg's credentials, and none of them leaves it. The operator decides whether that Team's repositories may be worked on elsewhere.
 * Neutral, because ADR-0143 stays as proposed. A personal cell runs Ploeg's worker on the machine and so keeps the branch fence, the checks and the budget. This record is for a machine that runs none of Ploeg's code. When both exist, a person who wants those guarantees chooses the cell.
 
