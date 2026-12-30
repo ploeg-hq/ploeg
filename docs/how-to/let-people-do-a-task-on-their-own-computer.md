@@ -41,7 +41,7 @@ executor:
 
 ## Do a task
 
-A consumer such as Unfold makes these calls for the person. Each needs a consumer credential with a command scope and names the person in `X-Ploeg-Actor` or `X-Ploeg-Acting-User`.
+An operator consumer makes these calls for the person. Each needs a consumer credential with a command scope and names the person in `X-Ploeg-Actor` or `X-Ploeg-Acting-User`.
 
 1. Admit the Work Item with `own-computer` as the Harness, for the Work Item or for one Role. The Work Item waits as `needs_human`, and `waitingForClient` names the person and `"harness": "own-computer"`.
 
