@@ -371,9 +371,6 @@ func TestOperatorExecutionCloseWithdrawsTheWorkItemOfAnEndedSession(t *testing.T
 			t.Fatalf("failed report: %+v %v", failed, err)
 		}
 		id, _ := strconv.ParseInt(failed.WorkItemID, 10, 64)
-		if _, err := testStore.WithdrawWorkItem(ctx, id, nil, "operator:workbench:ryan", CloseReasonWithdrawnByOperator); !errors.Is(err, ErrOperatorOwned) {
-			t.Fatalf("operator cancel of a session-owned item: %v", err)
-		}
 		closed, err := testStore.CommandOperatorExecution(ctx, e.ID, "workbench", "alice", closeCommand(failed, "close"), time.Minute)
 		if err != nil || closed.State != "failed" || itemState(t, closed) != "withdrawn" {
 			t.Fatalf("close of a failed session: %+v %v", closed, err)
@@ -432,6 +429,80 @@ func TestOperatorExecutionCloseWithdrawsTheWorkItemOfAnEndedSession(t *testing.T
 		}
 		if itemState(t, running) != "active" {
 			t.Fatal("a refused close changed the Work Item")
+		}
+	})
+}
+
+func TestOperatorCancelWithdrawsWorkWhoseExecutionWasLeftBehind(t *testing.T) {
+	ctx := context.Background()
+	cancel := func(t *testing.T, e OperatorExecution, reason, command string) (Withdrawal, error) {
+		t.Helper()
+		id, err := strconv.ParseInt(e.WorkItemID, 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return testStore.WithdrawWorkItemGuarded(ctx, id, nil, "operator:workbench:ryan", reason, WithdrawGuard{CommandID: command})
+	}
+	report := func(t *testing.T, session, state string) OperatorExecution {
+		t.Helper()
+		e := operatorCommandFixture(t, admitOperatorFixture(t, session), "start", "start")
+		reported, err := testStore.CommandOperatorExecution(ctx, e.ID, "workbench", "alice", OperatorExecutionCommand{ID: state, Action: "report", State: state, StopConfirmed: state == "failed", ExpectedRevision: e.Revision, Generation: e.Generation}, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reported
+	}
+
+	t.Run("failed", func(t *testing.T) {
+		resetTables(t)
+		failed := report(t, "failed-session", "failed")
+		wd, err := cancel(t, failed, CloseReasonWithdrawnByOperator, "cancel-1")
+		if err != nil || !wd.Withdrawn || wd.State != "withdrawn" {
+			t.Fatalf("cancel of a failed session's work: %+v %v", wd, err)
+		}
+		if again, err := cancel(t, failed, CloseReasonWithdrawnByOperator, "cancel-1"); err != nil || !again.Replayed {
+			t.Fatalf("replayed cancel: %+v %v", again, err)
+		}
+		var reason, closeReason string
+		if err := testStore.pool.QueryRow(ctx, `SELECT a.detail->>'reason', s.close_reason FROM audit_log a, shifts s WHERE a.work_item_id=$1 AND a.action='work_item.withdrawn' AND s.id=$2`, failed.WorkItemID, failed.ShiftID).Scan(&reason, &closeReason); err != nil {
+			t.Fatal(err)
+		}
+		if reason != CloseReasonWithdrawnSessionEnded || closeReason != "operator_failed" {
+			t.Fatalf("audit %q, Shift %q", reason, closeReason)
+		}
+	})
+
+	t.Run("lost contact", func(t *testing.T) {
+		resetTables(t)
+		interrupted := report(t, "lost-session", "interrupted")
+		if _, err := cancel(t, interrupted, CloseReasonWithdrawnByOperator, ""); !errors.Is(err, ErrOperatorOwned) {
+			t.Fatalf("cancel while the consumer still renews: %v", err)
+		}
+		if _, err := testStore.pool.Exec(ctx, `UPDATE operator_executions SET expires_at=now()-interval '1 second' WHERE id=$1`, interrupted.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cancel(t, interrupted, CloseReasonWithdrawnUnassigned, ""); !errors.Is(err, ErrOperatorOwned) {
+			t.Fatalf("an unassignment withdrew it: %v", err)
+		}
+		wd, err := cancel(t, interrupted, CloseReasonWithdrawnByOperator, "")
+		if err != nil || !wd.Withdrawn || len(wd.StoppedRunTokens) != 1 {
+			t.Fatalf("cancel after the lease ran out: %+v %v", wd, err)
+		}
+		current, err := testStore.OperatorExecution(ctx, interrupted.ID, "workbench", "alice")
+		if err != nil || current.State != "cancelled" || !current.StopConfirmed || current.Revision != interrupted.Revision+1 {
+			t.Fatalf("execution after the cancel: %+v %v", current, err)
+		}
+		var leases int
+		if err := testStore.pool.QueryRow(ctx, `SELECT count(*) FROM leases WHERE work_item_id=$1`, interrupted.WorkItemID).Scan(&leases); err != nil || leases != 0 {
+			t.Fatalf("%d leases left: %v", leases, err)
+		}
+	})
+
+	t.Run("running", func(t *testing.T) {
+		resetTables(t)
+		running := operatorCommandFixture(t, admitOperatorFixture(t, "running-session"), "start", "start")
+		if _, err := cancel(t, running, CloseReasonWithdrawnByOperator, ""); !errors.Is(err, ErrOperatorOwned) {
+			t.Fatalf("cancel of a running session's work: %v", err)
 		}
 	})
 }

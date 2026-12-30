@@ -237,7 +237,8 @@ func (s *Store) ClaimStoppedTrackerChecks(ctx context.Context, providers []strin
 // another version settled or goes on with, or whose task Ploeg can no longer read
 // (WithdrawGuard.TaskOutOfReach). Work a person does themselves (ADR-0227)
 // ends when they cancel it, and an unassignment leaves it alone.
-// Operator-owned items return ErrOperatorOwned.
+// An operator-owned item returns ErrOperatorOwned, unless an operator cancels
+// one that waits on a person while nobody keeps its Operator Execution alive.
 func (s *Store) WithdrawWorkItem(ctx context.Context, workItemID int64, teams []string, actor, closeReason string) (Withdrawal, error) {
 	return s.WithdrawWorkItemGuarded(ctx, workItemID, teams, actor, closeReason, WithdrawGuard{})
 }
@@ -277,9 +278,6 @@ func (s *Store) WithdrawWorkItemGuarded(ctx context.Context, workItemID int64, t
 		return out, err
 	}
 	out.State = work.State(state)
-	if operatorOwned {
-		return out, ErrOperatorOwned
-	}
 	if guard.CommandID != "" {
 		var shift *int64
 		err = tx.QueryRow(ctx, `SELECT (detail->>'shift')::bigint FROM audit_log
@@ -295,6 +293,15 @@ func (s *Store) WithdrawWorkItemGuarded(ctx context.Context, workItemID int64, t
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return out, err
 		}
+	}
+	if operatorOwned {
+		if closeReason != CloseReasonWithdrawnByOperator || out.State != work.StateNeedsHuman {
+			return out, ErrOperatorOwned
+		}
+		if err := endAbandonedExecution(ctx, tx, workItemID, actor); err != nil {
+			return out, err
+		}
+		closeReason = CloseReasonWithdrawnSessionEnded
 	}
 
 	err = tx.QueryRow(ctx, `SELECT id FROM shifts WHERE work_item_id = $1 AND closed_at IS NULL FOR UPDATE`, workItemID).Scan(&out.ShiftID)
@@ -318,7 +325,7 @@ func (s *Store) WithdrawWorkItemGuarded(ctx context.Context, workItemID int64, t
 	case work.StateIngested, work.StateQueued, work.StateActive:
 		live = true
 	case work.StateNeedsHuman, work.StateAwaitingReview, work.StateStale:
-		live = live || kind == work.KindPrepareRepository || work.HeldByNoTracker(provider) || guard.TaskOutOfReach || ownWork
+		live = live || kind == work.KindPrepareRepository || work.HeldByNoTracker(provider) || guard.TaskOutOfReach || ownWork || operatorOwned
 	case work.StateProposed:
 		live = live || kind == work.KindPrepareRepository
 	}
