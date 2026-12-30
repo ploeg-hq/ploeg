@@ -96,12 +96,15 @@ func (s *Server) registerTrackerReads(mux *http.ServeMux) {
 }
 
 func (s *Server) trackerConnection(w http.ResponseWriter, r *http.Request) (string, provider.TrackerProvider, bool) {
+	return s.trackerNamed(w, r, r.PathValue("connection"))
+}
+
+func (s *Server) trackerNamed(w http.ResponseWriter, r *http.Request, connection string) (string, provider.TrackerProvider, bool) {
 	principal, _ := OperatorPrincipalFromContext(r.Context())
 	if len(principal.ReadTrackers) == 0 {
 		operatorError(w, 403, "permission_required", "Reading tracker Scopes and items needs readTrackers.")
 		return "", nil, false
 	}
-	connection := r.PathValue("connection")
 	if !operatorName.MatchString(connection) || !principal.CanReadTracker(connection) {
 		unknownTrackerConnection(w)
 		return "", nil, false

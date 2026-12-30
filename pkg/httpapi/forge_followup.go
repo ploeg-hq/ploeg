@@ -43,6 +43,9 @@ func (s *Server) actOnForgeEvent(ctx context.Context, providerName string, ev pr
 	case provider.ForgeReviewerUpdated:
 		s.HearRequestsForChanges(ctx, providerName, ev.Repo, ev.Branch, ev.PR, ev.PullRequest.HeadSHA)
 	case provider.ForgePROpened, provider.ForgePRSynchronized:
+		if s.OwnWork != nil && ev.PR > 0 && ev.Repo != "" {
+			s.OwnWork.Consider(ctx, providerName, ev.Repo, ev.PR)
+		}
 		if s.PullRequestReads != nil && ev.PR > 0 && ev.Repo != "" {
 			s.PullRequestReads.Consider(ctx, providerName, ev.Repo, ev.PR, ev.Actor)
 		}
@@ -60,9 +63,10 @@ func (s *Server) forgeEventOwner(ctx context.Context, providerName string, ev pr
 		s.Log.Debug("forge event is not on a Ploeg branch", "provider", providerName, "kind", ev.Kind,
 			"repo", ev.Repo, "branch", ev.Branch)
 	}
-	if found && owner.Origin == work.OriginPullRequest {
-		// The branch belongs to a pull request someone else opened, which a
-		// Team reads and never writes to (ADR-0109): no repair, no rework.
+	if found && (owner.Origin == work.OriginPullRequest || owner.OwnWork) {
+		// The branch belongs to a pull request a person or a bot opened,
+		// which a Team reads and never writes to (ADR-0109, ADR-0227): no
+		// repair, no rework.
 		s.Log.Debug("forge event is on a pull request Ploeg only reads", "provider", providerName, "kind", ev.Kind,
 			"repo", ev.Repo, "branch", ev.Branch, "work_item", owner.WorkItemID)
 		return owner, false

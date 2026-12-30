@@ -634,6 +634,17 @@ terms:
     avoid: [bake-off, experiment]
     see_also: [Role, Shadow Role, Version]
 
+  - name: Person's Own Work
+    definition: >
+      Work a person does on a Work Item themselves, without an agent
+      (ADR-0227, proposed). It starts no Run and spends nothing. Ploeg
+      follows the pull request from the person's branch, and a Shift on it
+      only reads that pull request. It ends with the merge, when the person
+      says it is done, or when they hand it over to a Team's agents.
+    context: Dispatch
+    avoid: [manual work, human run]
+    see_also: [Work Item, Pull Request Reading, Shift]
+
   - name: Admission
     definition: >
       Ploeg's decision to accept work for execution and record it. Operator work

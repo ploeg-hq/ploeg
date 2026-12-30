@@ -156,6 +156,8 @@ func (s *Server) requeueError(w http.ResponseWriter, err error) bool {
 		operatorError(w, 404, "not_found", "The resource was not found in the consumer's scope.")
 	case errors.Is(err, store.ErrOperatorOwned):
 		operatorError(w, 409, "operator_owned", "This work item is bound to an execution and is restarted through it.")
+	case errors.Is(err, store.ErrOwnWork):
+		operatorError(w, 409, "own_work", "A person does this work item themselves. They hand it over to Ploeg to have agents work on it.")
 	case errors.Is(err, store.ErrStateMismatch):
 		operatorError(w, 409, "state_changed", "The work item is no longer in the expected state. Refresh it and try again.")
 	case errors.Is(err, store.ErrNotRequeueable):

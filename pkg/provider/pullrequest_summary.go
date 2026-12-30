@@ -31,5 +31,7 @@ type PullRequestSummary struct {
 // own: it is never listed, and reading it by number sets FromFork.
 type PullRequestLister interface {
 	ListOpenPullRequests(ctx context.Context, repo string) ([]PullRequestSummary, error)
+	// PullRequestSummary answers ErrNotFound when the forge has no such pull
+	// request, or hides it from the credential.
 	PullRequestSummary(ctx context.Context, repo string, pr int) (PullRequestSummary, error)
 }

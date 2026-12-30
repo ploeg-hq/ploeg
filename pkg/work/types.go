@@ -306,7 +306,10 @@ type WorkItem struct {
 	SourceBranch string `json:"sourceBranch,omitempty"`
 	// SourcePR is the pull request number a Follow-Up refers to; zero when the
 	// forge event did not name one.
-	SourcePR  int       `json:"sourcePr,omitempty"`
+	SourcePR int `json:"sourcePr,omitempty"`
+	// OwnWork is set while a person does this Work Item themselves (ADR-0227):
+	// a Shift on it only reads their pull request, SourcePR on SourceBranch.
+	OwnWork   bool      `json:"ownWork,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	// TrackerCreatedAt is when the tracker says the item was created, read
@@ -322,6 +325,11 @@ type WorkItem struct {
 	// an open item, or when the tracker did not say. It is never stored.
 	ClosedAt time.Time `json:"-"`
 }
+
+// ReadsOnly reports whether the pull request of the Work Item is one somebody
+// else writes: a Shift on it only reads that pull request (ADR-0109,
+// ADR-0227).
+func (w WorkItem) ReadsOnly() bool { return w.OwnWork || w.Origin == OriginPullRequest }
 
 // RepairsPullRequest reports whether the Work Item is a Follow-Up on another
 // Work Item's pull request: a repair or a rebase. Work an agent proposed is a

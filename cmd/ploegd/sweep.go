@@ -245,6 +245,26 @@ func reviewClaim(every time.Duration) time.Duration {
 	return every - every/10
 }
 
+// ownWorkLoop looks for the pull requests of work people do themselves on the
+// review interval, so one whose webhook never arrived is found within one
+// interval (ADR-0227).
+func ownWorkLoop(ctx context.Context, watch *shiftengine.OwnWorkWatch, every time.Duration) {
+	if every <= 0 {
+		return
+	}
+	watch.Reconcile(ctx)
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			watch.Reconcile(ctx)
+		}
+	}
+}
+
 // pullRequestReadLoop lists each opted-in target's open pull requests on the
 // review interval, so a dependency update whose webhook never arrived is
 // read within one interval (ADR-0109).

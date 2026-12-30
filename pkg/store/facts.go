@@ -99,6 +99,16 @@ type FactsWorkItem struct {
 	Target           *FactsTarget      `json:"target"`
 	Epics            []json.RawMessage `json:"epics"`
 	Withdrawals      []json.RawMessage `json:"withdrawals"`
+	// OwnWork is when a person did the Work Item themselves (ADR-0227), nil
+	// when nobody did. It names no person: figures are about the work.
+	OwnWork *FactsOwnWork `json:"ownWork"`
+}
+
+// FactsOwnWork is when a person started on a Work Item themselves, and when
+// they handed it over to agents, nil when they did not.
+type FactsOwnWork struct {
+	StartedAt    time.Time  `json:"startedAt"`
+	HandedOverAt *time.Time `json:"handedOverAt"`
 }
 
 // FactsTarget is the repository a Work Item's pull requests go to.
@@ -256,8 +266,8 @@ func (s *Store) WorkItemFacts(ctx context.Context, id int64, teams []string, opt
 		i.created_at, i.updated_at, i.tracker_created_at, i.estimate_seconds, i.external_scope,
 		(SELECT a.at FROM audit_log a WHERE a.work_item_id = i.id AND a.action IN ('work_item.queued', 'work_item.approved')
 		 ORDER BY a.id LIMIT 1),
-		i.target_forge, i.target_owner, i.target_repo, i.target_base_branch, `+factsActivity+`
-		FROM work_items i WHERE i.id = $1 AND ($2::text[] IS NULL OR i.team = ANY($2))`, id, teams)
+		i.target_forge, i.target_owner, i.target_repo, i.target_base_branch, `+factsActivity+`, o.started_at, o.handed_over_at
+		FROM work_items i LEFT JOIN own_work o ON o.work_item_id = i.id WHERE i.id = $1 AND ($2::text[] IS NULL OR i.team = ANY($2))`, id, teams)
 	var shifts, runs []json.RawMessage
 	queries := []struct {
 		into  *[]json.RawMessage
@@ -311,14 +321,18 @@ func (s *Store) WorkItemFacts(ctx context.Context, id int64, teams []string, opt
 	defer results.Close() //nolint:errcheck
 
 	var forge, owner, repo, base string
+	var ownStarted, ownHandedOver *time.Time
 	err = results.QueryRow().
 		Scan(&item.ID, &item.Provider, &item.ExternalID, &item.URL, &item.Title, &item.State, &item.Team,
-			&item.CreatedAt, &item.UpdatedAt, &item.TrackerCreatedAt, &item.EstimateSeconds, &item.ExternalScope, &item.AdmittedAt, &forge, &owner, &repo, &base, &f.ActivityAt)
+			&item.CreatedAt, &item.UpdatedAt, &item.TrackerCreatedAt, &item.EstimateSeconds, &item.ExternalScope, &item.AdmittedAt, &forge, &owner, &repo, &base, &f.ActivityAt, &ownStarted, &ownHandedOver)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return WorkItemFacts{}, ErrOperatorNotFound
 	}
 	if err != nil {
 		return WorkItemFacts{}, err
+	}
+	if ownStarted != nil {
+		item.OwnWork = &FactsOwnWork{StartedAt: *ownStarted, HandedOverAt: ownHandedOver}
 	}
 	if item.Provider != "manual" && item.ExternalID != "" {
 		item.ExternalRef = work.Reference(work.WorkItem{Provider: item.Provider, ExternalID: item.ExternalID})

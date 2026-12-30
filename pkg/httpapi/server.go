@@ -25,6 +25,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/runidentity"
 	"github.com/ploeg-hq/ploeg/pkg/secretstore"
+	"github.com/ploeg-hq/ploeg/pkg/shiftengine"
 	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/target"
 	"github.com/ploeg-hq/ploeg/pkg/team"
@@ -120,6 +121,9 @@ type Server struct {
 	// registered target's policy covers is opened or pushed to (ADR-0109).
 	// Nil = no target opted in; the events are recorded only.
 	PullRequestReads PullRequestReader
+	// OwnWork follows the pull requests of work people do themselves
+	// (ADR-0227).
+	OwnWork *shiftengine.OwnWorkWatch
 	// ForgeCreds mints the per-run forge credential a Run gets: push rights
 	// for a writing Run (ADR-0013 tier 2), read rights for a reading one
 	// (ADR-0192). Nil = the worker keeps its env credential, which is the
@@ -363,6 +367,9 @@ type ShiftEngine interface {
 	EvaluateItem(ctx context.Context, workItemID int64) error
 	// Dispatches reports whether a queued Work Item of the team gets a Shift.
 	Dispatches(team string) bool
+	// CanReview reports whether the team can read a pull request somebody
+	// else writes (ADR-0227).
+	CanReview(team string) bool
 	// PlanRoles lists the distinct Roles of the team's plan (ADR-0098).
 	PlanRoles(team string) ([]string, bool)
 	// RefreshUsageReport re-renders the Shift's usage report after a late

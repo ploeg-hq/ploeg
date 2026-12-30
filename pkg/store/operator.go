@@ -292,6 +292,30 @@ type OperatorItem struct {
 	// (ADR-0215), nil for a first or only version.
 	Harness   *string `json:"harness"`
 	VersionOf *string `json:"versionOf"`
+	// OwnWork is the work a person does or did on this Work Item themselves
+	// (ADR-0227), nil when nobody did.
+	OwnWork *OperatorOwnWork `json:"ownWork"`
+}
+
+// OperatorOwnWork is the work a person does on a Work Item themselves
+// (ADR-0227). They still do it while HandedOverAt is nil. CanReview says
+// whether the Work Item's Team can read their pull request.
+type OperatorOwnWork struct {
+	By                string                  `json:"by"`
+	Branch            string                  `json:"branch"`
+	StartedAt         time.Time               `json:"startedAt"`
+	PullRequest       *OperatorOwnPullRequest `json:"pullRequest"`
+	ReviewWhenOpened  bool                    `json:"reviewWhenOpened"`
+	ReviewRequestedAt *time.Time              `json:"reviewRequestedAt"`
+	HandedOverAt      *time.Time              `json:"handedOverAt"`
+	CanReview         bool                    `json:"canReview"`
+}
+
+// OperatorOwnPullRequest is the pull request a person opened for work they
+// do themselves. URL is empty when the forge named none.
+type OperatorOwnPullRequest struct {
+	Number int    `json:"number"`
+	URL    string `json:"url"`
 }
 
 // OperatorClientWait is a client-carried Run that waits for the person it
@@ -535,6 +559,7 @@ const operatorShiftJSON = `jsonb_build_object(
 	'openedAt', sh.opened_at, 'closedAt', sh.closed_at, 'closeReason', left(sh.close_reason, 4096))`
 
 const operatorPullRequestURL = `COALESCE(
+	(SELECT NULLIF(left(o.pull_request_url, 4096), '') FROM own_work o WHERE o.work_item_id = i.id AND o.handed_over_at IS NULL),
 	(SELECT left(x.link, 4096) FROM agent_runs r
 	 CROSS JOIN LATERAL unnest(r.links) WITH ORDINALITY AS x(link, ord)
 	 WHERE r.work_item_id = i.id AND r.writes AND r.state = 'finished'
@@ -543,7 +568,15 @@ const operatorPullRequestURL = `COALESCE(
 	 ORDER BY r.finished_at DESC NULLS LAST, r.id DESC, x.ord DESC LIMIT 1),
 	(SELECT left(c.pr_url, 4096) FROM checkpoints c
 	 WHERE c.work_item_id = i.id AND c.pr_url <> ''
-	 ORDER BY c.created_at DESC, c.id DESC LIMIT 1))`
+	 ORDER BY c.created_at DESC, c.id DESC LIMIT 1),
+	(SELECT NULLIF(left(o.pull_request_url, 4096), '') FROM own_work o WHERE o.work_item_id = i.id))`
+
+// operatorOwnWorkJSON is the work a person does on a Work Item themselves
+// (ADR-0227).
+const operatorOwnWorkJSON = `(SELECT jsonb_build_object('by', left(o.person, 256), 'branch', left(o.branch, 1024), 'startedAt', o.started_at,
+	'pullRequest', CASE WHEN o.pull_request <> 0 THEN jsonb_build_object('number', o.pull_request, 'url', left(o.pull_request_url, 4096)) END,
+	'reviewWhenOpened', o.review_when_opened, 'reviewRequestedAt', o.review_requested_at, 'handedOverAt', o.handed_over_at)
+	FROM own_work o WHERE o.work_item_id = i.id)`
 
 const operatorAgentVerdictJSON = `(
 	SELECT jsonb_build_object('verdict', v.verdict, 'round', v.round) FROM agent_runs v
@@ -556,7 +589,7 @@ var operatorItemJSON = `jsonb_build_object(
 	'team', i.team, 'state', i.state, 'kind', i.kind, 'title', left(i.title, 4096), 'description', left(i.description, 16384),
 	'url', left(i.url, 4096), 'priority', i.priority, 'attempts', i.attempts, 'infraFailures', i.infra_failures,
 	'nextEligibleAt', i.next_eligible_at, 'createdAt', i.created_at, 'updatedAt', i.updated_at,
-	'harness', i.harness_requested, 'roles', ` + roleChoicesSQL("i.role_instructions", "i.role_choices") + `, 'versionOf', i.version_of::text,
+	'harness', i.harness_requested, 'roles', ` + roleChoicesSQL("i.role_instructions", "i.role_choices") + `, 'versionOf', i.version_of::text, 'ownWork', ` + operatorOwnWorkJSON + `,
 	'target', CASE WHEN i.target_forge <> '' AND i.target_owner <> '' AND i.target_repo <> '' THEN
 		jsonb_build_object('forge', i.target_forge, 'owner', i.target_owner, 'repo', i.target_repo, 'baseBranch', i.target_base_branch) ELSE NULL END,
 	'latestShift', (SELECT ` + operatorShiftJSON + ` FROM shifts sh WHERE sh.work_item_id = i.id ORDER BY sh.id DESC LIMIT 1),

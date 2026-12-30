@@ -640,6 +640,10 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 		log.Info("pull request merge detection enabled", "reconcile_every", reviewEvery,
 			"tracker_done_on_merge", reviews.MarkTrackerDone)
 	}
+	ownWork := &shiftengine.OwnWorkWatch{
+		Store: st, Forges: forges, DefaultForge: forgeID, Trackers: trackers, MarkTrackerDone: trackerDoneOnMerge, Engine: engine, Log: log,
+	}
+	srv.OwnWork = ownWork
 	var readPullRequests *shiftengine.PullRequestReadWatch
 	if routes := cfg.PullRequestReads(); len(routes) > 0 {
 		if engine == nil || len(forges) == 0 {
@@ -693,6 +697,9 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 	startSweepLoops(ctx, &loops, log, st, sweeper, forgeSweeper, engine, srv, sweepEvery, settleAfter)
 	if reviews != nil {
 		loops.Go(func() { reviewLoop(ctx, reviews, reviewEvery) })
+	}
+	if len(forges) > 0 {
+		loops.Go(func() { ownWorkLoop(ctx, ownWork, reviewEvery) })
 	}
 	if readPullRequests != nil {
 		loops.Go(func() { pullRequestReadLoop(ctx, readPullRequests, reviewEvery) })

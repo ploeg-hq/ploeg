@@ -2,7 +2,9 @@ package gitlab
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
@@ -73,6 +75,9 @@ func (p *Provider) PullRequestSummary(ctx context.Context, repo string, mr int) 
 	}
 	var read mergeRequestSummary
 	if err := p.getJSON(ctx, base, &read); err != nil {
+		if errors.Is(err, answeredStatus(http.StatusNotFound)) {
+			err = provider.NotFound(err)
+		}
 		return provider.PullRequestSummary{}, fmt.Errorf("gitlab: read %s!%d: %w", repo, mr, err)
 	}
 	return read.summary(), nil

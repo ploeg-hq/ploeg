@@ -394,10 +394,12 @@ func (s *Store) OperationalMetrics(ctx context.Context) (OperationalMetrics, err
 }
 
 // AwaitingReviewWithUnsuccessfulCIQuery counts the Work Items in
-// awaiting_review whose own pull request's recorded head CI is not success.
+// awaiting_review whose own pull request's recorded head CI is not success. A
+// person's own pull request (ADR-0227) is not one Ploeg delivered.
 const AwaitingReviewWithUnsuccessfulCIQuery = `SELECT count(DISTINCT w.id) FROM work_items w
 	JOIN pull_requests p ON p.work_item_id = w.id
 	WHERE w.state = 'awaiting_review' AND NOT w.operator_owned AND w.origin <> 'pull_request'
+	  AND NOT ` + ownWorkWhere + `
 	  AND COALESCE(p.state, 'open') = 'open' AND p.ci_state IS NOT NULL AND p.ci_state <> 'success'`
 
 // ShadowReviewsQuery pairs every finished shadow Run with the verdict the

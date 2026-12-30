@@ -195,7 +195,8 @@ func audit(ctx context.Context, tx pgx.Tx, actor, action string, workItemID *int
 // (provider, external id). Re-assignment of a live item (queued/active) only
 // refreshes the mirror; re-assignment of a finished item (done, stale,
 // needs_human, awaiting_review, withdrawn) is a fresh human mandate — it re-queues the item and resets
-// the attempt budget (VIK-588). The returned state is the item's actual
+// the attempt budget (VIK-588). An assignment ends the work a person does on
+// the item themselves (ADR-0227). The returned state is the item's actual
 // post-upsert state so callers can log the truth.
 func (s *Store) IngestAssigned(ctx context.Context, item work.WorkItem) (int64, work.State, error) {
 	tx, err := s.pool.Begin(ctx)
@@ -249,6 +250,9 @@ func (s *Store) IngestAssigned(ctx context.Context, item work.WorkItem) (int64, 
 		item.ExternalScope, t.Forge, t.Owner, t.Repo, t.BaseBranch, item.RouteRule, item.RouteHint,
 		trackerCreated(item), trackerEstimate(item), nullable(item.Harness), choices.choices, choices.instructions).Scan(&id, &state)
 	if err != nil {
+		return 0, "", err
+	}
+	if err := endOwnWorkByAssignment(ctx, tx, id, "webhook:"+item.Provider); err != nil {
 		return 0, "", err
 	}
 	before := state
@@ -933,12 +937,12 @@ func (s *Store) WorkItem(ctx context.Context, id int64) (work.WorkItem, error) {
 		SELECT provider, external_id, revision, team, state, origin, priority, title, description, url,
 			external_scope, target_forge, target_owner, target_repo, target_base_branch, route_rule, route_hint,
 			COALESCE(source_work_item_id::text, ''), source_branch, source_pr, kind, COALESCE(harness_requested, ''),
-			COALESCE(version_of::text, ''), role_choices, role_instructions
+			COALESCE(version_of::text, ''), role_choices, role_instructions, `+ownWorkActive("work_items.id")+`
 		FROM work_items WHERE id = $1`, id).
 		Scan(&it.Provider, &it.ExternalID, &it.Revision, &it.Team, &it.State, &it.Origin,
 			&it.Priority, &it.Title, &it.Description, &it.URL,
 			&it.ExternalScope, &t.Forge, &t.Owner, &t.Repo, &t.BaseBranch, &it.RouteRule, &it.RouteHint,
-			&it.SourceWorkItemID, &it.SourceBranch, &it.SourcePR, &it.Kind, &it.Harness, &it.VersionOf, &choices.choices, &choices.instructions)
+			&it.SourceWorkItemID, &it.SourceBranch, &it.SourcePR, &it.Kind, &it.Harness, &it.VersionOf, &choices.choices, &choices.instructions, &it.OwnWork)
 	if err != nil {
 		return work.WorkItem{}, err
 	}

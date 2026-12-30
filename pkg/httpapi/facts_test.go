@@ -294,7 +294,7 @@ func TestWorkItemFacts_SchemaAcceptsFactsWithoutTheOptionalFields(t *testing.T) 
 	item := facts["workItem"].(map[string]any)
 	truncated := facts["truncated"].(map[string]any)
 	for _, nulled := range []map[string]any{facts, item} {
-		for _, key := range []string{"checkpoints", "runBudgetHolds", "externalScope", "admittedAt"} {
+		for _, key := range []string{"checkpoints", "runBudgetHolds", "externalScope", "admittedAt", "ownWork"} {
 			if _, ok := nulled[key]; ok {
 				nulled[key] = nil
 			}
@@ -306,6 +306,7 @@ func TestWorkItemFacts_SchemaAcceptsFactsWithoutTheOptionalFields(t *testing.T) 
 	delete(facts, "runBudgetHolds")
 	delete(item, "externalScope")
 	delete(item, "admittedAt")
+	delete(item, "ownWork")
 	delete(truncated, "checkpoints")
 	older, _ := json.Marshal(body)
 	validateOperatorSchema(t, older)

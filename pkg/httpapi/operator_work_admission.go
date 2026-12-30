@@ -248,18 +248,27 @@ func (s *Server) admissionTeam(w http.ResponseWriter, p OperatorPrincipal, input
 		return false
 	}
 	input.Team = rt.Key
+	if !takesNewWork(w, rt) {
+		return false
+	}
+	switch {
+	case !rt.Manifest.Intake.Admissions:
+		operatorError(w, 422, "admissions_not_accepted", "Runtime Team "+rt.Key+" takes no operator admissions: its intake.admissions is false.")
+		return false
+	case len(rt.Manifest.Intake.Targets) > 0 && !slices.Contains(rt.Manifest.Intake.Targets, input.Target):
+		operatorError(w, 422, "target_not_allowed", "Runtime Team "+rt.Key+" works only on the targets its intake.targets lists.")
+		return false
+	}
+	return true
+}
+
+func takesNewWork(w http.ResponseWriter, rt store.RuntimeTeam) bool {
 	switch {
 	case rt.State != team.StateActive:
 		operatorError(w, 409, "team_unavailable", "Runtime Team "+rt.Key+" is "+rt.State+", so it takes no new work.")
 		return false
 	case rt.DrainingSince != nil:
 		operatorError(w, 409, "team_draining", "Runtime Team "+rt.Key+" is draining and takes no new work.")
-		return false
-	case !rt.Manifest.Intake.Admissions:
-		operatorError(w, 422, "admissions_not_accepted", "Runtime Team "+rt.Key+" takes no operator admissions: its intake.admissions is false.")
-		return false
-	case len(rt.Manifest.Intake.Targets) > 0 && !slices.Contains(rt.Manifest.Intake.Targets, input.Target):
-		operatorError(w, 422, "target_not_allowed", "Runtime Team "+rt.Key+" works only on the targets its intake.targets lists.")
 		return false
 	}
 	return true
