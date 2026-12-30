@@ -31,9 +31,10 @@ type pullSummary struct {
 	} `json:"base"`
 }
 
-func (p pullSummary) summary() provider.PullRequestSummary {
+func (p pullSummary) summary(repo string) provider.PullRequestSummary {
 	return provider.PullRequestSummary{Number: p.Number, Title: p.Title, Body: p.Body, Author: p.User.Login, Draft: p.Draft,
-		HeadBranch: p.Head.Ref, HeadSHA: p.Head.Sha, BaseBranch: p.Base.Ref, URL: p.HTMLURL}
+		HeadBranch: p.Head.Ref, HeadSHA: p.Head.Sha, BaseBranch: p.Base.Ref, URL: p.HTMLURL,
+		FromFork: p.Head.Repo.FullName != "" && !strings.EqualFold(p.Head.Repo.FullName, repo)}
 }
 
 // ListOpenPullRequests lists the open pull requests of repo whose head is a
@@ -55,8 +56,8 @@ func (p *Provider) ListOpenPullRequests(ctx context.Context, repo string) ([]pro
 			return nil, fmt.Errorf("forgejo: open pull requests of %s: HTTP %d", repo, status)
 		}
 		for _, pr := range pulls {
-			if pr.Head.Repo.FullName == "" || strings.EqualFold(pr.Head.Repo.FullName, repo) {
-				out = append(out, pr.summary())
+			if summary := pr.summary(repo); !summary.FromFork {
+				out = append(out, summary)
 			}
 		}
 		if len(pulls) < commentsPageSize {
@@ -84,5 +85,5 @@ func (p *Provider) PullRequestSummary(ctx context.Context, repo string, pr int) 
 	if status != http.StatusOK {
 		return provider.PullRequestSummary{}, fmt.Errorf("forgejo: read %s#%d: HTTP %d", repo, pr, status)
 	}
-	return pull.summary(), nil
+	return pull.summary(repo), nil
 }
