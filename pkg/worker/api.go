@@ -155,6 +155,10 @@ type ClaimResponse struct {
 	// a writing Run's repository, for the worker to fit its own beside them
 	// (ADR-0226). False from an older ploegd.
 	OpenPullRequests bool `json:"openPullRequests,omitempty"`
+	// OpenAsDraft is whether a writing Run opens its pull request as a draft,
+	// because a person has yet to choose between it and other versions of the
+	// same task (ADR-0233). False from an older ploegd.
+	OpenAsDraft bool `json:"openAsDraft,omitempty"`
 	// Handback is set on the first writing Run of a Shift a person handed
 	// back (ADR-0142): the worker checks the branch out as the person left
 	// it and names the commits they added. Nil from an older ploegd.

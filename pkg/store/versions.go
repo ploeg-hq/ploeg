@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -191,12 +192,12 @@ func (s *Store) OtherVersionStates(ctx context.Context, workItemID int64) ([]wor
 	return pgx.CollectRows(rows, pgx.RowTo[work.State])
 }
 
-// SupersededVersion is a version nobody needs any more. MergedID is the
-// version whose pull request was merged, zero when the tracker task was
-// closed or taken back instead.
+// SupersededVersion is a version nobody needs any more. ByID is the version
+// that was merged or chosen instead, zero when the tracker task was closed or
+// taken back.
 type SupersededVersion struct {
 	WorkItemID int64
-	MergedID   int64
+	ByID       int64
 	Reason     string
 }
 
@@ -207,26 +208,30 @@ const newMandateSince = `EXISTS (SELECT 1 FROM audit_log given WHERE given.work_
 	AND given.actor NOT LIKE 'ploegd:%' AND given.at > decided.at)`
 
 // SupersededVersions lists the open versions of every task that is decided:
-// a person merged another version, or closed or took back the tracker task the
-// first version came from. A version a person started again afterwards is not
-// listed (ADR-0215).
+// a person merged or chose another version, or closed or took back the tracker
+// task the first version came from. A version a person started again
+// afterwards is not listed (ADR-0215, ADR-0233).
 func (s *Store) SupersededVersions(ctx context.Context) ([]SupersededVersion, error) {
 	rows, err := s.pool.Query(ctx, `WITH other AS MATERIALIZED (
 			SELECT w.id, w.version_of, COALESCE(w.version_of, w.id) AS family FROM work_items w
 			WHERE w.state NOT IN ('done', 'withdrawn') AND NOT w.operator_owned
 			  AND (w.version_of IS NOT NULL OR EXISTS (SELECT 1 FROM work_items v WHERE v.version_of = w.id)))
-		SELECT DISTINCT ON (id) id, merged, reason FROM (
-			SELECT other.id, decided.id AS merged, $1::text AS reason FROM other
+		SELECT DISTINCT ON (id) id, instead, reason FROM (
+			SELECT other.id, decided.id AS instead, 1 AS rank, $1::text AS reason FROM other
 			JOIN LATERAL (SELECT m.id, (SELECT max(a.at) FROM audit_log a WHERE a.work_item_id = m.id AND a.action = 'work_item.done') AS at
 				FROM work_items m WHERE (m.id = other.family OR m.version_of = other.family) AND m.id <> other.id AND m.state = 'done'
 				  AND EXISTS (SELECT 1 FROM pull_requests p WHERE p.work_item_id = m.id AND p.state = 'merged')) decided ON true
 			WHERE NOT `+newMandateSince+`
 			UNION ALL
-			SELECT other.id, 0, decided.reason FROM other
+			SELECT other.id, decided.id, 2, $4 FROM other
+			JOIN LATERAL (SELECT c.id, c.chosen_at AS at FROM work_items c WHERE c.id = other.version_of AND c.chosen_at IS NOT NULL) decided ON true
+			WHERE NOT `+newMandateSince+`
+			UNION ALL
+			SELECT other.id, 0, 3, decided.reason FROM other
 			JOIN LATERAL (SELECT a.at, a.detail->>'reason' AS reason FROM work_items f JOIN audit_log a ON a.work_item_id = f.id AND a.action = 'work_item.withdrawn'
 				WHERE f.id = other.version_of AND f.state = 'withdrawn' ORDER BY a.id DESC LIMIT 1) decided ON true
 			WHERE decided.reason IN ($2, $3) AND NOT `+newMandateSince+`) superseded
-		ORDER BY id, merged DESC`, CloseReasonAnotherVersionMerged, CloseReasonWithdrawnClosed, CloseReasonWithdrawnUnassigned)
+		ORDER BY id, rank, instead DESC`, CloseReasonAnotherVersionMerged, CloseReasonWithdrawnClosed, CloseReasonWithdrawnUnassigned, CloseReasonAnotherVersionChosen)
 	if err != nil {
 		return nil, err
 	}
@@ -234,10 +239,11 @@ func (s *Store) SupersededVersions(ctx context.Context) ([]SupersededVersion, er
 }
 
 // VersionSuperseded is what happened to the pull request of a version Ploeg
-// withdrew because another one was merged. PullRequest is zero when it never
-// opened one.
+// withdrew because another one was merged, or Chosen. PullRequest is zero when
+// it never opened one.
 type VersionSuperseded struct {
-	WorkItemID, MergedID       int64
+	WorkItemID, ByID           int64
+	Chosen                     bool
 	Repository, PullRequestURL string
 	PullRequest                int
 	Closed                     bool
@@ -245,12 +251,16 @@ type VersionSuperseded struct {
 }
 
 // ActionVersionSuperseded is the audit action of a version whose pull request
-// Ploeg closed, or tried to, because another version was merged.
+// Ploeg closed, or tried to, because another version was merged or chosen.
 const ActionVersionSuperseded = "work_item.version_superseded"
 
 // RecordVersionSuperseded audits work_item.version_superseded.
 func (s *Store) RecordVersionSuperseded(ctx context.Context, v VersionSuperseded) error {
-	detail := map[string]any{"merged_work_item": v.MergedID, "repository": v.Repository, "closed": v.Closed}
+	instead := "merged_work_item"
+	if v.Chosen {
+		instead = "chosen_work_item"
+	}
+	detail := map[string]any{instead: v.ByID, "repository": v.Repository, "closed": v.Closed}
 	if v.PullRequest > 0 {
 		detail["pull_request"] = v.PullRequest
 		detail["pull_request_url"] = v.PullRequestURL
@@ -261,10 +271,11 @@ func (s *Store) RecordVersionSuperseded(ctx context.Context, v VersionSuperseded
 	return s.recordAudit(ctx, "ploegd:versions", ActionVersionSuperseded, v.WorkItemID, detail)
 }
 
-// HasVersions reports whether the task of a Work Item has several versions.
+// HasVersions reports whether a Work Item is one of several versions people
+// still compare. It is false for the version a person chose.
 func (s *Store) HasVersions(ctx context.Context, workItemID int64) (bool, error) {
 	var several bool
-	err := s.pool.QueryRow(ctx, `SELECT version_of IS NOT NULL OR EXISTS (SELECT 1 FROM work_items v WHERE v.version_of = w.id)
+	err := s.pool.QueryRow(ctx, `SELECT version_of IS NOT NULL OR chosen_at IS NULL AND EXISTS (SELECT 1 FROM work_items v WHERE v.version_of = w.id)
 		FROM work_items w WHERE w.id = $1`, workItemID).Scan(&several)
 	return several, err
 }
@@ -281,10 +292,14 @@ type OperatorVersion struct {
 	// Trial is the consumer's id of the trial this version shows an agent
 	// for (ADR-0224); null for a version a person asked for.
 	Trial *string `json:"trial"`
+	// ChosenAt and ChosenBy are when a person chose this version to go on
+	// with, and who (ADR-0233); null for every other version.
+	ChosenAt *time.Time `json:"chosenAt"`
+	ChosenBy *string    `json:"chosenBy"`
 }
 
 func operatorVersions(ctx context.Context, tx pgx.Tx, id int64, teams []string) ([]OperatorVersion, error) {
-	rows, err := tx.Query(ctx, `SELECT w.id::text, w.harness_requested, w.state, `+roleChoicesSQL("w.role_instructions", "w.role_choices")+`, w.trial FROM work_items me
+	rows, err := tx.Query(ctx, `SELECT w.id::text, w.harness_requested, w.state, `+roleChoicesSQL("w.role_instructions", "w.role_choices")+`, w.trial, w.chosen_at, left(w.chosen_by, 256) FROM work_items me
 		JOIN work_items w ON w.id = COALESCE(me.version_of, me.id) OR w.version_of = COALESCE(me.version_of, me.id)
 		WHERE me.id = $1 AND ($2::text[] IS NULL OR w.team = ANY($2)) ORDER BY w.id`, id, teams)
 	if err != nil {

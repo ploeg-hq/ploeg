@@ -261,6 +261,7 @@ func (s *Server) carriedTask(ctx context.Context, claim store.ClientClaim) carri
 			Repo:     harness.RepoRef{Forge: target.Forge, Owner: target.Owner, Name: target.Repo, BaseBranch: target.BaseBranch},
 			Briefing: briefing, ReviewFindings: findings, Questions: questions,
 			ActiveWork:   s.activeWork(ctx, claim.Item.ID),
+			OpensDraft:   s.awaitsChoice(ctx, claim.Item.ID),
 			Instructions: claim.Choice.Instructions,
 			Limits:       harness.RunLimits{Round: claim.Round, MaxRounds: s.maxRounds(claim.Team)},
 		}}

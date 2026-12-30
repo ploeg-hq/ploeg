@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/ploeg-hq/ploeg/pkg/provider"
 )
 
 const maxOpenPullRequestPages = 20
@@ -56,6 +58,40 @@ func (p *Provider) OpenPullRequests(ctx context.Context, repo, branch string) ([
 // ClosePullRequest closes a pull request with PATCH
 // /repos/{owner}/{repo}/pulls/{index}. Its branch stays.
 func (p *Provider) ClosePullRequest(ctx context.Context, repo string, pr int) error {
+	return p.editPullRequest(ctx, repo, pr, "close", map[string]string{"state": "closed"})
+}
+
+// ReopenPullRequest opens a closed pull request again with PATCH
+// /repos/{owner}/{repo}/pulls/{index}.
+func (p *Provider) ReopenPullRequest(ctx context.Context, repo string, pr int) error {
+	return p.editPullRequest(ctx, repo, pr, "reopen", map[string]string{"state": "open"})
+}
+
+// MarkPullRequestReady takes the prefix that makes a pull request a draft off
+// its title: Forgejo keeps no other mark.
+func (p *Provider) MarkPullRequestReady(ctx context.Context, repo string, pr int) error {
+	base, err := p.repoBase(repo)
+	if err != nil {
+		return err
+	}
+	var pull struct {
+		Title string `json:"title"`
+		Draft bool   `json:"draft"`
+	}
+	status, err := p.get(ctx, fmt.Sprintf("%s/pulls/%d", base, pr), &pull)
+	if err != nil {
+		return err
+	}
+	if status != http.StatusOK {
+		return fmt.Errorf("forgejo: read %s#%d: HTTP %d", repo, pr, status)
+	}
+	if !pull.Draft && !isWIP(pull.Title) {
+		return nil
+	}
+	return p.editPullRequest(ctx, repo, pr, "mark ready", map[string]string{"title": provider.TitleWithoutMark(pull.Title, WIPPrefixes)})
+}
+
+func (p *Provider) editPullRequest(ctx context.Context, repo string, pr int, does string, fields map[string]string) error {
 	base, err := p.repoBase(repo)
 	if err != nil {
 		return err
@@ -63,7 +99,7 @@ func (p *Provider) ClosePullRequest(ctx context.Context, repo string, pr int) er
 	if pr <= 0 {
 		return fmt.Errorf("forgejo: pull request number must be positive, got %d", pr)
 	}
-	payload, err := json.Marshal(map[string]string{"state": "closed"})
+	payload, err := json.Marshal(fields)
 	if err != nil {
 		return err
 	}
@@ -83,7 +119,7 @@ func (p *Provider) ClosePullRequest(ctx context.Context, repo string, pr int) er
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("forgejo: close %s#%d: HTTP %d: %s", repo, pr, resp.StatusCode, bytes.TrimSpace(snippet))
+		return fmt.Errorf("forgejo: %s %s#%d: HTTP %d: %s", does, repo, pr, resp.StatusCode, bytes.TrimSpace(snippet))
 	}
 	return nil
 }

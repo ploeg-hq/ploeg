@@ -75,3 +75,44 @@ func TestClosePullRequest_ReportsTheForgesRefusal(t *testing.T) {
 		t.Fatal("a refused close reported success")
 	}
 }
+
+var _ provider.PullRequestPreparer = (*Provider)(nil)
+
+func TestReopenAndMarkPullRequestReady(t *testing.T) {
+	for _, c := range []struct {
+		name, found string
+		act         func(*Provider) error
+		want        map[string]string
+	}{
+		{"reopen", `{"number":5}`, func(p *Provider) error {
+			return p.ReopenPullRequest(context.Background(), "webgrip/example", 5)
+		}, map[string]string{"state": "open"}},
+		{"a draft", `{"number":5,"title":"WIP: Add a filter","draft":true}`, func(p *Provider) error {
+			return p.MarkPullRequestReady(context.Background(), "webgrip/example", 5)
+		}, map[string]string{"title": "Add a filter"}},
+		{"a ready one", `{"number":5,"title":"Add a filter","draft":false}`, func(p *Provider) error {
+			return p.MarkPullRequestReady(context.Background(), "webgrip/example", 5)
+		}, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var sent map[string]string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/api/v1/repos/webgrip/example/pulls/5" {
+					http.NotFound(w, r)
+					return
+				}
+				if r.Method == http.MethodPatch {
+					_ = json.NewDecoder(r.Body).Decode(&sent)
+				}
+				fmt.Fprint(w, c.found)
+			}))
+			defer srv.Close()
+			if err := c.act(&Provider{BaseURL: srv.URL}); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(sent, c.want) {
+				t.Fatalf("sent %v, want %v", sent, c.want)
+			}
+		})
+	}
+}

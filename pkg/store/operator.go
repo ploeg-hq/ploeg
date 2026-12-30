@@ -80,6 +80,9 @@ type OperatorTeam struct {
 	// Trials says that such a choice may name an agent to try next to it
 	// (ADR-0224); ploegd fills it.
 	Trials bool `json:"trials,omitempty"`
+	// ChooseVersion says that a person can choose which version of a task to
+	// go on with (ADR-0233); ploegd fills it.
+	ChooseVersion bool `json:"chooseVersion,omitempty"`
 }
 
 // OperatorPrepareRepository is a Team's prepare cap as the Teams read shows

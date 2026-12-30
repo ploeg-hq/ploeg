@@ -54,6 +54,35 @@ func TestComposePrompt_AWriterOpensWorkAPersonCanMerge(t *testing.T) {
 	}
 }
 
+func TestComposePrompt_AWriterOffersAVersionAsADraft(t *testing.T) {
+	github := gitlabSpec("builder")
+	github.Repo.Forge, github.Repo.ForgeURL = harness.ForgeGitHub, "https://github.com"
+	for name, tc := range map[string]struct {
+		spec harness.TaskSpec
+		want string
+	}{
+		"GitLab":  {gitlabSpec("builder"), `start its title with "Draft: "`},
+		"GitHub":  {github, `send "draft": true`},
+		"Forgejo": {roleSpec("builder", nil), `start its title with "WIP: "`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.spec.OpensDraft = true
+			task := ComposePrompt(tc.spec, true, "", true)
+			for _, want := range []string{"Open it as a draft: " + tc.want, "a person chooses which version to go"} {
+				if !strings.Contains(task, want) {
+					t.Errorf("the prompt misses %q:\n%s", want, task)
+				}
+			}
+			if strings.Contains(task, "not as a draft") {
+				t.Errorf("the prompt asks for a draft and for none:\n%s", task)
+			}
+			if later := ComposePrompt(tc.spec, true, "https://forge.example.org/acme/widgets/pulls/7", true); strings.Contains(later, "Open it as a draft") {
+				t.Errorf("a pull request that exists is opened again:\n%s", later)
+			}
+		})
+	}
+}
+
 func TestComposePrompt_ForgejoWriterUnchanged(t *testing.T) {
 	task := ComposePrompt(roleSpec("builder", nil), true, "", true)
 
