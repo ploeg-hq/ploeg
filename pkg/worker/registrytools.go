@@ -14,7 +14,6 @@ import (
 
 	"github.com/ploeg-hq/ploeg/pkg/gatewaycontract"
 	"github.com/ploeg-hq/ploeg/pkg/harness"
-	"github.com/ploeg-hq/ploeg/pkg/harness/skills"
 	"github.com/ploeg-hq/ploeg/pkg/toolregistry"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
@@ -123,9 +122,9 @@ func loadRegistryTools(ctx context.Context, src runToolsSource, runToken, home s
 // disk. A bundle that cannot be installed or verified in every directory is
 // removed from all of them.
 func installReadOnly(home string, dirs []string, b toolregistry.Bundle) ([]string, error) {
-	targets := []string{skills.CanonicalDir}
+	targets := []string{canonicalSkillDir}
 	for _, d := range dirs {
-		if d != skills.CanonicalDir {
+		if d != canonicalSkillDir {
 			targets = append(targets, d)
 		}
 	}
@@ -184,7 +183,7 @@ func writeReadOnly(home string, targets, names []string, b toolregistry.Bundle, 
 			if err := os.Chmod(path, mode); err != nil {
 				return nil, err
 			}
-			if d == skills.CanonicalDir && filepath.Base(n) == "SKILL.md" && strings.Count(n, "/") == 1 {
+			if d == canonicalSkillDir && filepath.Base(n) == "SKILL.md" && strings.Count(n, "/") == 1 {
 				paths = append(paths, path)
 			}
 		}

@@ -470,7 +470,6 @@ A Run's detail, a Work Item's detail and its facts may also carry
 ```json
 {
   "skills": [
-    {"name": "ploeg-verify-before-handoff", "source": "ploeg", "digest": "sha256:..."},
     {"name": "house-style", "source": "registry", "from": "house", "digest": "sha256:..."},
     {"name": "modules", "source": "repository", "from": ".agents/skills", "digest": "sha256:..."}
   ],
@@ -684,6 +683,14 @@ and Ploeg posts it in the thread of that comment
 An answer to any other comment is left out, a later Round of the Shift edits its
 answer, and a reader's answers are dropped. Without `commentIds`, which is every
 forge but GitLab, nothing is asked and nothing is posted.
+
+A writing Run lists its proof in `doneWhen`, at most 30 rows: the `criterion`,
+the `proof` (a test's name or a measurement) and `where` a person sees it, each
+at most 600 characters
+([ADR-0234](../adrs/0234-ploeg-tells-an-agent-only-what-it-cannot-know-and-the-repository-decides-what-the-work-looks-like.md)).
+They become the criteria of the change proof when the pull request's description
+holds no "Done when" table. A longer text is cut, a row without a criterion is
+left out, and a reader's rows are dropped.
 
 A question can carry `options`, two to four answers with the `consequence` of
 each and at most one marked `advised`, so that a person chooses instead of

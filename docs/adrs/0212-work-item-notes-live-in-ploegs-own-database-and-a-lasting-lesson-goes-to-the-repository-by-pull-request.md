@@ -73,3 +73,4 @@ In the existing `go test ./...` CI step: `TestNotebook_ANoteReachesLaterRunsOfTh
 ## More Information
 
 * Code: [notebook.go](../../pkg/store/notebook.go), [reconcile.go](../../pkg/notes/reconcile.go), [knowledge.go](../../cmd/ploegd/knowledge.go).
+* 2026-12-30: amended in part by [0234](0234-ploeg-tells-an-agent-only-what-it-cannot-know-and-the-repository-decides-what-the-work-looks-like.md) (proposed): a writing Run is no longer told to add a lasting lesson to the repository's `knowledge/` directory or docs. A repository that wants that asks for it in its `AGENTS.md`.

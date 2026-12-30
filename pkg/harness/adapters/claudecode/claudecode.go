@@ -393,5 +393,5 @@ func agentReported(box harness.OutcomeReport) bool {
 		strings.TrimSpace(box.Solution) != "" ||
 		len(box.CreatedWorkItems) > 0 || len(box.FindingItems) > 0 ||
 		len(box.FindingAnswers) > 0 || len(box.Questions) > 0 || len(box.QuestionAnswers) > 0 ||
-		len(box.CommentAnswers) > 0
+		len(box.CommentAnswers) > 0 || len(box.DoneWhen) > 0
 }

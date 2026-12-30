@@ -630,6 +630,10 @@ func (s *Store) ReportOutcome(ctx context.Context, runToken string, rep harnessR
 	if rep.FailureReason != nil && work.FailureReason(*rep.FailureReason).ParksForHuman() {
 		next = work.StateNeedsHuman
 	}
+	doneWhen, err := marshalBlackboard(rep.DoneWhen)
+	if err != nil {
+		return OutcomeResult{}, err
+	}
 	var verification, delivery []byte
 	if rep.Verification != nil {
 		if verification, err = json.Marshal(rep.Verification); err != nil {
@@ -663,12 +667,13 @@ func (s *Store) ReportOutcome(ctx context.Context, runToken string, rep harnessR
 		    verdict = CASE WHEN writes THEN '' ELSE $8 END, outcome_digest = $10,
 		    problem = CASE WHEN writes THEN $11 ELSE '' END, solution = CASE WHEN writes THEN $12 ELSE '' END,
 		    verification = CASE WHEN writes THEN $13::jsonb ELSE NULL END,
-		    evidence_version = $14, delivery = $15::jsonb, delivery_source = $16
+		    evidence_version = $14, delivery = $15::jsonb, delivery_source = $16,
+		    done_when = CASE WHEN writes THEN $17::jsonb ELSE NULL END
 		WHERE run_token = $9 AND state = 'running'
 		RETURNING id, work_item_id, team, shift_id, shadow, writes, forge_token_id`,
 		string(rep.Outcome), rep.Summary, rep.StuckReason, rep.Links, rep.Usage,
 		rep.FailureReason, rep.Findings, rep.Verdict, runToken, digest, rep.Problem, rep.Solution, verification,
-		CurrentEvidenceVersion, delivery, deliverySource).Scan(&runID, &id, &team, &shiftID, &shadow, &writes, &readerTokenID); err != nil {
+		CurrentEvidenceVersion, delivery, deliverySource, doneWhen).Scan(&runID, &id, &team, &shiftID, &shadow, &writes, &readerTokenID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			if err := tx.QueryRow(ctx, `SELECT work_item_id,shift_id FROM agent_runs
 				WHERE run_token=$1 AND state='finished' AND outcome_digest=$2
@@ -819,6 +824,7 @@ type harnessReport struct {
 	Verdict       string                    // a reading Run's approve/request_changes (ADR-0017); empty = no opinion
 	Problem       string                    `json:",omitempty"` // a writing Run's account of its change (ADR-0042)
 	Solution      string                    `json:",omitempty"`
+	DoneWhen      []harness.DoneWhen        `json:",omitempty"` // its proof per thing the Work Item asked (ADR-0234)
 	Created       []harness.CreatedWorkItem `json:",omitempty"`
 	Verification  *harness.Verification     `json:",omitempty"` // the worker's own check run; stored for a writing Run only
 	Delivery      *harness.Delivery         `json:",omitempty"` // the worker's forge observation (ADR-0059); bound to the Run before it is stored
@@ -865,6 +871,13 @@ func (r harnessReport) WithVerdict(verdict string) harnessReport {
 // (ADR-0042). ReportOutcome drops it from a reading Run.
 func (r harnessReport) WithProblemAndSolution(problem, solution string) harnessReport {
 	r.Problem, r.Solution = problem, solution
+	return r
+}
+
+// WithDoneWhen attaches a writing Run's proof per thing the Work Item asked.
+// ReportOutcome drops it from a reading Run.
+func (r harnessReport) WithDoneWhen(rows []harness.DoneWhen) harnessReport {
+	r.DoneWhen = rows
 	return r
 }
 

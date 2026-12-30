@@ -607,7 +607,7 @@ func TestComposePrompt_DefaultBaseIsMain(t *testing.T) {
 	for _, want := range []string{
 		"created from main",
 		"NEVER commit to main",
-		"base\n  branch main",
+		"open a pull request into main:",
 	} {
 		if !strings.Contains(task, want) {
 			t.Errorf("task missing %q:\n%s", want, task)
@@ -620,7 +620,7 @@ func TestComposePrompt_ConfiguredBase(t *testing.T) {
 	for _, want := range []string{
 		"created from development",
 		"NEVER commit to development",
-		"base\n  branch development",
+		"open a pull request into development:",
 	} {
 		if !strings.Contains(task, want) {
 			t.Errorf("task missing %q:\n%s", want, task)

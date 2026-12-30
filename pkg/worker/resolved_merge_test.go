@@ -142,8 +142,8 @@ func TestABranchWithAConflictResolvedInAMergeTakesItsBaseInWithAMerge(t *testing
 	if !strings.Contains(report.Summary, "[merged development into it]") || !strings.Contains(report.Findings, "It did not rebase") {
 		t.Errorf("summary %q, findings:\n%s", report.Summary, report.Findings)
 	}
-	if !strings.Contains(agent.prompt, `"git merge origin/development"`) || strings.Contains(agent.prompt, "git rebase") {
-		t.Errorf("the writer was not asked to merge instead of rebase:\n%s", agent.prompt)
+	if !strings.Contains(agent.prompt, "never rebase this branch") {
+		t.Errorf("the writer was not told that a rebase throws the resolved merge away:\n%s", agent.prompt)
 	}
 }
 
@@ -166,13 +166,15 @@ func TestANewConflictOnABranchThatMergesItsBaseReachesAPerson(t *testing.T) {
 	}
 }
 
-func TestAWriterOnABranchWithoutAResolvedMergeIsAskedToRebase(t *testing.T) {
+func TestAWriterOnABranchWithoutAResolvedMergeMayBringItUpToDateAsItsRepositoryDoes(t *testing.T) {
 	forge := newWriterForge(t, true, pullsForPushedBranch)
 	agent := &rebasingAgent{t: t, script: agentCorrects + agentPushes}
 
 	runWithSandboxOn(t, forge, writerClaim(), agent, Config{})
 
-	if !strings.Contains(agent.prompt, `"git rebase origin/development"`) || strings.Contains(agent.prompt, "git merge") {
-		t.Errorf("the writer was not asked to rebase:\n%s", agent.prompt)
+	for _, choice := range []string{"rebase", "force-with-lease"} {
+		if strings.Contains(agent.prompt, choice) {
+			t.Errorf("the writer was told about %q, which its repository decides:\n%s", choice, agent.prompt)
+		}
 	}
 }

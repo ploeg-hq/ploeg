@@ -2,7 +2,7 @@
 type: how-to
 audience: [operator, owner]
 owner: ploeg
-last_verified: 2026-12-29
+last_verified: 2026-12-30
 verified_by: "Read pkg/shiftengine/change_proof.go, pkg/changeproof/changeproof.go, pkg/provider/gitlab/proof_job.go, pkg/httpapi/change_proof.go, cmd/ploegd/main.go and ops/helm/ploeg/values.yaml; go test ./pkg/changeproof ./pkg/shiftengine ./pkg/provider/gitlab ./pkg/httpapi. The GitLab calls were tested against a stand-in written from GitLab's API pages; no job ran on a real GitLab."
 ---
 
@@ -10,15 +10,36 @@ verified_by: "Read pkg/shiftengine/change_proof.go, pkg/changeproof/changeproof.
 
 **Goal:** when Ploeg asks a person to review, there is a short film of the change working, with a result per acceptance criterion. A CI job of the repository makes it, once, after the agents are done and CI passed. A person is asked when the job is done ([ADR-0217](../adrs/0217-ploeg-has-the-change-shown-after-ci-passed-and-before-a-person-is-asked-to-review.md)).
 
-Without this setup nothing waits and nothing breaks. Ploeg then hands an operator consumer the criteria the writer listed in the pull request, each with its proof and where to see it. That works on every forge. The film works on GitLab only.
+Without this setup nothing waits and nothing breaks. Ploeg then hands an operator consumer the criteria the writer reported, each with its proof and where to see it. That works on every forge. The film works on GitLab only.
 
 ## What the repository needs
 
 - **The change running somewhere the job can reach**, with data to see it with: a preview of the pull request, or the application started inside the job. Ploeg does not start an application.
 - **A way in.** When the application or its preview asks for a sign-in, the job needs a test account or a token of its own. Use an account that sees invented data only: everyone who may read the pull request can watch the film.
-- **A script that follows the steps** and records the browser. The steps are in the "Where to see it" column of the pull request's description. Ploeg asks every writer for them in one form, in this order: `as "Planner", /orders, click "New order", fill "Amount" with "3", choose "Blue" in "Colour", "Order saved"`. The quoted texts at the end are what must show, `no "Order saved"` is a text that must be gone, `click "Remove" at "Order 12"` names one row of a list, and `-` means that no page shows it.
+- **A script that follows the steps** and records the browser. The steps are in the "Where to see it" column of a table in the pull request's description, which the repository asks its authors for.
 
-## 1. Add the job
+## 1. Ask for the table
+
+Ploeg does not tell an agent what a description looks like. The repository does ([ADR-0234](../adrs/0234-ploeg-tells-an-agent-only-what-it-cannot-know-and-the-repository-decides-what-the-work-looks-like.md)), so put this in its `AGENTS.md`. People and other agents then write the table too. Change the words to what your script reads.
+
+```markdown
+## Pull requests
+
+End the description with this table, one row for each acceptance criterion:
+
+| Done when | Proof | Where to see it |
+| --- | --- | --- |
+
+- "Proof" is the exact name of the test that checks the row, between backticks.
+  When nothing checks it, write "Not proven:" and why.
+- "Where to see it" is a path and the steps, with every name as the screen shows
+  it: as "Planner", /orders, click "New order", fill "Amount" with "3", choose
+  "Blue" in "Colour", "Order saved". The quoted texts to find come last. Text
+  that must be gone is: no "Order saved". For one row of a list: click "Remove"
+  at "Order 12". Write "-" when no page shows the change.
+```
+
+## 2. Add the job
 
 Give it the same name in every repository. Make it manual, so that it runs once for the finished commit and not after every push. Ploeg presses play. `allow_failure` keeps the pipeline green while it waits.
 
@@ -45,7 +66,7 @@ The job reads the description from `GET /projects/:id/merge_requests/:iid` with 
 
 A job that starts by itself works too. Ploeg then waits for it and starts nothing.
 
-## 2. Leave a report
+## 3. Leave a report
 
 The job writes `change-proof/report.json` ([schema](../contracts/change-proof.v1.schema.json)) and puts its files next to it:
 
@@ -68,7 +89,7 @@ The job writes `change-proof/report.json` ([schema](../contracts/change-proof.v1
 - When there is no film, write only a reason a person can act on: `{"version": 1, "note": "The preview did not start within 10 minutes."}`.
 - Paths are relative to `change-proof/`. Films are `.webm` or `.mp4`, pictures `.png`, `.jpg` or `.webp`. Ploeg refuses the whole report when a path leaves the directory.
 
-## 3. Name the job to Ploeg
+## 4. Name the job to Ploeg
 
 ```yaml
 env:

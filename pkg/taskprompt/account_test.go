@@ -8,7 +8,7 @@ import (
 // A second round repaired one line of an invoice, its account said only that,
 // and nobody read any more that the invoice number was still missing.
 func TestAWriterThatContinuesEarlierWorkAccountsForAllOfIt(t *testing.T) {
-	const whole = "So both fields cover the whole change as the pull request holds it now,\n  not just what you did this round"
+	const whole = "So it covers the whole change as the pull request holds it now, and what is still\n  not done"
 	for name, prompt := range map[string]string{
 		"an open pull request":                Compose(hostileSpec(), true, "https://forge.example/o/r/pulls/7", false),
 		"a branch without a pull request yet": Compose(hostileSpec(), true, "", true),
@@ -20,7 +20,7 @@ func TestAWriterThatContinuesEarlierWorkAccountsForAllOfIt(t *testing.T) {
 	if first := Compose(hostileSpec(), true, "", false); strings.Contains(first, "Earlier rounds worked on this too") {
 		t.Error("the first writer has no earlier round")
 	}
-	if reviewer := Compose(hostileSpec(), false, "https://forge.example/o/r/pulls/7", true); strings.Contains(reviewer, "both fields cover the whole change") {
+	if reviewer := Compose(hostileSpec(), false, "https://forge.example/o/r/pulls/7", true); strings.Contains(reviewer, "it covers the whole change") {
 		t.Error("a reviewer writes no account")
 	}
 }

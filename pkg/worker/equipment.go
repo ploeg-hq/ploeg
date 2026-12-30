@@ -1,8 +1,6 @@
 package worker
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"os"
 	"path"
 	"path/filepath"
@@ -12,11 +10,16 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/agentserver"
 	"github.com/ploeg-hq/ploeg/pkg/harness/adapters/claudeenv"
 	"github.com/ploeg-hq/ploeg/pkg/harness/claudeplugins"
-	"github.com/ploeg-hq/ploeg/pkg/harness/skills"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
-const skillFileName = "SKILL.md"
+const (
+	skillFileName = "SKILL.md"
+	// canonicalSkillDir is the directory under the Run's HOME that gets a
+	// Team's skills, whatever the harness: the cross-client location of the
+	// Agent Skills convention, and the one PLOEG_SKILLS_DIR names.
+	canonicalSkillDir = ".agents/skills"
+)
 
 // RepositoryReads is what a harness takes from the clone by itself, as
 // TestHarnessDelivery shows for each: the directories whose skills it offers
@@ -35,7 +38,7 @@ func ReadsFromRepository(hc HarnessConfig) RepositoryReads {
 	agents := []string{"AGENTS.md"}
 	switch hc.Name {
 	case "", "openhands", agentserver.Name:
-		return RepositoryReads{SkillDirs: []string{skills.CanonicalDir, ".openhands/skills"}, Instructions: agents}
+		return RepositoryReads{SkillDirs: []string{canonicalSkillDir, ".openhands/skills"}, Instructions: agents}
 	case "claude-code":
 		return RepositoryReads{SkillDirs: []string{".claude/skills"}, Instructions: []string{"CLAUDE.md", ".claude/CLAUDE.md"}}
 	case "acp":
@@ -44,13 +47,13 @@ func ReadsFromRepository(hc HarnessConfig) RepositoryReads {
 		}
 		switch hc.ACP.Profile {
 		case "openhands":
-			return RepositoryReads{SkillDirs: []string{skills.CanonicalDir, ".openhands/skills"}, Instructions: agents}
+			return RepositoryReads{SkillDirs: []string{canonicalSkillDir, ".openhands/skills"}, Instructions: agents}
 		case "goose":
-			return RepositoryReads{SkillDirs: []string{skills.CanonicalDir, ".claude/skills"}, Instructions: agents}
+			return RepositoryReads{SkillDirs: []string{canonicalSkillDir, ".claude/skills"}, Instructions: agents}
 		case "hermes":
-			return RepositoryReads{SkillDirs: []string{skills.CanonicalDir}, Instructions: []string{".hermes.md", "AGENTS.md"}}
+			return RepositoryReads{SkillDirs: []string{canonicalSkillDir}, Instructions: []string{".hermes.md", "AGENTS.md"}}
 		case "", "opencode", "qwen-code", "pi", "codex":
-			return RepositoryReads{SkillDirs: []string{skills.CanonicalDir}, Instructions: agents}
+			return RepositoryReads{SkillDirs: []string{canonicalSkillDir}, Instructions: agents}
 		}
 	}
 	return RepositoryReads{}
@@ -61,7 +64,6 @@ type runEquipment struct {
 	cloneDir     string
 	instructions []work.InstructionFile
 	rulesTold    bool
-	ploeg        []skills.Skill
 	registry     []work.EquippedSkill
 	plugins      []claudeplugins.Result
 }
@@ -71,10 +73,6 @@ func (r runEquipment) startedWith(harnessName string, tools []work.EquippedTool)
 		return nil
 	}
 	var e work.RunEquipment
-	for _, s := range r.ploeg {
-		digest := sha256.Sum256(s.Content)
-		e.Skills = append(e.Skills, work.EquippedSkill{Name: s.Name, Source: work.SkillFromPloeg, Digest: "sha256:" + hex.EncodeToString(digest[:])})
-	}
 	e.Skills = append(e.Skills, r.registry...)
 	for _, p := range r.plugins {
 		if p.Refused != "" {

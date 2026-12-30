@@ -480,7 +480,7 @@ const cannotBeDone = "the work cannot be done as asked"
 //
 // The split is deliberate and is the whole of the precedence rule:
 //
-//   - Findings, Verdict, Problem, Solution, CreatedWorkItems, Learnings and
+//   - Findings, Verdict, Problem, Solution, DoneWhen, CreatedWorkItems, Learnings and
 //     the blackboard fields (FindingItems, FindingAnswers, Questions,
 //     QuestionAnswers, CommentAnswers; ADR-0121) are the agent's to report and ALWAYS
 //     survive; a blackboard entry the contract refuses is dropped alone.
@@ -505,6 +505,7 @@ const cannotBeDone = "the work cannot be done as asked"
 // StuckReason rides with Outcome, so R4 (a stuck outcome always carries a
 // reason) holds however the two halves combine.
 func MergeDropBox(base, box OutcomeReport) OutcomeReport {
+	box, _ = SanitizeBlackboard(box)
 	if strings.TrimSpace(box.Findings) != "" {
 		base.Findings = box.Findings
 	}
@@ -517,13 +518,15 @@ func MergeDropBox(base, box OutcomeReport) OutcomeReport {
 	if strings.TrimSpace(box.Solution) != "" {
 		base.Solution = box.Solution
 	}
+	if len(box.DoneWhen) > 0 {
+		base.DoneWhen = box.DoneWhen
+	}
 	if len(box.CreatedWorkItems) > 0 {
 		base.CreatedWorkItems = box.CreatedWorkItems
 	}
 	if len(box.Learnings) > 0 {
 		base.Learnings = box.Learnings
 	}
-	box, _ = SanitizeBlackboard(box)
 	if len(box.FindingItems) > 0 {
 		base.FindingItems = box.FindingItems
 	}

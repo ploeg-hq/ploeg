@@ -47,7 +47,7 @@ func TestComposePrompt_AWriterOpensWorkAPersonCanMerge(t *testing.T) {
 		"GitLab": gitlabSpec("builder"), "GitHub": github, "Forgejo": roleSpec("builder", nil),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if task := ComposePrompt(spec, true, "", true); !strings.Contains(task, "ready for review, not as a draft, unless the repository's own") {
+			if task := ComposePrompt(spec, true, "", true); !strings.Contains(task, "open it ready for review, unless the\n  repository asks for a draft") {
 				t.Errorf("the prompt does not say that nobody can merge a draft:\n%s", task)
 			}
 		})
@@ -73,7 +73,7 @@ func TestComposePrompt_AWriterOffersAVersionAsADraft(t *testing.T) {
 					t.Errorf("the prompt misses %q:\n%s", want, task)
 				}
 			}
-			if strings.Contains(task, "not as a draft") {
+			if strings.Contains(task, "open it ready for review") {
 				t.Errorf("the prompt asks for a draft and for none:\n%s", task)
 			}
 			if later := ComposePrompt(tc.spec, true, "https://forge.example.org/acme/widgets/pulls/7", true); strings.Contains(later, "Open it as a draft") {
@@ -88,9 +88,8 @@ func TestComposePrompt_ForgejoWriterUnchanged(t *testing.T) {
 
 	for _, want := range []string{
 		"open a pull request",
-		"via the Forgejo API",
 		"/api/v1/repos/webgrip/ploeg/pulls",
-		"authenticated as agent-builder",
+		"Authorization: token $AGENT_BUILDER_TOKEN",
 		"Do NOT merge the pull request",
 	} {
 		if !strings.Contains(task, want) {
@@ -126,8 +125,7 @@ func TestComposePrompt_GitLabReaderUsesMergeRequestVocabulary(t *testing.T) {
 
 	for _, want := range []string{
 		"Do not open, update, comment on, or merge a merge request",
-		"posted as a comment on this merge request",
-		"-/merge_requests/4",
+		"publishes your\n  findings for you, on\n  https://gitlab.com/acme/internal/widgets/-/merge_requests/4",
 	} {
 		if !strings.Contains(task, want) {
 			t.Errorf("GitLab reader prompt missing %q:\n%s", want, task)
@@ -159,19 +157,19 @@ func TestComposePrompt_AReworkingWriterKeepsTheTextAPersonMergesOnTrue(t *testin
 		want []string
 	}{
 		{gitlabSpec("builder"), "https://gitlab.com/acme/internal/widgets/-/merge_requests/4",
-			[]string{"title and the description of that merge request", "PUT\n", "/api/v4/projects/acme%2Finternal%2Fwidgets/merge_requests/4\n"}},
+			[]string{"rewrite it: PUT https://gitlab.com/api/v4/projects/acme%2Finternal%2Fwidgets/merge_requests/4\n  with title and description"}},
 		{githubSpec("builder"), "https://github.com/acme/widgets/pull/9",
-			[]string{"title and the description of that pull request", "PATCH\n", "https://api.github.com/repos/acme/widgets/pulls/9 with title and body"}},
+			[]string{"rewrite it: PATCH https://api.github.com/repos/acme/widgets/pulls/9\n  with title and body"}},
 		{roleSpec("builder", nil), "https://forgejo.example/webgrip/ploeg/pulls/7",
-			[]string{"title and the description of that pull request", "PATCH\n", "/api/v1/repos/webgrip/ploeg/pulls/7 with title and body"}},
+			[]string{"rewrite it: PATCH ", "/api/v1/repos/webgrip/ploeg/pulls/7\n  with title and body"}},
 	} {
 		task := ComposePrompt(c.spec, true, c.pr, true)
-		for _, want := range append(c.want, "because the request\n  changed", "in it, and what a person added", "starts with \"Draft:\" or \"WIP:\", leave that there", "Never add it yourself") {
+		for _, want := range append(c.want, "no longer says what the whole change does", "Keep what a person added", "is a person's to take off, and not yours\n  to add") {
 			if !strings.Contains(task, want) {
 				t.Errorf("rework prompt for %s missing %q:\n%s", c.pr, want, task)
 			}
 		}
-		if first := ComposePrompt(c.spec, true, "", true); strings.Contains(first, "what a person added") {
+		if first := ComposePrompt(c.spec, true, "", true); strings.Contains(first, "Keep what a person added") {
 			t.Errorf("a writer without an open pull request is told to rewrite one:\n%s", first)
 		}
 	}
@@ -184,19 +182,19 @@ func TestComposePrompt_AReworkingWriterIsToldWhereTheReviewersCommentsAre(t *tes
 		want []string
 	}{
 		{gitlabSpec("builder"), "https://gitlab.com/acme/internal/widgets/-/merge_requests/4",
-			[]string{"/api/v4/projects/acme%2Finternal%2Fwidgets/merge_requests/4/notes", "PRIVATE-TOKEN", `Leave out a note with "resolved": true`}},
+			[]string{"/api/v4/projects/acme%2Finternal%2Fwidgets/merge_requests/4/notes", "PRIVATE-TOKEN", `A note with "resolved": true is settled`}},
 		{githubSpec("builder"), "https://github.com/acme/widgets/pull/9",
 			[]string{"https://api.github.com/repos/acme/widgets/pulls/9/comments", "pulls/9/reviews", "Authorization: Bearer"}},
 		{roleSpec("builder", nil), "https://forgejo.example/webgrip/ploeg/pulls/7",
-			[]string{"/pulls/7/reviews", "/pulls/7/reviews/<id>/comments", `Leave out a comment whose "resolver" names someone`}},
+			[]string{"/pulls/7/reviews", "/pulls/7/reviews/<id>/comments", `A comment whose "resolver" names someone is settled`}},
 	} {
 		task := ComposePrompt(c.spec, true, c.pr, true)
-		for _, want := range append(c.want, "read that person's comments", "When two people ask for opposite things there, do not pick one") {
+		for _, want := range append(c.want, "only the summary of a person's review", "two people ask\n  for opposite things, ask") {
 			if !strings.Contains(task, want) {
 				t.Errorf("rework prompt for %s missing %q:\n%s", c.pr, want, task)
 			}
 		}
-		if first := ComposePrompt(c.spec, true, "", true); strings.Contains(first, "read that person's comments") {
+		if first := ComposePrompt(c.spec, true, "", true); strings.Contains(first, "only the summary of a person's review") {
 			t.Errorf("a first writer, with nothing to read yet, is sent to %s's comments", c.pr)
 		}
 	}

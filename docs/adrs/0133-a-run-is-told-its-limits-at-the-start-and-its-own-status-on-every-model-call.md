@@ -144,3 +144,4 @@ Decisions 2 and 3 are proposed and unbuilt. The change that builds them publishe
 * Code: `pkg/taskprompt/limits.go`, `harness.RunLimits` and `harness.PromptLimiter`, `pkg/worker/prompt.go` (`runLimits`), `plan.Plans.MaxRounds`.
 * 2026-10-20: proposed. Decisions 1 and 4 built; decisions 2 and 3 recorded as the decided design.
 * 2026-11-27: owner decision: accepted for decisions 1 and 4, which are built: `pkg/taskprompt/limits.go`, `pkg/worker/run_limits_test.go` and `maxRounds` on the claim. Decisions 2 and 3, the gateway status line and the operator advisory, are not built and stay proposed.
+* 2026-12-30: amended in part by [0234](0234-ploeg-tells-an-agent-only-what-it-cannot-know-and-the-repository-decides-what-the-work-looks-like.md) (proposed): the section still states the limits. Its advice on orientation, a plan and when to commit is gone.

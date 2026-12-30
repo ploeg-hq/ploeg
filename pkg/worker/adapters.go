@@ -210,7 +210,7 @@ func ParseClaudePermissions(raw string) (claudecode.Rules, error) {
 
 // SkillDirectories names where the configured harness discovers user-level
 // skills, relative to the Run's HOME. Every Run also gets
-// skills.CanonicalDir, which the Agent Skills clients that follow the
+// canonicalSkillDir, which the Agent Skills clients that follow the
 // cross-client convention read, and the prompt names each installed skill by
 // path for a harness that discovers none.
 func SkillDirectories(hc HarnessConfig) []string {

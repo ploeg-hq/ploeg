@@ -401,7 +401,7 @@ func newOpenSpecForge(t *testing.T, base map[string]string, branch string, branc
 	mux.Handle("/webgrip/", &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + projects, "GIT_HTTP_EXPORT_ALL=1"}})
 	var srvURL string
 	mux.HandleFunc("/api/v1/repos/webgrip/example/pulls", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintf(w, `[{"html_url":%q,"head":{"ref":%q},"base":{"ref":"development"}}]`, srvURL+"/webgrip/example/pulls/3", branch)
+		fmt.Fprintf(w, `[{"html_url":%q,"title":"Add the widget","body":"Closes the gap.","head":{"ref":%q},"base":{"ref":"development"}}]`, srvURL+"/webgrip/example/pulls/3", branch)
 	})
 	srv := httptest.NewServer(mux)
 	srvURL = srv.URL

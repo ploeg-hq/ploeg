@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/changeproof"
+	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 	"github.com/ploeg-hq/ploeg/pkg/store"
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -246,5 +247,51 @@ func TestAPullRequestThatNamesNoProofLeavesNoRecord(t *testing.T) {
 	}
 	if _, err := testStore.WorkItemChangeProof(context.Background(), id, nil, ciHead); !errors.Is(err, store.ErrOperatorNotFound) {
 		t.Errorf("err = %v, want no record", err)
+	}
+}
+
+// Since ADR-0234 the writer hands its proof to Ploeg, and a pull request holds
+// the table only when its repository asks for one.
+func TestAPersonSeesTheWritersProofWhenThePullRequestHoldsNoTable(t *testing.T) {
+	const reported = "Orders are saved"
+	for name, tc := range map[string]struct{ description, want string }{
+		"no table":                        {"Closes the gap.", reported},
+		"the repository asks for a table": {proofTable, "An order can be saved"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			forge := newFilmForge(provider.CommitSuccess)
+			forge.description, forge.missing = tc.description, true
+			e, _, id := ciEngine(t, 2, forge)
+			ctx := context.Background()
+			run, err := testStore.ClaimRole(ctx, "bronze", "builder", time.Minute, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rep := store.Report(work.OutcomePROpened, "done", "", []string{"https://forgejo/o/r/pulls/1"}, nil, nil).WithVerification(passedOn(realCommit)).
+				WithDoneWhen([]harness.DoneWhen{{Criterion: reported, Proof: "saves an order", Where: "/orders"}})
+			if _, err := testStore.ReportOutcome(ctx, run.RunToken, rep); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.EvaluateItem(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			run, err = testStore.ClaimRole(ctx, "bronze", "reviewer", time.Minute, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rep = store.Report(work.OutcomeNoChangeNeeded, "read", "", nil, nil, nil).WithVerdict(harness.VerdictApprove).
+				WithDoneWhen([]harness.DoneWhen{{Criterion: "a reader proves nothing"}})
+			if _, err := testStore.ReportOutcome(ctx, run.RunToken, rep); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.EvaluateItem(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+
+			p := newestProof(t, id)
+			if p.State != store.ChangeProofDescribed || len(p.Proof.Criteria) != 1 || p.Proof.Criteria[0].DoneWhen != tc.want {
+				t.Errorf("proof = %+v, want the criterion %q", p, tc.want)
+			}
+		})
 	}
 }

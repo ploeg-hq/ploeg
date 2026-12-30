@@ -206,3 +206,14 @@ func TestInstructionFilesBriefingIsEmptyWithoutChanges(t *testing.T) {
 		t.Fatal("no change produced a briefing")
 	}
 }
+
+// A reader holds no forge credential, so only Ploeg can show it the text that
+// people merge on.
+func TestAReviewerIsHandedTheTitleAndDescriptionOfThePullRequest(t *testing.T) {
+	adapter, _, _, _ := runReviewerOn(t, map[string]string{"AGENTS.md": "# rules\n"}, map[string]string{"widget.go": "package widget\n"})
+	for _, want := range []string{"under review\n\n", "/webgrip/example/pulls/3\n", "Title: Add the widget\n\nCloses the gap.\n"} {
+		if !strings.Contains(adapter.prompt, want) {
+			t.Errorf("the reviewer's prompt lacks %q:\n%s", want, adapter.prompt)
+		}
+	}
+}

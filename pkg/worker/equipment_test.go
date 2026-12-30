@@ -16,7 +16,6 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/gatewaycontract"
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/harness/claudeplugins"
-	"github.com/ploeg-hq/ploeg/pkg/harness/skills"
 	"github.com/ploeg-hq/ploeg/pkg/llmbroker"
 	"github.com/ploeg-hq/ploeg/pkg/toolregistry"
 	"github.com/ploeg-hq/ploeg/pkg/work"
@@ -173,7 +172,7 @@ func TestTheWorkerReportsTheEquipmentOfTheRunItStarts(t *testing.T) {
 		t.Fatalf("prompt_started checkpoints = %+v, want one with equipment", started)
 	}
 	got := started[0].Equipment
-	want := []string{"ploeg:" + skills.ReviewAgainstWorkItem, "ploeg:" + skills.VerifyBeforeHandoff, "registry:house-style@house", "repository:modules@.agents/skills"}
+	want := []string{"registry:house-style@house", "repository:modules@.agents/skills"}
 	if names := skillNames(got); !slices.Equal(names, want) {
 		t.Errorf("skills = %v, want %v", names, want)
 	}

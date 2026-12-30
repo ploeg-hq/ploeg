@@ -33,7 +33,7 @@ func yourRun(t *testing.T, prompt string) string {
 	return rest
 }
 
-func TestAWritingRunIsToldItsLimitsAndTheOrientationBudget(t *testing.T) {
+func TestAWritingRunIsToldItsLimitsAndNotHowToSpendThem(t *testing.T) {
 	spec := limitedSpec(harness.RunLimits{Time: 100 * time.Minute, Idle: 15 * time.Minute, BudgetUSD: 2, Round: 3, MaxRounds: 5})
 	got := yourRun(t, Compose(spec, true, "", false))
 	want := `## Your Run
@@ -41,15 +41,13 @@ func TestAWritingRunIsToldItsLimitsAndTheOrientationBudget(t *testing.T) {
 - Time: Ploeg stops this Run 100 minutes after your prompt starts, or after 15 minutes without activity (no output, tool call or model call). A stopped Run delivers nothing, so leave time to finish.
 - Model budget: US$ 2.00 for this Run. Model calls past it are refused.
 - Round 3 of at most 5 in this Shift.
-- Orient for at most about 10 minutes or 30 tool calls: read what the Work Item needs, not the whole repository. Then write a short numbered plan (in your plan or todo tool if you have one), then edit.
-- Commit after each completed plan step and push it to agent/vik-42, so a retry continues from your work instead of starting over. If agent/vik-42 already exists on the forge, an earlier attempt pushed it: continue from it.
 `
 	if got != want {
 		t.Fatalf("Your Run =\n%s\nwant\n%s", got, want)
 	}
 }
 
-func TestAReadingRunGetsItsLimitsWithoutTheWritersGuidance(t *testing.T) {
+func TestAReadingRunGetsItsLimits(t *testing.T) {
 	spec := limitedSpec(harness.RunLimits{Time: 45 * time.Minute, Idle: 10 * time.Minute, BudgetUSD: 0.25, Round: 2, MaxRounds: 4})
 	for name, prompt := range map[string]string{
 		"reviewer": Compose(spec, false, "", true),
@@ -60,11 +58,6 @@ func TestAReadingRunGetsItsLimitsWithoutTheWritersGuidance(t *testing.T) {
 			for _, want := range []string{"45 minutes after your prompt starts", "10 minutes without activity", "US$ 0.25", "Round 2 of at most 4"} {
 				if !strings.Contains(got, want) {
 					t.Errorf("Your Run lacks %q:\n%s", want, got)
-				}
-			}
-			for _, writerOnly := range []string{"Orient for at most", "Commit after each", "push it to"} {
-				if strings.Contains(got, writerOnly) {
-					t.Errorf("a reading Run was told %q:\n%s", writerOnly, got)
 				}
 			}
 		})
@@ -83,7 +76,7 @@ func TestUnknownLimitsAreLeftOutNotPrintedAsZero(t *testing.T) {
 			t.Errorf("Your Run states an unknown limit (%q):\n%s", absent, writer)
 		}
 	}
-	for _, want := range []string{"after 1 minute without activity", "Round 1 of this Shift.", "Orient for at most"} {
+	for _, want := range []string{"after 1 minute without activity", "Round 1 of this Shift."} {
 		if !strings.Contains(writer, want) {
 			t.Errorf("Your Run lacks %q:\n%s", want, writer)
 		}
