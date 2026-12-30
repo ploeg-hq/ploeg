@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -70,6 +71,9 @@ func TestStoreShiftUsageReadsTokensModelsAndAccountState(t *testing.T) {
 	// A reading Run with no account, and a Run whose usage the harness never set.
 	insertFinishedRun(t, id, shiftID, "analyst", 1, false, `{"costUsd":0.01}`, nil)
 	insertFinishedRun(t, id, shiftID, "tests", 1, false, "", nil)
+	if _, err := testStore.pool.Exec(ctx, `UPDATE agent_runs SET harness = 'acp', harness_profile = 'opencode' WHERE role = 'builder'`); err != nil {
+		t.Fatal(err)
+	}
 
 	u, err := testStore.ShiftUsage(ctx, shiftID)
 	if err != nil {
@@ -94,6 +98,9 @@ func TestStoreShiftUsageReadsTokensModelsAndAccountState(t *testing.T) {
 		b.AccountState != "reconciled" || b.Alias != "ploeg-abcdef012345" || !b.Settled() ||
 		b.Duration < 2*time.Minute-time.Second || b.Duration > 2*time.Minute+time.Second {
 		t.Errorf("settled builder = %+v", b)
+	}
+	if b := byRole["builder"]; b.ID == 0 || b.Name() != fmt.Sprintf("builder · OpenCode · run %d", b.ID) {
+		t.Errorf("the builder is called %q", b.Name())
 	}
 	if r := byRole["reviewer"]; r.AccountState != "blocked" || r.Settled() {
 		t.Errorf("blocked reviewer = %+v, want unreconciled", r)

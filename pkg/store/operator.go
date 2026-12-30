@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -80,6 +79,9 @@ type OperatorTeam struct {
 	// Trials says that such a choice may name an agent to try next to it
 	// (ADR-0224); ploegd fills it.
 	Trials bool `json:"trials,omitempty"`
+	// ChooseVersion says that a person can choose which version of a task to
+	// go on with (ADR-0233); ploegd fills it.
+	ChooseVersion bool `json:"chooseVersion,omitempty"`
 }
 
 // OperatorPrepareRepository is a Team's prepare cap as the Teams read shows
@@ -295,6 +297,13 @@ type OperatorItem struct {
 	// (ADR-0215), nil for a first or only version.
 	Harness   *string `json:"harness"`
 	VersionOf *string `json:"versionOf"`
+	// AwaitsChoice says that a person has yet to choose between this version
+	// of a task and others (ADR-0233).
+	AwaitsChoice bool `json:"awaitsChoice"`
+	// AwaitsAnswerTaken says that the last Shift ended with an answer instead
+	// of a change, and that a person has yet to say whether it settles the
+	// task (ADR-0236).
+	AwaitsAnswerTaken bool `json:"awaitsAnswerTaken"`
 	// OwnWork is the work a person does or did on this Work Item themselves
 	// (ADR-0227), nil when nobody did.
 	OwnWork *OperatorOwnWork `json:"ownWork"`
@@ -504,7 +513,7 @@ type OperatorDetail struct {
 	// Versions are all versions of the Work Item's task, this one included,
 	// oldest first (ADR-0215); empty when it has only one.
 	Versions []OperatorVersion `json:"versions"`
-	// LiveMessages is whether an agent of this Ploeg can say something to
+	// LiveMessages is whether an agent of the item's Team can say something to
 	// other agents, and be told something, while it works (ADR-0220). The
 	// server fills it. Messages are what the Work Item's agents said.
 	LiveMessages bool               `json:"liveMessages"`
@@ -592,7 +601,7 @@ var operatorItemJSON = `jsonb_build_object(
 	'team', i.team, 'state', i.state, 'kind', i.kind, 'title', left(i.title, 4096), 'description', left(i.description, 16384),
 	'url', left(i.url, 4096), 'priority', i.priority, 'attempts', i.attempts, 'infraFailures', i.infra_failures,
 	'nextEligibleAt', i.next_eligible_at, 'createdAt', i.created_at, 'updatedAt', i.updated_at,
-	'harness', i.harness_requested, 'roles', ` + roleChoicesSQL("i.role_instructions", "i.role_choices") + `, 'versionOf', i.version_of::text, 'ownWork', ` + operatorOwnWorkJSON + `,
+	'harness', i.harness_requested, 'roles', ` + roleChoicesSQL("i.role_instructions", "i.role_choices") + `, 'versionOf', i.version_of::text, 'awaitsChoice', ` + awaitsChoiceSQL("i") + `, 'awaitsAnswerTaken', ` + awaitsAnswerTakenSQL("i") + `, 'ownWork', ` + operatorOwnWorkJSON + `,
 	'target', CASE WHEN i.target_forge <> '' AND i.target_owner <> '' AND i.target_repo <> '' THEN
 		jsonb_build_object('forge', i.target_forge, 'owner', i.target_owner, 'repo', i.target_repo, 'baseBranch', i.target_base_branch) ELSE NULL END,
 	'latestShift', (SELECT ` + operatorShiftJSON + ` FROM shifts sh WHERE sh.work_item_id = i.id ORDER BY sh.id DESC LIMIT 1),
@@ -1068,7 +1077,17 @@ func operatorPage[T any](values []T, limit int) ([]T, bool, error) {
 var operatorRunToken = regexp.MustCompile(`\b[0-9a-f]{48}\b`)
 var operatorKey = regexp.MustCompile(`(?i)\b(?:sk-[A-Za-z0-9_-]{8,}|Bearer [A-Za-z0-9._~+/=-]{8,})`)
 
+// operatorDecode reads one row Ploeg stored as JSON and leaves out what no
+// reader may see. Most rows hold nothing to leave out, and reading them once
+// costs a quarter of cleaning them, which decodes and encodes them again.
 func operatorDecode(raw []byte, output any) error {
+	if operatorHoldsNothingToClean(raw) {
+		return json.Unmarshal(raw, output)
+	}
+	return operatorDecodeCleaned(raw, output)
+}
+
+func operatorDecodeCleaned(raw []byte, output any) error {
 	var value any
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
@@ -1097,12 +1116,7 @@ func operatorClean(value any, key string) any {
 	case string:
 		v = operatorKey.ReplaceAllString(operatorRunToken.ReplaceAllString(v, "[redacted]"), "[redacted]")
 		if key == "url" || key == "prUrl" || key == "links" {
-			u, err := url.Parse(v)
-			if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
-				return ""
-			}
-			u.RawQuery, u.Fragment = "", ""
-			return u.String()
+			return operatorLink(v)
 		}
 		return v
 	default:

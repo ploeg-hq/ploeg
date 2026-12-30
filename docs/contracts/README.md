@@ -633,8 +633,9 @@ them, decides which Work Item may get one, and leaves it there as a note with
 a `commandId` made from the message's `id`, so that a retry sends it once. It
 says in the note's text whose agent speaks, because the agent that reads it
 weighs a colleague's words differently from a person's. Do not pass messages
-between versions of one task (`versions`). A ploegd without the setting
-answers `liveMessages: false` and an empty list; an older one omits both.
+between versions of one task (`versions`). The installation turns
+it on, or one Team does with `liveMessages`: for a Work Item whose Team does not
+talk ploegd answers `liveMessages: false`, and an older one omits both.
 
 ### Which pull request goes first
 
@@ -803,6 +804,34 @@ allotted its own `budgetUsd`, so a consumer shows the sum before it admits
 them. Every Work Item read carries `harness` and `versionOf`, and the detail
 lists all `versions`. A merge of one withdraws the others and closes their
 pull requests.
+
+`POST /api/v1/operator/work-items/{id}/choose` takes `{commandId}` and makes
+that version the one the task goes on with
+([ADR-0233](../adrs/0233-a-person-chooses-which-version-of-a-task-to-go-on-with-and-the-others-stop.md),
+proposed), when the Teams read says `chooseVersion`. ploegd makes sure its
+pull request is open, records the choice, takes the draft mark off, withdraws
+the other versions and closes their pull requests. The chosen Work Item is the
+first version from then on: `versionOf` of the others names it, and it holds
+the tracker task when there is one. `choice.pullRequest.ready` is false while
+the draft mark may still be there; repeating the call tries again. Choosing
+another version later opens that one again. A Work Item says `awaitsChoice`
+until then, so a list can ask for the choice, and versions carry `chosenAt`
+and `chosenBy`. It answers 409 `nothing_to_choose`, `version_without_pull_request`,
+`version_merged`, `version_taken_back`, `choice_replaced` or
+`command_conflict`, and 502 `pull_request_not_open` when the forge would not
+open the pull request; each changes nothing.
+
+A task can be a question. Its writer then changes nothing and answers, the
+Shift closes `nothing_changed`, and the Work Item says `awaitsAnswerTaken`
+until a person says whether that settles it. `POST
+/api/v1/operator/work-items/{id}/take-answer`, without a body, says that it
+does ([ADR-0236](../adrs/0236-a-person-takes-an-answer-and-that-finishes-the-work-item.md),
+proposed): the Work Item is `done`, and so is its tracker task where a merge
+would set it to done (`answerTaken.taskDone`). It starts nothing and spends
+nothing. A repeat answers `replayed`. It answers 409 `no_answer_to_take` when
+the last Shift ended another way or a person does the work themselves. To ask
+on, requeue the Work Item with a note. Closing the task in its tracker does
+the same.
 
 The body may also name a `harness` and a `model`
 ([ADR-0098](../adrs/0098-an-operator-admission-may-choose-each-runs-harness-from-its-teams-allowlist.md),

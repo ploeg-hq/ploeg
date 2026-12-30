@@ -2,8 +2,10 @@ package github
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/ploeg-hq/ploeg/pkg/provider"
@@ -41,5 +43,66 @@ func TestClosePullRequest_ReportsGitHubsRefusal(t *testing.T) {
 	f.json("PATCH /repos/acme/widgets/pulls/5", http.StatusForbidden, `{"message":"Resource not accessible by integration"}`)
 	if err := p.ClosePullRequest(context.Background(), "acme/widgets", 5); err == nil {
 		t.Fatal("a refused close reported success")
+	}
+}
+
+var _ provider.PullRequestPreparer = (*Provider)(nil)
+
+func TestReopenPullRequest_PatchesTheStateOpen(t *testing.T) {
+	f, p := newFake(t)
+	f.json("PATCH /repos/acme/widgets/pulls/5", http.StatusOK, `{"number":5,"state":"open"}`)
+	if err := p.ReopenPullRequest(context.Background(), "acme/widgets", 5); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.bodies[len(f.bodies)-1]; got != `{"state":"open"}` {
+		t.Fatalf("body = %s", got)
+	}
+}
+
+func TestMarkPullRequestReady_AsksGraphQLForADraft(t *testing.T) {
+	f, p := newFake(t)
+	f.json("GET /repos/acme/widgets/pulls/5", http.StatusOK, `{"number":5,"node_id":"PR_abc","draft":true}`)
+	f.json("POST /graphql", http.StatusOK, `{"data":{"markPullRequestReadyForReview":{"pullRequest":{"isDraft":false}}}}`)
+	if err := p.MarkPullRequestReady(context.Background(), "acme/widgets", 5); err != nil {
+		t.Fatal(err)
+	}
+	var asked struct {
+		Query     string            `json:"query"`
+		Variables map[string]string `json:"variables"`
+	}
+	if err := json.Unmarshal([]byte(f.bodies[len(f.bodies)-1]), &asked); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(asked.Query, "markPullRequestReadyForReview") || asked.Variables["id"] != "PR_abc" {
+		t.Fatalf("asked %+v", asked)
+	}
+}
+
+func TestMarkPullRequestReady_LeavesAReadyPullRequestAlone(t *testing.T) {
+	f, p := newFake(t)
+	f.json("GET /repos/acme/widgets/pulls/5", http.StatusOK, `{"number":5,"node_id":"PR_abc","draft":false}`)
+	if err := p.MarkPullRequestReady(context.Background(), "acme/widgets", 5); err != nil {
+		t.Fatalf("a pull request that is ready already was asked for again: %v", err)
+	}
+}
+
+func TestMarkPullRequestReady_ReportsAnErrorGraphQLAnswersWith200(t *testing.T) {
+	f, p := newFake(t)
+	f.json("GET /repos/acme/widgets/pulls/5", http.StatusOK, `{"number":5,"node_id":"PR_abc","draft":true}`)
+	f.json("POST /graphql", http.StatusOK, `{"data":null,"errors":[{"message":"Resource not accessible by integration"}]}`)
+	err := p.MarkPullRequestReady(context.Background(), "acme/widgets", 5)
+	if err == nil || !strings.Contains(err.Error(), "not accessible") {
+		t.Fatalf("err = %v, want GitHub's refusal", err)
+	}
+}
+
+func TestGraphQL_StandsBesideTheRESTAPI(t *testing.T) {
+	for base, want := range map[string]string{
+		"https://github.com":          "https://api.github.com/graphql",
+		"https://github.acme.example": "https://github.acme.example/api/graphql",
+	} {
+		if got := (&Provider{BaseURL: base}).graphQL(); got != want {
+			t.Errorf("graphQL() of %s = %s, want %s", base, got, want)
+		}
 	}
 }

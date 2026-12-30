@@ -226,6 +226,9 @@ type Server struct {
 	// agents, name the files it plans to change and be told something at its
 	// next step (ADR-0220). False answers 404 on the route that carries it.
 	LiveMessages bool
+	// TeamLiveMessages decides it for the Teams it names, whatever
+	// LiveMessages says.
+	TeamLiveMessages map[string]bool
 	// FitOpenPullRequests names the Teams whose writing Runs are shown the
 	// other open pull requests of their repository and are merged with them on
 	// trial before review (ADR-0226).
@@ -919,6 +922,10 @@ type claimResponse struct {
 	// /api/v1/runs/{token}/open-pull-requests and fit its own beside them
 	// (ADR-0226).
 	OpenPullRequests bool `json:"openPullRequests,omitempty"`
+	// OpenAsDraft is whether a writing Run opens its pull request as a draft,
+	// because a person has yet to choose between it and other versions of the
+	// same task (ADR-0233).
+	OpenAsDraft bool `json:"openAsDraft,omitempty"`
 }
 
 // FastCheckRoute keys Server.FastChecks: a repository "owner/name" on a forge
@@ -1110,10 +1117,11 @@ func (s *Server) respondClaimedRun(w http.ResponseWriter, r *http.Request, req c
 	resp.Briefing, resp.ReviewFindings, resp.Questions = s.runBriefing(r.Context(), run)
 	resp.Context = s.claimContext(r.Context(), run.RunToken)
 	resp.ActiveWork = s.activeWork(r.Context(), run.Item.ID)
-	resp.LiveMessages = s.LiveMessages && run.ShiftID != 0 && resp.Board != nil
+	resp.LiveMessages = s.talksWhileWorking(req.Team) && run.ShiftID != 0 && resp.Board != nil
 	if run.Writes {
 		resp.Handback = s.claimHandback(r.Context(), run.ShiftID, run.Round)
 		_, resp.OpenPullRequests = s.pullRequestsBeside(req.Team, run.Item)
+		resp.OpenAsDraft = s.awaitsChoice(r.Context(), run.Item.ID)
 	}
 	resp.FastCheck = s.fastCheckFor(run.Item, run.Writes)
 	// Push rights are minted per writing Run, so holding the Lease and being

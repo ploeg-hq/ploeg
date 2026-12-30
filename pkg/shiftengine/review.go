@@ -325,7 +325,11 @@ func (w *ReviewWatch) returnAfterCI(ctx context.Context, t reviewTarget, facts p
 	if t.link != "" {
 		fmt.Fprintf(&b, "**Pull request:** %s\n\n", t.link)
 	}
-	b.WriteString("This task waits for a review again. Please review and merge; the agents never merge their own work.\n")
+	b.WriteString("This task waits for a review again.")
+	if facts.Draft == nil || !*facts.Draft {
+		b.WriteString(" Please review and merge; the agents never merge their own work.")
+	}
+	b.WriteString("\n")
 	if err := tp.Comment(ctx, externalID, b.String()); err != nil {
 		w.log().Error("tracker comment failed", "work_item", t.item.WorkItemID, "external_id", externalID, "err", err)
 	}

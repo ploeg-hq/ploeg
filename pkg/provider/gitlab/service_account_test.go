@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ploeg-hq/ploeg/pkg/gitlabavatar"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 )
 
@@ -53,6 +56,8 @@ type serviceAccountGitLab struct {
 	refuseCreate      bool
 	version           string
 	ofProject         map[int64]bool
+	names             map[int64]string
+	pictures          map[int64][]byte
 	noProjectAccounts bool
 }
 
@@ -65,7 +70,7 @@ func fakeKey(fill string) string {
 func newServiceAccountGitLab(t *testing.T) *serviceAccountGitLab {
 	f := &serviceAccountGitLab{t: t, groups: map[string]int64{"acme": 10, "acme/team": 11}, accounts: map[int64]string{},
 		members: map[string]int{}, tokens: map[string]*fakeToken{ownerToken: {id: 1, user: 1, scopes: []string{"api"}}},
-		hooks: map[string][]*fakeHook{}, nextID: 100, ofProject: map[int64]bool{}, version: "19.2.0-ee"}
+		hooks: map[string][]*fakeHook{}, nextID: 100, ofProject: map[int64]bool{}, names: map[int64]string{}, pictures: map[int64][]byte{}, version: "19.2.0-ee"}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -92,6 +97,16 @@ func (f *serviceAccountGitLab) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := strings.TrimPrefix(r.URL.EscapedPath(), "/api/v4")
+	if r.Method == "PUT" && path == "/user/avatar" {
+		file, _, err := r.FormFile("avatar")
+		if err != nil {
+			answer(400, map[string]string{"error": "avatar is missing"})
+			return
+		}
+		f.pictures[tok.user], _ = io.ReadAll(file)
+		answer(200, map[string]string{"avatar_url": f.avatarURL(tok.user)})
+		return
+	}
 	var body map[string]any
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	parts := strings.Split(strings.Trim(path, "/"), "/")
@@ -99,7 +114,7 @@ func (f *serviceAccountGitLab) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == "GET" && path == "/version":
 		answer(200, map[string]string{"version": f.version})
 	case r.Method == "GET" && path == "/user":
-		answer(200, map[string]any{"id": tok.user, "username": f.username(tok.user)})
+		answer(200, map[string]any{"id": tok.user, "username": f.username(tok.user), "name": f.names[tok.user], "avatar_url": f.avatarURL(tok.user)})
 	case r.Method == "GET" && path == "/personal_access_tokens/self":
 		answer(200, map[string]any{"id": tok.id, "scopes": tok.scopes, "active": true, "revoked": false, "user_id": tok.user, "expires_at": tok.expires})
 	case r.Method == "DELETE" && path == "/personal_access_tokens/self":
@@ -112,7 +127,8 @@ func (f *serviceAccountGitLab) serve(w http.ResponseWriter, r *http.Request) {
 		f.tokens[value] = &fakeToken{id: f.nextID, user: tok.user, scopes: tok.scopes, expires: body["expires_at"].(string)}
 		answer(200, map[string]any{"id": f.nextID, "token": value, "expires_at": body["expires_at"]})
 	case r.Method == "GET" && path == "/projects":
-		if tok.user != 1 && f.members["11/"+strconv.FormatInt(tok.user, 10)] >= 40 {
+		member := "/" + strconv.FormatInt(tok.user, 10)
+		if tok.user != 1 && max(f.members["11"+member], f.members["500"+member]) >= 40 {
 			answer(200, []map[string]any{{"id": 500}})
 			return
 		}
@@ -143,7 +159,7 @@ func (f *serviceAccountGitLab) serve(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "GET" {
 			out := []map[string]any{}
 			for id, name := range f.accounts {
-				out = append(out, map[string]any{"id": id, "username": name})
+				out = append(out, map[string]any{"id": id, "username": name, "name": f.names[id]})
 			}
 			answer(200, out)
 			return
@@ -153,8 +169,19 @@ func (f *serviceAccountGitLab) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.nextID++
-		f.accounts[f.nextID] = body["username"].(string)
+		f.accounts[f.nextID], f.names[f.nextID] = body["username"].(string), body["name"].(string)
 		answer(201, map[string]any{"id": f.nextID, "username": body["username"], "name": body["name"]})
+	case len(parts) == 4 && parts[2] == "service_accounts" && r.Method == "PATCH":
+		id, _ := strconv.ParseInt(parts[3], 10, 64)
+		switch owned := f.ofProject[id] == (parts[0] == "projects"); {
+		case !owned:
+			answer(404, map[string]string{"message": "404 Not Found"})
+		case tok.user != 1 && parts[0] == "groups":
+			answer(403, map[string]string{"message": "403 Forbidden"})
+		default:
+			f.names[id] = body["name"].(string)
+			answer(200, map[string]any{"id": id, "name": f.names[id]})
+		}
 	case len(parts) == 4 && parts[2] == "service_accounts" && r.Method == "DELETE":
 		id, _ := strconv.ParseInt(parts[3], 10, 64)
 		delete(f.accounts, id)
@@ -228,13 +255,13 @@ func (f *serviceAccountGitLab) serveProjectAccounts(user int64, method string, b
 		out := []map[string]any{}
 		for id, name := range f.accounts {
 			if f.ofProject[id] {
-				out = append(out, map[string]any{"id": id, "username": name})
+				out = append(out, map[string]any{"id": id, "username": name, "name": f.names[id]})
 			}
 		}
 		answer(200, out)
 	default:
 		f.nextID++
-		f.accounts[f.nextID], f.ofProject[f.nextID] = body["username"].(string), true
+		f.accounts[f.nextID], f.names[f.nextID], f.ofProject[f.nextID] = body["username"].(string), body["name"].(string), true
 		answer(201, map[string]any{"id": f.nextID, "username": body["username"]})
 	}
 }
@@ -274,6 +301,13 @@ func (f *serviceAccountGitLab) serveHooks(parts []string, method string, body ma
 		f.hooks[project] = kept
 		answer(204, nil)
 	}
+}
+
+func (f *serviceAccountGitLab) avatarURL(id int64) string {
+	if f.pictures[id] == nil {
+		return "https://www.gravatar.com/avatar/0123?s=80&d=identicon"
+	}
+	return f.srv.URL + "/uploads/-/system/user/avatar/" + strconv.FormatInt(id, 10) + "/ploeg.png"
 }
 
 func (f *serviceAccountGitLab) username(id int64) string {
@@ -506,6 +540,58 @@ func TestAProjectHookIsSignedOnGitLab19AndUpdatedInPlace(t *testing.T) {
 	}
 }
 
+func TestAServiceAccountShowsThatItIsPloeg(t *testing.T) {
+	present := func(t *testing.T, f *serviceAccountGitLab, token string) {
+		t.Helper()
+		if err := (Connector{}).PresentAccount(context.Background(), f.inst(), token); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const formerName = "The forge account of acme/team/app"
+	t.Run("an account of a project gets the name and the picture", func(t *testing.T) {
+		f := newServiceAccountGitLab(t)
+		grant, err := bootstrapProject(f, "acme/team/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := f.tokens[grant.Token].user
+		f.names[id] = formerName
+		present(t, f, grant.Token)
+		if f.names[id] != "Ploeg" || !bytes.Equal(f.pictures[id], gitlabavatar.Picture) {
+			t.Fatalf("the account is called %q and has a picture of %d bytes", f.names[id], len(f.pictures[id]))
+		}
+	})
+	t.Run("what a person chose for the account stays", func(t *testing.T) {
+		f := newServiceAccountGitLab(t)
+		grant, err := bootstrapProject(f, "acme/team/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := f.tokens[grant.Token].user
+		f.names[id], f.pictures[id] = "Ploeg for the app", []byte("their own")
+		present(t, f, grant.Token)
+		if f.names[id] != "Ploeg for the app" || string(f.pictures[id]) != "their own" {
+			t.Fatalf("the account is called %q with picture %q", f.names[id], f.pictures[id])
+		}
+	})
+	t.Run("an account of a group gets the picture and keeps the name it may not change", func(t *testing.T) {
+		f := newServiceAccountGitLab(t)
+		grant, err := bootstrap(t, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := f.tokens[grant.Token].user
+		f.names[id] = formerName
+		present(t, f, grant.Token)
+		if f.names[id] != formerName || f.pictures[id] == nil {
+			t.Fatalf("the account is called %q and has a picture of %d bytes", f.names[id], len(f.pictures[id]))
+		}
+		if _, err := bootstrap(t, f); err != nil || f.names[id] != "Ploeg team" {
+			t.Fatalf("connecting again with an Owner's token = %v, name %q; the Owner may rename it", err, f.names[id])
+		}
+	})
+}
+
 func signedDelivery(key string, body []byte, at time.Time) *http.Request {
 	raw, _ := base64.StdEncoding.DecodeString(strings.TrimPrefix(key, SigningTokenPrefix))
 	stamp := strconv.FormatInt(at.Unix(), 10)
@@ -556,6 +642,18 @@ func TestARuntimeDeliveryIsProvedWithItsConnectionsSecret(t *testing.T) {
 	events, err = p.ParseWebhook(withToken("/webhooks/forge/gitlab", static))
 	if err != nil || events[0].Actor != "ploeg-run-0123456789ab" {
 		t.Fatalf("a static delivery = %+v, %v", events, err)
+	}
+	named := strings.Replace(string(body), `"name":"ploeg-run-0123456789ab"`, `"name":"Ploeg builder · Claude Code · run 273"`, 1)
+	for payload, actor := range map[string]string{
+		named: "ploeg-run-273",
+		strings.Replace(named, `"username":"project_500_bot_ab12"`, `"username":"alice"`, 1): "alice",
+		strings.Replace(named, "Ploeg builder", "Our release bot", 1):                        "project_500_bot_ab12",
+	} {
+		r := httptest.NewRequest("POST", "/webhooks/forge/gitlab", strings.NewReader(payload))
+		r.Header.Set("X-Gitlab-Token", static)
+		if events, err := p.ParseWebhook(r); err != nil || events[0].Actor != actor {
+			t.Fatalf("delivery %s = %+v, %v, want actor %q", payload, events, err, actor)
+		}
 	}
 	human := strings.Replace(string(body), `"username":"project_500_bot_ab12"`, `"username":"alice"`, 1)
 	r := httptest.NewRequest("POST", "/webhooks/forge/gitlab", strings.NewReader(human))

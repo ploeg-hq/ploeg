@@ -600,6 +600,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 		WorkTargets:           &httpapi.WorkTargets{Service: workTargets},
 		ToolRegistry:          tools,
 		LiveMessages:          liveMessages,
+		TeamLiveMessages:      cfg.LiveMessages(),
 		FitOpenPullRequests:   cfg.FitsOpenPullRequests(),
 	}
 	runtimeTeams.OnStopped = func(ctx context.Context, runTokens, forgeTokenIDs []string) {

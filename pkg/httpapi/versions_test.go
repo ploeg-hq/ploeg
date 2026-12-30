@@ -142,9 +142,9 @@ type supersedingEngine struct {
 	closed [][2]int64
 }
 
-func (e *supersedingEngine) CloseSupersededPullRequest(_ context.Context, workItemID, mergedID int64) store.VersionSuperseded {
-	e.closed = append(e.closed, [2]int64{workItemID, mergedID})
-	return store.VersionSuperseded{WorkItemID: workItemID, MergedID: mergedID, Repository: "acme/app", PullRequest: 9, Closed: true}
+func (e *supersedingEngine) CloseSupersededPullRequest(_ context.Context, v store.SupersededVersion) store.VersionSuperseded {
+	e.closed = append(e.closed, [2]int64{v.WorkItemID, v.ByID})
+	return store.VersionSuperseded{WorkItemID: v.WorkItemID, ByID: v.ByID, Repository: "acme/app", PullRequest: 9, Closed: true}
 }
 
 func threeVersions(t *testing.T, externalID string) map[string]int64 {

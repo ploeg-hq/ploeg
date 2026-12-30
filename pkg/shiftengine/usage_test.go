@@ -11,10 +11,10 @@ import (
 
 func sampleRuns() []store.RunUsage {
 	return []store.RunUsage{
-		{Role: "analyst", Round: 1, Outcome: "no_change_needed", Verdict: "", Alias: "", HasUsage: true,
+		{ID: 272, Role: "analyst", Harness: "openhands", Round: 1, Outcome: "no_change_needed", Verdict: "", Alias: "", HasUsage: true,
 			Models: []string{"deepseek-flash"}, InputTokens: 1200, OutputTokens: 340, CostUSD: 0.04,
 			Duration: 90 * time.Second},
-		{Role: "builder", Round: 2, Writes: true, Outcome: "pr_opened", Alias: "ploeg-abcdef012345",
+		{ID: 273, Role: "builder", Harness: "claude-code", Round: 2, Writes: true, Outcome: "pr_opened", Alias: "ploeg-abcdef012345",
 			HasUsage: true, Models: []string{"deepseek-flash", "gpt-oss-120b"}, InputTokens: 15004, OutputTokens: 2200,
 			CostUSD: 0.02, AccountState: "reconciled", Duration: 5 * time.Minute},
 	}
@@ -31,8 +31,8 @@ func TestUsageReportRendersPerRunAndTotals(t *testing.T) {
 	for _, want := range []string{
 		usageReportMarker,
 		"### Ploeg report",
-		"| analyst | 1 | no | no_change_needed | — | deepseek-flash | 1.200 / 340 | US$ 0,04 | 1m30s | — |",
-		"| builder | 2 | yes | pr_opened | — | deepseek-flash, gpt-oss-120b | 15.004 / 2.200 | US$ 0,02 | 5m0s | reconciled |",
+		"| analyst · OpenHands · run 272 | 1 | no | no_change_needed | — | deepseek-flash | 1.200 / 340 | US$ 0,04 | 1m30s | — |",
+		"| builder · Claude Code · run 273 | 2 | yes | pr_opened | — | deepseek-flash, gpt-oss-120b | 15.004 / 2.200 | US$ 0,02 | 5m0s | reconciled |",
 		"Authorized: US$ 1,00",
 		"Spent: US$ 0,06",
 		"Reserved: US$ 0,00",
@@ -74,7 +74,7 @@ func TestUsageReportOpensWithWhatAReviewerNeeds(t *testing.T) {
 			t.Errorf("a reviewer does not see %q without unfolding:\n%s", want, body)
 		}
 	}
-	for _, want := range []string{"| builder | 2 |", "Shift totals", "Trace alias", "Spend dashboard"} {
+	for _, want := range []string{"| builder · Claude Code · run 273 | 2 |", "Shift totals", "Trace alias", "Spend dashboard"} {
 		if !strings.Contains(folded, want) || strings.Contains(read, want) {
 			t.Errorf("%q is not folded away:\n%s", want, body)
 		}
@@ -142,9 +142,9 @@ func TestUsageReportPrintsAliasOnly(t *testing.T) {
 }
 
 func TestUsageReportReadingRunHasNoAccountState(t *testing.T) {
-	runs := []store.RunUsage{{Role: "analyst", Round: 1, Outcome: "no_change_needed", HasUsage: true, CostUSD: 0.01}}
+	runs := []store.RunUsage{{ID: 272, Role: "analyst", Round: 1, Outcome: "no_change_needed", HasUsage: true, CostUSD: 0.01}}
 	body := usageReport(usageReportInput{Shift: store.ShiftUsage{Runs: runs}})
-	if !strings.Contains(body, "| analyst | 1 | no | no_change_needed | — |") {
+	if !strings.Contains(body, "| analyst · run 272 | 1 | no | no_change_needed | — |") {
 		t.Errorf("reading Run row is wrong:\n%s", body)
 	}
 	if strings.Contains(body, "reserved|minting") || strings.Contains(body, "AccountState") {

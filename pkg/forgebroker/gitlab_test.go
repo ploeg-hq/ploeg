@@ -1,20 +1,26 @@
 package forgebroker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ploeg-hq/ploeg/pkg/gitlabavatar"
 )
 
 type gitLabMinted struct {
 	ID          int64    `json:"id"`
 	Name        string   `json:"name"`
+	Description string   `json:"description"`
 	Scopes      []string `json:"scopes"`
 	AccessLevel int      `json:"access_level"`
 	CreatedAt   string   `json:"created_at"`
@@ -38,6 +44,9 @@ type projectTokensAPI struct {
 	refuseRotate int
 	account      string
 	now          time.Time
+	pictures     map[string][]byte
+	refuseAvatar bool
+	describes    bool
 }
 
 func (api *projectTokensAPI) find(project, id string) *gitLabMinted {
@@ -82,11 +91,30 @@ func (api *projectTokensAPI) rotate(w http.ResponseWriter, r *http.Request, old 
 	_ = json.NewEncoder(w).Encode(map[string]any{"id": fresh.ID, "name": fresh.Name, "token": fmt.Sprintf("run-pat-%d", fresh.ID), "expires_at": fresh.ExpiresAt})
 }
 
+// avatar takes a picture from an account that may write, as GitLab does.
+func (api *projectTokensAPI) avatar(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	may := slices.ContainsFunc(api.tokens, func(m *gitLabMinted) bool {
+		return !m.Revoked && token == fmt.Sprintf("run-pat-%d", m.ID) && slices.Contains(m.Scopes, "api")
+	})
+	file, _, err := r.FormFile("avatar")
+	if api.refuseAvatar || !may || err != nil {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	api.pictures[token], _ = io.ReadAll(file)
+	_, _ = w.Write([]byte(`{"avatar_url":"https://gitlab.example.com/uploads/-/system/user/avatar/9/ploeg.png"}`))
+}
+
 func newProjectTokensAPI(t *testing.T) *projectTokensAPI {
-	api := &projectTokensAPI{next: 900, account: "sa-pat-1"}
+	api := &projectTokensAPI{next: 900, account: "sa-pat-1", pictures: map[string][]byte{}, describes: true}
 	api.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		api.mu.Lock()
 		defer api.mu.Unlock()
+		if r.Method == http.MethodPut && r.URL.Path == "/api/v4/user/avatar" {
+			api.avatar(w, r)
+			return
+		}
 		if r.Header.Get("PRIVATE-TOKEN") != api.account {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -108,12 +136,15 @@ func newProjectTokensAPI(t *testing.T) *projectTokensAPI {
 			}
 			var m gitLabMinted
 			_ = json.NewDecoder(r.Body).Decode(&m)
+			if !api.describes {
+				m.Description = ""
+			}
 			api.next++
 			m.ID, m.project, m.family = api.next, parts[1], api.next
 			m.CreatedAt = api.now.UTC().Format(time.RFC3339)
 			api.tokens = append(api.tokens, &m)
 			w.WriteHeader(http.StatusCreated)
-			_ = json.NewEncoder(w).Encode(map[string]any{"id": m.ID, "name": m.Name, "token": fmt.Sprintf("run-pat-%d", m.ID), "expires_at": m.ExpiresAt})
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": m.ID, "name": m.Name, "description": m.Description, "token": fmt.Sprintf("run-pat-%d", m.ID), "expires_at": m.ExpiresAt})
 		case r.Method == http.MethodGet && len(parts) == 4:
 			m := api.find(parts[1], parts[3])
 			if m == nil {
@@ -184,6 +215,46 @@ func TestAGitLabMintIsAProjectTokenOfTheRunsProjectByIdWithTheRunsRole(t *testin
 	}
 	if _, err := g.Mint(context.Background(), MintRequest{RunToken: "runbad", RepositoryID: "acme"}); err == nil {
 		t.Fatal("a non-numeric repository id was minted on")
+	}
+}
+
+func TestAGitLabAccountOfAWritingRunCarriesItsNameAndPloegsPicture(t *testing.T) {
+	api := newProjectTokensAPI(t)
+	g := api.broker(time.Now())
+	run := MintRequest{RunToken: "aaaabbbbcccc1234", Name: "Ploeg builder · Claude Code · run 273", RepositoryID: "500"}
+	cred, err := g.Mint(context.Background(), run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := api.tokens[0]; m.Name != run.Name || cred.Name != run.Name {
+		t.Fatalf("the account is called %q and the credential %q, want %q", m.Name, cred.Name, run.Name)
+	}
+	if !bytes.Equal(api.pictures[cred.Token], gitlabavatar.Picture) || len(gitlabavatar.Picture) == 0 {
+		t.Fatalf("the account has a picture of %d bytes, want Ploeg's", len(api.pictures[cred.Token]))
+	}
+	run.Read = true
+	if _, err := g.Mint(context.Background(), run); err != nil || len(api.pictures) != 1 {
+		t.Fatalf("mint = %v with %d pictures; a reading Run's token cannot change its account", err, len(api.pictures))
+	}
+	api.refuseAvatar, run.Read = true, false
+	if cred, err := g.Mint(context.Background(), run); err != nil || cred.Token == "" {
+		t.Fatalf("mint = %+v, %v; a Run needs no picture to work", cred, err)
+	}
+}
+
+func TestAGitLabThatKeepsNoDescriptionNamesTheAccountByItsRunToken(t *testing.T) {
+	api := newProjectTokensAPI(t)
+	api.describes = false
+	g := api.broker(time.Now())
+	cred, err := g.Mint(context.Background(), MintRequest{RunToken: strings.Repeat("a", 12), Name: "Ploeg builder · run 273", RepositoryID: "500"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(api.tokens) != 2 || !api.tokens[0].Revoked || api.tokens[1].Name != "ploeg-run-"+strings.Repeat("a", 12) || cred.Name != api.tokens[1].Name {
+		t.Fatalf("tokens = %+v; the sweep must find the token by its name, and no second one may live", api.tokens)
+	}
+	if n, err := g.SweepOrphans(context.Background(), allEndedBut()); err != nil || n != 1 || !api.tokens[1].Revoked {
+		t.Fatalf("sweep = %d, %v", n, err)
 	}
 }
 
@@ -297,8 +368,8 @@ func TestAGitLabSweepRevokesOnlyOrphansAndListsBeforeItReadsRuns(t *testing.T) {
 	g.Projects = func(context.Context) ([]string, error) { return []string{"500", "acme/other"}, nil }
 	ctx := context.Background()
 	orphan, alive := strings.Repeat("a", 12)+"1", strings.Repeat("b", 12)+"2"
-	for _, run := range []string{orphan, alive} {
-		if _, err := g.Mint(ctx, MintRequest{RunToken: run, RepositoryID: "500"}); err != nil {
+	for run, name := range map[string]string{orphan: "Ploeg builder · run 1", alive: "Ploeg builder · run 2"} {
+		if _, err := g.Mint(ctx, MintRequest{RunToken: run, Name: name, RepositoryID: "500"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -317,7 +388,7 @@ func TestAGitLabSweepRevokesOnlyOrphansAndListsBeforeItReadsRuns(t *testing.T) {
 		t.Fatalf("sweep = %d, %v", n, err)
 	}
 	for _, m := range api.tokens[:4] {
-		want := m.Name == "ploeg-run-"+strings.Repeat("a", 12) || m.Name == "ploeg-run-"+strings.Repeat("c", 12)
+		want := m.Name == "Ploeg builder · run 1" || m.Name == "ploeg-run-"+strings.Repeat("c", 12)
 		if m.Revoked != want {
 			t.Errorf("%s on %s revoked = %v, want %v", m.Name, m.project, m.Revoked, want)
 		}

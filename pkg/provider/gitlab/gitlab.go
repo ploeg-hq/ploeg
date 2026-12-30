@@ -39,6 +39,7 @@ import (
 
 	"github.com/ploeg-hq/ploeg/pkg/apilimit"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
+	"github.com/ploeg-hq/ploeg/pkg/runname"
 	"github.com/ploeg-hq/ploeg/pkg/untrusted"
 )
 
@@ -757,10 +758,16 @@ var projectBotUsername = regexp.MustCompile(`^project_[0-9]+_bot`)
 
 // actor is the login an event is attributed to. A per-Run project access
 // token's bot user carries the token's name as its display name (ADR-0203),
-// so its events are attributed to that name, which provider.RunActorPrefix
-// marks as Ploeg's own.
+// so its events are attributed to that Run, which provider.RunActorPrefix
+// marks as Ploeg's own. Earlier releases began the name with that prefix.
 func (h hook) actor() string {
-	if strings.HasPrefix(h.User.Name, provider.RunActorPrefix) && projectBotUsername.MatchString(h.User.Username) {
+	if !projectBotUsername.MatchString(h.User.Username) {
+		return h.User.Username
+	}
+	if run, ok := runname.OfAccount(h.User.Name); ok {
+		return provider.RunActorPrefix + run
+	}
+	if strings.HasPrefix(h.User.Name, provider.RunActorPrefix) {
 		return h.User.Name
 	}
 	return h.User.Username

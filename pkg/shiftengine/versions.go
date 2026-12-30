@@ -13,7 +13,8 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
-// VersionSettler withdraws the versions of a task that is decided (ADR-0215).
+// VersionSettler withdraws the versions of a task that is decided (ADR-0215,
+// ADR-0233).
 type VersionSettler interface {
 	SettleVersions(ctx context.Context)
 }
@@ -77,24 +78,28 @@ func versionBy(item work.WorkItem) string {
 }
 
 // CloseSupersededPullRequest closes the pull request of a version Ploeg
-// withdrew because a person merged another version of the same task. Its
-// branch stays.
-func (e *Engine) CloseSupersededPullRequest(ctx context.Context, workItemID, mergedID int64) store.VersionSuperseded {
-	c := e.closeDelivered(ctx, workItemID, "superseded version", e.supersededComment(ctx, mergedID))
-	return store.VersionSuperseded{WorkItemID: workItemID, MergedID: mergedID, Repository: c.repository,
+// withdrew because a person merged another version of the same task, or chose
+// it to go on with. Its branch stays.
+func (e *Engine) CloseSupersededPullRequest(ctx context.Context, v store.SupersededVersion) store.VersionSuperseded {
+	chosen := v.Reason == store.CloseReasonAnotherVersionChosen
+	c := e.closeDelivered(ctx, v.WorkItemID, "superseded version", e.supersededComment(ctx, v.ByID, chosen))
+	return store.VersionSuperseded{WorkItemID: v.WorkItemID, ByID: v.ByID, Chosen: chosen, Repository: c.repository,
 		PullRequest: c.number, PullRequestURL: c.url, Closed: c.closed, Error: c.err}
 }
 
-func (e *Engine) supersededComment(ctx context.Context, mergedID int64) string {
-	merged := "another version of the same task was merged"
-	if item, err := e.Store.WorkItem(ctx, mergedID); err == nil && item.Target != nil {
-		if reports, err := e.Store.LastDelivery(ctx, mergedID, 0); err == nil {
+func (e *Engine) supersededComment(ctx context.Context, byID int64, chosen bool) string {
+	why, next := "another version of the same task was merged", "Reopen the pull request if you still need something from it."
+	if chosen {
+		why, next = "a person goes on with another version of the same task", "Choose this version instead, where you compared them, and Ploeg opens it again."
+	}
+	if item, err := e.Store.WorkItem(ctx, byID); err == nil && item.Target != nil {
+		if reports, err := e.Store.LastDelivery(ctx, byID, 0); err == nil {
 			if link, _ := e.deliveredPullRequest(item, reports); link != "" {
-				merged += ": " + link
+				why += ": " + link
 			}
 		}
 	}
-	return fmt.Sprintf("Ploeg closed this pull request because %s\n\nIts branch is kept. Reopen the pull request if you still need something from it.\n", merged)
+	return fmt.Sprintf("Ploeg closed this pull request because %s\n\nIts branch is kept. %s\n", why, next)
 }
 
 // trackerTask is the tracker task that hears about a pull request: the item's

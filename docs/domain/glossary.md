@@ -413,7 +413,7 @@ Evidence reported by an explicitly authorized verifier for one Delivery Candidat
 ## Version
 *Context: Dispatch*
 
-One of several Work Items for the same task, each built by another Harness with its own branch, Shift, Budget and pull request (ADR-0215, proposed). The first version is the Work Item of the task itself; the others name it, and on a tracker only the first is tied to the Tracker Item. Versions share the Team, repository and base branch, and no Run is told about another version. A person chooses by merging one: Ploeg then withdraws the others and closes their pull requests.
+One of several Work Items for the same task, each built by another Harness with its own branch, Shift, Budget and pull request (ADR-0215, proposed). The first version is the Work Item of the task itself; the others name it, and on a tracker only the first is tied to the Tracker Item. Versions share the Team, repository and base branch, and no Run is told about another version. A person chooses the one to go on with (ADR-0233, proposed): it becomes the first version, and Ploeg withdraws the others and closes their pull requests. Merging one without choosing does the same.
 
 **Do not use:** attempt, variant, bake-off  
 **Not to be confused with** [Shift](#shift): A Shift is one attempt on a Work Item. A second attempt by the same Work Item is a new Shift, not a version.  

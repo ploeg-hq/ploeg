@@ -66,6 +66,10 @@ type TaskSpec struct {
 	// its work was squashed into the base branch. It is not part of the
 	// published Task Spec.
 	StartsAnew bool `json:"-"`
+	// OpensDraft says that the writer opens its pull request as a draft,
+	// because a person has yet to choose between it and other versions of the
+	// same task (ADR-0233). It is not part of the published Task Spec.
+	OpensDraft bool `json:"-"`
 	// ContextIndex is the index of the unpacked context as the prompt
 	// carries it. The worker composes the prompt; it is not part of the
 	// published Task Spec.

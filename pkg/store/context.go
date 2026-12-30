@@ -198,10 +198,11 @@ func (s *Store) GetWorkItemContext(ctx context.Context, id string) (WorkItemCont
 }
 
 // runContextFrom joins a Run r with the context c it is given: that of its Work
-// Item, and in the version a trial made also that of the task itself, because
-// no consumer sees that version arrive to add the files again (ADR-0224).
-const runContextFrom = ` FROM agent_runs r JOIN work_items w ON w.id = r.work_item_id
-		JOIN work_item_context c ON c.work_item_id = w.id OR (w.trial IS NOT NULL AND c.work_item_id = w.version_of)`
+// Item, and in the version a trial made also that of the task as it came in,
+// because no consumer sees that version arrive to add the files again
+// (ADR-0224).
+var runContextFrom = ` FROM agent_runs r JOIN work_items w ON w.id = r.work_item_id
+		JOIN work_item_context c ON c.work_item_id = w.id OR (w.trial IS NOT NULL AND c.work_item_id = ` + oldestVersionSQL("w") + `)`
 
 // RunContext lists the context a running Run is given: its Work Item's
 // items added before the Run started, oldest first.

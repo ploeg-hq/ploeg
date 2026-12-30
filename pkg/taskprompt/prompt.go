@@ -180,7 +180,7 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 		fmt.Fprintf(&b, proofContract, noun)
 		b.WriteString(readReviewCommentsInstruction(spec.Repo, path.Base(priorPR)))
 	} else {
-		b.WriteString(openChangeRequestInstruction(spec.Repo, base, ref))
+		b.WriteString(openChangeRequestInstruction(spec.Repo, base, ref, spec.OpensDraft))
 		b.WriteString(followLinkInstruction(spec.WorkItemURL, ref))
 		fmt.Fprintf(&b, `- Start the %[1]s description with a "Problem" and a "Solution" section
   holding the same text you write to PLOEG_OUTCOME_FILE below. When the
@@ -559,14 +559,34 @@ const openedReady = `  Open it ready for review, not as a draft, unless the repo
   instructions ask for a draft: nobody can merge a draft.
 `
 
-func openChangeRequestInstruction(repo harness.RepoRef, base, ref string) string {
+// openedAsOffer keeps several versions of one task out of the way of the
+// people who review and merge, until one of them chose which to go on with.
+func openedAsOffer(repo harness.RepoRef) string {
+	mark := `start its title with "Draft: "`
+	switch repo.Dialect() {
+	case harness.ForgeGitHub:
+		mark = `send "draft": true`
+	case harness.ForgeForgejo:
+		mark = `start its title with "WIP: "`
+	}
+	return `  Open it as a draft: ` + mark + `.
+  Other agents build this task too, and a person chooses which version to go
+  on with. When the forge refuses a draft, open it without one.
+`
+}
+
+func openChangeRequestInstruction(repo harness.RepoRef, base, ref string, offer bool) string {
+	opened := openedReady
+	if offer {
+		opened = openedAsOffer(repo)
+	}
 	if repo.Dialect() == harness.ForgeGitLab {
 		return fmt.Sprintf(`- When the work is complete: push the branch and open a merge request with
   target branch %[3]s via the GitLab API — POST
   %[1]s/api/v4/projects/%[2]s/merge_requests with source_branch, target_branch
   and title — sending the token in AGENT_BUILDER_TOKEN as the PRIVATE-TOKEN
   header. Put "%[4]s" in the description.
-`+openedReady, repo.ForgeURL, url.QueryEscape(repo.ProjectPath()), base, ref)
+`+opened, repo.ForgeURL, url.QueryEscape(repo.ProjectPath()), base, ref)
 	}
 	if repo.Dialect() == harness.ForgeGitHub {
 		return fmt.Sprintf(`- When the work is complete: push the branch and open a pull request with base
@@ -574,13 +594,13 @@ func openChangeRequestInstruction(repo harness.RepoRef, base, ref string) string
   base, title and body — sending the token in AGENT_BUILDER_TOKEN as the
   "Authorization: Bearer" header. Put "%[4]s" in the PR body. Leave
   .github/workflows unchanged: the Run's credential cannot push it.
-`+openedReady, githubapi.APIURL(repo.ForgeURL), repo.ProjectPath(), base, ref)
+`+opened, githubapi.APIURL(repo.ForgeURL), repo.ProjectPath(), base, ref)
 	}
 	return fmt.Sprintf(`- When the work is complete: push the branch and open a pull request with base
   branch %[4]s via the Forgejo API (%[1]s/api/v1/repos/%[2]s/%[3]s/pulls)
   authenticated as agent-builder: send the header
   "Authorization: token $AGENT_BUILDER_TOKEN". Put "%[5]s" in the PR body.
-`+openedReady, repo.ForgeURL, repo.Owner, repo.Name, base, ref)
+`+opened, repo.ForgeURL, repo.Owner, repo.Name, base, ref)
 }
 
 // updateChangeRequestInstruction keeps the text a person merges on in step with

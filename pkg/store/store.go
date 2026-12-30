@@ -196,8 +196,10 @@ func audit(ctx context.Context, tx pgx.Tx, actor, action string, workItemID *int
 // refreshes the mirror; re-assignment of a finished item (done, stale,
 // needs_human, awaiting_review, withdrawn) is a fresh human mandate — it re-queues the item and resets
 // the attempt budget (VIK-588). An assignment ends the work a person does on
-// the item themselves (ADR-0227). The returned state is the item's actual
-// post-upsert state so callers can log the truth.
+// the item themselves (ADR-0227). The version a person chose is the item, so it
+// keeps its own agents and the others stay as they are, until it is done and
+// the assignment starts the task anew (ADR-0233). The returned state is the
+// item's actual post-upsert state so callers can log the truth.
 func (s *Store) IngestAssigned(ctx context.Context, item work.WorkItem) (int64, work.State, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -215,6 +217,7 @@ func (s *Store) IngestAssigned(ctx context.Context, item work.WorkItem) (int64, 
 	}
 	var id int64
 	var state string
+	var chosen bool
 	err = tx.QueryRow(ctx, `
 		INSERT INTO work_items (provider, external_id, revision, team, state, origin, priority, title, description, url,
 			external_scope, target_forge, target_owner, target_repo, target_base_branch, route_rule, route_hint,
@@ -239,16 +242,18 @@ func (s *Store) IngestAssigned(ctx context.Context, item work.WorkItem) (int64, 
 			target_base_branch = CASE WHEN work_items.operator_owned OR work_items.state = 'active' THEN work_items.target_base_branch ELSE EXCLUDED.target_base_branch END,
 			route_rule         = CASE WHEN work_items.operator_owned OR work_items.state = 'active' THEN work_items.route_rule         ELSE EXCLUDED.route_rule         END,
 			route_hint         = CASE WHEN work_items.operator_owned OR work_items.state = 'active' THEN work_items.route_hint         ELSE EXCLUDED.route_hint         END,
-			harness_requested  = CASE WHEN work_items.operator_owned OR work_items.state = 'active' THEN work_items.harness_requested  ELSE EXCLUDED.harness_requested  END,
-			role_choices       = CASE WHEN work_items.operator_owned OR work_items.state = 'active' THEN work_items.role_choices       ELSE EXCLUDED.role_choices       END,
-			role_instructions  = CASE WHEN work_items.operator_owned OR work_items.state = 'active' THEN work_items.role_instructions  ELSE EXCLUDED.role_instructions  END,
+			harness_requested  = CASE WHEN work_items.operator_owned OR work_items.state = 'active' OR work_items.chosen_at IS NOT NULL AND work_items.state <> 'done' THEN work_items.harness_requested  ELSE EXCLUDED.harness_requested  END,
+			role_choices       = CASE WHEN work_items.operator_owned OR work_items.state = 'active' OR work_items.chosen_at IS NOT NULL AND work_items.state <> 'done' THEN work_items.role_choices       ELSE EXCLUDED.role_choices       END,
+			role_instructions  = CASE WHEN work_items.operator_owned OR work_items.state = 'active' OR work_items.chosen_at IS NOT NULL AND work_items.state <> 'done' THEN work_items.role_instructions  ELSE EXCLUDED.role_instructions  END,
 			next_eligible_at  = CASE WHEN work_items.operator_owned THEN work_items.next_eligible_at ELSE NULL END,
+			chosen_at = CASE WHEN work_items.state <> 'done' THEN work_items.chosen_at END,
+			chosen_by = CASE WHEN work_items.state <> 'done' THEN work_items.chosen_by END,
 			updated_at = now()
-		RETURNING id, state`,
+		RETURNING id, state, chosen_at IS NOT NULL`,
 		item.Provider, item.ExternalID, item.Revision, item.Team,
 		string(work.StateQueued), string(work.OriginAssignment), item.Priority, item.Title, item.Description, item.URL,
 		item.ExternalScope, t.Forge, t.Owner, t.Repo, t.BaseBranch, item.RouteRule, item.RouteHint,
-		trackerCreated(item), trackerEstimate(item), nullable(item.Harness), choices.choices, choices.instructions).Scan(&id, &state)
+		trackerCreated(item), trackerEstimate(item), nullable(item.Harness), choices.choices, choices.instructions).Scan(&id, &state, &chosen)
 	if err != nil {
 		return 0, "", err
 	}
@@ -259,7 +264,7 @@ func (s *Store) IngestAssigned(ctx context.Context, item work.WorkItem) (int64, 
 	if state, err = queueAssigned(ctx, tx, id, state); err != nil {
 		return 0, "", err
 	}
-	if state == string(work.StateQueued) {
+	if state == string(work.StateQueued) && !chosen {
 		if err := ingestVersions(ctx, tx, id, item, before != state); err != nil {
 			return 0, "", err
 		}

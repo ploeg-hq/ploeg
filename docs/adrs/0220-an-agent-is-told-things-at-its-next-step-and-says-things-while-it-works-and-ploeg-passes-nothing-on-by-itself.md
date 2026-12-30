@@ -34,7 +34,7 @@ ADR-0124 kept agents from talking because harnesses took one prompt turn. That i
 
 ## Decision Outcome
 
-Chosen option: "**Ploeg carries messages between a Run and the board both ways while it works, and an operator consumer decides who gets one**". It is off until an installation sets `PLOEG_LIVE_MESSAGES=on` (chart `liveMessages.enabled`).
+Chosen option: "**Ploeg carries messages between a Run and the board both ways while it works, and an operator consumer decides who gets one**". It is off until an installation sets `PLOEG_LIVE_MESSAGES=on` (chart `liveMessages.enabled`), or a Team sets `liveMessages: true` in `config.teams`. A Team's own `true` or `false` counts before the installation's, so that one Team can try it while the others notice nothing.
 
 1. **One exchange.** While its agent works, the worker calls `POST /api/v1/runs/{token}/messages` every ten seconds. The request carries what the agent said and plans; the response what it should be told and was not told yet. ADR-0124's checkpoints stay as they are, except that `before_finish` leaves out what the agent was already told.
 2. **What an agent says.** It appends lines to the file `PLOEG_OUTBOX_FILE`: a message with a text and, when it is for one Work Item, its name as the agent was shown it. At most 12 a Run, 2,000 characters each. The worker withholds a line with one of the Run's credentials, ploegd masks keys it recognizes. ploegd stores them in `run_messages` and gives them to operator consumers in the Work Item's detail as `messages`.
@@ -63,6 +63,7 @@ This narrows one line of ADR-0124, "agents never talk to each other". The rest o
 ### Confirmation
 
 * `go test ./pkg/httpapi/ -run TestRunMessages`: what an agent says is on the Work Item once and without a credential; what is left for it is returned until it was told; two writers that plan one file are both told, and shown how the other changed it, without a credential and without its other files; a silent writer with changes is asked once to tell the others; the route and the claim are silent while it is off.
+* `go test ./pkg/httpapi/ -run TestRunMessages_FollowWhatTheTeamSays`: a Team's `true` and `false` both win from the installation, in the claim, on the route and in the Work Item's detail.
 * `go test ./pkg/worker/ -run TestLiveMessages`: the outbox, the withheld lines, the changed files, the edits that are shown and when, the board file and what is left for the end of the turn.
 * `go test ./pkg/harness/...`: each adapter hands a message over during the turn, and gives back one its agent did not take.
 * `PLOEG_HARNESS_DELIVERY=1 go test ./pkg/worker/ -run TestHarnessDelivery_AWorkingAgentTalksWithOthers` runs every harness of the agent image against a scripted model that delivers only after it read the answer to what it said. The required job `hostile-repository` runs it.

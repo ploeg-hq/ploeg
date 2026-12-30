@@ -215,7 +215,7 @@ func TestShadow_CostCountsInTheShift(t *testing.T) {
 func TestShadow_UsageReportRowHidesTheVerdict(t *testing.T) {
 	row := runRow(store.RunUsage{Role: "shadow-reviewer", Round: 2, Shadow: true, Outcome: "no_change_needed",
 		Verdict: harness.VerdictRequestChanges, HasUsage: true, CostUSD: 0.07})
-	if !strings.Contains(row, "shadow-reviewer (shadow)") || strings.Contains(row, "request changes") || !strings.Contains(row, "0,07") {
+	if !strings.Contains(row, "shadow-reviewer · run ") || !strings.Contains(row, " (shadow) |") || strings.Contains(row, "request changes") || !strings.Contains(row, "0,07") {
 		t.Fatalf("row = %q", row)
 	}
 }

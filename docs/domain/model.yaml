@@ -229,8 +229,10 @@ terms:
       proposed). The first version is the Work Item of the task itself; the
       others name it, and on a tracker only the first is tied to the Tracker
       Item. Versions share the Team, repository and base branch, and no Run
-      is told about another version. A person chooses by merging one: Ploeg
-      then withdraws the others and closes their pull requests.
+      is told about another version. A person chooses the one to go on with
+      (ADR-0233, proposed): it becomes the first version, and Ploeg withdraws
+      the others and closes their pull requests. Merging one without choosing
+      does the same.
     context: Dispatch
     avoid: [attempt, variant, bake-off]
     not_to_be_confused_with:

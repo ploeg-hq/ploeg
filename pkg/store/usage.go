@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"github.com/ploeg-hq/ploeg/pkg/runname"
 )
 
 // RunUsage is one finished Run's accounting as the pull request report needs
@@ -12,6 +14,7 @@ import (
 // keys ReconcileLLMAccountWithUsage merges) and run_llm_accounts — so the
 // report needs no migration and no gateway call.
 type RunUsage struct {
+	ID     int64
 	Role   string
 	Round  int
 	Writes bool
@@ -38,6 +41,14 @@ type RunUsage struct {
 	// AccountState is run_llm_accounts.state, "" when the Run has no managed
 	// account (a reading Run mints none, ADR-0013).
 	AccountState string
+	// Harness and Profile are the keys the Run's worker claimed with, "" when
+	// it named none.
+	Harness, Profile string
+}
+
+// Name is what the Run is called, as on the forge account made for it.
+func (r RunUsage) Name() string {
+	return runname.Run{ID: r.ID, Role: r.Role, Harness: r.Harness, Profile: r.Profile}.String()
 }
 
 // Settled reports whether this Run's gateway account has been reconciled.
@@ -95,7 +106,7 @@ func (s *Store) ShiftUsage(ctx context.Context, shiftID int64) (ShiftUsage, erro
 	}
 
 	rows, err := s.pool.Query(ctx, `
-		SELECT r.role, r.round, r.writes, r.shadow, COALESCE(r.outcome, ''), r.verdict,
+		SELECT r.id, COALESCE(r.harness, ''), COALESCE(r.harness_profile, ''), r.role, r.round, r.writes, r.shadow, COALESCE(r.outcome, ''), r.verdict,
 		       COALESCE(a.alias, ''), COALESCE(a.state, ''),
 		       r.authorized, r.usage,
 		       COALESCE(EXTRACT(EPOCH FROM (r.finished_at - r.started_at)), 0)::float8
@@ -112,7 +123,7 @@ func (s *Store) ShiftUsage(ctx context.Context, shiftID int64) (ShiftUsage, erro
 		var r RunUsage
 		var raw []byte
 		var seconds float64
-		if err := rows.Scan(&r.Role, &r.Round, &r.Writes, &r.Shadow, &r.Outcome, &r.Verdict,
+		if err := rows.Scan(&r.ID, &r.Harness, &r.Profile, &r.Role, &r.Round, &r.Writes, &r.Shadow, &r.Outcome, &r.Verdict,
 			&r.Alias, &r.AccountState, &r.Authorized, &raw, &seconds); err != nil {
 			return ShiftUsage{}, err
 		}

@@ -67,7 +67,7 @@ func gitlabMinter(log *slog.Logger, active map[string]activeForge) (*forgebroker
 		return nil, errors.New("PLOEG_GITLAB_MINT_PER_RUN is on but PLOEG_GITLAB_TOKEN is unset: it must be a group service account's token with api scope")
 	}
 	log.Info("per-run GitLab project access tokens enabled", "url", gl.url)
-	return &forgebroker.GitLab{APIURL: gl.url + "/api/v4", Token: token}, nil
+	return &forgebroker.GitLab{APIURL: gl.url + "/api/v4", Token: token, Log: log}, nil
 }
 
 // sweepGitLabTargets lets the static GitLab broker's sweep list the projects

@@ -80,32 +80,20 @@ type closedDelivery struct {
 // closeDelivered closes the pull request a Work Item delivered, keeps its
 // branch and comments why. why names the occasion in the log.
 func (e *Engine) closeDelivered(ctx context.Context, workItemID int64, why, comment string) closedDelivery {
-	var out closedDelivery
-	item, err := e.Store.WorkItem(ctx, workItemID)
-	if err != nil || item.Target == nil {
-		return out
-	}
-	out.repository = item.Target.Owner + "/" + item.Target.Repo
-	if reports, err := e.Store.LastDelivery(ctx, workItemID, 0); err == nil {
-		out.url, out.number = pullRequest(reports, out.repository)
-	}
-	fp, skip := e.forgeOf(*item.Target)
-	var closer provider.PullRequestCloser
-	if skip == "" {
-		closer, _ = fp.(provider.PullRequestCloser)
-	}
-	if closer != nil && out.number == 0 {
-		if open, err := closer.OpenPullRequests(ctx, out.repository, work.Branch(item)); err == nil && len(open) > 0 {
-			out.number = open[0]
-		}
-	}
+	c, err := e.changeOf(ctx, workItemID)
+	out := closedDelivery{repository: c.repository, url: c.url, number: c.number}
+	fp := c.forge
+	closer, can := fp.(provider.PullRequestCloser)
 	switch {
+	case err != nil:
+		e.Log.Error(why+": its pull request was not looked up", "work_item", workItemID, "err", err)
+		return out
 	case out.number == 0:
 		return out
-	case skip != "":
-		out.err = skip
+	case c.unreachable != "":
+		out.err = c.unreachable
 		return out
-	case closer == nil:
+	case !can:
 		out.err = "forge provider " + fp.Name() + " cannot close pull requests"
 		return out
 	}

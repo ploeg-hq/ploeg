@@ -172,7 +172,10 @@ func (e *Engine) ensureShift(ctx context.Context, workItemID int64, item work.Wo
 		if err != nil || !admitted {
 			return err
 		}
-		branch := work.Branch(item)
+		branch, err := e.Store.WorkBranch(ctx, workItemID, item)
+		if err != nil {
+			return err
+		}
 		_, err = e.Store.OpenShift(ctx, workItemID, item.Team, branch, float64(tp.Pool))
 		if err != nil {
 			// Unique-index violation = someone else opened it between our read
