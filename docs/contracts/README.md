@@ -575,7 +575,11 @@ permission, `X-Ploeg-Actor` and team scope. The live Shift closes with reason
 `withdrawn_by_operator`, pending Runs are cancelled, running Runs are finished
 and their model keys blocked, and the Work Item becomes `withdrawn`. A
 repeated call returns `withdrawn: false`. An item bound to an Operator
-Execution returns 409; cancel the execution instead.
+Execution returns 409 `operator_owned` while its consumer keeps that execution
+alive; cancel the execution instead. Once the item waits on a person
+(`needs_human`) and its execution failed, or nobody renewed it in time, cancel
+withdraws it with reason `withdrawn_session_ended` and ends the execution, so
+work is never stuck behind a consumer that is gone.
 
 A stopped Work Item (`needs_human`, `awaiting_review` or `stale`) that a
 tracker holds is left alone: closing its task settles it. One that no tracker
