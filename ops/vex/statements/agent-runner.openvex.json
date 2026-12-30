@@ -126,7 +126,7 @@
       ],
       "status": "not_affected",
       "justification": "vulnerable_code_not_present",
-      "impact_statement": "CVE-2026-157324 is in httpd, the web server BusyBox can be built with: 1.31.0 through 1.38.0 pass a client's Proxy header to CGI scripts as HTTP_PROXY, per VulnCheck (CVSS 4.0 8.3). No fixed version exists yet (read 2026-12-30), so no rebuild removes the finding. Wolfi builds BusyBox without httpd: in this image `busybox httpd` answers `applet not found` (1.38.0-r4, checked 2026-12-30), and the image build fails when `busybox --list` names httpd. Drop this statement when Wolfi publishes a busybox build with the fix."
+      "impact_statement": "CVE-2026-157324 is in BusyBox's httpd applet: a Proxy request header becomes the HTTP_PROXY variable of the CGI scripts it starts, per VulnCheck (CVSS 4.0 8.3). It affects 1.31.0 through 1.38.0, and 1.38.0 is the newest release (read 2026-12-30), so no rebuild removes the finding. Wolfi builds BusyBox without that applet: the binary of busybox 1.38.0-r4 in this image (v0.2.0-rc.290, sha256 1659f900713a) lists no httpd among its applets and holds none of the applet's CGI variable names, such as GATEWAY_INTERFACE. Drop this statement when Wolfi publishes a busybox build with the fix, or when its build starts to include httpd."
     }
   ]
 }

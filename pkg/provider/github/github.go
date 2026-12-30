@@ -268,6 +268,7 @@ func (p *Provider) PullRequestFacts(ctx context.Context, repo string, pr int) (p
 
 type pullRequest struct {
 	Number         int    `json:"number"`
+	HTMLURL        string `json:"html_url"`
 	State          string `json:"state"`
 	Merged         bool   `json:"merged"`
 	MergedAt       string `json:"merged_at"`
