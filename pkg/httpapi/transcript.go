@@ -3,7 +3,6 @@ package httpapi
 import (
 	"errors"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -128,21 +127,13 @@ func (s *Server) handleOperatorRunTranscript(w http.ResponseWriter, r *http.Requ
 	if !operatorGET(w, r) {
 		return
 	}
-	id, err := store.OperatorCursor(r.PathValue("id"))
-	if err != nil || id == 0 {
-		operatorError(w, 400, "invalid_request", "Invalid resource identifier.")
+	id, ok := operatorPathID(w, r)
+	if !ok {
 		return
 	}
-	q, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		operatorError(w, 400, "invalid_request", "Malformed query parameters.")
+	q, ok := operatorQuery(w, r, "after", "limit")
+	if !ok {
 		return
-	}
-	for key, values := range q {
-		if (key != "after" && key != "limit") || len(values) != 1 || values[0] == "" {
-			operatorError(w, 400, "invalid_request", "Unknown, empty or repeated query parameter.")
-			return
-		}
 	}
 	after, err := store.OperatorCursor(q.Get("after"))
 	if err != nil || after > transcript.MaxSeq {

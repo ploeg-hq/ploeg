@@ -99,6 +99,7 @@ type session struct {
 	lastMessage string
 	toolCalls   int64
 	toolsByKind map[string]int64
+	begun       map[string]time.Time
 	failure     *event
 	usage       conversation
 	// rested is the status the running turn came to rest in, "" while it goes
@@ -137,7 +138,7 @@ func (a *Adapter) Run(ctx context.Context, spec harness.TaskSpec, env harness.Ru
 	}
 	defer server.stop(a.termGrace)
 
-	s := &session{toolsByKind: map[string]int64{}}
+	s := &session{toolsByKind: map[string]int64{}, begun: map[string]time.Time{}}
 	end := a.converse(ctx, spec, env, server, s, outcomePath, log)
 	if s.id != "" {
 		usageCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

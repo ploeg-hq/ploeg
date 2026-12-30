@@ -161,6 +161,7 @@ type deliveryCall struct {
 }
 
 type deliveryReply struct {
+	id        string
 	tool      string
 	arguments map[string]any
 }
@@ -231,7 +232,9 @@ func (m *scriptedModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":{"message":"key not allowed to access model"}}`, http.StatusForbidden)
 		return
 	}
-	answer(w, call.stream, m.reply(call))
+	reply := m.reply(call)
+	reply.id = fmt.Sprintf("%s_%d", reply.tool, len(call.answers)+1)
+	answer(w, call.stream, reply)
 }
 
 func (m *scriptedModel) absolute(file string) string {
@@ -361,7 +364,7 @@ func answerChat(w http.ResponseWriter, stream bool, reply deliveryReply) {
 	if reply.tool != "" {
 		args, _ := json.Marshal(reply.arguments)
 		message, finish = map[string]any{"role": "assistant", "content": nil, "tool_calls": []map[string]any{{
-			"index": 0, "id": "call_" + reply.tool, "type": "function",
+			"index": 0, "id": "call_" + reply.id, "type": "function",
 			"function": map[string]any{"name": reply.tool, "arguments": string(args)},
 		}}}, "tool_calls"
 	}
@@ -392,8 +395,8 @@ func answerMessages(w http.ResponseWriter, stream bool, reply deliveryReply) {
 	opened, delta := map[string]any{"type": "text", "text": ""}, map[string]any{"type": "text_delta", "text": workIsDone}
 	if reply.tool != "" {
 		args, _ := json.Marshal(reply.arguments)
-		block, stop = map[string]any{"type": "tool_use", "id": "toolu_" + reply.tool, "name": reply.tool, "input": reply.arguments}, "tool_use"
-		opened = map[string]any{"type": "tool_use", "id": "toolu_" + reply.tool, "name": reply.tool, "input": map[string]any{}}
+		block, stop = map[string]any{"type": "tool_use", "id": "toolu_" + reply.id, "name": reply.tool, "input": reply.arguments}, "tool_use"
+		opened = map[string]any{"type": "tool_use", "id": "toolu_" + reply.id, "name": reply.tool, "input": map[string]any{}}
 		delta = map[string]any{"type": "input_json_delta", "partial_json": string(args)}
 	}
 	message := map[string]any{
@@ -460,7 +463,7 @@ func answerResponses(w http.ResponseWriter, stream bool, reply deliveryReply) {
 	if reply.tool != "" {
 		args, _ := json.Marshal(reply.arguments)
 		item = map[string]any{
-			"type": "function_call", "id": "fc_" + reply.tool, "call_id": "call_" + reply.tool,
+			"type": "function_call", "id": "fc_" + reply.id, "call_id": "call_" + reply.id,
 			"name": reply.tool, "arguments": string(args), "status": "completed",
 		}
 	}
@@ -939,6 +942,55 @@ func TestHarnessDelivery_OpenHandsRunsACommandThatCarriesADescription(t *testing
 			}
 			if !strings.Contains(run.transcripts, description) {
 				t.Errorf("a person does not read in the transcript why the agent ran the command\n%s", run.transcripts)
+			}
+		})
+	}
+}
+
+func (run deliveryRun) toolCalls(t *testing.T) []transcript.Call {
+	t.Helper()
+	var entries []transcript.Entry
+	for batch := range strings.Lines(run.transcripts) {
+		var body struct {
+			Entries []transcript.Entry `json:"entries"`
+		}
+		if err := json.Unmarshal([]byte(batch), &body); err != nil {
+			t.Fatal(err)
+		}
+		entries = append(entries, body.Entries...)
+	}
+	return transcript.Calls(entries)
+}
+
+func TestHarnessDelivery_ACommandThatDoesNotExistIsRecordedAsThat(t *testing.T) {
+	for _, profile := range scriptedDeliveryProfiles(t) {
+		t.Run(profile, func(t *testing.T) {
+			model := modelThatRuns(t, writerCommand)
+			model.script.next = func(call deliveryCall) (string, bool) {
+				switch len(call.answers) {
+				case 0:
+					return "ploeg-has-no-such-program --version", true
+				case 1:
+					return writerCommand(call.prompt), true
+				}
+				return "", false
+			}
+			run := runProfile(t, profile, claimForDeliveredFile(), model, scriptedModelLimits)
+			defer run.diagnose(t)
+			run.assertPullRequestDelivered(t)
+			calls := run.toolCalls(t)
+			if len(calls) != 2 {
+				t.Fatalf("the transcript tells of %d tool calls, want two: %+v", len(calls), calls)
+			}
+			missing, delivering := calls[0], calls[1]
+			if missing.Failure() != string(transcript.SymptomCommandNotFound) || missing.Program != transcript.ProgramOther {
+				t.Errorf("a command that does not exist is recorded as %q by %q: %+v", missing.Failure(), missing.Program, missing)
+			}
+			if delivering.Failure() != "" || delivering.Kind != "execute" || delivering.FinishedAt.IsZero() {
+				t.Errorf("the command that delivered is recorded as %+v", delivering)
+			}
+			if missing.Tool == "" || missing.ExitCode == nil || *missing.ExitCode != 127 {
+				t.Errorf("the record does not say which tool ran the command and how it ended: %+v", missing)
 			}
 		})
 	}

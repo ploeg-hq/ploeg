@@ -38,6 +38,7 @@ const (
 	MaxTextBytes  = 4 << 10
 	MaxInputBytes = 512
 	MaxTitleBytes = 256
+	MaxToolBytes  = 96
 	MaxIDBytes    = 128
 	MaxPaths      = 16
 	MaxPathBytes  = 256
@@ -51,13 +52,17 @@ const (
 )
 
 // Entry is one transcript entry. Seq orders a Run's entries and is assigned
-// by the worker; At is when the worker observed the entry.
+// by the worker; At is when the worker observed the entry. Tool is the name the
+// harness gives the tool a call uses, ExitCode what its command ended with,
+// TookMS how long the harness says it worked, and Size how many bytes a tool
+// returned when Text holds only a part of them.
 type Entry struct {
 	Seq        int64     `json:"seq"`
 	At         time.Time `json:"at"`
 	Kind       Kind      `json:"kind"`
 	Text       string    `json:"text,omitempty"`
 	ToolCallID string    `json:"toolCallId,omitempty"`
+	Tool       string    `json:"tool,omitempty"`
 	Title      string    `json:"title,omitempty"`
 	ToolKind   string    `json:"toolKind,omitempty"`
 	Status     string    `json:"status,omitempty"`
@@ -65,6 +70,9 @@ type Entry struct {
 	Paths      []string  `json:"paths,omitempty"`
 	Plan       []Step    `json:"plan,omitempty"`
 	Clipped    bool      `json:"clipped,omitempty"`
+	Size       int64     `json:"size,omitempty"`
+	ExitCode   *int      `json:"exitCode,omitempty"`
+	TookMS     int64     `json:"tookMs,omitempty"`
 }
 
 // Step is one entry of an agent's plan.
@@ -74,6 +82,11 @@ type Step struct {
 }
 
 const toolKindExecute = "execute"
+
+const (
+	maxTook     = 7 * 24 * time.Hour
+	maxExitCode = 1 << 16
+)
 
 var (
 	toolKinds    = []string{"read", "edit", "delete", "move", "search", toolKindExecute, "think", "fetch", "switch_mode", "other"}
@@ -97,6 +110,11 @@ func Clamp(e Entry) Entry {
 	e.Input, cut = clip(e.Input, MaxInputBytes)
 	e.Clipped = e.Clipped || cut
 	e.Title, _ = clip(e.Title, MaxTitleBytes)
+	e.Tool, _ = clip(e.Tool, MaxToolBytes)
+	e.Size, e.TookMS = max(e.Size, 0), min(max(e.TookMS, 0), maxTook.Milliseconds())
+	if e.ExitCode != nil && (*e.ExitCode < -maxExitCode || *e.ExitCode > maxExitCode) {
+		e.ExitCode = nil
+	}
 	e.ToolCallID, _ = clip(e.ToolCallID, MaxIDBytes)
 	if len(e.Paths) > MaxPaths {
 		e.Paths = e.Paths[:MaxPaths]

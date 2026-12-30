@@ -175,24 +175,7 @@ func (s *Store) OperatorTranscript(ctx context.Context, runID int64, teams []str
 	if err != nil {
 		return page, err
 	}
-	defer rows.Close()
-	page.Entries = []transcript.Entry{}
-	for rows.Next() {
-		var e transcript.Entry
-		var seq int64
-		var at time.Time
-		var kind string
-		var body []byte
-		if err := rows.Scan(&seq, &at, &kind, &body); err != nil {
-			return page, err
-		}
-		if err := json.Unmarshal(body, &e); err != nil {
-			return page, err
-		}
-		e.Seq, e.At, e.Kind = seq, at.UTC(), transcript.Kind(kind)
-		page.Entries = append(page.Entries, e)
-	}
-	if err := rows.Err(); err != nil {
+	if page.Entries, err = pgx.CollectRows(rows, scanTranscriptEntry); err != nil {
 		return page, err
 	}
 	if len(page.Entries) > limit {
