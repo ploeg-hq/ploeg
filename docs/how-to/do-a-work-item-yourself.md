@@ -21,7 +21,7 @@ curl -X POST "$PLOEG/api/v1/operator/own-work" \
        "task": {"connection": "vikunja", "externalId": "624"}, "reviewWhenOpened": true}'
 ```
 
-Give `title` and `description` instead of `task` for work that is on no board, or only `workItemId` for a Work Item that exists. The answer names the branch to work on, such as `own/vik-624-sort-orders-by-date`. Send `branch` to use one of your own.
+Give `title` and `description` instead of `task` for work that is on no board, or only `workItemId` for a Work Item that exists. The answer names the branch to work on, such as `own/vik-624-sort-orders-by-date`. On a Work Item that had a branch before, yours or an agent's, it is that branch. Send `branch` to use one of your own.
 
 No agent starts and nothing is spent. The task moves to the status for active work, without a comment.
 

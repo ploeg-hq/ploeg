@@ -277,19 +277,20 @@ func personsWork(ctx context.Context, tx pgx.Tx, id int64, person string) (OwnWo
 }
 
 // branchToGoOnWith is the branch a person goes on with: the one an agent
-// delivered on, or a new one named after the work.
+// delivered on, the one somebody did this work on before agents got it, or a
+// new one named after the work.
 func branchToGoOnWith(ctx context.Context, tx pgx.Tx, id int64) (string, error) {
 	var item work.WorkItem
-	var delivered string
+	var begun string
 	if err := tx.QueryRow(ctx, `SELECT id::text, provider, external_id, title, state, COALESCE((
 			SELECT sh.branch FROM agent_runs r JOIN shifts sh ON sh.id = r.shift_id
 			WHERE r.work_item_id = work_items.id AND r.writes AND r.state = 'finished' AND r.outcome IN ('pr_opened', 'pr_updated')
-			ORDER BY r.id DESC LIMIT 1), '')
-		FROM work_items WHERE id = $1`, id).Scan(&item.ID, &item.Provider, &item.ExternalID, &item.Title, &item.State, &delivered); err != nil {
+			ORDER BY r.id DESC LIMIT 1), (SELECT o.branch FROM own_work o WHERE o.work_item_id = work_items.id), '')
+		FROM work_items WHERE id = $1`, id).Scan(&item.ID, &item.Provider, &item.ExternalID, &item.Title, &item.State, &begun); err != nil {
 		return "", err
 	}
-	if delivered != "" && item.State != work.StateDone {
-		return delivered, nil
+	if begun != "" && item.State != work.StateDone {
+		return begun, nil
 	}
 	return work.OwnBranch(item), nil
 }

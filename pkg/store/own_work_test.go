@@ -159,6 +159,26 @@ func TestOwnWorkGoesOnWithTheBranchAnAgentDeliveredOn(t *testing.T) {
 	}
 }
 
+func TestWorkTakenBackFromAgentsGoesOnWithItsBranch(t *testing.T) {
+	ctx := context.Background()
+	resetTables(t)
+	first := ownTicket("624")
+	first.Branch = "robin/dates"
+	own := startOwn(t, first)
+	if _, err := testStore.HandOverOwnWork(ctx, OwnWorkCommand{WorkItemID: own.WorkItemID, Person: "robin", AuditActor: "operator:workbench:robin", BudgetUSD: 3}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testStore.pool.Exec(ctx, `UPDATE work_items SET state = 'needs_human' WHERE id = $1`, own.WorkItemID); err != nil {
+		t.Fatal(err)
+	}
+	again := ownTicket("624")
+	again.RequestID = "again"
+
+	if back := startOwn(t, again); back.WorkItemID != own.WorkItemID || back.Branch != "robin/dates" {
+		t.Fatalf("own work = %+v, want the branch it was on", back)
+	}
+}
+
 func TestOwnPullRequestWaitsForReviewAndMerge(t *testing.T) {
 	ctx := context.Background()
 	resetTables(t)
