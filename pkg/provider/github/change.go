@@ -193,7 +193,9 @@ func (p *Provider) IsAncestor(ctx context.Context, repo, ancestor, descendant st
 	if err != nil {
 		return false, err
 	}
-	if err := githubapi.CheckStatus(resp); err != nil {
+	if err := githubapi.CheckStatus(resp); githubapi.StatusOf(err) == http.StatusNotFound {
+		return false, fmt.Errorf("github: compare %s %s...%s: %w", repo, descendant, ancestor, provider.ErrNoSuchRef)
+	} else if err != nil {
 		return false, fmt.Errorf("github: compare %s %s...%s: %w", repo, descendant, ancestor, err)
 	}
 	defer resp.Body.Close()

@@ -192,6 +192,16 @@ spec:
             - name: PLOEG_TEAM_HARNESSES
               value: {{ toJson $harnesses | quote }}
             {{- end }}
+            {{- with .Values.executor.ownComputer }}
+            {{- if .teams }}
+            - name: PLOEG_OWN_COMPUTER_TEAMS
+              value: {{ join "," .teams | quote }}
+            {{- with .timeout }}
+            - name: PLOEG_OWN_COMPUTER_TIMEOUT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             {{- $maxRunning := dict }}
             {{- range .Values.executor.teams }}
             {{- if .maxRunning }}

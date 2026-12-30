@@ -1234,6 +1234,14 @@ executor:
     #   harness: openhands
     #   maxReplicaCount: 4
     #   isolation: proxy   # gateway is refused until ADR-0197's gateway ships
+  # Teams in which a person may do a writing Role's work on their own computer,
+  # with the agent and the subscription they have there (ADR-0230). "*" is
+  # every Team. ploegd starts nothing for such a Run, holds none of its budget
+  # and cannot stop its spending. timeout is how long the person keeps a Run
+  # they took; "" is 168h.
+  ownComputer:
+    teams: []
+    timeout: ""
   teams: []
   # - name: bronze
   #   model: litellm_proxy/deepseek-chat
