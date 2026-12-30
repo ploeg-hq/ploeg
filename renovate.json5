@@ -335,6 +335,13 @@
       fetchChangeLogs: 'off',
     },
     {
+      description: 'What the agent images carry besides the agents, most of it the libraries openhands-overrides.txt raises above OpenHands\' own lockfile, gets a branch of its own. In the shared non-major branch one dependency elsewhere that fails to update holds all of them back: up to 2026-12-30 that branch never became a pull request, and 21 pins under OpenHands had fallen behind. The required hostile-repository job drives every agent through a whole Run on the new versions, so the pull request merges itself when it is green.',
+      matchFileNames: ['ops/docker/agent-runner/**', 'ops/claude-runner/**'],
+      matchUpdateTypes: ['minor', 'patch', 'digest', 'pin', 'pinDigest'],
+      groupName: 'agent image contents',
+      groupSlug: 'agent-image',
+    },
+    {
       description: 'OpenCode, Qwen Code, Pi, Codex and Hermes are agents, not libraries: a new version changes what runs inside every Run on that harness. Each gets its own pull request that waits for a person, on top of the required hostile-repository job, which runs the versions the agent image pins (docs/ops/attack-drill.md). OpenHands and goose get theirs from the Agent image pins workflow.',
       matchPackageNames: ['@opencode/cli', '@qwen-code/qwen-code', '@earendil-works/pi-coding-agent', 'pi-acp', '@agentclientprotocol/codex-acp', 'NousResearch/hermes-agent'],
       groupName: null,

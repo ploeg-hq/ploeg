@@ -505,6 +505,8 @@ func (s *Server) operatorRoutes() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/operator/runs/{id}", s.handleOperatorRun)
 	mux.HandleFunc("GET /api/v1/operator/runs/{id}/accounting", s.handleOperatorRunAccounting)
 	mux.HandleFunc("GET /api/v1/operator/runs/{id}/transcript", s.handleOperatorRunTranscript)
+	mux.HandleFunc("GET /api/v1/operator/runs/{id}/tool-calls", s.handleOperatorToolCalls)
+	mux.HandleFunc("GET /api/v1/operator/agents", s.handleOperatorAgents)
 	mux.HandleFunc("GET /api/v1/operator/runs/{id}/briefing", s.handleOperatorRunBriefing)
 	mux.HandleFunc("GET /api/v1/operator/events", s.handleOperatorEvents)
 	mux.HandleFunc("GET /api/v1/operator/route-refusals", s.handleOperatorRouteRefusals)
@@ -813,6 +815,10 @@ func operatorID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 		operatorError(w, 400, "invalid_request", "This resource does not accept query parameters.")
 		return 0, false
 	}
+	return operatorPathID(w, r)
+}
+
+func operatorPathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := store.OperatorCursor(r.PathValue("id"))
 	if err != nil || id == 0 {
 		operatorError(w, 400, "invalid_request", "Invalid resource identifier.")

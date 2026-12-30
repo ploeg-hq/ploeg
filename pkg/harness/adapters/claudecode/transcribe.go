@@ -149,7 +149,7 @@ func (t *transcriber) called(b contentBlock) {
 		title = cmp.Or(in.Description, title)
 	}
 	path := cmp.Or(in.FilePath, in.NotebookPath)
-	ev := transcript.ToolEvent{ID: b.ID, Title: title, Kind: kind, Status: "in_progress",
+	ev := transcript.ToolEvent{ID: b.ID, Tool: b.Name, Title: title, Kind: kind, Status: "in_progress",
 		Input: cmp.Or(in.Command, path, in.Pattern, in.Query, in.URL, in.Skill, in.Prompt, string(b.Input))}
 	if path != "" {
 		ev.Paths = []string{path}

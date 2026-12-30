@@ -196,3 +196,47 @@ func TestRun_RecordsTheSessionInTheTranscript(t *testing.T) {
 		t.Fatalf("transcript = %q\nwant %q", lines, want)
 	}
 }
+
+// The updates are codex-acp 2.18.0's and pi-acp 0.0.36's own for a program that
+// does not exist: both put a command's output and exit code outside the
+// protocol's fields.
+func TestTranscribeKeepsTheOutputThatIsOnlyInAnAgentsOwnFields(t *testing.T) {
+	for name, updates := range map[string][]string{
+		"codex": {
+			`{"sessionUpdate":"tool_call","toolCallId":"t1","name":"exec_command","kind":"execute","title":"nope --version","status":"in_progress","content":[{"type":"terminal","terminalId":"t1"}],"rawInput":{"command":"/bin/bash -lc 'nope --version'"}}`,
+			`{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"failed","_meta":{"terminal_output_delta":{"data":"/bin/bash: line 1: nope: command not found\n","terminal_id":"t1"},"terminal_exit":{"exit_code":127,"signal":null,"terminal_id":"t1"}}}`,
+		},
+		"pi": {
+			`{"sessionUpdate":"tool_call","toolCallId":"t1","title":"bash","kind":"execute","status":"pending","content":[{"type":"terminal","terminalId":"t1"}]}`,
+			`{"sessionUpdate":"tool_call_update","toolCallId":"t1","title":"nope --version","kind":"execute","status":"in_progress"}`,
+			`{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"in_progress","_meta":{"terminal_output":{"terminal_id":"t1","data":"/bin/bash: line 1: nope: command not found\n"}}}`,
+			`{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"failed","_meta":{"terminal_output":{"terminal_id":"t1","data":"\n\nCommand exited with code 127"},"terminal_exit":{"terminal_id":"t1","exit_code":1,"signal":null}}}`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sink := &transcriptSink{}
+			rec := sink.recorder()
+			for _, u := range updates {
+				transcribe(rec, update(u))
+			}
+			entries := sink.closed(rec)
+			last := entries[len(entries)-1]
+			if last.Kind != transcript.KindToolOutput || !strings.Contains(last.Text, "nope: command not found") {
+				t.Errorf("a person does not read what the command returned: %+v", last)
+			}
+			calls := transcript.Calls(entries)
+			if len(calls) != 1 || calls[0].Failure() != string(transcript.SymptomCommandNotFound) || calls[0].Tool == "" || calls[0].ExitCode == nil || *calls[0].ExitCode != 127 {
+				t.Errorf("the call is recorded as %+v", calls)
+			}
+		})
+	}
+}
+
+func TestTranscribeLeavesOutACallItWasNeverTold(t *testing.T) {
+	sink := &transcriptSink{}
+	rec := sink.recorder()
+	transcribe(rec, update(`{"sessionUpdate":"tool_call_update","toolCallId":"perm-check-1","status":"completed"}`))
+	if entries := sink.closed(rec); len(entries) != 0 {
+		t.Errorf("recorded %+v for a call that says nothing", entries)
+	}
+}

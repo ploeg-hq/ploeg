@@ -582,6 +582,7 @@
         "kind": { "enum": ["message", "thought", "tool_call", "tool_output", "plan", "stage", "truncated"] },
         "text": { "type": "string" },
         "toolCallId": { "type": "string" },
+        "tool": { "type": "string" },
         "title": { "type": "string" },
         "toolKind": { "type": "string" },
         "status": { "type": "string" },
@@ -596,7 +597,10 @@
             "additionalProperties": false
           }
         },
-        "clipped": { "type": "boolean" }
+        "clipped": { "type": "boolean" },
+        "size": { "type": "integer", "minimum": 0 },
+        "exitCode": { "type": "integer" },
+        "tookMs": { "type": "integer", "minimum": 0 }
       },
       "required": ["seq", "kind"],
       "additionalProperties": false

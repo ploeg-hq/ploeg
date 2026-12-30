@@ -1,0 +1,55 @@
+{{- $gd := .Values.monitoring.grafanaDashboards }}
+{{- if $gd.enabled }}
+{{- $folder := printf "%s-agents" (include "ploeg.fullname" .) }}
+{{- $uid := printf "\"uid\": %q" $gd.datasourceUid }}
+{{- if eq $gd.kind "GrafanaDashboard" }}
+---
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaFolder
+metadata:
+  name: {{ $folder }}
+  labels:
+    {{- include "ploeg.labels" . | nindent 4 }}
+spec:
+  title: {{ $gd.folder | quote }}
+  allowCrossNamespaceImport: true
+  instanceSelector:
+    matchLabels: {{- toYaml $gd.instanceSelector | nindent 6 }}
+{{- end }}
+{{- range $path, $_ := .Files.Glob "dashboards/*.json" }}
+{{- $name := base $path | trimSuffix ".json" }}
+{{- $json := $.Files.Get $path | trim | replace "\"uid\": \"ploeg-db\"" $uid }}
+---
+{{- if eq $gd.kind "GrafanaDashboard" }}
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaDashboard
+metadata:
+  name: {{ include "ploeg.fullname" $ }}-{{ $name | trimPrefix "ploeg-" }}
+  labels:
+    {{- include "ploeg.labels" $ | nindent 4 }}
+    {{- with $gd.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  allowCrossNamespaceImport: true
+  folderRef: {{ $folder }}
+  instanceSelector:
+    matchLabels: {{- toYaml $gd.instanceSelector | nindent 6 }}
+  json: |
+    {{- $json | nindent 4 }}
+{{- else }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ploeg.fullname" $ }}-{{ $name | trimPrefix "ploeg-" }}
+  labels:
+    {{- include "ploeg.labels" $ | nindent 4 }}
+    {{- toYaml ($gd.labels | default (dict "grafana_dashboard" "1")) | nindent 4 }}
+  annotations:
+    {{ $gd.folderAnnotation }}: {{ $gd.folder | quote }}
+data:
+  {{ $name }}.json: |
+    {{- $json | nindent 4 }}
+{{- end }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,6 @@
+# CI-only values: the agent dashboards for the sidecar of the Grafana chart.
+monitoring:
+  grafanaDashboards:
+    enabled: true
+    datasourceUid: my-ploeg-database
+    folder: Agents of Ploeg

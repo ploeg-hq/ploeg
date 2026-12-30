@@ -38,7 +38,7 @@ const (
 var actionTools = []string{"ploeg_submit_work", "ploeg_approve_work", "ploeg_reject_work", "ploeg_retry_work", "ploeg_stop_work", "ploeg_add_note", "ploeg_steer_execution",
 	"ploeg_create_team", "ploeg_change_team", "ploeg_remove_team"}
 
-const readTools = 7
+const readTools = 9
 
 type readyForge struct{}
 

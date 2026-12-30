@@ -37,6 +37,8 @@ func transcribe(rec *transcript.Recorder, line []byte) {
 		input, named := inputSummary(e.RawInput)
 		ev := transcript.ToolEvent{
 			ID:           e.ToolCallID,
+			Tool:         e.toolName(),
+			ExitCode:     e.exitCode(),
 			Title:        e.Title,
 			Status:       string(ParseToolCallStatus(e.Status)),
 			Input:        input,
@@ -44,11 +46,14 @@ func transcribe(rec *transcript.Recorder, line []byte) {
 		}
 		if e.Kind != "" {
 			ev.Kind = string(ParseToolKind(e.Kind))
+		} else {
+			ev.Kind = transcript.KindOfTool(ev.Tool)
 		}
 		for _, l := range e.Locations {
 			ev.Paths = append(ev.Paths, l.Path)
 		}
 		rec.Tool(ev)
+		rec.ToolOutputPart(e.ToolCallID, e.terminalPart())
 		rec.ToolOutput(e.ToolCallID, toolOutput(e))
 	case UpdatePlan:
 		steps := make([]transcript.Step, 0, len(e.Entries))

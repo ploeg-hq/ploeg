@@ -90,12 +90,17 @@ func connect(t *testing.T, handler http.Handler, token string) *mcp.ClientSessio
 
 func ploegd(t *testing.T) (http.Handler, string) {
 	t.Helper()
+	return ploegdFor(t, false)
+}
+
+func ploegdFor(t *testing.T, readContent bool) (http.Handler, string) {
+	t.Helper()
 	secret := make([]byte, 32)
 	if _, err := rand.Read(secret); err != nil {
 		t.Fatal(err)
 	}
 	token := hex.EncodeToString(secret)
-	raw, _ := json.Marshal([]map[string]any{{"name": "reader", "tokenEnv": "READER_TOKEN", "teams": []string{"silver"}, "execute": false}})
+	raw, _ := json.Marshal([]map[string]any{{"name": "reader", "tokenEnv": "READER_TOKEN", "teams": []string{"silver"}, "execute": false, "readContent": readContent}})
 	consumers, err := httpapi.ParseOperatorConsumers(string(raw), func(name string) (string, bool) { return token, name == "READER_TOKEN" })
 	if err != nil {
 		t.Fatal(err)
@@ -151,7 +156,7 @@ func TestToolsAnswerWhatWaitsAndWhy(t *testing.T) {
 			t.Fatalf("%s is not a titled read-only tool with an output schema", tool.Name)
 		}
 	}
-	if strings.Join(names, ",") != "ploeg_changes_since,ploeg_find_work,ploeg_get_work,ploeg_list_teams,ploeg_overview,ploeg_recent_runs,ploeg_run_spend" {
+	if strings.Join(names, ",") != "ploeg_agents,ploeg_changes_since,ploeg_find_work,ploeg_get_work,ploeg_list_teams,ploeg_overview,ploeg_recent_runs,ploeg_run_spend,ploeg_run_steps" {
 		t.Fatalf("tools = %v", names)
 	}
 

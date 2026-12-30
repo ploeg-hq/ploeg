@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -45,11 +46,18 @@ type Options struct {
 // ToolEvent is one announcement or update of a tool call. Empty fields keep
 // what earlier events said.
 type ToolEvent struct {
-	ID     string
-	Title  string
-	Kind   string
-	Status string
-	Input  string
+	ID string
+	// Tool is the name the harness gives the tool.
+	Tool string
+	// Took is how long the harness says the call worked, zero when it does not
+	// say.
+	Took time.Duration
+	// ExitCode is what the call's command ended with.
+	ExitCode *int
+	Title    string
+	Kind     string
+	Status   string
+	Input    string
 	// InputPartial says that Input does not name what the call does, so a
 	// later event's Input replaces it.
 	InputPartial bool
@@ -57,13 +65,16 @@ type ToolEvent struct {
 }
 
 type toolState struct {
-	title, kind, status, input string
-	inputPartial               bool
-	paths                      []string
-	output                     string
-	held                       string
-	outputWait                 time.Duration
-	outputDue                  time.Time
+	tool, title, kind, status, input string
+	inputPartial                     bool
+	paths                            []string
+	exitCode                         *int
+	took                             time.Duration
+	output                           string
+	streamed                         strings.Builder
+	held                             string
+	outputWait                       time.Duration
+	outputDue                        time.Time
 }
 
 func (st *toolState) working() bool { return st.status == "pending" || st.status == "in_progress" }
@@ -156,6 +167,9 @@ func (r *Recorder) Tool(ev ToolEvent) {
 	r.closeOpenLocked()
 	id := r.toolIDLocked(ev.ID)
 	st, known := r.tools[id]
+	if !known && ev.Tool == "" && ev.Title == "" && ev.Kind == "" && ev.Input == "" {
+		return
+	}
 	if !known {
 		st = &toolState{}
 		if len(r.tools) < maxTrackedTools {
@@ -169,6 +183,7 @@ func (r *Recorder) Tool(ev ToolEvent) {
 			*dst = v
 		}
 	}
+	set(&st.tool, ev.Tool)
 	set(&st.title, ev.Title)
 	set(&st.kind, ev.Kind)
 	set(&st.status, ev.Status)
@@ -184,12 +199,16 @@ func (r *Recorder) Tool(ev ToolEvent) {
 	if st.status == "" {
 		st.status = "pending"
 	}
+	if ev.ExitCode != nil {
+		st.exitCode = ev.ExitCode
+	}
+	st.took = max(st.took, ev.Took)
 	if !changed {
 		return
 	}
 	r.appendLocked(Entry{
-		Kind: KindToolCall, ToolCallID: id, Title: st.title, ToolKind: st.kind,
-		Status: st.status, Input: st.input, Paths: slices.Clone(st.paths),
+		Kind: KindToolCall, ToolCallID: id, Tool: st.tool, Title: st.title, ToolKind: st.kind,
+		Status: st.status, Input: st.input, Paths: slices.Clone(st.paths), ExitCode: st.exitCode, TookMS: st.took.Milliseconds(),
 	})
 }
 
@@ -216,6 +235,27 @@ func (r *Recorder) ToolOutput(id, text string) {
 	r.recordOutputLocked(id, st, text)
 }
 
+// maxStreamedBytes is how much of a tool's streamed output a Recorder keeps
+// together. It keeps the start, because a cut elsewhere could leave a part of a
+// secret that no longer looks like one.
+const maxStreamedBytes = 1 << 20
+
+// ToolOutputPart records the next part of what a tool call returns, for a
+// harness that sends its output in parts.
+func (r *Recorder) ToolOutputPart(id, part string) {
+	if r == nil || part == "" {
+		return
+	}
+	r.mu.Lock()
+	st := r.tools[id]
+	if st != nil && st.streamed.Len()+len(part) <= maxStreamedBytes {
+		st.streamed.WriteString(part)
+		part = st.streamed.String()
+	}
+	r.mu.Unlock()
+	r.ToolOutput(id, part)
+}
+
 func (r *Recorder) recordOutputLocked(id string, st *toolState, text string) {
 	e := Entry{Kind: KindToolOutput, ToolCallID: id, Text: text}
 	if st != nil {
@@ -232,6 +272,9 @@ func (r *Recorder) recordOutputLocked(id string, st *toolState, text string) {
 		st.outputDue = r.opts.Now().Add(st.outputWait)
 	}
 	r.closeOpenLocked()
+	if len(text) > MaxTextBytes {
+		e.Size = int64(len(text))
+	}
 	r.appendLocked(e)
 }
 

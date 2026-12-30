@@ -231,6 +231,8 @@ type updateEnvelope struct {
 	Locations  []toolLocation  `json:"locations"`
 	RawInput   json.RawMessage `json:"rawInput"`
 	RawOutput  json.RawMessage `json:"rawOutput"`
+	Name       string          `json:"name"`
+	Meta       toolMeta        `json:"_meta"`
 
 	// plan
 	Entries []planEntry `json:"entries"`
@@ -249,6 +251,58 @@ type updateEnvelope struct {
 	// usage_update, coder/acp-go-sdk 0.13.x shape: {input:{tokens}, output:{tokens}}
 	Input  *tokenSide `json:"input"`
 	Output *tokenSide `json:"output"`
+}
+
+// toolMeta is what agents add to a tool call outside the protocol: codex-acp
+// and pi-acp send a command's output and exit code here and only here, Goose
+// the name of the tool.
+type toolMeta struct {
+	TerminalOutput      *terminalOutput `json:"terminal_output"`
+	TerminalOutputDelta *terminalOutput `json:"terminal_output_delta"`
+	TerminalExit        *terminalExit   `json:"terminal_exit"`
+	Goose               *gooseMeta      `json:"goose"`
+}
+
+type terminalOutput struct {
+	Data string `json:"data"`
+}
+
+type terminalExit struct {
+	ExitCode *int `json:"exit_code"`
+}
+
+type gooseMeta struct {
+	ToolCall struct {
+		ToolName string `json:"toolName"`
+	} `json:"toolCall"`
+}
+
+func (e updateEnvelope) toolName() string {
+	if e.Name == "" && e.Meta.Goose != nil {
+		return e.Meta.Goose.ToolCall.ToolName
+	}
+	return e.Name
+}
+
+func (e updateEnvelope) terminalPart() string {
+	var part string
+	for _, out := range []*terminalOutput{e.Meta.TerminalOutput, e.Meta.TerminalOutputDelta} {
+		if out != nil {
+			part += out.Data
+		}
+	}
+	return part
+}
+
+func (e updateEnvelope) exitCode() *int {
+	if e.Meta.TerminalExit != nil {
+		return e.Meta.TerminalExit.ExitCode
+	}
+	var out struct {
+		ExitCode *int `json:"exit_code"`
+	}
+	_ = json.Unmarshal(e.RawOutput, &out)
+	return out.ExitCode
 }
 
 // contentText is the text the content field carries in either shape: the

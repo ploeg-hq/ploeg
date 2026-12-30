@@ -77,12 +77,14 @@ install_openhands() {
   agent_store=$(find "$target/uv/openhands" -name agent_store.py -path '*/openhands_cli/*')
   grep -q 'load_public_skills=True' "$agent_store"
   sed -i 's/load_public_skills=True/load_public_skills=False/' "$agent_store"
+  "$image/openhands-terminal-description.sh" "$target/uv/openhands"
 }
 
 install_openhands_agent_server() {
   mkdir -p "$target/openhands-agent-server"
   cp "$image/tools/openhands-agent-server/"{pyproject.toml,uv.lock} "$target/openhands-agent-server/"
   uv sync --project "$target/openhands-agent-server" --frozen --no-dev --python 3.12
+  "$image/openhands-terminal-description.sh" "$target/openhands-agent-server/.venv"
   ln -sf "$target/openhands-agent-server/.venv/bin/agent-server" "$target/bin/agent-server"
 }
 

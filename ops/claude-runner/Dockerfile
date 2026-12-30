@@ -5,7 +5,10 @@ FROM ${REGISTRY_CHAINGUARD}/chainguard/wolfi-base:latest@sha256:cfff18f50a493b21
 RUN printf 'https://packages.wolfi.dev/os\n' > /etc/apk/repositories \
  && sed -i 's/[<>=~].*//' /etc/apk/world \
  && apk upgrade --no-cache \
- && apk add --no-cache bash ca-certificates-bundle coreutils curl gawk git gpgv grep jq openssh-client sed \
+ && apk add --no-cache bash ca-certificates-bundle coreutils curl gawk git gpgv grep jq openssh-client py3.12-pyyaml python-3.12 sed \
+ && install -d /usr/local/bin \
+ && ln -sf /usr/bin/python3.12 /usr/local/bin/python3 \
+ && echo '{}' | python3 -m json.tool && python3 -c "import yaml" \
  && ! busybox --list | grep -qx httpd
 RUN git config --system user.name "Claude" \
  && git config --system user.email "noreply@anthropic.com" \

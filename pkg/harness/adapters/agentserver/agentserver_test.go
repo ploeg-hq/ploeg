@@ -68,10 +68,11 @@ func (f *fakeServer) turn() {
 		f.add("ActionEvent", map[string]any{
 			"reasoning_content": "I should look first", "thought": []any{map[string]any{"type": "text", "text": "Looking"}},
 			"tool_name": "terminal", "tool_call_id": "c1", "summary": "List files", "action": map[string]any{"command": "ls"},
+			"timestamp": "2026-12-30T12:00:00.250000",
 		})
 		f.add("ObservationEvent", map[string]any{
-			"tool_name": "terminal", "tool_call_id": "c1",
-			"observation": map[string]any{"content": []any{map[string]any{"type": "text", "text": "\x1b[?2004lREADME.md"}}},
+			"tool_name": "terminal", "tool_call_id": "c1", "timestamp": "2026-12-30T12:00:04.750000",
+			"observation": map[string]any{"exit_code": 2, "content": []any{map[string]any{"type": "text", "text": "\x1b[?2004lREADME.md"}}},
 		})
 		for range 2 * eventsPerPage {
 			f.add("ConversationStateUpdateEvent", map[string]any{"key": "stats", "value": map[string]any{}})
@@ -285,6 +286,10 @@ func TestRun_AFinishedConversationIsRecordedAndLeavesTheForgeToDecide(t *testing
 		if !strings.Contains(string(b), want) {
 			t.Errorf("the transcript lacks %q: %s", want, b)
 		}
+	}
+	calls := transcript.Calls(run.entries)
+	if len(calls) != 1 || calls[0].FinishedAt.Sub(calls[0].StartedAt) != 4500*time.Millisecond || calls[0].Failure() != "nonzero_exit" || calls[0].Tool != "terminal" {
+		t.Errorf("a command of 4.5s that ended with 2 is recorded as %+v", calls)
 	}
 	if strings.Contains(string(b), "2004l") {
 		t.Errorf("the transcript kept a terminal control sequence: %s", b)
