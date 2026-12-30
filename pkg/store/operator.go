@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -1078,7 +1077,17 @@ func operatorPage[T any](values []T, limit int) ([]T, bool, error) {
 var operatorRunToken = regexp.MustCompile(`\b[0-9a-f]{48}\b`)
 var operatorKey = regexp.MustCompile(`(?i)\b(?:sk-[A-Za-z0-9_-]{8,}|Bearer [A-Za-z0-9._~+/=-]{8,})`)
 
+// operatorDecode reads one row Ploeg stored as JSON and leaves out what no
+// reader may see. Most rows hold nothing to leave out, and reading them once
+// costs a quarter of cleaning them, which decodes and encodes them again.
 func operatorDecode(raw []byte, output any) error {
+	if operatorHoldsNothingToClean(raw) {
+		return json.Unmarshal(raw, output)
+	}
+	return operatorDecodeCleaned(raw, output)
+}
+
+func operatorDecodeCleaned(raw []byte, output any) error {
 	var value any
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
@@ -1107,12 +1116,7 @@ func operatorClean(value any, key string) any {
 	case string:
 		v = operatorKey.ReplaceAllString(operatorRunToken.ReplaceAllString(v, "[redacted]"), "[redacted]")
 		if key == "url" || key == "prUrl" || key == "links" {
-			u, err := url.Parse(v)
-			if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
-				return ""
-			}
-			u.RawQuery, u.Fragment = "", ""
-			return u.String()
+			return operatorLink(v)
 		}
 		return v
 	default:
