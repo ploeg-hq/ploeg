@@ -122,6 +122,9 @@
       "$ref": "#/$defs/versionChoiceResponse"
     },
     {
+      "$ref": "#/$defs/answerTakenResponse"
+    },
+    {
       "$ref": "#/$defs/ownWorkResponse"
     },
     {
@@ -1180,6 +1183,10 @@
         "awaitsChoice": {
           "type": "boolean",
           "description": "Whether a person has yet to choose between this version of a task and others that go on (ADR-0233, proposed); its pull request is then a draft on purpose. False for work with one version, for the chosen version and for the agent a Team uses while another is only tried beside it. Absent from Ploeg releases that predate the field."
+        },
+        "awaitsAnswerTaken": {
+          "type": "boolean",
+          "description": "Whether the last Shift ended with an answer instead of a change (closeReason nothing_changed) and a person has yet to say whether it settles the task (ADR-0236, proposed), through POST /api/v1/operator/work-items/{id}/take-answer. The answer is the solution, or else the summary, of the Shift's last writing Run. False for a Work Item a person does themselves. Absent from Ploeg releases that predate the field; those have no such route."
         },
         "ownWork": {
           "anyOf": [
@@ -8669,6 +8676,52 @@
             "null"
           ],
           "description": "The person who chose this version; null while nobody did. Absent from Ploeg releases that predate the field."
+        }
+      }
+    },
+    "answerTakenResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "answerTaken"
+      ],
+      "description": "HTTP 200 answer of POST /api/v1/operator/work-items/{id}/take-answer (ADR-0236, proposed), which takes no body and needs execute permission and X-Ploeg-Actor: a person says that the writer's answer settles the task, and the Work Item is done (work_item.done, reason 'answer taken'). Nothing starts and nothing is spent. It answers 404 outside the consumer's scope, and 409 no_answer_to_take when the last Shift did not end with an answer that waits for a person.",
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0"
+        },
+        "answerTaken": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "workItemId",
+            "state",
+            "by",
+            "taskDone",
+            "replayed"
+          ],
+          "properties": {
+            "workItemId": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$"
+            },
+            "state": {
+              "const": "done"
+            },
+            "by": {
+              "type": "string",
+              "description": "The person who took the answer."
+            },
+            "taskDone": {
+              "type": "boolean",
+              "description": "Whether Ploeg set the tracker task to done as well. False when no tracker holds the task, when this Ploeg leaves tasks open after a merge (PLOEG_TRACKER_DONE_ON_MERGE), when the tracker refused, and on a repeat."
+            },
+            "replayed": {
+              "type": "boolean",
+              "description": "True when somebody took the answer before; nothing changed."
+            }
+          }
         }
       }
     },

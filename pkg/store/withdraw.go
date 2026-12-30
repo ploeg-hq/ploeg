@@ -126,7 +126,8 @@ func (s *Store) GivenToPloegAfter(ctx context.Context, workItemID int64, at time
 // with a running Run, or in any other state, is left as it is and reported
 // with Withdrawn false. The item becomes withdrawn, any pending Run is
 // cancelled, and the change is audited as work_item.withdrawn with reason
-// withdrawn_closed. Work the person did themselves (ADR-0227) becomes done
+// withdrawn_closed. Work the person did themselves (ADR-0227), and work whose
+// writer answered instead of changing something (ADR-0236), becomes done
 // instead, audited as work_item.done. Operator-owned items return
 // ErrOperatorOwned.
 func (s *Store) SettleClosedInTracker(ctx context.Context, workItemID int64, actor string) (Withdrawal, error) {
@@ -138,10 +139,10 @@ func (s *Store) SettleClosedInTracker(ctx context.Context, workItemID int64, act
 	defer tx.Rollback(ctx) //nolint:errcheck
 
 	var state string
-	var operatorOwned, running, ownWork bool
-	err = tx.QueryRow(ctx, `SELECT state, operator_owned, `+ownWorkActive("work_items.id")+`,
+	var operatorOwned, running, ownWork, answered bool
+	err = tx.QueryRow(ctx, `SELECT state, operator_owned, `+ownWorkActive("work_items.id")+`, `+awaitsAnswerTakenSQL("work_items")+`,
 		EXISTS(SELECT 1 FROM agent_runs WHERE work_item_id = work_items.id AND state = 'running' AND role <> 'ask')
-		FROM work_items WHERE id = $1 FOR UPDATE`, workItemID).Scan(&state, &operatorOwned, &ownWork, &running)
+		FROM work_items WHERE id = $1 FOR UPDATE`, workItemID).Scan(&state, &operatorOwned, &ownWork, &answered, &running)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrWorkItemNotFound
 	}
@@ -168,7 +169,7 @@ func (s *Store) SettleClosedInTracker(ctx context.Context, workItemID int64, act
 	}
 	out.CancelledRuns = tag.RowsAffected()
 	settled := work.StateWithdrawn
-	if ownWork {
+	if ownWork || answered {
 		settled = work.StateDone
 	}
 	if _, err := tx.Exec(ctx, `UPDATE work_items SET state = $2, next_eligible_at = NULL, updated_at = now() WHERE id = $1`, workItemID, settled); err != nil {
