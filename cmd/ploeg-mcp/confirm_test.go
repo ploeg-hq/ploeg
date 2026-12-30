@@ -186,7 +186,7 @@ func (a acting) unanswered(t *testing.T, subject string, issued *issuedStates) *
 func answered(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any, sealed, id string) *mcp.CallToolResult {
 	t.Helper()
 	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args, RequestState: sealed,
-		InputResponses: mcp.InputResponseMap{id: &mcp.ElicitResult{Action: "accept", Content: map[string]any{confirmFieldName: approveChoice}}}})
+		InputResponses: mcp.InputResponseMap{id: &mcp.ElicitResult{Action: "accept", Content: map[string]any{confirmFieldName: true}}}})
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
@@ -303,7 +303,7 @@ func TestARetryWithoutTheConfirmationsAnswerIsAskedAgain(t *testing.T) {
 	}
 	confirmation, message := formRequestOf(t, first)
 	for name, responses := range map[string]mcp.InputResponseMap{
-		"an answer to another request": {"another-request": &mcp.ElicitResult{Action: "accept", Content: map[string]any{confirmFieldName: approveChoice}}},
+		"an answer to another request": {"another-request": &mcp.ElicitResult{Action: "accept", Content: map[string]any{confirmFieldName: true}}},
 		"no answer":                    {},
 	} {
 		again, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "ploeg_retry_work", Arguments: args, RequestState: first.RequestState, InputResponses: responses})

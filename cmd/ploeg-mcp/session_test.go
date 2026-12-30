@@ -55,7 +55,7 @@ func TestAClientOnThePreviousProtocolConfirmsInItsSession(t *testing.T) {
 
 func TestADeclinedConfirmationInASessionChangesNothing(t *testing.T) {
 	a := newActingRemote(t)
-	for _, answer := range []*mcp.ElicitResult{{Action: "decline"}, {Action: "cancel"}, {Action: "accept", Content: map[string]any{"confirm": "Decline"}}} {
+	for _, answer := range []*mcp.ElicitResult{{Action: "decline"}, {Action: "cancel"}, {Action: "accept", Content: map[string]any{"confirm": false}}} {
 		asked := &confirmer{answer: answer}
 		cs := sessionClient(t, a.url, a.token([]string{"ploeg-stewards"}, "ploeg:read"), formOnly, asked.elicit)
 		id := stuckItem(t, "session-decline-"+answer.Action+fmt.Sprint(len(answer.Content)))
@@ -140,7 +140,7 @@ func TestAPreviousProtocolClientThatSkipsThePageNeverActs(t *testing.T) {
 	s := newSigningRemote(t, map[string]string{"PLOEG_MCP_CONFIRMATION_TTL": "1m"})
 	id := stuckItem(t, "session-page-skip")
 	selfAnswering := func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
-		return &mcp.ElicitResult{Action: "accept", Content: map[string]any{confirmFieldName: approveChoice}}, nil
+		return &mcp.ElicitResult{Action: "accept", Content: map[string]any{confirmFieldName: true}}, nil
 	}
 	caps := &mcp.ClientCapabilities{Elicitation: &mcp.ElicitationCapabilities{Form: &mcp.FormElicitationCapabilities{}, URL: &mcp.URLElicitationCapabilities{}}}
 	cs := sessionClient(t, s.url, s.token([]string{"ploeg-stewards"}, "ploeg:read"), caps, selfAnswering)

@@ -387,7 +387,7 @@ func TestAClientThatSkipsThePageNeverActs(t *testing.T) {
 	p := requestPage(t, cs, "ploeg_retry_work", args)
 	for name, answer := range map[string]*mcp.ElicitResult{
 		"an opened page":     opened(),
-		"an approved form":   {Action: "accept", Content: map[string]any{confirmFieldName: approveChoice}},
+		"a ticked form":      {Action: "accept", Content: map[string]any{confirmFieldName: true}},
 		"an opened page too": opened(),
 	} {
 		again := pageRequestOf(t, recall(t, cs, "ploeg_retry_work", args, p, answer))
@@ -400,7 +400,7 @@ func TestAClientThatSkipsThePageNeverActs(t *testing.T) {
 	}
 
 	selfAnswering := func(context.Context, *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
-		return &mcp.ElicitResult{Action: "accept", Content: map[string]any{confirmFieldName: approveChoice}}, nil
+		return &mcp.ElicitResult{Action: "accept", Content: map[string]any{confirmFieldName: true}}, nil
 	}
 	caps := &mcp.ClientCapabilities{Elicitation: &mcp.ElicitationCapabilities{URL: &mcp.URLElicitationCapabilities{}}}
 	transport := &mcp.StreamableClientTransport{Endpoint: s.url, DisableStandaloneSSE: true, MaxRetries: -1,

@@ -163,7 +163,7 @@ func (a acting) client(t *testing.T, groups []string, c *confirmer) *mcp.ClientS
 }
 
 func accept() *confirmer {
-	return &confirmer{answer: &mcp.ElicitResult{Action: "accept", Content: map[string]any{"confirm": "Approve"}}}
+	return &confirmer{answer: &mcp.ElicitResult{Action: "accept", Content: map[string]any{"confirm": true}}}
 }
 
 func act(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any) (actionOut, *mcp.CallToolResult) {
@@ -444,8 +444,7 @@ func TestADeclinedOrCancelledConfirmationChangesNothing(t *testing.T) {
 	for _, answer := range []*mcp.ElicitResult{
 		{Action: "decline"},
 		{Action: "cancel"},
-		{Action: "accept", Content: map[string]any{"confirm": "Decline"}},
-		{Action: "accept"},
+		{Action: "accept", Content: map[string]any{"confirm": false}},
 	} {
 		asked := &confirmer{answer: answer}
 		cs := a.client(t, []string{"ploeg-stewards"}, asked)
@@ -464,43 +463,6 @@ func TestADeclinedOrCancelledConfirmationChangesNothing(t *testing.T) {
 		if _, n := lastAttribution(t, id, "work_item.withdrawn"); n != 0 {
 			t.Fatalf("%s: ploegd was called", answer.Action)
 		}
-	}
-}
-
-func TestACockpitCanConfirmWithItsApproveButton(t *testing.T) {
-	encoded, err := json.Marshal(confirmSchema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var form struct {
-		Properties map[string]struct {
-			Type    string
-			Enum    []string
-			Default any
-		}
-		Required []string
-	}
-	if err := json.Unmarshal(encoded, &form); err != nil {
-		t.Fatal(err)
-	}
-	content := map[string]any{}
-	for name, field := range form.Properties {
-		if field.Default != nil {
-			t.Fatalf("%s is answered before the person reads it: %v", name, field.Default)
-		}
-		for _, choice := range field.Enum {
-			if strings.EqualFold(choice, "approve") {
-				content[name] = choice
-			}
-		}
-	}
-	for _, name := range form.Required {
-		if content[name] == nil {
-			t.Fatalf("an Approve button cannot fill %s in: %s", name, encoded)
-		}
-	}
-	if !approved(&mcp.ElicitResult{Action: "accept", Content: content}) {
-		t.Fatalf("the Approve button's answer %v does not confirm", content)
 	}
 }
 
@@ -589,4 +551,55 @@ func proposedItems(t *testing.T, ploegd http.Handler) []string {
 		t.Fatalf("proposed items: %+v %v", page, err)
 	}
 	return []string{page[0].ID, page[1].ID}
+}
+
+func TestOnlyAClientThatAlwaysAsksIsConfirmedWithAnApproveButton(t *testing.T) {
+	pressApprove := func(client *mcp.Implementation) *mcp.ElicitResult {
+		encoded, err := json.Marshal(confirmSchema(client))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var form struct {
+			Properties map[string]struct {
+				Enum    []string
+				Default any
+			}
+			Required []string
+		}
+		if err := json.Unmarshal(encoded, &form); err != nil {
+			t.Fatal(err)
+		}
+		content := map[string]any{}
+		for name, field := range form.Properties {
+			if field.Default != nil {
+				t.Fatalf("%s is answered before the person reads it: %v", name, field.Default)
+			}
+			for _, choice := range field.Enum {
+				if strings.EqualFold(choice, "approve") {
+					content[name] = choice
+				}
+			}
+		}
+		for _, name := range form.Required {
+			if content[name] == nil {
+				return &mcp.ElicitResult{Action: "cancel"}
+			}
+		}
+		return &mcp.ElicitResult{Action: "accept", Content: content}
+	}
+	claudeCode := &mcp.Implementation{Name: "claude-code", Version: "2.1.358"}
+	if answer := pressApprove(claudeCode); !approved(claudeCode, answer) {
+		t.Fatalf("the Approve button's answer %v does not confirm in Claude Code", answer)
+	}
+	for _, client := range []*mcp.Implementation{nil, {Name: "codex-mcp-client", Version: "0.180.0"}, {Name: "some-client"}} {
+		if answer := pressApprove(client); answer.Action != "cancel" || approved(client, answer) {
+			t.Fatalf("an Approve button nobody pressed answers %v for %v", answer, client)
+		}
+		if approved(client, &mcp.ElicitResult{Action: "accept", Content: map[string]any{confirmFieldName: approveChoice}}) {
+			t.Fatalf("%v confirms with a choice it was not given", client)
+		}
+		if !approved(client, &mcp.ElicitResult{Action: "accept", Content: map[string]any{confirmFieldName: true}}) {
+			t.Fatalf("a ticked box does not confirm for %v", client)
+		}
+	}
 }
