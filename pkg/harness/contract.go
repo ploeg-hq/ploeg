@@ -485,6 +485,9 @@ type Delivery struct {
 	HeadBefore  string              `json:"headBefore,omitempty"`
 	HeadByOther bool                `json:"headByOther,omitempty"`
 	Reason      string              `json:"reason,omitempty"`
+	// Fit is what merging Head on trial with the other open pull requests
+	// showed (ADR-0226). Nil when the worker did not try.
+	Fit *work.Fit `json:"fit,omitempty"`
 }
 
 // CreatedWorkItem is one Work Item a Run proposes. Team is a request, not a

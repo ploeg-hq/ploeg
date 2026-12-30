@@ -113,6 +113,7 @@ func (w *ReviewWatch) HandleForgeEvent(ctx context.Context, forge string, ev pro
 			return err
 		}
 	}
+	w.leaveOutOfFits(ctx, targets, fp, ev.Repo, ev.PR)
 	return nil
 }
 
@@ -168,6 +169,7 @@ func (w *ReviewWatch) Reconcile(ctx context.Context) {
 			w.log().Error("review reconcile: settle failed", "work_item", t.item.WorkItemID, "err", err)
 		}
 	}
+	w.keepFits(ctx, targets)
 }
 
 func reviewTransition(kind provider.ForgeEventKind) (work.State, string, bool) {

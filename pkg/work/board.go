@@ -47,6 +47,9 @@ const (
 	// SectionActiveWork names the other live Shifts on the same repository
 	// (ADR-0123), with a budget of its own.
 	SectionActiveWork = "active_work"
+	// SectionOpenPullRequests names the open pull requests beside the one a
+	// writing Run works on (ADR-0226), with a budget of its own.
+	SectionOpenPullRequests = "open_pull_requests"
 )
 
 // BriefingSection is one section of a briefing: its budget in bytes, what it

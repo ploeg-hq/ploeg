@@ -233,6 +233,17 @@ type OperatorPullRequest struct {
 	// merged, closed or unknown. Set on a prepare_repository Work Item only
 	// (ADR-0194).
 	State string `json:"state,omitempty"`
+	// Fit is how the pull request stood to the others open in its repository
+	// when a writing Run last merged it with them on trial (ADR-0226). Nil
+	// when it was never tried, or changed since.
+	Fit *OperatorPullRequestFit `json:"fit"`
+}
+
+// OperatorPullRequestFit is a work.Fit with the head commit it was tried at.
+type OperatorPullRequestFit struct {
+	HeadSHA   string    `json:"headSha"`
+	CheckedAt time.Time `json:"checkedAt"`
+	work.Fit
 }
 
 // OperatorPullRequestReview is one review a forge reported on the pull
@@ -550,7 +561,8 @@ var operatorItemJSON = `jsonb_build_object(
 		'agentVerdictRound', (` + operatorAgentVerdictJSON + `)->'round',
 		'humanChangesRequested', EXISTS (SELECT 1 FROM work_item_reviews w WHERE w.work_item_id = i.id AND w.state = 'changes_requested'),
 		'changesRequestedBy', ` + operatorChangesRequestedByJSON + `,
-		'repairFollowUps', (SELECT count(*) FROM work_items f WHERE f.source_work_item_id = i.id AND f.source_run_id IS NULL))
+		'repairFollowUps', (SELECT count(*) FROM work_items f WHERE f.source_work_item_id = i.id AND f.source_run_id IS NULL),
+		'fit', ` + operatorFitJSON + `)
 		|| COALESCE(` + operatorPullRequestFactsJSON + `, '{"reviews": []}'::jsonb)
 		|| COALESCE(` + operatorPullRequestMergeJSON + `, jsonb_build_object(
 			'number', substring((` + operatorPullRequestURL + `) from '/(?:pulls?|merge_requests)/([0-9]{1,9})/?$')::int,

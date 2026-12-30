@@ -531,7 +531,8 @@ func findingsMarker(runID int64) string {
 // specialist said what before they read the prose. A person decides on the
 // verdict, one line and the names of the open findings; the prose behind them
 // is folded. What the agent wrote is quoted and cannot mention, link behind
-// words or embed (F-37).
+// words or embed (F-37). Which pull request goes first stands above the fold: a
+// person merges by it (ADR-0226).
 func findingsComment(r store.RunReport) string {
 	var b strings.Builder
 	b.WriteString(findingsMarker(r.RunID) + "\n\n")
@@ -546,10 +547,14 @@ func findingsComment(r store.RunReport) string {
 	}
 	writeFindingNames(&b, r.FindingItems)
 
+	findings, fit := harness.CutFit(harness.WithoutBaseCurrent(r.Findings))
+	if fit != "" {
+		b.WriteString(untrusted.MarkdownQuote(fit) + "\n\n")
+	}
 	if account := updateAccount(r); account != "" {
 		folded.WriteString("What the agent says it changed:\n\n" + untrusted.MarkdownQuote(account) + "\n\n")
 	}
-	if findings := harness.WithoutBaseCurrent(r.Findings); findings != "" {
+	if findings != "" {
 		folded.WriteString(untrusted.MarkdownQuote(findings))
 	}
 	writeFindingItems(&folded, r.FindingItems)

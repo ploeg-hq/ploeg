@@ -607,6 +607,27 @@ weighs a colleague's words differently from a person's. Do not pass messages
 between versions of one task (`versions`). A ploegd without the setting
 answers `liveMessages: false` and an empty list; an older one omits both.
 
+### Which pull request goes first
+
+`pullRequest.fit` on a Work Item says how its pull request merges with the
+others that were open on the same base branch when a writing Run last delivered
+it ([ADR-0226](../adrs/0226-a-writing-run-fits-its-pull-request-beside-the-others-that-are-open-before-review.md),
+proposed). `beside` lists each one that changes a file it changes too, with the
+files in `shared`. `conflicts` names the files that need a choice when both are
+merged; without it they merge in either order. `goesFirst: true` means that the
+other one is to be merged first.
+
+Read it as a fact about two commits. It holds while `headSha` is still the head
+of this pull request and `head` that of the other. ploegd takes out one that was
+merged or closed, and counts one that moved in `untried`. The pull request that
+was delivered last holds the newest result for a pair, so look at both Work
+Items: when only the other one names this one, `goesFirst` there says the same
+from its side.
+
+`null` means that nothing is known: the Team does not fit its pull requests, no
+Run tried it, or it moved since. Never show it as "fits". `untried` above zero
+means that nothing is known of that many others. An older ploegd omits `fit`.
+
 ### Findings, answers and questions
 
 A reading Run may list its findings in `findingItems` next to the prose

@@ -715,6 +715,11 @@ func (s *Store) ReportOutcome(ctx context.Context, runToken string, rep harnessR
 			}
 		}
 	}
+	if writes && !shadow {
+		if err := recordFit(ctx, tx, id, rep.Delivery); err != nil {
+			return OutcomeResult{}, err
+		}
+	}
 	outcomeDetail := map[string]any{"summary": rep.Summary, "stuck_reason": rep.StuckReason, "links": rep.Links}
 	if admitted.source != "" {
 		outcomeDetail["delivery_source"] = admitted.source

@@ -84,7 +84,7 @@
         },
         "sections": {
           "type": "array",
-          "maxItems": 8,
+          "maxItems": 9,
           "items": {
             "type": "object",
             "description": "One section of a Run's briefing (ADR-0124): its fixed budget in bytes, what it used, how many items it showed and left out, and a digest of its text.",
@@ -98,7 +98,8 @@
                   "tenant",
                   "review_findings",
                   "questions",
-                  "active_work"
+                  "active_work",
+                  "open_pull_requests"
                 ]
               },
               "budget": {
