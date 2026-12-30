@@ -150,6 +150,7 @@ func (s *Server) operatorTeamView(r *http.Request, t team.Team) (store.OperatorT
 }
 
 func (s *Server) decorateTeams(teams []store.OperatorTeam) {
+	_, chooses := s.Engine.(VersionChooser)
 	for i := range teams {
 		if assignees := s.OperatorConfig.TeamAssignees[teams[i].ID]; len(assignees) > 0 {
 			teams[i].Assignees = append([]string{}, assignees...)
@@ -162,6 +163,7 @@ func (s *Server) decorateTeams(teams []store.OperatorTeam) {
 		teams[i].PrepareRepository = &store.OperatorPrepareRepository{MaxBudgetUSD: s.prepareCap(teams[i].ID)}
 		teams[i].MaxVersions = store.MaxVersions
 		teams[i].RoleChoices, teams[i].HandOver, teams[i].RolesByLabel, teams[i].Trials = true, true, true, true
+		teams[i].ChooseVersion = chooses
 	}
 }
 

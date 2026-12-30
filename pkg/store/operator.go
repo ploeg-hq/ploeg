@@ -80,6 +80,9 @@ type OperatorTeam struct {
 	// Trials says that such a choice may name an agent to try next to it
 	// (ADR-0224); ploegd fills it.
 	Trials bool `json:"trials,omitempty"`
+	// ChooseVersion says that a person can choose which version of a task to
+	// go on with (ADR-0233); ploegd fills it.
+	ChooseVersion bool `json:"chooseVersion,omitempty"`
 }
 
 // OperatorPrepareRepository is a Team's prepare cap as the Teams read shows
@@ -295,6 +298,9 @@ type OperatorItem struct {
 	// (ADR-0215), nil for a first or only version.
 	Harness   *string `json:"harness"`
 	VersionOf *string `json:"versionOf"`
+	// AwaitsChoice says that a person has yet to choose between this version
+	// of a task and others (ADR-0233).
+	AwaitsChoice bool `json:"awaitsChoice"`
 	// OwnWork is the work a person does or did on this Work Item themselves
 	// (ADR-0227), nil when nobody did.
 	OwnWork *OperatorOwnWork `json:"ownWork"`
@@ -592,7 +598,7 @@ var operatorItemJSON = `jsonb_build_object(
 	'team', i.team, 'state', i.state, 'kind', i.kind, 'title', left(i.title, 4096), 'description', left(i.description, 16384),
 	'url', left(i.url, 4096), 'priority', i.priority, 'attempts', i.attempts, 'infraFailures', i.infra_failures,
 	'nextEligibleAt', i.next_eligible_at, 'createdAt', i.created_at, 'updatedAt', i.updated_at,
-	'harness', i.harness_requested, 'roles', ` + roleChoicesSQL("i.role_instructions", "i.role_choices") + `, 'versionOf', i.version_of::text, 'ownWork', ` + operatorOwnWorkJSON + `,
+	'harness', i.harness_requested, 'roles', ` + roleChoicesSQL("i.role_instructions", "i.role_choices") + `, 'versionOf', i.version_of::text, 'awaitsChoice', ` + awaitsChoiceSQL("i") + `, 'ownWork', ` + operatorOwnWorkJSON + `,
 	'target', CASE WHEN i.target_forge <> '' AND i.target_owner <> '' AND i.target_repo <> '' THEN
 		jsonb_build_object('forge', i.target_forge, 'owner', i.target_owner, 'repo', i.target_repo, 'baseBranch', i.target_base_branch) ELSE NULL END,
 	'latestShift', (SELECT ` + operatorShiftJSON + ` FROM shifts sh WHERE sh.work_item_id = i.id ORDER BY sh.id DESC LIMIT 1),

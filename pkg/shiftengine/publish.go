@@ -820,7 +820,7 @@ func (e *Engine) notifyTracker(ctx context.Context, si store.ShiftInfo, settled 
 	if several, err := e.Store.HasVersions(ctx, si.WorkItemID); err != nil {
 		e.Log.Error("tracker write-back: versions read failed", "shift", si.ID, "err", err)
 	} else if several {
-		notice.versionBy = versionBy(item)
+		notice.versionBy, notice.compareAt = versionBy(item), workItemLink(e.ReportLinks, si.WorkItemID)
 	}
 	notice.takenBack = settled == work.StateAwaitingReview && link != "" && e.takenBack(ctx, si, reports)
 	if settled == work.StateAwaitingReview {
@@ -988,8 +988,13 @@ type trackerNotice struct {
 	readCommit, newerCommit string
 	// draft is a pull request the forge lets nobody merge yet.
 	draft bool
-	// versionBy says who works on this version, when the task has several.
-	versionBy string
+	// versionBy says who works on this version, when the task has several, and
+	// compareAt is where a person compares and chooses them, empty when the
+	// deployment names no such place.
+	versionBy, compareAt string
+	// offered is a draft that a person makes the pull request to go on with
+	// by choosing it (ADR-0233).
+	offered bool
 	// account is what the last author says changed for the people who use the
 	// product (ADR-0042). Someone who works in the tracker reads it there.
 	account string
@@ -1031,12 +1036,15 @@ func (n trackerNotice) showsAccount() bool {
 func trackerMessage(n trackerNotice) string {
 	if n.versionBy != "" {
 		by := n.versionBy
-		n.versionBy = ""
+		n.versionBy, n.offered = "", n.draft
 		message := "**This is the version " + by + ".** Several agents work on this task.\n\n" + trackerMessage(n)
-		if n.settled == work.StateAwaitingReview && n.link != "" && !n.takenBack {
-			message += "\nMerge the version you want. Ploeg then stops the other versions and closes their pull requests.\n"
+		switch {
+		case n.settled != work.StateAwaitingReview || n.link == "" || n.takenBack:
+			return message
+		case n.offered:
+			return message + howToChoose(n.compareAt)
 		}
-		return message
+		return message + "\nMerge the version you want. Ploeg then stops the other versions and closes their pull requests.\n"
 	}
 	if n.answer != nil {
 		return answerMessage(*n.answer) + runsFooter(n, "")
@@ -1109,6 +1117,9 @@ func trackerMessage(n trackerNotice) string {
 	case n.takenBack:
 		fmt.Fprintf(&b, "**Pull request (empty):** %s\n", n.link)
 		b.WriteString("\nClose the pull request, and this task if you need nothing else. Otherwise say in a comment what you want, take Ploeg's account off the task and assign it again.\n")
+	case n.link != "" && n.offered:
+		fmt.Fprintf(&b, "**Pull request:** %s\n", n.link)
+		b.WriteString("\nIt is a draft until a person chooses it.\n")
 	case n.link != "":
 		fmt.Fprintf(&b, "**Pull request:** %s\n", n.link)
 		if n.draft {
@@ -1130,6 +1141,15 @@ func trackerMessage(n trackerNotice) string {
 		b.WriteString("\nThis task stays open until it is in production and its first telemetry has been seen.\n")
 	}
 	return b.String() + runsFooter(n, own)
+}
+
+func howToChoose(compareAt string) string {
+	where := "in the application you follow this work in"
+	if compareAt != "" {
+		where = "at " + compareAt
+	}
+	return "\nCompare the versions and choose the one to go on with " + where +
+		". Ploeg then takes the draft mark off its pull request, stops the other versions and closes theirs.\n"
 }
 
 func writeQuestionList(b *strings.Builder, questions []harness.BriefedQuestion) {

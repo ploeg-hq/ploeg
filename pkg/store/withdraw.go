@@ -233,7 +233,7 @@ func (s *Store) ClaimStoppedTrackerChecks(ctx context.Context, providers []strin
 // it is and reported with Withdrawn false. An item that waits on a person or
 // its review is settled by closing its tracker task; one that no tracker holds
 // has no task to close, so it is withdrawn here, and so is one whose task
-// another version settled, or whose task Ploeg can no longer read
+// another version settled or goes on with, or whose task Ploeg can no longer read
 // (WithdrawGuard.TaskOutOfReach). Work a person does themselves (ADR-0227)
 // ends when they cancel it, and an unassignment leaves it alone.
 // Operator-owned items return ErrOperatorOwned.
@@ -311,7 +311,7 @@ func (s *Store) WithdrawWorkItemGuarded(ctx context.Context, workItemID int64, t
 	switch out.State {
 	case work.StateDone, work.StateWithdrawn:
 	default:
-		live = live || closeReason == CloseReasonAnotherVersionMerged
+		live = live || closeReason == CloseReasonAnotherVersionMerged || closeReason == CloseReasonAnotherVersionChosen
 	}
 	switch out.State {
 	case work.StateIngested, work.StateQueued, work.StateActive:

@@ -249,8 +249,8 @@ func TestASupersededPullRequestIsClosedAndNamesTheMergedOne(t *testing.T) {
 	forge := &closingForge{fakeForge: &fakeForge{}, open: map[string][]int{}}
 	e.Forges, e.DefaultForge = map[string]provider.ForgeProvider{"webgrip": forge}, "webgrip"
 
-	got := e.CloseSupersededPullRequest(context.Background(), first, version)
-	if !got.Closed || got.PullRequest != 81 || got.Repository != "webgrip/ploeg" || got.Error != "" || got.MergedID != version {
+	got := e.CloseSupersededPullRequest(context.Background(), store.SupersededVersion{WorkItemID: first, ByID: version, Reason: store.CloseReasonAnotherVersionMerged})
+	if !got.Closed || got.PullRequest != 81 || got.Repository != "webgrip/ploeg" || got.Error != "" || got.ByID != version {
 		t.Fatalf("closure = %+v, want pull request 81 closed", got)
 	}
 	if len(forge.closed) != 1 || forge.closed[0] != 81 {

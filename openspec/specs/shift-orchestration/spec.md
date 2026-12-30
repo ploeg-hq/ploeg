@@ -336,6 +336,18 @@ release the item's live-Shift slot so a later re-mandate can open a fresh one.
 - **THEN** another version of the task is queued with the tried agent on that
   Role and the same choices for the other Roles
 
+#### Scenario: A person chooses the version to go on with
+
+- **GIVEN** a task with several versions, each with a draft pull request, and
+  nobody chose one yet
+- **WHEN** a person chooses one of them (ADR-0233)
+- **THEN** its pull request is open and ready for review, and it holds the
+  tracker task from then on
+- **AND** the other versions become `withdrawn` with reason
+  `another_version_chosen`, and their pull requests are closed
+- **AND** a later assignment, edit or review reaches the chosen version, on the
+  branch it already had
+
 #### Scenario: A person closes the task while a Run works
 
 - **GIVEN** a Shift with a running Run whose tracker task a person closes and

@@ -217,8 +217,8 @@ func TestAMergeMakesTheOtherVersionsSuperfluous(t *testing.T) {
 	}
 	mergePullRequestOf(t, merged)
 	want := []SupersededVersion{
-		{WorkItemID: first, MergedID: merged, Reason: CloseReasonAnotherVersionMerged},
-		{WorkItemID: other, MergedID: merged, Reason: CloseReasonAnotherVersionMerged},
+		{WorkItemID: first, ByID: merged, Reason: CloseReasonAnotherVersionMerged},
+		{WorkItemID: other, ByID: merged, Reason: CloseReasonAnotherVersionMerged},
 	}
 	if got := superseded(t); !slices.Equal(got, want) {
 		t.Fatalf("superseded = %+v, want %+v (never %d)", got, want, unrelated)

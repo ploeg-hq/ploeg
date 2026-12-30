@@ -302,6 +302,10 @@
           "pattern": "^[1-9][0-9]{0,18}$",
           "description": "The Work Item this one is another version of (ADR-0215): the same task by another agent, with its own branch and pull request. It names the first version of the task; null for a first or only version. Absent from Ploeg releases that predate the field."
         },
+        "awaitsChoice": {
+          "type": "boolean",
+          "description": "Whether a person has yet to choose between this version of a task and others that go on (ADR-0233, proposed). Absent from Ploeg releases that predate the field."
+        },
         "ownWork": {
           "anyOf": [
             {

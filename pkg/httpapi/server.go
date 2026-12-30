@@ -919,6 +919,10 @@ type claimResponse struct {
 	// /api/v1/runs/{token}/open-pull-requests and fit its own beside them
 	// (ADR-0226).
 	OpenPullRequests bool `json:"openPullRequests,omitempty"`
+	// OpenAsDraft is whether a writing Run opens its pull request as a draft,
+	// because a person has yet to choose between it and other versions of the
+	// same task (ADR-0233).
+	OpenAsDraft bool `json:"openAsDraft,omitempty"`
 }
 
 // FastCheckRoute keys Server.FastChecks: a repository "owner/name" on a forge
@@ -1114,6 +1118,7 @@ func (s *Server) respondClaimedRun(w http.ResponseWriter, r *http.Request, req c
 	if run.Writes {
 		resp.Handback = s.claimHandback(r.Context(), run.ShiftID, run.Round)
 		_, resp.OpenPullRequests = s.pullRequestsBeside(req.Team, run.Item)
+		resp.OpenAsDraft = s.awaitsChoice(r.Context(), run.Item.ID)
 	}
 	resp.FastCheck = s.fastCheckFor(run.Item, run.Writes)
 	// Push rights are minted per writing Run, so holding the Lease and being

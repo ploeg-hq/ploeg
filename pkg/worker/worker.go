@@ -537,6 +537,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 
 		KeepsMerge:     keepsMerge,
 		StartsAnew:     landed != "",
+		OpensDraft:     claimed.OpenAsDraft,
 		ReviewFindings: claimed.ReviewFindings,
 		ActiveWork:     claimed.ActiveWork,
 		Questions:      claimed.Questions,
