@@ -58,6 +58,8 @@ type liveMessages struct {
 	plan       []string
 	touched    []string
 	known      map[string]bool
+	open       *openChanges
+	ownCites   map[string]bool
 	off        bool
 
 	stop chan struct{}
@@ -76,8 +78,24 @@ func newLiveMessages(path string, api messageAPI, token string, board *boardWatc
 	if err := os.WriteFile(path, nil, 0o666); err != nil {
 		return nil, err
 	}
-	return &liveMessages{api: api, token: token, inbox: harness.NewInbox(), board: board, leaks: leaks, log: log,
-		file: agentLines{path: path, limit: outboxFileLimit}, known: map[string]bool{}, shown: map[string]string{}}, nil
+	m := tellsOnly(board, leaks, log)
+	m.api, m.token, m.file = api, token, agentLines{path: path, limit: outboxFileLimit}
+	return m, nil
+}
+
+// tellsOnly is a liveMessages for a Run whose agent talks with nobody: it only
+// passes on what the worker itself has to tell.
+func tellsOnly(board *boardWatch, leaks leakScope, log *slog.Logger) *liveMessages {
+	return &liveMessages{inbox: harness.NewInbox(), board: board, leaks: leaks, log: log,
+		known: map[string]bool{}, shown: map[string]string{}, ownCites: map[string]bool{}}
+}
+
+// tellOfOpen makes the agent hear how an open pull request changed a file as
+// soon as the Run changed that file too.
+func (m *liveMessages) tellOfOpen(open *openChanges) {
+	if m != nil {
+		m.open = open
+	}
 }
 
 // watchCheckout makes the files the Run changed part of what it plans to
@@ -149,12 +167,18 @@ func (m *liveMessages) exchange(ctx context.Context) {
 	if m.off {
 		return
 	}
-	m.readOutboxLocked()
+	if m.api != nil {
+		m.readOutboxLocked()
+	}
 	m.lookAtCheckoutLocked(ctx)
 	m.showEditsLocked(ctx)
 	m.takeToldLocked()
 	if _, leaked := m.leaks.watch.leak(); leaked {
 		m.off = true
+		return
+	}
+	m.tellOfOpenLocked(ctx)
+	if m.api == nil {
 		return
 	}
 	limited, cancel := context.WithTimeout(ctx, liveMessagesTimeout)
@@ -163,7 +187,8 @@ func (m *liveMessages) exchange(ctx context.Context) {
 	switch {
 	case errors.Is(err, errMessagesOff):
 		m.log.Info("ploegd carries no messages for this Run; the agent is told what changed before it finishes")
-		m.off = true
+		m.api = nil
+		m.off = m.open == nil
 		return
 	case err != nil:
 		m.log.Warn("messages not exchanged yet; the next one retries", "said", len(m.unsent.Said), "err", err)
@@ -194,9 +219,27 @@ func (m *liveMessages) passOnLocked(ctx context.Context, changes []work.BoardCha
 	m.board.arrived(ctx, fresh)
 }
 
+// tellOfOpenLocked passes on how the open pull requests changed the files the
+// Run changed. ploegd does not know these changes, so it is not told that the
+// agent heard them.
+func (m *liveMessages) tellOfOpenLocked(ctx context.Context) {
+	if m.open == nil || len(m.touched) == 0 {
+		return
+	}
+	limited, cancel := context.WithTimeout(ctx, liveMessagesTimeout)
+	defer cancel()
+	changes := m.open.changesOf(limited, m.touched)
+	for _, c := range changes {
+		m.ownCites[c.Cite] = true
+	}
+	m.passOnLocked(ctx, changes)
+}
+
 func (m *liveMessages) takeToldLocked() {
 	for _, cite := range m.inbox.TakeTold() {
-		m.unsent.Told = append(m.unsent.Told, cite)
+		if !m.ownCites[cite] {
+			m.unsent.Told = append(m.unsent.Told, cite)
+		}
 		m.board.told(cite)
 		m.transcript.Stage("Told the agent while it worked: " + cite)
 	}

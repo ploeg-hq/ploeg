@@ -720,12 +720,25 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 			support += invitation.String()
 		}
 	}
+	var open *openChanges
+	if writes && claimed.OpenPullRequests && w.API != nil && w.Adapter.Name() != "claude-environment" {
+		if open, err = newOpenChanges(ctx, w.API, claimed.RunToken, cloneDir, cloneURL, ref.BaseBranch, branch, forgeCred.current, w.Log); err != nil {
+			w.Log.Warn("the open pull requests are not read; the Run is not fitted beside them", "err", err)
+			open = nil
+		}
+		defer open.Close()
+	}
+	beside, besideSection := open.section()
+	support += beside
 	var board *boardWatch
 	if claimed.Board != nil && w.API != nil {
 		since := *claimed.Board
 		since.ForgeCommit = headCommit(ctx, cloneDir)
 		cp := briefedCheckpoint(branch, since.ForgeCommit, spec, graphs, writes)
 		since.NotesCommit, since.ConceptsCommit = cp.Board.NotesCommit, cp.Board.ConceptsCommit
+		if open != nil {
+			cp.Board.Sections = append(cp.Board.Sections, besideSection)
+		}
 		if err := w.API.Checkpoint(claimed.RunToken, cp); err != nil {
 			w.Log.Warn("briefing versions not recorded; the Run cannot be replayed", "err", err)
 		}
@@ -753,6 +766,10 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 			support += messagesSection(writes)
 		}
 	}
+	if messages == nil && open != nil && board != nil {
+		messages = tellsOnly(board, leaks, w.Log)
+	}
+	messages.tellOfOpen(open)
 	plugins := w.installClaudePlugins(ctx, scratchDir)
 	pluginDirs := claudeplugins.Dirs(plugins)
 	defer w.startPluginRunIdentity(ctx, claimed, plugins).Close()
@@ -835,7 +852,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		},
 		CatchUp: func(ctx context.Context) string {
 			messages.beforeFinish(ctx)
-			return board.catchUp(ctx)
+			return strings.TrimSpace(board.catchUp(ctx) + "\n\n" + open.beforeFinish(ctx))
 		},
 		Inbox:       messages.Inbox(),
 		Undelivered: undelivered,
@@ -853,6 +870,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	if writes {
 		messages.watchCheckout(checkoutEdits{dir: cloneDir, base: ref.BaseBranch, start: baseline.start})
 	}
+	open.start()
 	messages.start(env.Transcript)
 	started := time.Now()
 	w.Log.Info("starting headless harness run", "harness", w.Adapter.Name(), "cwd", cloneDir,
@@ -944,6 +962,7 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	final.Delivery = observedDelivery(ref, branch, prior, after, errors.Join(priorErr, prErr))
 	final.Delivery.HeadByOther = headByOther
 	nameCommitRead(final.Delivery, reviewedCommit)
+	final = open.atDelivery(ctx, final)
 	if writes && len(verifyCommands) > 0 && verifiesOutcome(final.Outcome) && ctx.Err() == nil {
 		v := verifyPushedCommit(ctx, w.side(), pushedCandidate{
 			dir: filepath.Join(w.Cfg.WorkDir, "verify-vik-"+item.ExternalID), cloneURL: cloneURL, token: forgeToken,
