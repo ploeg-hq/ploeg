@@ -2,8 +2,8 @@
   "@context": "https://openvex.dev/ns/v0.2.0",
   "@id": "https://github.com/ploeg-hq/ploeg/blob/development/ops/vex/statements/claude-runner.openvex.json",
   "author": "Ploeg maintainers",
-  "timestamp": "2026-12-24T00:00:00Z",
-  "version": 7,
+  "timestamp": "2026-12-30T00:00:00Z",
+  "version": 8,
   "statements": [
     {
       "vulnerability": {
@@ -42,6 +42,25 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
       "impact_statement": "CVE-2026-154739 is a heap buffer overflow in SQLite's FTS5 full-text index when it evaluates a NEAR query. It needs SQL run against an FTS5 table with pgsz=65536, per VulnCheck (CVSS 4.0 8.5). SQLite 3.55.0 is the newest release and both fixes are only in its source tree (read 2026-12-24), so no rebuild removes the finding. This image installs sqlite-libs only as a dependency of the Kerberos library that git's and curl's HTTP stack pulls in, which keeps credentials in SQLite and has no full-text index. The image installs no sqlite3 shell and no language runtime with an SQLite module, so nothing in it runs an FTS5 query through this library. Drop this statement when Wolfi publishes a sqlite build with the fix."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-157324"
+      },
+      "timestamp": "2026-12-30T00:00:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/claude-runner?repository_url=ghcr.io%2Fploeg-hq%2Fclaude-runner",
+          "subcomponents": [
+            {
+              "@id": "pkg:apk/wolfi/busybox"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "CVE-2026-157324 is in BusyBox's httpd applet: a Proxy request header becomes the HTTP_PROXY variable of the CGI scripts it starts, per VulnCheck (CVSS 4.0 8.3). It affects 1.31.0 through 1.38.0, and 1.38.0 is the newest release (read 2026-12-30), so no rebuild removes the finding. Wolfi builds BusyBox without that applet: the binary of busybox 1.38.0-r4 in this image (v0.2.0-rc.290, sha256 1659f900713a) lists no httpd among its applets and holds none of the applet's CGI variable names, such as GATEWAY_INTERFACE. Drop this statement when Wolfi publishes a busybox build with the fix, or when its build starts to include httpd."
     }
   ]
 }
