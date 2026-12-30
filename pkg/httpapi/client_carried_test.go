@@ -159,7 +159,7 @@ func TestClaudeEnvironmentWorkItemWithoutAClientWaitsAsNeedsHumanWithItsPersonNa
 			wait.HandedBy == nil || *wait.HandedBy != c.handedBy || person != c.actsFor {
 			t.Errorf("item %d waitingForClient = %+v", c.id, wait)
 		}
-		if want := store.ClientWaitMessage(c.actsFor, c.handedBy); wait.Message != want || !strings.Contains(wait.Message, c.names) ||
+		if want := store.ClientWaitMessage("claude-environment", c.actsFor, c.handedBy); wait.Message != want || !strings.Contains(wait.Message, c.names) ||
 			!strings.HasPrefix(wait.Message, "Start this from your Claude Code") {
 			t.Errorf("item %d message = %q, want %q naming %s", c.id, wait.Message, want, c.names)
 		}

@@ -295,12 +295,15 @@ type OperatorItem struct {
 }
 
 // OperatorClientWait is a client-carried Run that waits for the person it
-// acts for (ADR-0112). Reason is NeedsHumanStartFromClient. ActsFor is nil
+// acts for (ADR-0112). Reason is NeedsHumanStartFromClient. Harness is the
+// Harness key the Run stores: HarnessOwnComputer waits to be taken to the
+// person's own computer (ADR-0230), any other to be claimed. ActsFor is nil
 // while Ploeg knows no person; HandedBy is the tracker user who handed the
 // Work Item, nil for admitted work.
 type OperatorClientWait struct {
 	Reason   string  `json:"reason"`
 	Message  string  `json:"message"`
+	Harness  *string `json:"harness"`
 	ActsFor  *string `json:"actsFor"`
 	HandedBy *string `json:"handedBy"`
 	RunID    string  `json:"runId"`
@@ -589,9 +592,10 @@ const operatorDispatchHoldJSON = `jsonb_build_object(
 // client carries, with the person it waits for (ADR-0112). Its message is
 // ClientWaitMessage's.
 const operatorClientWaitJSON = `(SELECT jsonb_build_object('reason', 'start_from_claude_code',
-		'message', CASE WHEN i.acts_for <> '' THEN format('` + clientWaitForPerson + `', left(i.acts_for, 256))
-			WHEN i.handed_by <> '' THEN format('` + clientWaitForTrackerUser + `', left(i.handed_by, 256))
-			ELSE '` + clientWaitForNobody + `' END,
+		'message', CASE WHEN i.acts_for <> '' THEN format(CASE WHEN ` + ownComputerRun + ` THEN '` + ownComputerWaitForPerson + `' ELSE '` + clientWaitForPerson + `' END, left(i.acts_for, 256))
+			WHEN i.handed_by <> '' THEN format(CASE WHEN ` + ownComputerRun + ` THEN '` + ownComputerWaitForTrackerUser + `' ELSE '` + clientWaitForTrackerUser + `' END, left(i.handed_by, 256))
+			WHEN ` + ownComputerRun + ` THEN '` + ownComputerWaitForNobody + `' ELSE '` + clientWaitForNobody + `' END,
+		'harness', r.harness_requested,
 		'actsFor', NULLIF(left(i.acts_for, 256), ''), 'handedBy', NULLIF(left(i.handed_by, 256), ''),
 		'runId', r.id::text, 'role', r.role, 'round', r.round, 'writes', r.writes)
 	FROM agent_runs r WHERE r.work_item_id = i.id AND r.carrier IN ('client', 'routine') AND r.state = 'pending'

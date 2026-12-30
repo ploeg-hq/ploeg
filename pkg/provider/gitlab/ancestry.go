@@ -40,6 +40,9 @@ func (p *Provider) IsAncestor(ctx context.Context, repo, ancestor, descendant st
 		return false, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return false, fmt.Errorf("gitlab: compare %s %s...%s: %w", repo, descendant, ancestor, provider.ErrNoSuchRef)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return false, fmt.Errorf("gitlab: compare %s %s...%s: HTTP %d: %s", repo, descendant, ancestor, resp.StatusCode, bytes.TrimSpace(snippet))
