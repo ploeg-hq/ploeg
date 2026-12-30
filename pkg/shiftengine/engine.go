@@ -159,7 +159,7 @@ func (e *Engine) EnsureShift(ctx context.Context, workItemID int64, item work.Wo
 // ensureShift is EnsureShift. A non-nil sweep allows premise checks; the
 // fast path leaves them to the next sweep.
 func (e *Engine) ensureShift(ctx context.Context, workItemID int64, item work.WorkItem, sweep *sweepAllowance) error {
-	tp, planned, _ := e.planForItem(item.Team, item.Origin, item.Kind)
+	tp, planned, _ := e.planForItem(item.Team, item.ReadsOnly(), item.Kind)
 	if !planned {
 		return nil
 	}
@@ -184,7 +184,7 @@ func (e *Engine) ensureShift(ctx context.Context, workItemID int64, item work.Wo
 		}
 		e.Log.Info("shift opened", "work_item", workItemID, "team", item.Team,
 			"pool", float64(tp.Pool), "rounds", len(tp.Rounds))
-		if err == nil {
+		if err == nil && !item.OwnWork {
 			e.markStarted(ctx, workItemID, item)
 		}
 	}
@@ -305,15 +305,15 @@ func (e *Engine) planFor(team string) (tp plan.TeamPlan, ok, synthesized bool) {
 	}, true, true
 }
 
-// planForItem is planFor, except that a Work Item reading a pull request
-// someone else opened (ADR-0109) gets only the reading Roles of its Team's
-// review Round: nothing may write to that pull request's branch, and no
-// verdict re-opens a writer. A Team whose plan has no such Round cannot
+// planForItem is planFor, except that a Work Item whose pull request somebody
+// else writes (readsOnly: ADR-0109, ADR-0227) gets only the reading Roles of
+// its Team's review Round: nothing may write to that pull request's branch,
+// and no verdict re-opens a writer. A Team whose plan has no such Round cannot
 // read, and the item is not planned. A prepare_repository Work Item runs no
 // fix round (ADR-0194).
-func (e *Engine) planForItem(team string, origin work.Origin, kind work.Kind) (tp plan.TeamPlan, ok, synthesized bool) {
+func (e *Engine) planForItem(team string, readsOnly bool, kind work.Kind) (tp plan.TeamPlan, ok, synthesized bool) {
 	tp, ok, synthesized = e.planFor(team)
-	if !ok || origin != work.OriginPullRequest {
+	if !ok || !readsOnly {
 		return withoutFixRounds(tp, kind), ok, synthesized
 	}
 	review, found := tp.ReviewOnly()
@@ -341,9 +341,9 @@ func (e *Engine) EvaluateItem(ctx context.Context, workItemID int64) error {
 // them has finished; the next Round comes from the plan; a stuck Run freezes
 // the plan; an exhausted plan closes the Shift and asks a person to merge.
 func (e *Engine) evaluate(ctx context.Context, si store.ShiftInfo) error {
-	tp, planned, synthesized := e.planForItem(si.Team, si.Origin, si.Kind)
+	tp, planned, synthesized := e.planForItem(si.Team, si.ReadsOnly(), si.Kind)
 	if !planned {
-		if si.Origin == work.OriginPullRequest {
+		if si.ReadsOnly() {
 			return e.close(ctx, si, "no reading role in the plan",
 				"team "+si.Team+" has no reading Role that is not a shadow, so nobody can read the pull request; shift closed", false, nil)
 		}
@@ -608,7 +608,10 @@ func (e *Engine) close(ctx context.Context, si store.ShiftInfo, closeReason, hum
 		e.publishUsageReport(ctx, si)
 		return nil
 	}
-	if settled == work.StateAwaitingReview {
+	if si.OwnWork && e.startHandedOver(ctx, si) {
+		return nil
+	}
+	if settled == work.StateAwaitingReview && !si.OwnWork {
 		if e.remandForReview(ctx, si.WorkItemID) {
 			return nil
 		}
@@ -629,7 +632,9 @@ func (e *Engine) close(ctx context.Context, si store.ShiftInfo, closeReason, hum
 				e.Log.Error("question notice: questions read failed", "shift", si.ID, "err", err)
 			}
 		}
-		e.notifyTracker(ctx, si, settled, closeReason, humanReason, budget, questions)
+		if !si.OwnWork || settled == work.StateDone {
+			e.notifyTracker(ctx, si, settled, closeReason, humanReason, budget, questions)
+		}
 		if budget != nil {
 			e.publishNotice(ctx, si, "budget notice", budgetComment(*budget))
 		}
@@ -852,7 +857,12 @@ func (e *Engine) EvaluateAll(ctx context.Context) {
 	}
 	for _, b := range broke {
 		reason, kind := floorCloseReason(b)
-		si := store.ShiftInfo{ID: b.ShiftID, WorkItemID: b.WorkItemID, Team: b.Team, Round: b.Round}
+		si, err := e.Store.ShiftInfoByID(ctx, b.ShiftID)
+		if err != nil {
+			e.Log.Error("shift sweep: shift read failed", "shift", b.ShiftID, "err", err)
+			continue
+		}
+		si.Round = b.Round
 		// Always needs_human: running out of money is never retryable, under
 		// either dispatch shape (shift-orchestration spec).
 		if err := e.close(ctx, si, reason, closeMessage(kind), false, nil); err != nil {

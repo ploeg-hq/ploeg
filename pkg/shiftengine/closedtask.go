@@ -70,7 +70,7 @@ func (e *Engine) settleClosedTask(ctx context.Context, si store.ShiftInfo) bool 
 		return false
 	}
 	e.Log.Info("work item settled: its task was closed in the tracker", "work_item", si.WorkItemID, "provider", task.item.Provider, "deleted", task.deleted)
-	if task.deleted {
+	if task.deleted || si.OwnWork {
 		return true
 	}
 	if link := e.openPullRequest(ctx, si, task.item); link != "" {

@@ -78,8 +78,8 @@ func (s *Store) OpenShift(ctx context.Context, workItemID int64, team, branch st
 	}
 	var id int64
 	err = tx.QueryRow(ctx, `
-		INSERT INTO shifts (work_item_id, team, branch, budget)
-		VALUES ($1, $2, $3, $4) RETURNING id`,
+		INSERT INTO shifts (work_item_id, team, branch, budget, reads_own_work)
+		VALUES ($1, $2, $3, $4, `+ownWorkActive("$1::bigint")+`) RETURNING id`,
 		workItemID, team, branch, budget).Scan(&id)
 	if err != nil {
 		return 0, err
@@ -667,11 +667,12 @@ func startPendingRun(ctx context.Context, tx pgx.Tx, p pendingRun, ttl time.Dura
 		WHERE id = $1 AND NOT operator_owned
 		RETURNING provider, external_id, revision, team, origin, priority, title, description, url,
 			external_scope, target_forge, target_owner, target_repo, target_base_branch, route_rule, route_hint,
-			COALESCE(source_work_item_id::text, ''), source_branch, source_pr, kind`,
-		workItemID).Scan(&it.Provider, &it.ExternalID, &it.Revision, &it.Team, &it.Origin,
+			COALESCE(source_work_item_id::text, ''), source_branch, source_pr, kind,
+			(SELECT reads_own_work FROM shifts WHERE id = $2)`,
+		workItemID, shiftID).Scan(&it.Provider, &it.ExternalID, &it.Revision, &it.Team, &it.Origin,
 		&it.Priority, &it.Title, &it.Description, &it.URL,
 		&it.ExternalScope, &tg.Forge, &tg.Owner, &tg.Repo, &tg.BaseBranch, &it.RouteRule, &it.RouteHint,
-		&it.SourceWorkItemID, &it.SourceBranch, &it.SourcePR, &it.Kind); err != nil {
+		&it.SourceWorkItemID, &it.SourceBranch, &it.SourcePR, &it.Kind, &it.OwnWork); err != nil {
 		return nil, err
 	}
 	it.ID = fmt.Sprint(workItemID)
@@ -679,9 +680,10 @@ func startPendingRun(ctx context.Context, tx pgx.Tx, p pendingRun, ttl time.Dura
 	if tg.Resolved() {
 		it.Target = &tg
 	}
-	// The branch under review of a pull request someone else opened exists
-	// before any Run (ADR-0109); its reader never runs before the author.
-	if it.Origin == work.OriginPullRequest {
+	// The branch under review of a pull request a person or a bot opened
+	// exists before any Run (ADR-0109, ADR-0227); its reader never runs
+	// before the author.
+	if it.Origin == work.OriginPullRequest || it.OwnWork {
 		preAuthor = false
 	}
 
@@ -1003,14 +1005,21 @@ type ShiftInfo struct {
 	// Kind is the Work Item's kind. A prepare_repository Shift runs no fix
 	// round (ADR-0194).
 	Kind work.Kind
+	// OwnWork marks a Shift that reads the pull request of a person who does
+	// the Work Item themselves: it runs only reading Roles (ADR-0227).
+	OwnWork bool
 }
+
+// ReadsOnly reports whether the Shift reads a pull request somebody else
+// writes, so nothing in it changes the branch.
+func (si ShiftInfo) ReadsOnly() bool { return si.OwnWork || si.Origin == work.OriginPullRequest }
 
 // LiveShifts enumerates every open Shift — the sweeper's worklist. Without
 // this, RoundComplete wants a shiftID nobody has, and a crash between an
 // outcome report and its evaluation would strand the Shift forever (R2).
 func (s *Store) LiveShifts(ctx context.Context) ([]ShiftInfo, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT s.id, s.work_item_id, s.team, s.round, s.branch, w.origin, w.kind FROM shifts s
+		SELECT s.id, s.work_item_id, s.team, s.round, s.branch, w.origin, w.kind, s.reads_own_work FROM shifts s
 		JOIN work_items w ON w.id = s.work_item_id
 		WHERE s.closed_at IS NULL AND NOT EXISTS(SELECT 1 FROM operator_executions e WHERE e.shift_id=s.id) ORDER BY s.id`)
 	if err != nil {
@@ -1020,7 +1029,7 @@ func (s *Store) LiveShifts(ctx context.Context) ([]ShiftInfo, error) {
 	var out []ShiftInfo
 	for rows.Next() {
 		var si ShiftInfo
-		if err := rows.Scan(&si.ID, &si.WorkItemID, &si.Team, &si.Round, &si.Branch, &si.Origin, &si.Kind); err != nil {
+		if err := rows.Scan(&si.ID, &si.WorkItemID, &si.Team, &si.Round, &si.Branch, &si.Origin, &si.Kind, &si.OwnWork); err != nil {
 			return nil, err
 		}
 		out = append(out, si)
@@ -1095,13 +1104,13 @@ func (s *Store) QueuedWithoutShift(ctx context.Context) ([]int64, error) {
 func (s *Store) ShiftInfoByID(ctx context.Context, shiftID int64) (ShiftInfo, error) {
 	var si ShiftInfo
 	err := s.pool.QueryRow(ctx, `
-		SELECT id, work_item_id, team, round, branch FROM shifts WHERE id = $1`, shiftID).
-		Scan(&si.ID, &si.WorkItemID, &si.Team, &si.Round, &si.Branch)
+		SELECT id, work_item_id, team, round, branch, reads_own_work FROM shifts WHERE id = $1`, shiftID).
+		Scan(&si.ID, &si.WorkItemID, &si.Team, &si.Round, &si.Branch, &si.OwnWork)
 	return si, err
 }
 
 const liveShiftForItemQuery = `
-		SELECT s.id, s.work_item_id, s.team, s.round, s.branch, w.origin, w.kind FROM shifts s
+		SELECT s.id, s.work_item_id, s.team, s.round, s.branch, w.origin, w.kind, s.reads_own_work FROM shifts s
 		JOIN work_items w ON w.id = s.work_item_id
 		WHERE s.work_item_id = $1 AND s.closed_at IS NULL AND NOT EXISTS(SELECT 1 FROM operator_executions e WHERE e.shift_id=s.id)`
 
@@ -1111,7 +1120,7 @@ const liveShiftForItemQuery = `
 func (s *Store) LiveShiftForItem(ctx context.Context, workItemID int64) (*ShiftInfo, error) {
 	var si ShiftInfo
 	err := s.pool.QueryRow(ctx, liveShiftForItemQuery, workItemID).
-		Scan(&si.ID, &si.WorkItemID, &si.Team, &si.Round, &si.Branch, &si.Origin, &si.Kind)
+		Scan(&si.ID, &si.WorkItemID, &si.Team, &si.Round, &si.Branch, &si.Origin, &si.Kind, &si.OwnWork)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

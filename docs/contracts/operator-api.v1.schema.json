@@ -122,6 +122,9 @@
       "$ref": "#/$defs/takeOverResponse"
     },
     {
+      "$ref": "#/$defs/ownWorkResponse"
+    },
+    {
       "$ref": "#/$defs/versionResponse"
     },
     {
@@ -1120,6 +1123,17 @@
           ],
           "pattern": "^[1-9][0-9]{0,18}$",
           "description": "The Work Item this one is another version of (ADR-0215): the same task by another agent, with its own branch and pull request. It names the first version of the task; null for a first or only version. Absent from Ploeg releases that predate the field."
+        },
+        "ownWork": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ownWork"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The work a person does or did on this Work Item themselves (ADR-0227); null when nobody did. Absent from Ploeg releases that predate the field."
         }
       }
     },
@@ -3576,6 +3590,39 @@
           "items": {
             "$ref": "#/$defs/factsWithdrawal"
           }
+        },
+        "ownWork": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "startedAt",
+                "handedOverAt"
+              ],
+              "properties": {
+                "startedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "handedOverAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When a person did the Work Item themselves (ADR-0227): between startedAt and handedOverAt, or until now when that is null, no agent wrote on it and its Shifts only read. Null when nobody did. It names no person. Optional: absent from older Ploeg releases."
         }
       }
     },
@@ -8735,6 +8782,304 @@
               "description": "True when commandId repeated an earlier take-over and nothing changed"
             }
           }
+        }
+      }
+    },
+    "ownPullRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "number",
+        "url"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "url": {
+          "type": "string",
+          "description": "Empty when the forge named none."
+        }
+      }
+    },
+    "ownWork": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "by",
+        "branch",
+        "startedAt",
+        "pullRequest",
+        "reviewWhenOpened",
+        "reviewRequestedAt",
+        "handedOverAt",
+        "canReview"
+      ],
+      "description": "The work a person does, or did, on this Work Item themselves (ADR-0227). It is theirs while handedOverAt is null: no agent writes on their branch, and a Shift only reads their pull request.",
+      "properties": {
+        "by": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The person who does it, by the name their consumer proves or states."
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The branch their work is on. Ploeg follows the pull request opened from it."
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "pullRequest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ownPullRequest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Their open or merged pull request; null until Ploeg found one or the person named it, and again after it was closed without a merge."
+        },
+        "reviewWhenOpened": {
+          "type": "boolean",
+          "description": "True when they asked for a review as soon as the pull request is open and no draft."
+        },
+        "reviewRequestedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "When the last review of their pull request was asked for; null when none was."
+        },
+        "handedOverAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "When agents went on with the work; null while the person does it themselves."
+        },
+        "canReview": {
+          "type": "boolean",
+          "description": "True when the Work Item's Team has a reading Role that can read the pull request."
+        }
+      }
+    },
+    "ownWorkRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requestId"
+      ],
+      "description": "Body of POST /api/v1/operator/own-work (ADR-0227). It names either a Work Item that exists, by workItemId alone, or new work: a team and a target with either a task or a title. It starts no agent and spends nothing. Needs X-Ploeg-Actor.",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "Idempotency key, unique per consumer. A replay answers 200 with replayed true; the same requestId with other work or another person answers 409 request_conflict."
+        },
+        "workItemId": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,17}$",
+          "description": "The Work Item the person does themselves. 409 agents_work_on_it while agents work on it or are about to, 409 awaits_review while an agent's pull request waits, 409 another_persons_work when somebody else does it."
+        },
+        "team": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "The Team the work belongs to, in the consumer's scope. Its reading Roles are who a review asks."
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "description": "The key of a registered Work Target. It need not be ready for agents."
+        },
+        "task": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "connection",
+            "externalId"
+          ],
+          "description": "The tracker task the person does. Ploeg reads its title and description from the tracker; a task that already has a Work Item keeps that one.",
+          "properties": {
+            "connection": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The tracker connection, as the connections read names it."
+            },
+            "externalId": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "For work without a tracker task."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 110000,
+          "description": "What done looks like, for work without a tracker task. A review reads it."
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The branch the person works on. Absent, Ploeg names one after the Work Item, or keeps the Work Item's own."
+        },
+        "reviewWhenOpened": {
+          "type": "boolean",
+          "default": false,
+          "description": "Have the Team's reading Roles read the pull request once it is open and no draft. That review spends."
+        }
+      }
+    },
+    "ownPullRequestRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "number"
+      ],
+      "description": "Body of POST /api/v1/operator/work-items/{id}/own-work/pull-request (ADR-0227): the open pull request that holds the person's work, for one Ploeg did not find by its branch.",
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      }
+    },
+    "ownWorkSpendRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "description": "Body of POST /api/v1/operator/work-items/{id}/own-work/review and .../own-work/hand-over (ADR-0227). It may be empty.",
+      "properties": {
+        "budgetUsd": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "What the agents may spend, at most the consumer's maxBudgetUsd, which is the default. The Shift pool is the lower of this and the Team plan's pool."
+        }
+      }
+    },
+    "ownWorkResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "ownWork",
+        "created",
+        "replayed"
+      ],
+      "description": "Answer of every own-work command (ADR-0227).",
+      "properties": {
+        "schemaVersion": {
+          "const": "1.0"
+        },
+        "ownWork": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "workItemId",
+            "team",
+            "state",
+            "by",
+            "branch",
+            "startedAt",
+            "pullRequest",
+            "reviewWhenOpened",
+            "reviewRequestedAt",
+            "handedOverAt",
+            "canReview",
+            "target"
+          ],
+          "properties": {
+            "workItemId": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$"
+            },
+            "team": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "description": "The Work Item's state after the command."
+            },
+            "by": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The person who does it, by the name their consumer proves or states."
+            },
+            "branch": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The branch their work is on. Ploeg follows the pull request opened from it."
+            },
+            "startedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "pullRequest": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ownPullRequest"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Their open or merged pull request; null until Ploeg found one or the person named it, and again after it was closed without a merge."
+            },
+            "reviewWhenOpened": {
+              "type": "boolean",
+              "description": "True when they asked for a review as soon as the pull request is open and no draft."
+            },
+            "reviewRequestedAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time",
+              "description": "When the last review of their pull request was asked for; null when none was."
+            },
+            "handedOverAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time",
+              "description": "When agents went on with the work; null while the person does it themselves."
+            },
+            "canReview": {
+              "type": "boolean",
+              "description": "True when the Work Item's Team has a reading Role that can read the pull request."
+            },
+            "target": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/target"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        "created": {
+          "type": "boolean",
+          "description": "True when the command made a new Work Item."
+        },
+        "replayed": {
+          "type": "boolean",
+          "description": "True when the command changed nothing: the requestId was seen before, the review already runs, or the work was already finished."
         }
       }
     },

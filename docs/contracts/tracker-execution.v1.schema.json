@@ -301,6 +301,17 @@
           ],
           "pattern": "^[1-9][0-9]{0,18}$",
           "description": "The Work Item this one is another version of (ADR-0215): the same task by another agent, with its own branch and pull request. It names the first version of the task; null for a first or only version. Absent from Ploeg releases that predate the field."
+        },
+        "ownWork": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ownWork"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The work a person does or did on this Work Item themselves (ADR-0227); null when nobody did. Absent from Ploeg releases that predate the field."
         }
       }
     },
@@ -944,6 +955,90 @@
             "null"
           ],
           "minLength": 1
+        }
+      }
+    },
+    "ownWork": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "by",
+        "branch",
+        "startedAt",
+        "pullRequest",
+        "reviewWhenOpened",
+        "reviewRequestedAt",
+        "handedOverAt",
+        "canReview"
+      ],
+      "description": "The work a person does, or did, on this Work Item themselves (ADR-0227). It is theirs while handedOverAt is null: no agent writes on their branch, and a Shift only reads their pull request.",
+      "properties": {
+        "by": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The person who does it, by the name their consumer proves or states."
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The branch their work is on. Ploeg follows the pull request opened from it."
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "pullRequest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ownPullRequest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Their open or merged pull request; null until Ploeg found one or the person named it, and again after it was closed without a merge."
+        },
+        "reviewWhenOpened": {
+          "type": "boolean",
+          "description": "True when they asked for a review as soon as the pull request is open and no draft."
+        },
+        "reviewRequestedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "When the last review of their pull request was asked for; null when none was."
+        },
+        "handedOverAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "description": "When agents went on with the work; null while the person does it themselves."
+        },
+        "canReview": {
+          "type": "boolean",
+          "description": "True when the Work Item's Team has a reading Role that can read the pull request."
+        }
+      }
+    },
+    "ownPullRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "number",
+        "url"
+      ],
+      "properties": {
+        "number": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "url": {
+          "type": "string",
+          "description": "Empty when the forge named none."
         }
       }
     }

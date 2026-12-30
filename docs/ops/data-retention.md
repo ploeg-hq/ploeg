@@ -15,6 +15,7 @@ What Ploeg keeps, for how long, what you can switch off, and what it never delet
 | Data | Where | Holds sensitive content | Kept |
 | --- | --- | --- | --- |
 | Work Items | `work_items` | The tracker task's title and description | For the life of the database |
+| Work people do themselves | `own_work` | The person's name as their consumer gives it, their branch and pull request ([ADR-0227](../adrs/0227-a-person-does-a-work-item-themselves-and-ploeg-reads-their-pull-request-on-it.md)) | For the life of the database |
 | Runs and their outcomes | `agent_runs` | The agent's summary, findings, problem, solution, stuck reason and links; usage figures; the briefing's note and concept ids; the names of the skills, tools and instruction files the agent was given | For the life of the database. Ploeg deletes no Run |
 | Run transcripts | `run_transcript_entries`, `run_transcript_totals` | The agent's session: messages, reasoning, tool calls and tool output, which can include file contents, after redaction ([ADR-0090](../adrs/0090-a-runs-agent-session-is-kept-as-a-bounded-redacted-transcript.md)) | As long as their Run, at most 5,000 entries or 2 MiB per Run |
 | Audit log | `audit_log` | Ids, states, reasons, amounts, attribution and the address a rejected worker request came from; no ticket or agent text in the `llm.*` events | For the life of the database |

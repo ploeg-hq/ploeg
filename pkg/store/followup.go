@@ -24,6 +24,9 @@ type BranchOwner struct {
 	// OriginPullRequest belongs to someone else's pull request, which Ploeg
 	// reads and never writes to (ADR-0109).
 	Origin work.Origin
+	// OwnWork is set while a person does the Work Item themselves, so the
+	// branch is theirs and no agent changes it (ADR-0227).
+	OwnWork bool
 	// Provider is the tracker that holds the Work Item, or one of the
 	// providers work.HeldByNoTracker names.
 	Provider string
@@ -40,14 +43,14 @@ func (s *Store) FindBranchOwner(ctx context.Context, repo, branch string) (Branc
 	var o BranchOwner
 	var state string
 	err := s.pool.QueryRow(ctx, `
-		SELECT w.id, w.team, w.state, w.origin, w.provider FROM work_items w
+		SELECT w.id, w.team, w.state, w.origin, w.provider, `+ownWorkWhere+` FROM work_items w
 		WHERE w.id = (
 			SELECT CASE WHEN i.source_run_id IS NULL THEN COALESCE(i.source_work_item_id, i.id) ELSE i.id END
 			FROM shifts sh JOIN work_items i ON i.id = sh.work_item_id
 			WHERE sh.branch = $1 AND i.target_owner <> ''
 			  AND i.target_owner || '/' || i.target_repo = $2
 			ORDER BY sh.id DESC
-			LIMIT 1)`, branch, repo).Scan(&o.WorkItemID, &o.Team, &state, &o.Origin, &o.Provider)
+			LIMIT 1)`, branch, repo).Scan(&o.WorkItemID, &o.Team, &state, &o.Origin, &o.Provider, &o.OwnWork)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return BranchOwner{}, false, nil
 	}

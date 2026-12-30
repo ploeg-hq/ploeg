@@ -177,9 +177,10 @@ func (e *Engine) thread(ctx context.Context, si store.ShiftInfo, reports []store
 	}
 	repo := item.Target.Owner + "/" + item.Target.Repo
 	_, pr := pullRequest(reports, repo)
-	if pr == 0 && item.Origin == work.OriginPullRequest {
-		// The Shift reads a pull request someone else opened (ADR-0109):
-		// the thread is that pull request, recorded by Ploeg, not by a Run.
+	if pr == 0 && (item.Origin == work.OriginPullRequest || si.OwnWork) {
+		// The Shift reads a pull request a person or a bot opened (ADR-0109,
+		// ADR-0227): the thread is that pull request, recorded by Ploeg, not
+		// by a Run.
 		pr = item.SourcePR
 	}
 	if pr == 0 {
@@ -436,7 +437,7 @@ func (e *Engine) writeUsageReport(ctx context.Context, si store.ShiftInfo, t prT
 // request, or a request for changes, starts an agent.
 func (e *Engine) startsOnReview(si store.ShiftInfo, t prThread) bool {
 	return e.SentBackByReview != nil && e.SentBackByReview(si.Team) && !t.waitsForPerson &&
-		si.Origin != work.OriginPullRequest && si.Kind != work.KindPrepareRepository
+		!si.ReadsOnly() && si.Kind != work.KindPrepareRepository
 }
 
 // startsOnComment reports whether a comment that calls the agent starts one.

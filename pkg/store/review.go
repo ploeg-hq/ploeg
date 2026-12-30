@@ -49,6 +49,10 @@ type ReviewItem struct {
 	// Kind is the Work Item's kind: a merged prepare_repository pull request
 	// re-inspects its target (ADR-0194).
 	Kind work.Kind
+	// OwnWork is set when a person does the Work Item themselves: SourcePR is
+	// then their pull request and SourceURL its page (ADR-0227).
+	OwnWork   bool
+	SourceURL string
 	// FollowUpOpen is set while a Follow-Up of this Work Item is still to
 	// change the same branch, so a red check may be one it is about to fix.
 	FollowUpOpen bool
@@ -66,18 +70,23 @@ const ciParkedWhere = `(w.state = 'needs_human' AND EXISTS (
 		SELECT 1 FROM shifts cs WHERE cs.id = (SELECT max(id) FROM shifts WHERE work_item_id = w.id)
 		  AND cs.closed_at IS NOT NULL AND cs.close_reason IN ('ci_not_passed', 'ci_not_finished')))`
 
+// ownPullRequestWhere matches a row w of work_items whose person still changes
+// the pull request they opened for it (ADR-0227).
+const ownPullRequestWhere = `(w.state = 'needs_human' AND w.source_pr <> 0 AND ` + ownWorkWhere + `)`
+
 // reviewWatchedWhere matches a row w of work_items the review watch settles.
-const reviewWatchedWhere = `(w.state = 'awaiting_review' OR ` + ciParkedWhere + `) AND NOT w.operator_owned`
+const reviewWatchedWhere = `(w.state = 'awaiting_review' OR ` + ciParkedWhere + ` OR ` + ownPullRequestWhere + `) AND NOT w.operator_owned`
 
 const reviewItemSelect = `
 		SELECT w.id, w.provider, w.external_id,
 		       w.target_forge, w.target_owner, w.target_repo, w.target_base_branch,
 		       COALESCE(last.links, '{}'), last.delivery, w.origin, w.source_pr,
 		       COALESCE(lastshift.id, 0), COALESCE(lastshift.branch, ''),
-		       w.state = 'needs_human',
+		       w.state = 'needs_human' AND NOT ` + ownWorkWhere + `,
 		       COALESCE((SELECT g.head_sha FROM forge_ci_gates g WHERE g.shift_id = lastshift.id
 		                 ORDER BY g.waiting_since DESC LIMIT 1), ''),
-		       w.kind,
+		       w.kind, ` + ownWorkWhere + `,
+		       COALESCE((SELECT ow.pull_request_url FROM own_work ow WHERE ow.work_item_id = w.id), ''),
 		       EXISTS (SELECT 1 FROM work_items f WHERE f.source_work_item_id = w.id
 		                 AND f.source_branch = lastshift.branch AND f.state IN ('ingested', 'queued', 'active'))
 		FROM work_items w
@@ -142,7 +151,7 @@ func (s *Store) reviewItems(ctx context.Context, query string, args ...any) ([]R
 		var delivery []byte
 		if err := rows.Scan(&it.WorkItemID, &it.Provider, &it.ExternalID,
 			&t.Forge, &t.Owner, &t.Repo, &t.BaseBranch, &it.Links, &delivery, &it.Origin, &it.SourcePR, &it.ShiftID, &it.Branch,
-			&it.CIParked, &it.GatedHead, &it.Kind, &it.FollowUpOpen); err != nil {
+			&it.CIParked, &it.GatedHead, &it.Kind, &it.OwnWork, &it.SourceURL, &it.FollowUpOpen); err != nil {
 			return nil, err
 		}
 		if delivery != nil {
@@ -165,7 +174,9 @@ func (s *Store) reviewItems(ctx context.Context, query string, args ...any) ([]R
 // SettleReview moves a Work Item the review watch follows out of review once
 // its pull request is merged or closed. A CI-parked item that stays in
 // needs_human gets CloseReasonPullRequestClosed on its last Shift, so it is
-// settled once. It reports whether this call made the move, so the webhook
+// settled once. The closed pull request of a person who does the work
+// themselves is forgotten, so the next one they open is found (ADR-0227). It
+// reports whether this call made the move, so the webhook
 // and the reconcile sweep notify the tracker once between them.
 func (s *Store) SettleReview(ctx context.Context, workItemID int64, next work.State, reason string) (bool, error) {
 	if next != work.StateDone && next != work.StateNeedsHuman {
@@ -177,8 +188,9 @@ func (s *Store) SettleReview(ctx context.Context, workItemID int64, next work.St
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 	var from string
-	err = tx.QueryRow(ctx, `SELECT w.state FROM work_items w WHERE w.id = $1 AND `+reviewWatchedWhere+`
-		FOR UPDATE OF w`, workItemID).Scan(&from)
+	var ownWork bool
+	err = tx.QueryRow(ctx, `SELECT w.state, `+ownWorkWhere+` FROM work_items w WHERE w.id = $1 AND `+reviewWatchedWhere+`
+		FOR UPDATE OF w`, workItemID).Scan(&from, &ownWork)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -189,7 +201,12 @@ func (s *Store) SettleReview(ctx context.Context, workItemID int64, next work.St
 		workItemID, string(next)); err != nil {
 		return false, err
 	}
-	if from == string(work.StateNeedsHuman) && next == work.StateNeedsHuman {
+	switch {
+	case ownWork && next == work.StateNeedsHuman:
+		if err := unbindOwnPullRequest(ctx, tx, workItemID); err != nil {
+			return false, err
+		}
+	case from == string(work.StateNeedsHuman) && next == work.StateNeedsHuman:
 		if _, err := tx.Exec(ctx, `
 			UPDATE shifts SET close_reason = $2
 			WHERE id = (SELECT max(id) FROM shifts WHERE work_item_id = $1)`, workItemID, CloseReasonPullRequestClosed); err != nil {

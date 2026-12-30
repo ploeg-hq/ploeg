@@ -151,12 +151,12 @@ func (s *Store) RequeueWorkItem(ctx context.Context, req RequeueRequest) (Requeu
 	defer tx.Rollback(ctx) //nolint:errcheck
 
 	var state, team string
-	var operatorOwned, live bool
+	var operatorOwned, ownWork, live bool
 	var allotted float64
-	err = tx.QueryRow(ctx, `SELECT state, team, operator_owned, budget_usd::float8,
+	err = tx.QueryRow(ctx, `SELECT state, team, operator_owned, budget_usd::float8, `+ownWorkActive("work_items.id")+`,
 			EXISTS(SELECT 1 FROM shifts WHERE work_item_id = work_items.id AND closed_at IS NULL)
 		FROM work_items WHERE id = $1 AND ($2::text[] IS NULL OR team = ANY($2)) FOR UPDATE`,
-		req.WorkItemID, req.Teams).Scan(&state, &team, &operatorOwned, &allotted, &live)
+		req.WorkItemID, req.Teams).Scan(&state, &team, &operatorOwned, &allotted, &ownWork, &live)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrWorkItemNotFound
 	}
@@ -191,6 +191,9 @@ func (s *Store) RequeueWorkItem(ctx context.Context, req RequeueRequest) (Requeu
 	}
 	if operatorOwned {
 		return out, ErrOperatorOwned
+	}
+	if ownWork {
+		return out, ErrOwnWork
 	}
 	if req.Command.Resume && req.ResumesRound == 0 {
 		return out, ErrNothingToResume
@@ -366,9 +369,13 @@ func (s *Store) ShiftRestartBrief(ctx context.Context, shiftID int64) (RestartBr
 
 // InheritedDelivery returns, for a Shift an operator requeue opened past its
 // plan's first Round, LastDelivery before that Shift, so the Rounds it skipped
-// still count as having delivered the pull request. Any other Shift inherits
-// nothing.
+// still count as having delivered the pull request. A Shift that reads a
+// person's own work inherits their pull request (ADR-0227). Any other Shift
+// inherits nothing.
 func (s *Store) InheritedDelivery(ctx context.Context, shiftID int64) ([]RunReport, error) {
+	if own, err := s.ownDelivery(ctx, shiftID); err != nil || own != nil {
+		return own, err
+	}
 	var workItemID int64
 	err := s.pool.QueryRow(ctx, `SELECT work_item_id FROM work_item_requeues WHERE shift_id = $1 AND from_round > 1`, shiftID).Scan(&workItemID)
 	if errors.Is(err, pgx.ErrNoRows) {

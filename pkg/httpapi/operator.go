@@ -511,6 +511,7 @@ func (s *Server) operatorRoutes() *http.ServeMux {
 	mux.HandleFunc("GET /api/v1/operator/allowances", s.handleOperatorAllowance)
 	s.registerOperatorExecution(mux)
 	s.registerOperatorWorkAdmission(mux)
+	s.registerOwnWork(mux)
 	s.registerOperatorAsk(mux)
 	s.registerOperatorChat(mux)
 	s.registerOperatorDelivery(mux)
@@ -566,6 +567,7 @@ func (s *Server) handleOperatorItems(w http.ResponseWriter, r *http.Request) {
 	}
 	for i := range items {
 		s.linkTask(&items[i])
+		s.sayWhoCanReview(&items[i])
 	}
 	var cursor *string
 	if more {
@@ -590,6 +592,7 @@ func (s *Server) handleOperatorItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.linkTask(&detail.Item)
+	s.sayWhoCanReview(&detail.Item)
 	s.preparePullRequestState(r.Context(), &detail.Item)
 	detail.Resume = s.resumeOffer(r.Context(), id)
 	detail.TakeOver = s.takeOverDetail(r.Context(), id)

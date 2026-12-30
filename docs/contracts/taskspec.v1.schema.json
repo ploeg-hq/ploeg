@@ -258,6 +258,10 @@
           "minimum": 0,
           "description": "for a Follow-Up, the pull request number it refers to; absent when the forge event named none"
         },
+        "ownWork": {
+          "type": "boolean",
+          "description": "true while a person does this item themselves (ADR-0227): the Run only reads their pull request, sourcePr on sourceBranch; absent otherwise"
+        },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

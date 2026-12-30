@@ -255,7 +255,7 @@ func (s *Server) carriedTask(ctx context.Context, claim store.ClientClaim) carri
 		briefing = append(briefing, s.operatorNotesBriefing(ctx, claim.Item.ID, claim.RunToken, claim.Round)...)
 	}
 	target := *claim.Item.Target
-	task := carriedTask{base: cmp.Or(target.BaseBranch, "main"), branchExists: claim.BranchExists || claim.Item.Origin == work.OriginPullRequest,
+	task := carriedTask{base: cmp.Or(target.BaseBranch, "main"), branchExists: claim.BranchExists || claim.Item.ReadsOnly(),
 		spec: harness.TaskSpec{
 			WorkItem: claim.Item, Role: claim.Role, Branch: claim.Branch, TraceID: litellm.Alias(claim.RunToken),
 			Repo:     harness.RepoRef{Forge: target.Forge, Owner: target.Owner, Name: target.Repo, BaseBranch: target.BaseBranch},
