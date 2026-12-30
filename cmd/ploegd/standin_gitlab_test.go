@@ -39,12 +39,14 @@ type gitLabAccount struct {
 	id             int64
 	username, name string
 	service        bool
+	picture        []byte
 }
 
 type gitLabAccess struct {
 	id, user int64
 	value    string
 	name     string
+	about    string
 	scopes   []string
 	created  time.Time
 	expires  string
@@ -249,7 +251,9 @@ func (g *standInGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body map[string]any
-	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body)
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body)
+	}
 	var parts []string
 	for _, raw := range strings.Split(strings.TrimPrefix(r.URL.EscapedPath(), "/api/v4/"), "/") {
 		part, _ := url.PathUnescape(raw)
@@ -280,7 +284,15 @@ func (g *standInGitLab) serveSelf(w http.ResponseWriter, r *http.Request, parts 
 	case "GET version":
 		answerJSON(w, 200, map[string]string{"version": "19.1.0-ee"})
 	case "GET user":
-		answerJSON(w, 200, map[string]any{"id": account.id, "username": account.username, "name": account.name})
+		answerJSON(w, 200, map[string]any{"id": account.id, "username": account.username, "name": account.name, "avatar_url": g.avatarOf(*account)})
+	case "PUT user/avatar":
+		file, _, err := r.FormFile("avatar")
+		if err != nil {
+			answerJSON(w, 400, map[string]string{"error": "avatar is missing"})
+			return true
+		}
+		account.picture, _ = io.ReadAll(file)
+		answerJSON(w, 200, map[string]string{"avatar_url": g.avatarOf(*account)})
 	case "GET personal_access_tokens/self":
 		answerJSON(w, 200, access.json())
 	case "DELETE personal_access_tokens/self":
@@ -292,12 +304,19 @@ func (g *standInGitLab) serveSelf(w http.ResponseWriter, r *http.Request, parts 
 			return true
 		}
 		access.revoked = true
-		fresh := g.issue(gitLabAccess{user: access.user, name: access.name, scopes: access.scopes, expires: fmt.Sprint(body["expires_at"])})
+		fresh := g.issue(gitLabAccess{user: access.user, name: access.name, about: access.about, scopes: access.scopes, expires: fmt.Sprint(body["expires_at"])})
 		answerJSON(w, 200, fresh.jsonWithToken())
 	default:
 		return false
 	}
 	return true
+}
+
+func (g *standInGitLab) avatarOf(a gitLabAccount) string {
+	if len(a.picture) == 0 {
+		return "https://gravatar.example/" + a.username
+	}
+	return fmt.Sprintf("%s/uploads/-/system/user/avatar/%d/ploeg.png", g.srv.URL, a.id)
 }
 
 func (g *standInGitLab) issue(a gitLabAccess) *gitLabAccess {
@@ -310,7 +329,7 @@ func (g *standInGitLab) issue(a gitLabAccess) *gitLabAccess {
 }
 
 func (a *gitLabAccess) json() map[string]any {
-	return map[string]any{"id": a.id, "name": a.name, "scopes": a.scopes, "user_id": a.user, "created_at": a.created.Format(time.RFC3339), "expires_at": a.expires, "active": !a.revoked && !a.expired,
+	return map[string]any{"id": a.id, "name": a.name, "description": a.about, "scopes": a.scopes, "user_id": a.user, "created_at": a.created.Format(time.RFC3339), "expires_at": a.expires, "active": !a.revoked && !a.expired,
 		"revoked": a.revoked, "access_level": a.level}
 }
 
@@ -548,7 +567,7 @@ func (g *standInGitLab) serveProjectTokens(w http.ResponseWriter, r *http.Reques
 		bot := &gitLabAccount{id: g.next, username: fmt.Sprintf("project_%d_bot_%d", p.id, g.next), name: fmt.Sprint(body["name"])}
 		g.accounts[bot.id] = bot
 		level, _ := body["access_level"].(float64)
-		fresh := g.issue(gitLabAccess{user: bot.id, name: bot.name, scopes: stringsOf(body["scopes"]), expires: fmt.Sprint(body["expires_at"]), project: p.id, level: int(level)})
+		fresh := g.issue(gitLabAccess{user: bot.id, name: bot.name, about: fmt.Sprint(body["description"]), scopes: stringsOf(body["scopes"]), expires: fmt.Sprint(body["expires_at"]), project: p.id, level: int(level)})
 		answerJSON(w, 201, fresh.jsonWithToken())
 	case len(rest) > 0:
 		held := g.projectToken(p, rest[0])
@@ -655,7 +674,7 @@ func (g *standInGitLab) mergeJSON(p *gitLabProjectRecord, m *gitLabMerge) map[st
 		"target_branch": m.target, "sha": sha, "web_url": g.srv.URL + "/" + p.path + "/-/merge_requests/" + strconv.Itoa(m.iid), "source_project_id": p.id,
 		"target_project_id": p.id, "project_id": p.id, "draft": false, "created_at": m.created.UTC().Format(time.RFC3339), "changes_count": "1",
 		"merge_status": "can_be_merged", "detailed_merge_status": "mergeable", "merge_commit_sha": nil, "merged_at": nil, "closed_at": nil,
-		"author": map[string]any{"username": m.author.username, "name": m.author.name, "state": g.stateOf(m.author)}, "diff_refs": map[string]string{"base_sha": m.baseSHA, "head_sha": sha, "start_sha": m.baseSHA}}
+		"author": map[string]any{"username": m.author.username, "name": m.author.name, "avatar_url": g.avatarOf(m.author), "state": g.stateOf(m.author)}, "diff_refs": map[string]string{"base_sha": m.baseSHA, "head_sha": sha, "start_sha": m.baseSHA}}
 	if m.state == "merged" {
 		out["merge_commit_sha"], out["merged_at"] = m.mergeCommit, m.mergedAt
 		out["merge_user"] = map[string]any{"username": m.mergedBy.username}

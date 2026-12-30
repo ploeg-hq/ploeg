@@ -537,7 +537,7 @@ func findingsMarker(runID int64) string {
 func findingsComment(r store.RunReport) string {
 	var b strings.Builder
 	b.WriteString(findingsMarker(r.RunID) + "\n\n")
-	fmt.Fprintf(&b, "### %s — round %d%s\n\n", r.Role, r.Round, saidOfTheChange(r))
+	fmt.Fprintf(&b, "### %s — round %d%s\n\n", r.Name(), r.Round, saidOfTheChange(r))
 	var folded strings.Builder
 	if r.Summary != "" && !accountSaysItAll(r) {
 		to := &b
@@ -671,7 +671,7 @@ func unansweredComment(r store.RunReport, askedBy []string, heard bool) string {
 		next = "No agent goes on by itself. Solve this first, then assign the task to Ploeg again or restart it in the application you follow this work in."
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s\n\n### %s — round %d\n\n%s", findingsMarker(r.RunID), r.Role, r.Round, happened)
+	fmt.Fprintf(&b, "%s\n\n### %s — round %d\n\n%s", findingsMarker(r.RunID), r.Name(), r.Round, happened)
 	if said != "" {
 		b.WriteString(" It says:\n\n" + untrusted.MarkdownQuote(clipped(said, maxAnswerRunes)))
 	}

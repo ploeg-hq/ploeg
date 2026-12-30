@@ -94,7 +94,7 @@ func (f *projectGitLab) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answer(201, map[string]any{"id": 900 + len(f.notes)})
 	case path == "/projects/500/access_tokens" && r.Method == "POST":
 		f.mints = append(f.mints, body)
-		answer(201, map[string]any{"id": 77, "token": "run-pat-77", "expires_at": body["expires_at"]})
+		answer(201, map[string]any{"id": 77, "token": "run-pat-77", "description": body["description"], "expires_at": body["expires_at"]})
 	default:
 		answer(404, map[string]string{"message": "404 Not Found"})
 	}

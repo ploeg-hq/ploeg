@@ -18,7 +18,7 @@ func (s *Server) mintForgeCredential(ctx context.Context, team string, run *stor
 	var cred forgebroker.Credential
 	if err == nil {
 		cred, err = s.ForgeCreds.Mint(ctx, forgebroker.MintRequest{
-			RunToken: run.RunToken, Owner: run.Item.Target.Owner, Repo: run.Item.Target.Repo, Forge: run.Item.Target.Forge,
+			RunToken: run.RunToken, Name: s.runAccount(ctx, run.RunToken), Owner: run.Item.Target.Owner, Repo: run.Item.Target.Repo, Forge: run.Item.Target.Forge,
 			Connection: claim.Connection, RepositoryID: claim.RepositoryID, Read: !run.Writes,
 		})
 		s.mintRefusedByGrant(ctx, run.Item.Target, claim.Connection, err)
@@ -61,6 +61,17 @@ func (s *Server) mintForgeCredential(ctx context.Context, team string, run *stor
 		s.releaseUncredentialedRun(cleanup, run.RunToken, "could not record a "+credentialKind(run.Writes))
 	}
 	return forgebroker.Credential{}, false
+}
+
+// runAccount is the name the Run's own forge account gets. The Run works as
+// well under the name a broker makes of its token.
+func (s *Server) runAccount(ctx context.Context, runToken string) string {
+	run, err := s.Store.RunName(ctx, runToken)
+	if err != nil {
+		s.Log.Warn("the run's forge account gets no readable name", "run", prefix12(runToken), "err", err)
+		return ""
+	}
+	return run.Account()
 }
 
 // revokeFinishedRunCredentials revokes the forge credentials a Run kept
@@ -200,7 +211,7 @@ func (s *Server) refreshForgeCredential(ctx context.Context, runToken string) (f
 	claim, err := s.mintConnection(ctx, &target)
 	var cred forgebroker.Credential
 	if err == nil {
-		cred, err = s.ForgeCreds.Mint(ctx, forgebroker.MintRequest{RunToken: runToken, Owner: target.Owner, Repo: target.Repo, Forge: s.mintForgeID(target.Forge),
+		cred, err = s.ForgeCreds.Mint(ctx, forgebroker.MintRequest{RunToken: runToken, Name: s.runAccount(ctx, runToken), Owner: target.Owner, Repo: target.Repo, Forge: s.mintForgeID(target.Forge),
 			Connection: claim.Connection, RepositoryID: claim.RepositoryID, Read: !writes})
 		s.mintRefusedByGrant(ctx, &target, claim.Connection, err)
 	}

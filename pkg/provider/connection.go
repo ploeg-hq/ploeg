@@ -274,6 +274,13 @@ type ServiceAccountBootstrapper interface {
 	RevokeOwnToken(ctx context.Context, inst ConnectionInstance, token string) error
 }
 
+// AccountPresenter gives the account token belongs to the name and the
+// picture people know Ploeg by. It leaves an account that shows it is Ploeg
+// as it is, and a name the account may not change itself.
+type AccountPresenter interface {
+	PresentAccount(ctx context.Context, inst ConnectionInstance, token string) error
+}
+
 // RotatedToken is a token a rotation returned.
 type RotatedToken struct {
 	Token     string
@@ -311,6 +318,7 @@ type Connector struct {
 	Repos           RepositoryLister
 	Grants          RepositoryGrantProber
 	ServiceAccounts ServiceAccountBootstrapper
+	Presenter       AccountPresenter
 	Rotator         TokenRotator
 	Hooks           RepositoryHooks
 	// TokenOnly reports that the kind offers no OAuth flow at all, so a
@@ -340,8 +348,8 @@ type GrantEvent struct {
 	RemovedIDs []string
 }
 
-// RunActorPrefix starts the name of every per-Run forge credential Ploeg
-// mints. A forge that attributes an event to such a credential's own bot
-// user reports that name as the event's actor, so Ploeg tells its own Runs'
-// comments from a person's.
+// RunActorPrefix starts the actor of every event a per-Run forge credential
+// of Ploeg caused. A forge that gives such a credential an account of its own
+// reports the event with this prefix, so Ploeg tells its own Runs' comments
+// from a person's.
 const RunActorPrefix = "ploeg-run-"

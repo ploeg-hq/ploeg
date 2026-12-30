@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/ploeg-hq/ploeg/pkg/runname"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -221,6 +222,19 @@ func (s *Store) ClaudeSessionFor(ctx context.Context, runToken string) (ClaudeSe
 		return ClaudeSessionState{}, ErrUnknownRun
 	}
 	return st, err
+}
+
+// RunName returns what the Run of runToken is called: its number, its Role
+// and the agent its worker claimed it with.
+func (s *Store) RunName(ctx context.Context, runToken string) (runname.Run, error) {
+	var r runname.Run
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, role, COALESCE(harness, ''), COALESCE(harness_profile, '') FROM agent_runs WHERE run_token = $1`, runToken).
+		Scan(&r.ID, &r.Role, &r.Harness, &r.Profile)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return runname.Run{}, ErrUnknownRun
+	}
+	return r, err
 }
 
 // ReadingRunTarget returns the Work Target of a running reading Run: the one

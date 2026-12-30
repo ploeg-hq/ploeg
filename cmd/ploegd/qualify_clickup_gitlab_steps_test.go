@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/ploeg-hq/ploeg/pkg/gitlabavatar"
+	"github.com/ploeg-hq/ploeg/pkg/runname"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
@@ -239,20 +241,25 @@ func (q *pairQualification) deliver(ticket string) openMerge {
 	for _, token := range minted {
 		q.tokenDies(token, "the token of a settled Run")
 	}
-	q.pipelinesMayFinish(merges[0])
+	q.authorIsARunOfPloeg(merges[0])
 	return merges[0]
 }
 
-func (q *pairQualification) pipelinesMayFinish(merge openMerge) {
+func (q *pairQualification) authorIsARunOfPloeg(merge openMerge) {
 	q.Helper()
 	var opened struct {
 		Author struct {
-			State string `json:"state"`
+			State     string `json:"state"`
+			Name      string `json:"name"`
+			AvatarURL string `json:"avatar_url"`
 		} `json:"author"`
 	}
 	status := q.reviewer.call(http.MethodGet, fmt.Sprintf("%s/merge_requests/%d", q.project, merge.IID), nil, &opened)
 	if status != 200 || opened.Author.State != "active" {
 		q.Fatalf("the merge request's author is %q (%d) once its Run settled; GitLab fails the pipelines of a blocked user", opened.Author.State, status)
+	}
+	if _, ok := runname.OfAccount(opened.Author.Name); !ok || gitlabavatar.Missing(opened.Author.AvatarURL) {
+		q.Fatalf("the merge request's author is called %q with the picture %q; people must see which Run of Ploeg it was", opened.Author.Name, opened.Author.AvatarURL)
 	}
 }
 

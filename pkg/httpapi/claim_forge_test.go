@@ -107,6 +107,9 @@ func TestClaim_CarriesTheForgeResolvedFromTheWorkTarget(t *testing.T) {
 			if a == nil || a.Run == "" {
 				t.Fatalf("attribution = %+v, want the Run's id", a)
 			}
+			if want := "Ploeg builder · OpenHands · run " + a.Run; broker.asked[0].Name != want {
+				t.Errorf("the forge account of the Run is called %q, want %q", broker.asked[0].Name, want)
+			}
 			switch {
 			case forge == "" && (a.Committer == nil || *a.Committer != work.GitIdentity{Name: "Ploeg Bot", Email: "bot@forgejo.example.com"}):
 				t.Errorf("the forgejo Run commits as %+v, want the forge account", a.Committer)

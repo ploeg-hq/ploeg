@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ploeg-hq/ploeg/pkg/gitlabavatar"
 	"github.com/ploeg-hq/ploeg/pkg/httpclient"
 )
 
@@ -67,10 +69,13 @@ const (
 // /projects/:id/access_tokens with the token of a service account that is a
 // Maintainer of the Run's project (ADR-0203). Each token reaches that one
 // project, as a Developer for a writing Run and a Reporter for a reading one,
-// and carries its Run in its name, so GitLab itself is the record of what was
-// minted: the sweep lists the tokens of every project it knows and revokes
-// those whose Run holds no Lease. GitLab ends a token at its expiry date by
-// itself, which bounds a token whose revocation was lost.
+// and carries its Run in its description, so GitLab itself is the record of
+// what was minted: the sweep lists the tokens of every project it knows and
+// revokes those whose Run holds no Lease. GitLab ends a token at its expiry
+// date by itself, which bounds a token whose revocation was lost.
+//
+// GitLab makes an account for every such token and names it after the token,
+// so the name is what a person sees as the author of a merge request.
 type GitLab struct {
 	// APIURL is the instance's REST root, https://gitlab.example.com/api/v4.
 	APIURL string
@@ -84,6 +89,7 @@ type GitLab struct {
 	// Projects returns the projects the sweep lists, by id or full path, as
 	// the Work Targets of the broker's connection or forge name them.
 	Projects func(ctx context.Context) ([]string, error)
+	Log      *slog.Logger
 	HC       *http.Client
 	Now      func() time.Time
 
@@ -165,8 +171,21 @@ func gitLabTokenName(runToken string) string {
 	return namePrefix + runPrefix(runToken)
 }
 
-func gitLabRunOf(name string) (string, bool) {
-	rest, ok := strings.CutPrefix(name, namePrefix)
+const gitLabDescribes = "Ploeg Run "
+
+func gitLabDescription(runToken string) string {
+	return gitLabDescribes + runPrefix(runToken)
+}
+
+// run is the first 12 characters of the run token the token was minted for,
+// and false for a token Ploeg did not mint. A token of a release that named
+// it by the run token, or of a GitLab that keeps no description, says so in
+// its name.
+func (h gitLabHeld) run() (string, bool) {
+	if run, ok := strings.CutPrefix(h.Description, gitLabDescribes); ok && run != "" {
+		return run, true
+	}
+	rest, ok := strings.CutPrefix(h.Name, namePrefix)
 	if !ok {
 		return "", false
 	}
@@ -189,13 +208,41 @@ func (g *GitLab) remember(project string) {
 }
 
 // Mint creates a project access token for the Run's project alone, by the
-// project id a runtime target stored, else by its path.
+// project id a runtime target stored, else by its path. A writing Run opens a
+// merge request as the token's account, so that account gets Ploeg's picture;
+// one GitLab does not take leaves the Run as it is.
 func (g *GitLab) Mint(ctx context.Context, req MintRequest) (Credential, error) {
 	project, err := gitLabProject(req)
 	if err != nil {
 		return Credential{}, err
 	}
-	name := gitLabTokenName(req.RunToken)
+	name := req.Name
+	if name == "" {
+		name = gitLabTokenName(req.RunToken)
+	}
+	cred, described, err := g.create(ctx, project, name, req)
+	if err != nil {
+		return Credential{}, err
+	}
+	if named := gitLabTokenName(req.RunToken); !described && name != named {
+		_, token, _ := splitGitLabID(cred.ID)
+		if err := g.do(ctx, http.MethodDelete, "/projects/"+project+"/access_tokens/"+token, nil, nil); err != nil {
+			return Credential{}, err
+		}
+		if cred, _, err = g.create(ctx, project, named, req); err != nil {
+			return Credential{}, err
+		}
+	}
+	g.remember(project)
+	if !req.Read {
+		g.picture(ctx, cred)
+	}
+	return cred, nil
+}
+
+// create makes the token, and reports whether GitLab kept its description,
+// without which the sweep finds a token by its name alone.
+func (g *GitLab) create(ctx context.Context, project, name string, req MintRequest) (cred Credential, described bool, err error) {
 	level, scopes := gitLabDeveloper, gitLabWriterScopes
 	if req.Read {
 		level, scopes = gitLabReporter, gitLabReaderScopes
@@ -205,27 +252,38 @@ func (g *GitLab) Mint(ctx context.Context, req MintRequest) (Credential, error) 
 		days = gitLabQuietLifetimeDays
 	}
 	expires := gitLabExpiry(g.now(), days)
-	body := map[string]any{"name": name, "description": "Ploeg Run " + runPrefix(req.RunToken), "scopes": scopes,
+	body := map[string]any{"name": name, "description": gitLabDescription(req.RunToken), "scopes": scopes,
 		"access_level": level, "expires_at": expires.Format(time.DateOnly)}
 	var out struct {
-		ID        int64  `json:"id"`
-		Token     string `json:"token"`
-		ExpiresAt string `json:"expires_at"`
+		gitLabHeld
+		Token string `json:"token"`
 	}
 	if err := g.do(ctx, http.MethodPost, "/projects/"+project+"/access_tokens", body, &out); err != nil {
 		if s := gitLabStatus(err); s == http.StatusBadRequest || s == http.StatusForbidden || s == http.StatusNotFound {
-			return Credential{}, fmt.Errorf("%w: the service account must be a Maintainer of the project, its top-level group must allow project access tokens, and gitlab.com needs Premium or Ultimate for them", err)
+			return Credential{}, false, fmt.Errorf("%w: the service account must be a Maintainer of the project, its top-level group must allow project access tokens, and gitlab.com needs Premium or Ultimate for them", err)
 		}
-		return Credential{}, err
+		return Credential{}, false, err
 	}
 	if out.Token == "" || out.ID == 0 {
-		return Credential{}, fmt.Errorf("forgebroker: gitlab returned no token for %q", name)
+		return Credential{}, false, fmt.Errorf("forgebroker: gitlab returned no token for %q", name)
 	}
-	g.remember(project)
 	if at, err := time.Parse(time.DateOnly, out.ExpiresAt); err == nil {
 		expires = at.UTC()
 	}
-	return Credential{ID: GitLabIDPrefix + project + "/" + strconv.FormatInt(out.ID, 10), Token: out.Token, Name: name, ExpiresAt: expires}, nil
+	return Credential{ID: GitLabIDPrefix + project + "/" + strconv.FormatInt(out.ID, 10), Token: out.Token, Name: name, ExpiresAt: expires},
+		out.Description != "", nil
+}
+
+// gitLabPictureTimeout bounds the wait for a picture, which a claim must not
+// be held up by.
+const gitLabPictureTimeout = 5 * time.Second
+
+func (g *GitLab) picture(ctx context.Context, cred Credential) {
+	ctx, cancel := context.WithTimeout(ctx, gitLabPictureTimeout)
+	defer cancel()
+	if err := gitlabavatar.Set(ctx, g.client(), g.APIURL, cred.Token); err != nil && g.Log != nil {
+		g.Log.Warn("the Run's GitLab account got no picture; the Run goes on", "account", cred.Name, "err", err)
+	}
 }
 
 func splitGitLabID(id string) (project, token string, ok bool) {
@@ -241,6 +299,7 @@ func splitGitLabID(id string) (project, token string, ok bool) {
 type gitLabHeld struct {
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
+	Description string `json:"description"`
 	Revoked     bool   `json:"revoked"`
 	AccessLevel int    `json:"access_level"`
 	CreatedAt   string `json:"created_at"`
@@ -371,7 +430,7 @@ func (g *GitLab) SweepOrphans(ctx context.Context, ended EndedRuns) (int, error)
 	}
 	runs := make([]string, 0, len(tokens))
 	for _, t := range tokens {
-		if run, ours := gitLabRunOf(t.Name); ours {
+		if run, ours := t.run(); ours {
 			runs = append(runs, run)
 		}
 	}
@@ -381,7 +440,7 @@ func (g *GitLab) SweepOrphans(ctx context.Context, ended EndedRuns) (int, error)
 	}
 	revoked := 0
 	for _, t := range tokens {
-		run, ours := gitLabRunOf(t.Name)
+		run, ours := t.run()
 		if !ours || !slices.Contains(orphaned, run) || t.stillRunsPipelines(g.now()) {
 			continue
 		}

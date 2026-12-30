@@ -144,6 +144,7 @@ func gitlabConnectionBroker(ctx context.Context, conns *connection.Service, info
 	return &forgebroker.GitLab{APIURL: gitlab.ConnectionAPIURL(conns.Instances[info.Instance]), Token: cred.Token,
 		WithoutExpiryMail: conns.Config != nil && conns.Config.Instances[info.Instance].RunTokensWithoutMail,
 		HC:                watchConnection(httpclient.New(vendorTimeout), conns, id),
+		Log:               conns.Log,
 		Projects: func(context.Context) ([]string, error) {
 			if projects == nil {
 				return nil, nil

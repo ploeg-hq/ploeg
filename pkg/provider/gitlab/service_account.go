@@ -11,7 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ploeg-hq/ploeg/pkg/gitlabavatar"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
+	"github.com/ploeg-hq/ploeg/pkg/provider/oauthconn"
+	"github.com/ploeg-hq/ploeg/pkg/runname"
 )
 
 // maintainerAccess is GitLab's Maintainer role: the least that may create a
@@ -43,8 +46,10 @@ type gitlabProject struct {
 }
 
 type gitlabUser struct {
-	ID       int64  `json:"id"`
-	Username string `json:"username"`
+	ID        int64  `json:"id"`
+	Username  string `json:"username"`
+	Name      string `json:"name"`
+	AvatarURL string `json:"avatar_url"`
 }
 
 type gitlabToken struct {
@@ -152,7 +157,8 @@ func (c Connector) home(ctx context.Context, api string, req provider.ServiceAcc
 // account that belongs to that project, which GitLab lets into no other
 // project, and makes it a Maintainer there. With req.Reads that account
 // belongs to the top-level group instead and is also a Reporter of those
-// projects. Then it creates the account's token with ServiceAccountScopes. A
+// projects. An account it reuses gets req.Name when GitLab lets it; the
+// connection works as well under another name. Then it creates the account's token with ServiceAccountScopes. A
 // failure part-way undoes what this call made.
 func (c Connector) BootstrapServiceAccount(ctx context.Context, inst provider.ConnectionInstance, req provider.ServiceAccountRequest) (provider.ServiceAccountGrant, error) {
 	api := apiRoot(inst)
@@ -187,6 +193,9 @@ func (c Connector) BootstrapServiceAccount(ctx context.Context, inst provider.Co
 			return grant, refused("create service account", err.Error())
 		}
 		grant.CreatedUser = true
+	}
+	if found && user.Name != req.Name {
+		_ = rename(ctx, accounts, req.OwnerToken, user.ID, req.Name)
 	}
 	grant.Account = provider.ConnectionAccount{ID: strconv.FormatInt(user.ID, 10), Login: user.Username}
 	undo := func(cause error) (provider.ServiceAccountGrant, error) {
@@ -400,6 +409,43 @@ func (Connector) RotateOwnToken(ctx context.Context, inst provider.ConnectionIns
 	return provider.RotatedToken{Token: tok.Token, ID: strconv.FormatInt(tok.ID, 10), ExpiresAt: parseDate(tok.ExpiresAt, expiresAt)}, nil
 }
 
+func rename(ctx context.Context, accounts, token string, account int64, name string) error {
+	return rest(ctx, http.MethodPatch, accounts+"/"+strconv.FormatInt(account, 10), token, map[string]string{"name": name}, nil)
+}
+
+// PresentAccount gives token's account Ploeg's name and picture. A picture
+// somebody uploaded stays, and so does a name with Ploeg in it. A service
+// account that belongs to a project is its Maintainer, which may rename it;
+// one that belongs to a group keeps its name, because only an Owner of the
+// top-level group may change that.
+func (Connector) PresentAccount(ctx context.Context, inst provider.ConnectionInstance, token string) error {
+	api := apiRoot(inst)
+	var user gitlabUser
+	if err := rest(ctx, http.MethodGet, api+"/user", token, nil, &user); err != nil {
+		return err
+	}
+	var errs []error
+	if gitlabavatar.Missing(user.AvatarURL) {
+		errs = append(errs, gitlabavatar.Set(ctx, oauthconn.Client, api, token))
+	}
+	if !strings.Contains(user.Name, runname.Ploeg) {
+		errs = append(errs, renameItself(ctx, api, token, user.ID))
+	}
+	return errors.Join(errs...)
+}
+
+func renameItself(ctx context.Context, api, token string, account int64) error {
+	projects, err := maintained(ctx, api, token)
+	if err != nil || len(projects) == 0 {
+		return err
+	}
+	err = rename(ctx, api+"/projects/"+strconv.FormatInt(projects[0].ID, 10)+"/service_accounts", token, account, runname.Ploeg)
+	if s := statusOf(err); s == http.StatusForbidden || s == http.StatusNotFound {
+		return nil
+	}
+	return err
+}
+
 // tokenSelf reads the personal access token token is, with its scopes.
 func tokenSelf(ctx context.Context, inst provider.ConnectionInstance, token string) (gitlabToken, error) {
 	var tok gitlabToken
@@ -413,11 +459,14 @@ func tokenSelf(ctx context.Context, inst provider.ConnectionInstance, token stri
 // maintainerReach reports whether token's user is a Maintainer or above of
 // at least one project, so it can create project access tokens.
 func maintainerReach(ctx context.Context, inst provider.ConnectionInstance, token string) (bool, error) {
-	var projects []struct {
-		ID int64 `json:"id"`
-	}
-	if err := rest(ctx, http.MethodGet, apiRoot(inst)+"/projects?min_access_level=40&simple=true&per_page=1", token, nil, &projects); err != nil {
-		return false, err
-	}
-	return len(projects) > 0, nil
+	projects, err := maintained(ctx, apiRoot(inst), token)
+	return len(projects) > 0, err
+}
+
+// maintained returns one project token's user is a Maintainer or above of,
+// and none when there is no such project.
+func maintained(ctx context.Context, api, token string) ([]gitlabProject, error) {
+	var projects []gitlabProject
+	err := rest(ctx, http.MethodGet, api+"/projects?min_access_level=40&simple=true&per_page=1", token, nil, &projects)
+	return projects, err
 }
