@@ -107,6 +107,8 @@ type Config struct {
 	// PathRulesLoaded is set when the harness loads the repository's rules for
 	// parts of the code itself, so the prompt does not list them.
 	PathRulesLoaded bool
+	// RepositoryReads is what the harness takes from the clone by itself.
+	RepositoryReads RepositoryReads
 	// SkillDirs are the directories under the Run's HOME where the harness
 	// discovers skills, besides skills.CanonicalDir.
 	SkillDirs []string
@@ -757,6 +759,8 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 	pluginDirs := claudeplugins.Dirs(plugins)
 	defer w.startPluginRunIdentity(ctx, claimed, plugins).Close()
 	w.Log.Info("prepared the Run's sandbox", "skills", len(skillSet), "claude_plugins", len(pluginDirs), "toolchains", len(w.Cfg.Toolchains), "verify_commands", len(verifyCommands))
+	equipment := runEquipment{reads: w.Cfg.RepositoryReads, cloneDir: cloneDir, instructions: instructions.Files,
+		rulesTold: w.Cfg.PathRulesLoaded || !planner, ploeg: skillSet, registry: registry.Skills, plugins: plugins}
 	// The Shift's authorization is the ceiling the credential must be minted
 	// at: min(roleCap, poolRemaining), computed under the Shift row lock
 	// (ADR-0012). Zero = no Shift authorized this run, so the env budget
@@ -829,8 +833,8 @@ func (w *Worker) execute(ctx context.Context, claimed *ClaimResponse, branch, tr
 		RemoteSession: remoteSession{api: w.API, token: claimed.RunToken},
 		AgentInfo:     w.agent.observe,
 		PromptStarted: func(p harness.PromptStart) {
-			if err := w.API.Checkpoint(claimed.RunToken, promptStartedCheckpoint(branch, p)); err != nil {
-				w.Log.Warn("prompt start not recorded; the Run's limits stay unknown", "err", err)
+			if err := w.API.Checkpoint(claimed.RunToken, promptStartedCheckpoint(branch, p, equipment.startedWith(w.Adapter.Name(), p.Tools))); err != nil {
+				w.Log.Warn("prompt start not recorded; the Run's limits and equipment stay unknown", "err", err)
 			}
 		},
 		CatchUp: func(ctx context.Context) string {
@@ -1069,7 +1073,7 @@ func runWatchedAgent(ctx context.Context, log *slog.Logger, broker llmbroker.Bro
 	}
 	env.LLM.APIKey = harnessKey
 	if len(cred.MCPAccessGroups) > 0 && harnessKey != "" && env.LLM.BaseURL != "" {
-		env.LLM.MCPURL = gatewayMCPURL(env.LLM.BaseURL)
+		env.LLM.MCPURL, env.LLM.MCPAccessGroups = gatewayMCPURL(env.LLM.BaseURL), cred.MCPAccessGroups
 		log.Info("gateway MCP tools granted to the Run", "trace", cred.Alias, "groups", cred.MCPAccessGroups)
 	}
 	env.BaseEnv = append(env.BaseEnv, "LLM_TRACE_ID="+spec.TraceID)

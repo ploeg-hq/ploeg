@@ -57,7 +57,8 @@ RUN printf 'https://packages.wolfi.dev/os\n' > /etc/apk/repositories \
  && install -d /usr/local/bin \
  && ln -sf /usr/bin/python3.12 /usr/local/bin/python3 \
  && python3 --version && node --version | grep "^v26\." && curl --version \
- && grep -rq --include=repositories wolfi /etc/apk
+ && grep -rq --include=repositories wolfi /etc/apk \
+ && ! busybox --list | grep -qx httpd
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 COPY ops/docker/agent-runner/openhands-${OPENHANDS_VERSION}.constraints.txt /tmp/openhands.constraints.txt
