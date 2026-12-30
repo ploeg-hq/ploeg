@@ -395,10 +395,14 @@ type Checkpoint struct {
 	// Board is what the Run's briefing was read at and held, sent with the
 	// briefed checkpoint (ADR-0124).
 	Board *BoardBriefing `json:"board,omitempty"`
+
+	// Equipment is what the Run's agent was given to work with, sent with
+	// the prompt_started checkpoint (ADR-0225).
+	Equipment *RunEquipment `json:"equipment,omitempty"`
 }
 
 // PhasePromptStarted is the checkpoint phase a worker writes when the
-// agent's prompt starts, carrying the Run's limits.
+// agent's prompt starts, carrying the Run's limits and equipment.
 const PhasePromptStarted = "prompt_started"
 
 // RunLimits are the limits that stop a Run's prompt (ADR-0114). PromptSeconds

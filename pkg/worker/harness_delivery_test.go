@@ -697,6 +697,7 @@ type deliveryRun struct {
 	workDir     string
 	workerLog   string
 	transcripts string
+	equipment   *work.RunEquipment
 }
 
 func runProfile(t *testing.T, profile string, claimed *ClaimResponse, model deliveryModel, limits deliveryLimits) deliveryRun {
@@ -716,10 +717,20 @@ func runProfileBeside(t *testing.T, profile string, claimed *ClaimResponse, mode
 		t.Fatal(err)
 	}
 	transcripts := &syncLog{}
+	equipped := make(chan *work.RunEquipment, 1)
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/transcript") {
 			body, _ := io.ReadAll(r.Body)
 			_, _ = transcripts.Write(append(body, '\n'))
+		}
+		if strings.HasSuffix(r.URL.Path, "/checkpoint") {
+			var cp work.Checkpoint
+			if json.NewDecoder(r.Body).Decode(&cp) == nil && cp.Phase == work.PhasePromptStarted {
+				select {
+				case equipped <- cp.Equipment:
+				default:
+				}
+			}
 		}
 		if strings.HasSuffix(r.URL.Path, "/messages") {
 			messages.ServeHTTP(w, r)
@@ -748,6 +759,7 @@ func runProfileBeside(t *testing.T, profile string, claimed *ClaimResponse, mode
 		APIURL: api.URL, ForgeURL: run.forge.url, DefaultForge: harness.ForgeForgejo, BuilderToken: token, ForgeTokenAccess: access,
 		RepoOwner: "webgrip", RepoName: "example", BaseBranch: "development", WorkDir: run.workDir,
 		LLMBaseURL: model.url, LLMModel: model.name, PathRulesLoaded: LoadsPathRules(deliveryHarness(profile, limits)),
+		RepositoryReads: ReadsFromRepository(deliveryHarness(profile, limits)),
 		LLMKeyIsolation: KeyIsolationProxy, ForgeTokenIsolation: ForgeTokenIsolationProxy,
 		Transcript: true, HarnessTimeout: limits.run, HarnessIdleTimeout: limits.idle,
 	}, recordedLaunches{Adapter: adapter, recorder: recorder}, llmbroker.Static{Key: model.key}, slog.New(slog.NewJSONHandler(logs, nil)))
@@ -758,6 +770,10 @@ func runProfileBeside(t *testing.T, profile string, claimed *ClaimResponse, mode
 	run.commands = append(run.commands, recorder.commands...)
 	recorder.mu.Unlock()
 	run.workerLog, run.transcripts = logs.String(), transcripts.String()
+	select {
+	case run.equipment = <-equipped:
+	default:
+	}
 	return run
 }
 
@@ -972,6 +988,23 @@ func assertSkillsAndRulesReachTheModel(t *testing.T, profile string, claimed *Cl
 		}
 	case !strings.Contains(received, ruleForPHPFile):
 		t.Errorf("neither the agent nor the prompt told the model about %s", ruleForPHPFile)
+	}
+	run.assertRecordedEquipmentReachedTheModel(t)
+}
+
+func (run deliveryRun) assertRecordedEquipmentReachedTheModel(t *testing.T) {
+	t.Helper()
+	if run.equipment == nil {
+		t.Fatal("the worker recorded no equipment for the Run")
+	}
+	offered := slices.ContainsFunc(run.equipment.Skills, func(s work.EquippedSkill) bool {
+		return s.Name == "fixture-skill" && s.Source == work.SkillFromRepository
+	})
+	if !offered {
+		t.Errorf("the model was offered the repository's skill and the Run's record has %+v", run.equipment.Skills)
+	}
+	if len(run.equipment.Instructions) != 2 || run.equipment.Instructions[1] != ruleForPHPFile {
+		t.Errorf("the Run's record names the instructions %v; want the root file and %s", run.equipment.Instructions, ruleForPHPFile)
 	}
 }
 

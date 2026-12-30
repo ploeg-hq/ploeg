@@ -538,6 +538,11 @@ func (s *Store) Checkpoint(ctx context.Context, runToken string, cp work.Checkpo
 		}
 		detail["limits"] = cp.Limits
 	}
+	if cp.Equipment != nil {
+		if err := recordRunEquipment(ctx, tx, runToken, *cp.Equipment); err != nil {
+			return err
+		}
+	}
 	if cp.PlannedPaths != nil {
 		if _, err := recordPlannedPaths(ctx, tx, runToken, cp.PlannedPaths); err != nil {
 			return err
