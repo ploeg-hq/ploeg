@@ -59,11 +59,13 @@ func TestTheForgeBotPasswordNeverEntersAWorker(t *testing.T) {
 func TestCredentialIsolationOffLogsOneWarningNamingHarnessAndReason(t *testing.T) {
 	cases := []struct {
 		name, reason, llm, forge string
+		gateway                  bool
 		hc                       worker.HarnessConfig
 		wantWarn                 bool
 		wantHarness, wantReason  string
 	}{
 		{name: "both proxies on", llm: "proxy", forge: "proxy", hc: worker.HarnessConfig{Name: "openhands"}},
+		{name: "a worker behind the credential gateway, which holds none", gateway: true, hc: worker.HarnessConfig{Name: "acp"}},
 		{name: "unqualified harness", reason: "unqualified", hc: worker.HarnessConfig{Name: "claude-code"}, wantWarn: true, wantHarness: "claude-code", wantReason: "unqualified"},
 		{name: "dind", reason: "dind", hc: worker.HarnessConfig{Name: "openhands"}, wantWarn: true, wantHarness: "openhands", wantReason: "dind"},
 		{name: "acp profile named", reason: "unqualified", hc: worker.HarnessConfig{Name: "acp"}, wantWarn: true, wantHarness: "acp/opencode", wantReason: "unqualified"},
@@ -74,11 +76,11 @@ func TestCredentialIsolationOffLogsOneWarningNamingHarnessAndReason(t *testing.T
 			t.Setenv("PLOEG_CREDENTIAL_ISOLATION_OFF_REASON", tc.reason)
 			var out bytes.Buffer
 			log := slog.New(slog.NewTextHandler(&out, nil))
-			warnWhenCredentialIsolationOff(log, worker.Config{LLMKeyIsolation: tc.llm, ForgeTokenIsolation: tc.forge}, tc.hc)
+			warnWhenCredentialIsolationOff(log, worker.Config{LLMKeyIsolation: tc.llm, ForgeTokenIsolation: tc.forge, CredentialGateway: tc.gateway}, tc.hc)
 			got := out.String()
 			if !tc.wantWarn {
 				if got != "" {
-					t.Fatalf("logged with both proxies on: %s", got)
+					t.Fatalf("logged while the harness can read no credential: %s", got)
 				}
 				return
 			}
