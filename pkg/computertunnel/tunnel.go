@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/gatewaycontract"
+	"github.com/ploeg-hq/ploeg/pkg/worker"
 )
 
 // Port is one of the credential gateway's listeners and the name its requests
@@ -64,7 +65,7 @@ func ParseConfig(relay, ticket string) (Config, error) {
 // Handler sends the requests of one route family to the relay. It adds the
 // ticket and changes nothing else: the gateway decides what a Run may do.
 func Handler(cfg Config, family string, transport http.RoundTripper) http.Handler {
-	proxy := &httputil.ReverseProxy{
+	return worker.FullDuplex(&httputil.ReverseProxy{
 		Transport:     transport,
 		FlushInterval: -1,
 		Rewrite: func(r *httputil.ProxyRequest) {
@@ -82,8 +83,7 @@ func Handler(cfg Config, family string, transport http.RoundTripper) http.Handle
 			w.Header().Set(gatewaycontract.RefusalHeader, gatewaycontract.RefusedUnavailable)
 			http.Error(w, "computer tunnel: the relay cannot be reached", http.StatusBadGateway)
 		},
-	}
-	return proxy
+	})
 }
 
 func (c Config) log() *slog.Logger {

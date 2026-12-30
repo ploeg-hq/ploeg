@@ -97,6 +97,40 @@ func TestAnAnswerStreamsWhileItIsMade(t *testing.T) {
 	}
 }
 
+func TestAnAnswerMayStartBeforeTheWholeQuestionIsRead(t *testing.T) {
+	const firstHalf, secondHalf = `{"model":`, `"m"}`
+	tunnel := tunnelTo(t, func(w http.ResponseWriter, r *http.Request) {
+		answer := http.NewResponseController(w)
+		_ = answer.EnableFullDuplex()
+		_, _ = io.ReadFull(r.Body, make([]byte, len(firstHalf)))
+		w.WriteHeader(http.StatusOK)
+		_ = answer.Flush()
+		rest, _ := io.ReadAll(r.Body)
+		_, _ = w.Write(rest)
+	}, "/api/relay", "model")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	question, ask := io.Pipe()
+	defer context.AfterFunc(ctx, func() { _ = question.CloseWithError(ctx.Err()) })()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tunnel.URL+"/v1/chat/completions", question)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _, _ = io.WriteString(ask, firstHalf) }()
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("the answer did not start: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	go func() {
+		_, _ = io.WriteString(ask, secondHalf)
+		_ = ask.Close()
+	}()
+	if got, err := io.ReadAll(resp.Body); err != nil || string(got) != secondHalf {
+		t.Fatalf("answer = %q, %v, want %q", got, err, secondHalf)
+	}
+}
+
 func TestAnUnreachableRelayIsARefusalThePodUnderstands(t *testing.T) {
 	cfg, err := ParseConfig("http://127.0.0.1:1", ticket)
 	if err != nil {
