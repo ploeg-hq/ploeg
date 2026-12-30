@@ -621,7 +621,7 @@ terms:
     avoid: [bake-off, experiment]
     see_also: [Role, Shadow Role, Version]
 
-  - name: Own Work
+  - name: Person's Own Work
     definition: >
       Work a person does on a Work Item themselves, without an agent
       (ADR-0227, proposed). It starts no Run and spends nothing. Ploeg
