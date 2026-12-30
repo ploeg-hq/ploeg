@@ -46,12 +46,28 @@ const (
 	NotTried Result = "not_tried"
 )
 
+// TestResult is what the test a criterion names as its proof did in the
+// pipeline of the CI job. It says nothing about the code before the change.
+type TestResult string
+
+const (
+	// TestPassed means the named test ran and passed.
+	TestPassed TestResult = "passed"
+	// TestFailed means the named test ran and did not pass.
+	TestFailed TestResult = "failed"
+	// TestNotRun means the test was skipped, or no test has the name.
+	TestNotRun TestResult = "not_run"
+)
+
 // Criterion is one row of the "Done when" table, with what the CI job showed.
 type Criterion struct {
 	DoneWhen string `json:"doneWhen"`
 	Proof    string `json:"proof,omitempty"`
 	Where    string `json:"where,omitempty"`
 	Result   Result `json:"result,omitempty"`
+	// Test is what the named test did, for a criterion that has one. A change
+	// without a page is proven by it alone.
+	Test TestResult `json:"test,omitempty"`
 	// Note is one line of the job about this criterion, such as the text it
 	// did not find.
 	Note string `json:"note,omitempty"`
@@ -89,11 +105,12 @@ type report struct {
 }
 
 type reportCriterion struct {
-	DoneWhen string   `json:"doneWhen"`
-	Result   Result   `json:"result"`
-	Note     string   `json:"note"`
-	Seconds  *float64 `json:"seconds"`
-	Picture  string   `json:"picture"`
+	DoneWhen string     `json:"doneWhen"`
+	Result   Result     `json:"result"`
+	Test     TestResult `json:"test"`
+	Note     string     `json:"note"`
+	Seconds  *float64   `json:"seconds"`
+	Picture  string     `json:"picture"`
 }
 
 // WithReport adds what the job's report says to p. A row of the report belongs
@@ -127,7 +144,7 @@ func (p Proof) WithReport(raw []byte) (Proof, error) {
 	for i := range out.Criteria {
 		c := &out.Criteria[i]
 		if answer, ok := answers[sameWords(c.DoneWhen)]; ok {
-			c.Result, c.Note, c.Seconds, c.Picture = answer.Result, oneLine(answer.Note), answer.Seconds, answer.Picture
+			c.Result, c.Test, c.Note, c.Seconds, c.Picture = answer.Result, answer.Test, oneLine(answer.Note), answer.Seconds, answer.Picture
 		}
 	}
 	return out, nil
@@ -157,10 +174,14 @@ func (p Proof) File(name string) string {
 	return Directory + "/" + files[name]
 }
 
-// Showed reports whether the job left anything for a person to look at.
+// Showed reports whether the job left anything for a person to look at: a film,
+// a picture, or an answer about one criterion from a browser or a test.
 func (p Proof) Showed() bool {
-	return p.Film != "" || p.Before != "" || p.After != "" ||
-		slices.ContainsFunc(p.Criteria, func(c Criterion) bool { return c.Result == Shown || c.Result == NotShown })
+	return p.Film != "" || p.Before != "" || p.After != "" || slices.ContainsFunc(p.Criteria, Criterion.answered)
+}
+
+func (c Criterion) answered() bool {
+	return c.Result == Shown || c.Result == NotShown || c.Test == TestPassed || c.Test == TestFailed
 }
 
 var (
@@ -177,6 +198,11 @@ func (c reportCriterion) check(film string) error {
 	case Shown, NotShown, NotTried:
 	default:
 		return fmt.Errorf("unknown result %q", c.Result)
+	}
+	switch c.Test {
+	case "", TestPassed, TestFailed, TestNotRun:
+	default:
+		return fmt.Errorf("unknown test result %q", c.Test)
 	}
 	if c.Seconds != nil {
 		if film == "" {

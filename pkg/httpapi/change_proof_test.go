@@ -44,7 +44,7 @@ func provenItem(t *testing.T, s *Server) (id int64, commit string) {
 		Forge: "acme", Repo: "webgrip/ploeg", PullRequest: 42, HeadSHA: commit, State: store.ChangeProofMade, JobID: 9, JobURL: "https://forge.example/jobs/9",
 		Proof: changeproof.Proof{Film: "demo.webm", After: "after.png", NotChanged: "the export", Criteria: []changeproof.Criterion{
 			{DoneWhen: "An order can be saved", Proof: "`saves an order`", Where: `/orders, "Order saved"`, Result: changeproof.Shown, Seconds: &four, Picture: "scenes/02.png"},
-			{DoneWhen: "The export stays", Result: changeproof.NotTried, Note: "no page shows it"}}}}
+			{DoneWhen: "The export stays", Proof: "`keeps the export`", Result: changeproof.NotTried, Test: changeproof.TestPassed, Note: "no page shows it"}}}}
 	if err := testStore.SaveChangeProof(context.Background(), proof); err != nil {
 		t.Fatal(err)
 	}
@@ -79,6 +79,9 @@ func TestFactsCarryWhatShowsTheChange(t *testing.T) {
 	}
 	if c := p.Criteria[0]; c.Result != changeproof.Shown || c.Seconds == nil || *c.Seconds != 4 || c.Picture != "criterion-1" {
 		t.Errorf("first criterion = %+v", c)
+	}
+	if c := p.Criteria[1]; c.Result != changeproof.NotTried || c.Test != changeproof.TestPassed {
+		t.Errorf("second criterion = %+v, want one no browser tried and its test proves", c)
 	}
 	if strings.Contains(w.Body.String(), "demo.webm") {
 		t.Error("the facts name a file of the CI job")

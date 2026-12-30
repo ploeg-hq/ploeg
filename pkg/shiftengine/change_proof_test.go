@@ -190,6 +190,29 @@ func TestAMissingFilmNeverKeepsThePersonAway(t *testing.T) {
 	}
 }
 
+func TestAChangeWithoutAPageIsShownByItsTests(t *testing.T) {
+	for test, state := range map[changeproof.TestResult]store.ChangeProofState{
+		changeproof.TestPassed: store.ChangeProofMade,
+		changeproof.TestFailed: store.ChangeProofMade,
+		changeproof.TestNotRun: store.ChangeProofMissing,
+	} {
+		t.Run(string(test), func(t *testing.T) {
+			forge := newFilmForge(provider.CommitSuccess)
+			forge.report = `{"version":1,"note":"No page shows this change","criteria":[{"doneWhen":"An order can be saved","result":"not_tried","test":"` + string(test) + `"}]}`
+			e, _, id := ciEngine(t, 2, forge)
+
+			writeAndApprove(t, e, id, work.OutcomePROpened)
+
+			if got := itemState(t, id); got != "awaiting_review" {
+				t.Errorf("item state = %q, want awaiting_review", got)
+			}
+			if p := newestProof(t, id); p.State != state || p.Proof.Criteria[0].Test != test {
+				t.Errorf("proof = %+v, want %s with the test %s", p, state, test)
+			}
+		})
+	}
+}
+
 func TestTheWaitForAFilmEnds(t *testing.T) {
 	for name, forge := range map[string]*filmForge{
 		"the job keeps running":         newFilmForge(provider.CommitPending),

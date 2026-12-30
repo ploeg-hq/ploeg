@@ -48,6 +48,14 @@
             ],
             "description": "shown only after the job looked for what should be there and found it."
           },
+          "test": {
+            "enum": [
+              "passed",
+              "failed",
+              "not_run"
+            ],
+            "description": "What the test named under Proof did in this pipeline. passed only when a test of exactly that name ran and passed; not_run when it was skipped or no test has the name."
+          },
           "note": {
             "type": "string"
           },
