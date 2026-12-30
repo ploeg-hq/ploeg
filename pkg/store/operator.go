@@ -416,11 +416,14 @@ type OperatorRun struct {
 	FindingAnswers  []harness.FindingAnswer  `json:"findingAnswers"`
 	Questions       []harness.Question       `json:"questions"`
 	QuestionAnswers []harness.QuestionAnswer `json:"questionAnswers"`
+	// Equipment is what the Run's agent was given to work with (ADR-0225);
+	// nil, and absent from the JSON, when unknown.
+	Equipment *work.RunEquipment `json:"equipment,omitempty"`
 }
 
 const operatorRunBlackboardJSON = `jsonb_build_object(
 	'findingItems', COALESCE(r.finding_items, '[]'::jsonb), 'findingAnswers', COALESCE(r.finding_answers, '[]'::jsonb),
-	'questions', COALESCE(r.questions, '[]'::jsonb), 'questionAnswers', COALESCE(r.question_answers, '[]'::jsonb))`
+	'questions', COALESCE(r.questions, '[]'::jsonb), 'questionAnswers', COALESCE(r.question_answers, '[]'::jsonb), 'equipment', r.equipment)`
 
 type OperatorCheckpoint struct {
 	ID         string    `json:"id"`

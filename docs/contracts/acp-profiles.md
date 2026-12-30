@@ -77,6 +77,8 @@ Until 2026-12-24 a Run on either profile worked without the repository's instruc
 - Every agent offers the model the skill's name and description. OpenHands 1.16.0 and Qwen Code 0.28.0 read `.agents/skills`, Claude Code 2.1.296 reads `.claude/skills`, OpenCode 1.19.6 and goose 1.60.1 read both. OpenCode 2.6.7 reads neither once the repository's configuration is off, so the generated config names the clone's `.agents/skills` in `skills.paths`. A repository that serves every agent ships both folders.
 - Only Claude Code loads the rule when a matching file is opened. For the other harnesses the worker lists every file in `.claude/rules` in the prompt, with the patterns it holds for, and tells a writer to open the matching ones before a change and a reviewer to review against them ([pathrules.go](../../pkg/worker/pathrules.go)). The list stops at 12 KiB and says how many rules it left out. A reviewer gets the base branch's rules, like its other instruction files.
 
+The worker records what a Run was offered as its `equipment` ([ADR-0225](../adrs/0225-a-run-records-the-skills-tools-and-instructions-its-agent-was-given.md)), and the same test compares the record with what reached the model. A harness that starts to load another folder needs its line in `ReadsFromRepository` ([equipment.go](../../pkg/worker/equipment.go)).
+
 Being offered a skill or told about a rule does not show that a model opens it.
 
 ## OpenCode and the permission mode

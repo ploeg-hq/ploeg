@@ -98,6 +98,14 @@ An immutable proposed repository tree with a canonical commit on an approved bas
 
 **See also:** [Operator Execution](#operator-execution), [Verification Receipt](#verification-receipt), [Publication Operation](#publication-operation)  
 
+## Equipment
+*Context: Harness*
+
+What a Run's agent was given to work with when its prompt started: the skills, tools, plugins and instruction files (ADR-0225, proposed). It says what was offered, never what the agent opened or called.
+
+**Do not use:** toolbox, loadout  
+**See also:** [Harness](#harness), [Run](#run), [Checkpoint](#checkpoint)  
+
 ## Executor
 *Context: Execution*
 

@@ -550,6 +550,15 @@ terms:
     context: Harness
     see_also: [Harness Adapter, Agent Container, Model]
 
+  - name: Equipment
+    definition: >
+      What a Run's agent was given to work with when its prompt started: the
+      skills, tools, plugins and instruction files (ADR-0225, proposed). It
+      says what was offered, never what the agent opened or called.
+    context: Harness
+    avoid: [toolbox, loadout]
+    see_also: [Harness, Run, Checkpoint]
+
   - name: Model
     definition: >
       The trained system a Harness sends requests to through the model

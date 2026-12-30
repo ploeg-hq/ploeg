@@ -267,6 +267,27 @@ func TestPromptStartedCheckpoint_MatchesSchema(t *testing.T) {
 	}
 }
 
+func TestCheckpointWithEquipment_MatchesSchema(t *testing.T) {
+	sch := compileSchema(t, "checkpoint.v1.schema.json")
+	for name, equipment := range map[string]work.RunEquipment{
+		"nothing": {},
+		"everything": {
+			Skills: []work.EquippedSkill{{Name: "review", Source: work.SkillFromRegistry, From: "house", Digest: "sha256:ab"},
+				{Name: "verify", Source: work.SkillFromPloeg}, {Name: "estimate", Source: work.SkillFromPlugin, From: "atelier"},
+				{Name: "modules", Source: work.SkillFromRepository, From: ".agents/skills"}},
+			Tools:        []work.EquippedTool{{Name: "tracker", Source: work.ToolsFromRegistry}, {Name: "docs", Source: work.ToolsFromGateway}},
+			Plugins:      []work.EquippedPlugin{{Name: "atelier", Version: "1.2.0"}, {Name: "bare"}},
+			Instructions: []string{"AGENTS.md", ".claude/rules/php.md"},
+			Omitted:      2,
+		},
+	} {
+		bounded := equipment.Bounded()
+		if err := validate(t, sch, work.Checkpoint{Phase: work.PhasePromptStarted, Equipment: &bounded}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 func TestCheckpointWithPlannedPaths_MatchesSchema(t *testing.T) {
 	sch := compileSchema(t, "checkpoint.v1.schema.json")
 	cp := work.Checkpoint{Phase: "changes_made", PlannedPaths: []string{"pkg/store/", "docs/index.md"}}

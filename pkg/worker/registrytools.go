@@ -16,6 +16,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 	"github.com/ploeg-hq/ploeg/pkg/harness/skills"
 	"github.com/ploeg-hq/ploeg/pkg/toolregistry"
+	"github.com/ploeg-hq/ploeg/pkg/work"
 )
 
 var errNoRunTools = errors.New("ploegd serves no registry tools")
@@ -55,6 +56,7 @@ func (a *APIClient) SkillBundle(ctx context.Context, runToken, digest string) ([
 // registryTools are what a Run installs and configures from the registry.
 type registryTools struct {
 	SkillPaths []string
+	Skills     []work.EquippedSkill
 	MCPServers []harness.MCPServer
 	Notes      []string
 }
@@ -108,6 +110,9 @@ func loadRegistryTools(ctx context.Context, src runToolsSource, runToken, home s
 			continue
 		}
 		out.SkillPaths = append(out.SkillPaths, paths...)
+		for _, path := range paths {
+			out.Skills = append(out.Skills, work.EquippedSkill{Name: filepath.Base(filepath.Dir(path)), Source: work.SkillFromRegistry, From: sk.Key, Digest: b.Digest})
+		}
 	}
 	return out
 }
