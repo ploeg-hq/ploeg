@@ -297,16 +297,30 @@ func (d *schemaDocument) validate(definition string, example json.RawMessage) er
 func (d *schemaDocument) resolve(node map[string]any) map[string]any {
 	for hops := 0; hops < 32; hops++ {
 		ref, ok := node["$ref"].(string)
-		if !ok || !strings.HasPrefix(ref, "#/$defs/") {
+		if !ok || !strings.HasPrefix(ref, "#/") {
 			return node
 		}
-		next, ok := d.definition(strings.TrimPrefix(ref, "#/$defs/"))
+		next, ok := d.at(strings.TrimPrefix(ref, "#/"))
 		if !ok {
 			return map[string]any{}
 		}
 		node = next
 	}
 	return node
+}
+
+var pointerSegment = strings.NewReplacer("~1", "/", "~0", "~")
+
+func (d *schemaDocument) at(pointer string) (map[string]any, bool) {
+	node := d.root
+	for _, raw := range strings.Split(pointer, "/") {
+		next, ok := node[pointerSegment.Replace(raw)].(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		node = next
+	}
+	return node, true
 }
 
 func (d *schemaDocument) alternatives(node map[string]any) []map[string]any {
@@ -330,7 +344,7 @@ func (d *schemaDocument) check(root map[string]any, read Read) error {
 	nodes := []map[string]any{root}
 	segments := strings.Split(read.Pointer, "/")[1:]
 	for i, raw := range segments {
-		segment := strings.ReplaceAll(strings.ReplaceAll(raw, "~1", "/"), "~0", "~")
+		segment := pointerSegment.Replace(raw)
 		last := i == len(segments)-1
 		var next []map[string]any
 		requiredEverywhere := true

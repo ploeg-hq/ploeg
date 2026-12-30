@@ -130,6 +130,10 @@ func TestCompatibleChangesPass(t *testing.T) {
 		"a field the consumer does not read becomes required": {schema: func(doc map[string]any) {
 			defs(doc, "widget")["required"] = []any{"id", "state", "tags"}
 		}},
+		"a read field moves to a property of another definition": {schema: func(doc map[string]any) {
+			doc["$defs"].(map[string]any)["identity"] = map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "string"}}}
+			widgetProperties(doc)["id"] = map[string]any{"$ref": "#/$defs/identity/properties/id"}
+		}},
 		"a new route":                            {routes: map[string]bool{"GET /api/v1/widgets": true, "POST /api/v1/widgets/1/rename": true, "GET /api/v1/gadgets": true}},
 		"a second major served beside the first": {served: []int{1, 2}},
 	} {
@@ -146,6 +150,10 @@ func TestIncompatibleChangesFailAndNameWhatBroke(t *testing.T) {
 		change provider
 		want   string
 	}{
+		"a property another definition holds changes type": {provider{schema: func(doc map[string]any) {
+			doc["$defs"].(map[string]any)["identity"] = map[string]any{"type": "object", "properties": map[string]any{"id": map[string]any{"type": "integer"}}}
+			widgetProperties(doc)["id"] = map[string]any{"$ref": "#/$defs/identity/properties/id"}
+		}}, "/widgets/*/id: Ploeg may send [integer]"},
 		"a read field removed": {provider{schema: func(doc map[string]any) {
 			delete(widgetProperties(doc), "id")
 		}}, `no longer has "/widgets/*/id"`},
