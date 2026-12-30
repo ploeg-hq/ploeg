@@ -74,14 +74,15 @@ func notFinished(pods []kubeauth.Pod) []kubeauth.Pod {
 }
 
 // runningAt fails when Kubernetes gives no answer, which says nothing about
-// the pod: a worker that hears its pin is refused stops its Run.
+// the pod: a worker that hears its pin is refused stops its Run. It finds a pod
+// that is being deleted too, which runs until its grace period ends.
 func (c *podCache) runningAt(ctx context.Context, ip string) (kubeauth.Pod, bool, error) {
 	pods, err := c.at(ctx, ip, false)
 	if err != nil || len(pods) != 1 {
 		return kubeauth.Pod{}, false, err
 	}
 	p := pods[0]
-	return p, p.UID != "" && p.IP == ip && p.Phase == "Running" && !p.Deleting, nil
+	return p, p.UID != "" && p.IP == ip && p.Phase == "Running", nil
 }
 
 var runPodOwners = map[string]bool{"Job": true, "Sandbox": true}
