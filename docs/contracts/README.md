@@ -633,8 +633,9 @@ them, decides which Work Item may get one, and leaves it there as a note with
 a `commandId` made from the message's `id`, so that a retry sends it once. It
 says in the note's text whose agent speaks, because the agent that reads it
 weighs a colleague's words differently from a person's. Do not pass messages
-between versions of one task (`versions`). A ploegd without the setting
-answers `liveMessages: false` and an empty list; an older one omits both.
+between versions of one task (`versions`). The installation turns
+it on, or one Team does with `liveMessages`: for a Work Item whose Team does not
+talk ploegd answers `liveMessages: false`, and an older one omits both.
 
 ### Which pull request goes first
 

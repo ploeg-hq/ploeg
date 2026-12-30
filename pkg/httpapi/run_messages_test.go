@@ -315,6 +315,29 @@ func TestRunMessages_AreOffUntilTheInstallationTurnsThemOn(t *testing.T) {
 	}
 }
 
+func TestRunMessages_FollowWhatTheTeamSaysBeforeTheInstallation(t *testing.T) {
+	for _, talks := range []bool{true, false} {
+		s, operator := messagesServer(t, !talks)
+		s.TeamLiveMessages = map[string]bool{"bronze": talks, "copper": !talks}
+		shiftID := shiftFixture(t, "own setting", 10, []store.Role{{Name: "analyst", Cap: 1}})
+		h := s.Handler()
+		_, claim := postClaim(t, h, claimBody("analyst"))
+		if claim.LiveMessages != talks {
+			t.Errorf("the Team says %v, the claim %v", talks, claim.LiveMessages)
+		}
+		want := http.StatusNotFound
+		if talks {
+			want = http.StatusOK
+		}
+		if code, _ := postMessages(t, h, claim.RunToken, work.RunMessagesRequest{}); code != want {
+			t.Errorf("the Team says %v, messages answer %d", talks, code)
+		}
+		if live, _ := operatorMessages(t, s, operator, workItemOfShift(t, shiftID)); live != talks {
+			t.Errorf("the Team says %v, the Work Item %v", talks, live)
+		}
+	}
+}
+
 func TestRunMessages_RefuseWhatNoWorkerSends(t *testing.T) {
 	s, _ := messagesServer(t, true)
 	shiftFixture(t, "bounds", 10, []store.Role{{Name: "analyst", Cap: 1}})

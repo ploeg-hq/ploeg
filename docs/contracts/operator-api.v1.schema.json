@@ -2050,7 +2050,7 @@
         },
         "liveMessages": {
           "type": "boolean",
-          "description": "Whether the agents of this installation can say something to other agents, and be told something, while they work (ADR-0220). A note or an answer then reaches a working agent within seconds. Absent from an older ploegd."
+          "description": "Whether the agents of the Work Item's Team can say something to other agents, and be told something, while they work (ADR-0220). A note or an answer then reaches a working agent within seconds. Absent from an older ploegd."
         },
         "messages": {
           "type": "array",

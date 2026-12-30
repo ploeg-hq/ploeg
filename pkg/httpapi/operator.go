@@ -597,7 +597,7 @@ func (s *Server) handleOperatorItem(w http.ResponseWriter, r *http.Request) {
 	s.preparePullRequestState(r.Context(), &detail.Item)
 	detail.Resume = s.resumeOffer(r.Context(), id)
 	detail.TakeOver = s.takeOverDetail(r.Context(), id)
-	detail.LiveMessages = s.LiveMessages
+	detail.LiveMessages = s.talksWhileWorking(detail.Item.Team)
 	operatorJSON(w, 200, struct {
 		SchemaVersion string `json:"schemaVersion"`
 		store.OperatorDetail
