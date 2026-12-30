@@ -306,6 +306,13 @@ func (f FailedRun) Exhausted() bool {
 // work — the ones that say something about the ticket.
 func (f FailedRun) AgentAttempts() int { return f.Attempts - f.InfraAttempts }
 
+// wentQuietOnOwnComputer is the condition on agent_runs that a person's own
+// computer stopped renewing the Run: they stopped the agent or closed the
+// computer (ADR-0232). It says nothing about the work or the cluster, and the
+// next Run starts only when they start it, so it needs neither a limit nor a
+// pause.
+const wentQuietOnOwnComputer = `COALESCE(carrier = '` + CarrierOwnComputer + `' AND failure_reason = '` + string(work.FailureLeaseLost) + `', false)`
+
 // FailedRunsInRound reports the Roles whose Runs in this Round all ended
 // `failed`, how many attempts each has had, and how many of those the agent
 // had no part in (work.FailureReason.IsInfra), and how long each still waits
@@ -316,12 +323,13 @@ func (f FailedRun) AgentAttempts() int { return f.Attempts - f.InfraAttempts }
 // `stuck`, which says a human is needed and cannot be fixed by retrying (R4).
 //
 // A Role with any non-failed Outcome in the Round is excluded: it already
-// succeeded on a later attempt and there is nothing to retry.
+// succeeded on a later attempt and there is nothing to retry. A Run whose
+// person's own computer went quiet is reported and not counted as an attempt.
 func (s *Store) FailedRunsInRound(ctx context.Context, shiftID int64, round int) ([]FailedRun, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT role, bool_or(writes), shadow, count(*),
-		       count(*) FILTER (WHERE failure_reason = ANY($3)),
-		       COALESCE((array_agg(failure_reason ORDER BY id DESC))[1] = ANY($3), false),
+		SELECT role, bool_or(writes), shadow, count(*) FILTER (WHERE NOT `+wentQuietOnOwnComputer+`),
+		       count(*) FILTER (WHERE failure_reason = ANY($3) AND NOT `+wentQuietOnOwnComputer+`),
+		       COALESCE((array_agg(failure_reason = ANY($3) AND NOT `+wentQuietOnOwnComputer+` ORDER BY id DESC))[1], false),
 		       COALESCE(EXTRACT(EPOCH FROM now() - max(finished_at)), 0)::float8,
 		       COALESCE(max(finished_at) < (
 		           SELECT max(t.updated_at) FROM shifts s

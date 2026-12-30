@@ -61,7 +61,7 @@ An operator consumer makes these calls for the person. Each needs a consumer cre
 
 Verify: the Run is `running`, and its transcript grows as a Run's on the cluster does.
 
-A computer that sleeps or loses its connection for longer than the Lease loses the Run. The branch keeps what was pushed, and the next Run waits for the person again. To give it to the cluster instead, now and in later Rounds, call `POST .../computer-run/to-cluster`.
+A computer that sleeps or loses its connection for longer than the Lease loses the Run. The branch keeps what was pushed, and the next Run waits for the person again. That may happen as often as it does: it counts as no failed attempt. To give it to the cluster instead, now and in later Rounds, call `POST .../computer-run/to-cluster`.
 
 ## When something is refused
 
