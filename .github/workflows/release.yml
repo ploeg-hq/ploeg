@@ -25,6 +25,7 @@ jobs:
       cancel-in-progress: false
     timeout-minutes: 120
     permissions:
+      actions: read
       contents: write
       packages: write
       id-token: write
@@ -38,21 +39,30 @@ jobs:
           persist-credentials: false
       - name: Validate immutable release input
         run: bash scripts/release.sh validate "$RELEASE_TAG"
+      - name: Find whether the merge queue already passed this commit
+        id: queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/queue-checks.sh "$RELEASE_TAG"
       - uses: jdx/mise-action@7a4e45a543138629540c9a1616d08632b893e492 # v5.0.1
         with:
           version: 2026.9.18
           cache: false
       - run: mise run setup
       - uses: ./.github/actions/embedded-postgres
+        if: steps.queue.outputs.passed != 'true'
       - name: Allow the unprivileged user and PID namespace the harness container drill runs in
+        if: steps.queue.outputs.passed != 'true'
         run: |
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
       - run: mise run verify
+        if: steps.queue.outputs.passed != 'true'
         env:
           PLOEG_REQUIRE_PID_NAMESPACE: "1"
       - run: mise run docs-check
+        if: steps.queue.outputs.passed != 'true'
       - name: Register QEMU so the release can build the arm64 images the catalogue lists
         uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
