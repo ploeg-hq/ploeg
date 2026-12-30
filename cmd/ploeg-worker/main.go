@@ -61,6 +61,14 @@ func main() {
 		return
 	}
 
+	if len(os.Args) >= 2 && os.Args[1] == "computer-tunnel" {
+		if err := runComputerTunnel(log); err != nil {
+			log.Error("computer tunnel exiting", "err", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	os.Exit(exitCode(log, run(log)))
 }
 

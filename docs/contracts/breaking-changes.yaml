@@ -195,3 +195,7 @@ exceptions:
     surface: ops/helm/ploeg/values.schema.json
     pointer: /properties/worker/properties/image/additionalProperties
     adr: "0154"
+  - base: v0.2.0-rc.297
+    surface: ops/helm/ploeg/values.yaml
+    pointer: executor.ownComputer.teams
+    adr: "0232"

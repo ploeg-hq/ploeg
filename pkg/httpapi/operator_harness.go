@@ -205,6 +205,7 @@ func (s *Server) describeRoles(ctx context.Context, teams []store.OperatorTeam) 
 				harness := h.OperatorRoleHarness
 				role.Harness = &harness
 				role.Harnesses = describeAllowlist(h, observed[teams[i].ID][role.ID])
+				markOwnComputer(role.Harnesses, s.computerHarnesses(teams[i].ID, role.ID))
 			}
 			offered := s.offersOwnComputer(teams[i].ID, role.ID)
 			if offered {
@@ -229,6 +230,12 @@ func (s *Server) describeRoles(ctx context.Context, teams []store.OperatorTeam) 
 		}
 	}
 	return nil
+}
+
+func markOwnComputer(harnesses []store.OperatorAllowedHarness, onComputer []string) {
+	for i := range harnesses {
+		harnesses[i].OwnComputer = slices.Contains(onComputer, harnesses[i].Key)
+	}
 }
 
 func describeAllowlist(h RoleHarnesses, observed map[string]string) []store.OperatorAllowedHarness {

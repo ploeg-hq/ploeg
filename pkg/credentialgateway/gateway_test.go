@@ -99,6 +99,13 @@ type fixture struct {
 	mcpGW   *httptest.Server
 	mcp     []gatewaycontract.MCPServer
 	writes  bool
+	// tickets are the sessions on people's own computers ploegd vouches for,
+	// and asked how often the gateway asked for one.
+	tickets map[string]gatewaycontract.Computer
+	asked   int
+	// pinnedTo is the session the Run is pinned to, or empty for a pod of the
+	// cluster.
+	pinnedTo string
 }
 
 func runPod() kubeauth.Pod {
@@ -147,13 +154,16 @@ func newFixture(t *testing.T, limits Limits) *fixture {
 			switch req.Capability {
 			case runCapability:
 				f.mu.Lock()
-				pin, mcp, writes := f.pinIP, f.mcp, f.writes
+				pin, mcp, writes := gatewaycontract.Pin{Namespace: "runs", PodName: podName, PodUID: podUID, PodIP: f.pinIP}, f.mcp, f.writes
+				if f.pinnedTo != "" {
+					pin.PodName, pin.PodUID, pin.PodIP = gatewaycontract.OwnComputerPod(f.pinnedTo), f.pinnedTo, gatewaycontract.OwnComputerPod(f.pinnedTo)
+				}
 				f.mu.Unlock()
 				_ = json.NewEncoder(w).Encode(gatewaycontract.Grant{
 					Run: "run-1", WorkItem: "7", Team: "builders", Role: "writer", Writes: writes, Branch: "agent/7", MCP: mcp,
 					ForgeDialect: "forgejo", ForgeURL: forge.URL, Owner: "acme", Repo: "widgets", BaseBranch: "main",
 					ForgeToken: realForgeToken, ModelKey: realModelKey, ModelAlias: "run-1-alias",
-					Pin: gatewaycontract.Pin{Namespace: "runs", PodName: podName, PodUID: podUID, PodIP: pin}, Deadline: time.Now().Add(time.Hour),
+					Pin: pin, Deadline: time.Now().Add(time.Hour),
 					TransactionToken: runTxnToken,
 				})
 			case settledCapabilty:
@@ -161,6 +171,18 @@ func newFixture(t *testing.T, limits Limits) *fixture {
 			default:
 				http.Error(w, "refused", http.StatusForbidden)
 			}
+		case gatewaycontract.ComputersPath:
+			var req gatewaycontract.ComputerRequest
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			f.mu.Lock()
+			f.asked++
+			c, ok := f.tickets[req.Ticket]
+			f.mu.Unlock()
+			if !ok {
+				http.Error(w, "refused", http.StatusForbidden)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(c)
 		case gatewaycontract.AuditPath:
 			var batch gatewaycontract.AuditBatch
 			_ = json.NewDecoder(r.Body).Decode(&batch)

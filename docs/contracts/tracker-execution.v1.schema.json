@@ -579,7 +579,7 @@
     "clientWait": {
       "type": "object",
       "additionalProperties": false,
-      "description": "A client-carried Run that waits for its person (ADR-0112). harness says how the person starts it: own-computer with POST /api/v1/operator/work-items/{id}/take (ADR-0230), any other with POST .../claim.",
+      "description": "A Run that waits for its person to start it. With runsOn own-computer they start it with POST /api/v1/operator/work-items/{id}/computer-run (ADR-0232). Without it their client does (ADR-0112): harness own-computer with POST .../take (ADR-0230), any other with POST .../claim.",
       "required": [
         "reason",
         "message",
@@ -604,7 +604,14 @@
             "string",
             "null"
           ],
-          "description": "The Harness key the waiting Run stores: own-computer when its person does the work on their own computer (ADR-0230), claude-environment when their Claude Code dispatches it. Absent from Ploeg releases that predate the field."
+          "description": "The Harness key the waiting Run stores: the Role's own Harness when its person runs that agent on their own computer (runsOn own-computer), own-computer when they do the work with their own agent (ADR-0230), claude-environment when their Claude Code dispatches it. Absent from Ploeg releases that predate the field."
+        },
+        "runsOn": {
+          "enum": [
+            "own-computer",
+            null
+          ],
+          "description": "own-computer when the person's own computer runs this Harness in the pod the cluster would run it in (ADR-0232); null otherwise. Absent from Ploeg releases that predate the field."
         },
         "actsFor": {
           "type": [
@@ -742,6 +749,13 @@
             }
           ],
           "description": "The agent that is tried next to this one (ADR-0224): beside a reading Role as a shadow Run, beside a writing Role as another version of the task. null when none is. Absent from Ploeg releases that predate the field."
+        },
+        "runsOn": {
+          "enum": [
+            "own-computer",
+            null
+          ],
+          "description": "own-computer when the person the Work Item acts for runs the Role's agent on their own computer (ADR-0232); null when the cluster runs it. Absent from Ploeg releases that predate the field."
         }
       }
     },

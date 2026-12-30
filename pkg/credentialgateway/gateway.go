@@ -56,6 +56,7 @@ type Gateway struct {
 	grants    *grantCache
 	pods      *podCache
 	sessions  *podCache
+	computers *computerCache
 	limits    *limiter
 	audit     *auditor
 	upstreams map[string]Upstream
@@ -102,6 +103,7 @@ func New(cfg Config) (*Gateway, error) {
 		grants:    &grantCache{ploegd: ploegd, now: cfg.Now, entries: map[string]cachedGrant{}},
 		pods:      &podCache{lookup: cfg.Pods, namespace: cfg.Namespace, selector: cfg.RunPodSelector, now: cfg.Now, entries: map[string]cachedPods{}, reportedWithin: podReportedWithin},
 		sessions:  &podCache{lookup: cfg.Pods, namespace: cfg.Namespace, selector: cfg.SessionPodSelector, now: cfg.Now, entries: map[string]cachedPods{}},
+		computers: &computerCache{ploegd: ploegd, now: cfg.Now, entries: map[string]cachedComputer{}},
 		limits:    newLimiter(cfg.Limits, cfg.Now),
 		audit:     newAuditor(ploegd, cfg.Log),
 		upstreams: map[string]Upstream{},
@@ -146,6 +148,9 @@ func (g *Gateway) RunAudit(ctx context.Context) {
 func (g *Gateway) FlushAudit(ctx context.Context) error { return g.audit.flush(ctx) }
 
 func sourceIP(r *http.Request) string {
+	if pod, ok := computerSource(r.Context()); ok {
+		return pod.IP
+	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
@@ -179,7 +184,7 @@ func (g *Gateway) serveUpstream(u Upstream) http.Handler {
 			g.audit.anonymous(u.Family(), r, rec.status, ip)
 			return
 		}
-		pod, running, err := g.pods.runningAt(r.Context(), ip)
+		pod, running, err := g.runningPod(r)
 		if err != nil {
 			g.refuseUnidentified(rec, r, u.Family(), ip, err)
 			return

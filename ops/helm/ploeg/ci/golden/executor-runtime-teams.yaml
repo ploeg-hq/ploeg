@@ -294,10 +294,6 @@ spec:
               value: "[{\"harness\":\"openhands\",\"isolation\":\"proxy\",\"maxReplicaCount\":4,\"tenant\":\"default\"},{\"harness\":\"acp/openhands\",\"isolation\":\"proxy\",\"maxReplicaCount\":2,\"tenant\":\"default\"}]"
             - name: PLOEG_TEAM_HARNESSES
               value: "{\"bronze\":{\"\":{\"allowUnqualified\":false,\"allowed\":[{\"name\":\"openhands\",\"qualification\":\"qualified\"}],\"name\":\"openhands\"}}}"
-            - name: PLOEG_OWN_COMPUTER_TEAMS
-              value: "*"
-            - name: PLOEG_OWN_COMPUTER_TIMEOUT
-              value: "72h"
             - name: PLOEG_TEAM_SPEND_CAPS
               value: "{\"bronze\":{\"period\":\"day\",\"usd\":20}}"
             - name: PLOEG_WORKER_FORGE_TOKEN_ISOLATION

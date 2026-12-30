@@ -39,7 +39,14 @@ type RoleChoice struct {
 	// Trial is an agent that does the Role's work as well, for a number of
 	// tasks, so that people can compare the two (ADR-0224).
 	Trial *RoleTrial `json:"trial,omitempty"`
+	// RunsOn is where the Role's agent runs: RunsOnOwnComputer, or empty for
+	// the cluster (ADR-0232). WhenStuck and Trial have none.
+	RunsOn string `json:"runsOn,omitempty"`
 }
+
+// RunsOnOwnComputer is a Role whose agent runs on the computer of the person
+// the Work Item acts for, closed in as it is on the cluster (ADR-0232).
+const RunsOnOwnComputer = "own-computer"
 
 // RoleTrial is a choice that is tried next to the one that stands on a Role.
 // It has no WhenStuck and no Trial of its own.
@@ -56,7 +63,8 @@ type RoleTrial struct {
 func (c RoleChoice) Equal(o RoleChoice) bool {
 	return c.Role == o.Role && c.Harness == o.Harness && c.Model == o.Model && c.Agent == o.Agent &&
 		c.Instructions == o.Instructions && c.MaxBudgetUSD == o.MaxBudgetUSD && c.MaxMinutes == o.MaxMinutes &&
-		sameList(c.Skills, o.Skills) && sameList(c.Tools, o.Tools) && sameNext(c.WhenStuck, o.WhenStuck) && sameTrial(c.Trial, o.Trial)
+		sameList(c.Skills, o.Skills) && sameList(c.Tools, o.Tools) && sameNext(c.WhenStuck, o.WhenStuck) && sameTrial(c.Trial, o.Trial) &&
+		c.RunsOn == o.RunsOn
 }
 
 func sameTrial(a, b *RoleTrial) bool {

@@ -158,6 +158,9 @@ type OperatorAllowedHarness struct {
 	Qualification   *string `json:"qualification"`
 	Default         bool    `json:"default"`
 	ObservedVersion *string `json:"observedVersion"`
+	// OwnComputer says that the person a Work Item acts for may run this
+	// Harness on their own computer (ADR-0232).
+	OwnComputer bool `json:"ownComputer"`
 }
 
 // OperatorPendingHarness is the number of a Role's pending Runs that store
@@ -318,16 +321,18 @@ type OperatorOwnPullRequest struct {
 	URL    string `json:"url"`
 }
 
-// OperatorClientWait is a client-carried Run that waits for the person it
-// acts for (ADR-0112). Reason is NeedsHumanStartFromClient. Harness is the
-// Harness key the Run stores: HarnessOwnComputer waits to be taken to the
-// person's own computer (ADR-0230), any other to be claimed. ActsFor is nil
+// OperatorClientWait is a Run that waits for the person it acts for to start
+// it. RunsOn is "own-computer" for one their computer runs (ADR-0232) and nil
+// for one their client carries (ADR-0112). Harness is the Harness key the Run
+// stores; of the client's, HarnessOwnComputer waits to be taken to the
+// person's own computer (ADR-0230) and any other to be claimed. ActsFor is nil
 // while Ploeg knows no person; HandedBy is the tracker user who handed the
 // Work Item, nil for admitted work.
 type OperatorClientWait struct {
 	Reason   string  `json:"reason"`
 	Message  string  `json:"message"`
 	Harness  *string `json:"harness"`
+	RunsOn   *string `json:"runsOn"`
 	ActsFor  *string `json:"actsFor"`
 	HandedBy *string `json:"handedBy"`
 	RunID    string  `json:"runId"`
@@ -621,17 +626,19 @@ const operatorDispatchHoldJSON = `jsonb_build_object(
 		FROM work_item_premise_checks p WHERE p.work_item_id = i.id),
 	'waitingForClient', ` + operatorClientWaitJSON + `)`
 
-// operatorClientWaitJSON is the oldest pending Run of a Work Item that a
-// client carries, with the person it waits for (ADR-0112). Its message is
+// operatorClientWaitJSON is the oldest pending Run of a Work Item that its
+// person starts, with that person (ADR-0112, ADR-0232). Its message is
 // ClientWaitMessage's.
-const operatorClientWaitJSON = `(SELECT jsonb_build_object('reason', 'start_from_claude_code',
-		'message', CASE WHEN i.acts_for <> '' THEN format(CASE WHEN ` + ownComputerRun + ` THEN '` + ownComputerWaitForPerson + `' ELSE '` + clientWaitForPerson + `' END, left(i.acts_for, 256))
+const operatorClientWaitJSON = `(SELECT jsonb_build_object('reason', '` + NeedsHumanStartFromClient + `',
+		'message', CASE WHEN r.carrier = '` + CarrierOwnComputer + `' THEN CASE WHEN i.acts_for <> '' THEN format('` + computerWaitForPerson + `', left(i.acts_for, 256))
+				WHEN i.handed_by <> '' THEN format('` + computerWaitForTrackerUser + `', left(i.handed_by, 256)) ELSE '` + computerWaitForNobody + `' END
+			WHEN i.acts_for <> '' THEN format(CASE WHEN ` + ownComputerRun + ` THEN '` + ownComputerWaitForPerson + `' ELSE '` + clientWaitForPerson + `' END, left(i.acts_for, 256))
 			WHEN i.handed_by <> '' THEN format(CASE WHEN ` + ownComputerRun + ` THEN '` + ownComputerWaitForTrackerUser + `' ELSE '` + clientWaitForTrackerUser + `' END, left(i.handed_by, 256))
 			WHEN ` + ownComputerRun + ` THEN '` + ownComputerWaitForNobody + `' ELSE '` + clientWaitForNobody + `' END,
-		'harness', r.harness_requested,
+		'harness', r.harness_requested, 'runsOn', CASE WHEN r.carrier = '` + CarrierOwnComputer + `' THEN r.carrier END,
 		'actsFor', NULLIF(left(i.acts_for, 256), ''), 'handedBy', NULLIF(left(i.handed_by, 256), ''),
 		'runId', r.id::text, 'role', r.role, 'round', r.round, 'writes', r.writes)
-	FROM agent_runs r WHERE r.work_item_id = i.id AND r.carrier IN ('client', 'routine') AND r.state = 'pending'
+	FROM agent_runs r WHERE r.work_item_id = i.id AND r.carrier IS NOT NULL AND r.state = 'pending'
 	ORDER BY r.id LIMIT 1)`
 
 const operatorPullRequestMergeJSON = `(SELECT jsonb_build_object(

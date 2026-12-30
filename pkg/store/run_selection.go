@@ -28,6 +28,9 @@ type RoleSelection struct {
 	// firing the person's own routine (ADR-0197 section 7). Such a Run is
 	// claimed by neither a worker nor a client.
 	RoutineCarried []string
+	// OwnComputer lists the Harness keys whose Run pod the person may run on
+	// their own computer (ADR-0232).
+	OwnComputer []string
 }
 
 // CarrierClient is the carrier of a Run the person's own client carries.
@@ -38,6 +41,15 @@ const CarrierClient = "client"
 // stored with: no worker and no client claims them; they wait for their
 // person to fire their routine.
 const CarrierRoutine = "routine"
+
+// CarrierOwnComputer is the carrier of a Run whose pod runs on the computer
+// of the person it acts for (ADR-0232). Only the sandbox that person starts
+// claims it, and from then on it is a worker's Run like any other.
+const CarrierOwnComputer = work.RunsOnOwnComputer
+
+// clientStarted is the condition on agent_runs that no worker runs the Run:
+// the person's client or routine does.
+const clientStarted = `COALESCE(carrier IN ('` + CarrierClient + `', '` + CarrierRoutine + `'), false)`
 
 // NeedsHumanStartFromClient is the needs_human reason code of a Work Item
 // whose client-carried Run waits for its person to start it (ADR-0112).
@@ -66,12 +78,20 @@ func (r RoleSelection) Carried(harness string) bool {
 	return slices.Contains(r.ClientCarried, harness) || slices.Contains(r.RoutineCarried, harness)
 }
 
+// RunsOnOwnComputer reports whether the person may run this Harness on their
+// own computer for the Role.
+func (r RoleSelection) RunsOnOwnComputer(harness string) bool {
+	return slices.Contains(r.OwnComputer, harness)
+}
+
 // carrierOf is the carrier a Run of this Harness is stored with, empty when a
-// worker claims it.
-func (r RoleSelection) carrierOf(harness string) string {
+// worker on the cluster claims it.
+func (r RoleSelection) carrierOf(harness, runsOn string) string {
 	switch {
 	case harness == "":
 		return ""
+	case runsOn == work.RunsOnOwnComputer && r.RunsOnOwnComputer(harness):
+		return CarrierOwnComputer
 	case slices.Contains(r.RoutineCarried, harness):
 		return CarrierRoutine
 	case slices.Contains(r.ClientCarried, harness):
@@ -104,7 +124,7 @@ func insertPendingRun(ctx context.Context, tx pgx.Tx, workItemID, shiftID int64,
 	if r.Writes {
 		trial = asked.trial
 	}
-	carrier := r.Selection.carrierOf(harness)
+	carrier := r.Selection.carrierOf(harness, asked.runsOn(r.Name))
 	_, err = tx.Exec(ctx, `
 		INSERT INTO agent_runs (work_item_id, shift_id, team, role, round, writes, shadow, state, run_token, started_at, harness_requested, model_selected, carrier, trial)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, NULL, NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''))`,
@@ -112,14 +132,28 @@ func insertPendingRun(ctx context.Context, tx pgx.Tx, workItemID, shiftID int64,
 	if err != nil || carrier == "" {
 		return err
 	}
-	return waitForClient(ctx, tx, workItemID, team, r.Name, harness, round)
+	return waitForPerson(ctx, tx, waitingRun{workItemID: workItemID, team: team, role: r.Name, harness: harness, carrier: carrier, round: round})
 }
 
-// waitForClient parks a Work Item whose new Run a client carries at
-// needs_human, naming the person it acts for: no worker will claim the Run,
-// so a person has to start it from their own Claude Code (ADR-0112) or on
-// their own computer (ADR-0230).
-func waitForClient(ctx context.Context, tx pgx.Tx, workItemID int64, team, role, harness string, round int) error {
+type waitingRun struct {
+	workItemID                   int64
+	team, role, harness, carrier string
+	round                        int
+}
+
+func (r waitingRun) runsOn() string {
+	if r.carrier == CarrierOwnComputer {
+		return work.RunsOnOwnComputer
+	}
+	return ""
+}
+
+// waitForPerson parks a Work Item whose new Run no worker on the cluster
+// claims at needs_human, naming the person it acts for: they start it from
+// their own Claude Code (ADR-0112) or on their own computer (ADR-0230,
+// ADR-0232).
+func waitForPerson(ctx context.Context, tx pgx.Tx, run waitingRun) error {
+	workItemID := run.workItemID
 	var person, handedBy string
 	err := tx.QueryRow(ctx, `
 		UPDATE work_items SET state = 'needs_human', updated_at = now()
@@ -131,18 +165,24 @@ func waitForClient(ctx context.Context, tx pgx.Tx, workItemID int64, team, role,
 	if err != nil {
 		return err
 	}
-	return audit(ctx, tx, "team:"+team, "work_item.needs_human", &workItemID, map[string]any{
-		"reason": NeedsHumanStartFromClient, "message": ClientWaitMessage(harness, person, handedBy),
-		"harness": harness, "actsFor": person, "handedBy": handedBy, "role": role, "round": round,
+	return audit(ctx, tx, "team:"+run.team, "work_item.needs_human", &workItemID, map[string]any{
+		"reason": NeedsHumanStartFromClient, "runsOn": run.runsOn(), "message": ClientWaitMessage(run.harness, run.carrier, person, handedBy),
+		"harness": run.harness, "actsFor": person, "handedBy": handedBy, "role": run.role, "round": run.round,
 	})
 }
 
-// ClientWaitMessage is the sentence that tells people a client-carried Run of
-// this Harness waits for its person (ADR-0112, ADR-0230).
+// ClientWaitMessage is the sentence that tells people a Run of this Harness
+// and carrier waits for its person (ADR-0112, ADR-0230, ADR-0232).
 // operatorClientWaitJSON renders the same sentences in SQL.
-func ClientWaitMessage(harness, person, handedBy string) string {
+func ClientWaitMessage(harness, carrier, person, handedBy string) string {
 	own := harness == HarnessOwnComputer
 	switch {
+	case carrier == CarrierOwnComputer && person != "":
+		return fmt.Sprintf(computerWaitForPerson, person)
+	case carrier == CarrierOwnComputer && handedBy != "":
+		return fmt.Sprintf(computerWaitForTrackerUser, handedBy)
+	case carrier == CarrierOwnComputer:
+		return computerWaitForNobody
 	case person != "" && own:
 		return fmt.Sprintf(ownComputerWaitForPerson, person)
 	case person != "":
@@ -166,6 +206,10 @@ const (
 	ownComputerWaitForPerson      = "This waits for %s, who works on it with the agent on their own computer."
 	ownComputerWaitForTrackerUser = "This waits for tracker user %s, who chose their own computer. Ploeg cannot match them to a person, so nobody can take it until configuration maps them to one. Give it to the agent instead, or map them."
 	ownComputerWaitForNobody      = "This waits for a person who works on it on their own computer, and Ploeg does not know who that is, so nobody can take it. Give it to the agent instead."
+
+	computerWaitForPerson      = "This waits for %s, who starts the agent on their own computer."
+	computerWaitForTrackerUser = "This waits for tracker user %s, who chose their own computer. Ploeg cannot match them to a person, so nobody can start it until configuration maps them to one. Run it on the cluster instead, or map them."
+	computerWaitForNobody      = "This waits for a person who starts the agent on their own computer, and Ploeg does not know who that is, so nobody can start it. Run it on the cluster instead."
 )
 
 // runRequest is what a Work Item asks its Runs to use: a Harness and a model
@@ -181,6 +225,8 @@ func (r runRequest) forRole(role string) (harness, model string) {
 	choice := r.roles.For(role)
 	return cmp.Or(choice.Harness, r.harness), cmp.Or(choice.Model, r.model)
 }
+
+func (r runRequest) runsOn(role string) string { return r.roles.For(role).RunsOn }
 
 func readRunRequest(ctx context.Context, tx pgx.Tx, workItemID int64) (runRequest, error) {
 	var r runRequest

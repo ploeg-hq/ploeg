@@ -1,3 +1,4 @@
+import json
 import sys
 
 import yaml
@@ -219,6 +220,32 @@ def check_mcp_adapters(documents):
     return problems
 
 
+COMPUTER_PORT = 8085
+
+
+def pod_template(document):
+    return ((document.get('spec') or {}).get('jobTargetRef') or {}).get('template')
+
+
+def check_own_computer(documents):
+    problems = []
+    offered = [entry for d in documents if d.get('kind') == 'ConfigMap' and d['metadata']['name'].endswith('-own-computer')
+               for entry in json.loads(d['data']['pods.json'])]
+    cluster = [pod_template(d) for d in documents if d.get('kind') == 'ScaledJob']
+    for entry in offered:
+        who = f"{entry['team']}/{entry['role']} on {entry['harness']}"
+        if entry['pod'] not in cluster:
+            problems.append(f"the Run pod of {who} on a person's own computer is not the one the cluster runs")
+    listeners = [rule for d in documents if d.get('kind') == 'NetworkPolicy' and d['metadata']['name'].endswith('-credential-gateway')
+                 for rule in d['spec'].get('ingress') or [] if any(int(p['port']) == COMPUTER_PORT for p in rule.get('ports') or [])]
+    if bool(offered) != bool(listeners):
+        problems.append(f"{len(offered)} Run pods are offered to people's own computers and {len(listeners)} ingress rules open the gateway's computer listener")
+    for rule in listeners:
+        if not rule.get('from') or any((peer.get('podSelector') or {}).get('matchLabels') == RUN_POD_LABEL for peer in rule['from']):
+            problems.append("a Run pod can reach the gateway's computer listener")
+    return problems
+
+
 def main(path, namespace, bootstrap_keys):
     documents = [d for d in yaml.safe_load_all(open(path)) if d]
     host = f'{GATEWAY_NAME}.{namespace}.svc'
@@ -231,6 +258,7 @@ def main(path, namespace, bootstrap_keys):
     problems += check_run_pod_egress(documents, namespace)
     problems += check_gateway(documents, namespace, [k for k in bootstrap_keys.split(',') if k])
     problems += check_mcp_adapters(documents)
+    problems += check_own_computer(documents)
     for problem in problems:
         print(f"{path}: {problem}")
     return 1 if problems else 0

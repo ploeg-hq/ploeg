@@ -1,6 +1,7 @@
 {{- include "ploeg.requireRoutineGateway" . }}
 {{- include "ploeg.requireIntegrations" . }}
 {{- include "ploeg.requireSupportProfile" . }}
+{{- $ownComputer := include "ploeg.ownComputerPods" . | fromJsonArray }}
 {{- $kubeApiAccess := and (include "ploeg.credentialGatewayEnabled" .) (not .Values.secretStore.type) }}
 apiVersion: apps/v1
 kind: Deployment
@@ -21,10 +22,15 @@ spec:
       labels:
         {{- include "ploeg.selectorLabels" . | nindent 8 }}
         ploeg.webgrip.dev/component: daemon
-      {{- if .Values.config }}
+      {{- if or .Values.config $ownComputer }}
       annotations:
         # Config is read once at boot, so a change has to restart the pod.
+        {{- if .Values.config }}
         ploeg.webgrip.dev/config-checksum: {{ toYaml .Values.config | sha256sum | trunc 16 }}
+        {{- end }}
+        {{- if $ownComputer }}
+        ploeg.webgrip.dev/own-computer-checksum: {{ $ownComputer | toJson | sha256sum | trunc 16 }}
+        {{- end }}
       {{- end }}
     spec:
       serviceAccountName: {{ include "ploeg.fullname" . }}
@@ -52,8 +58,13 @@ spec:
           ports:
             - name: http
               containerPort: 8080
-          {{- if or .Values.config $kubeApiAccess }}
+          {{- if or .Values.config $kubeApiAccess $ownComputer }}
           volumeMounts:
+            {{- if $ownComputer }}
+            - name: own-computer
+              mountPath: /etc/ploeg-own-computer
+              readOnly: true
+            {{- end }}
             {{- if .Values.config }}
             - name: config
               mountPath: /etc/ploeg
@@ -192,15 +203,9 @@ spec:
             - name: PLOEG_TEAM_HARNESSES
               value: {{ toJson $harnesses | quote }}
             {{- end }}
-            {{- with .Values.executor.ownComputer }}
-            {{- if .teams }}
-            - name: PLOEG_OWN_COMPUTER_TEAMS
-              value: {{ join "," .teams | quote }}
-            {{- with .timeout }}
-            - name: PLOEG_OWN_COMPUTER_TIMEOUT
-              value: {{ . | quote }}
-            {{- end }}
-            {{- end }}
+            {{- if $ownComputer }}
+            - name: PLOEG_OWN_COMPUTER_PODS_FILE
+              value: /etc/ploeg-own-computer/pods.json
             {{- end }}
             {{- $maxRunning := dict }}
             {{- range .Values.executor.teams }}
@@ -560,6 +565,11 @@ spec:
           resources: {{- toYaml .Values.resources | nindent 12 }}
       {{- if or .Values.config $kubeApiAccess }}
       volumes:
+        {{- if $ownComputer }}
+        - name: own-computer
+          configMap:
+            name: {{ include "ploeg.fullname" . }}-own-computer
+        {{- end }}
         {{- if .Values.config }}
         - name: config
           configMap:

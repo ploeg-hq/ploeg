@@ -425,14 +425,14 @@ rows:
 
   - id: harness-own-computer
     axis: harness
-    item: "`own-computer` (a person's own agent)"
+    item: "A Run pod on a person's own computer (`executor.ownComputer.teams`)"
     cells: {0.2.0-rc: unsupported, 0.2.0: unsupported}
     evidence:
       - doc:
           path: docs/security/threat-model.md#what-the-profile-excludes
           label: threat model, excluded
           contains: ["`executor.ownComputer.teams`"]
-    limits: It runs outside the cluster, on a person's computer and login, without isolation or a spend limit (ADR-0230). An operator switches it on per Team; it is off unless `executor.ownComputer.teams` names one.
+    limits: The cluster's Run pod in closed containers behind the credential gateway (ADR-0232). The person who owns the computer can open them. An operator switches it on per Team; it is off unless `executor.ownComputer.teams` names one.
 
   - id: harness-acp-opencode
     axis: harness

@@ -959,7 +959,7 @@ func (s *Server) handleClaim(w http.ResponseWriter, r *http.Request) {
 	if s.refuseUnisolatedCredentials(w, r, req) {
 		return
 	}
-	if req.Role != "" {
+	if _, onComputer := computerSessionFrom(r.Context()); onComputer || req.Role != "" {
 		s.claimRole(w, r, req)
 		return
 	}
@@ -1053,8 +1053,7 @@ func (resp *claimResponse) carryForgeCredential(cred forgebroker.Credential) {
 // the budget ceiling its credential must be minted at, and the briefing of
 // earlier Rounds' findings (ADR-0011 — the agent fetches nothing itself).
 func (s *Server) claimRole(w http.ResponseWriter, r *http.Request, req claimRequest) {
-	cap := s.roleCap(req.Team, req.Role)
-	run, err := s.Store.ClaimRoleFor(r.Context(), req.Team, req.Role, req.harnessKey(), s.LeaseTTL, cap, s.maxRunning(req.Team))
+	run, err := s.claimRun(r.Context(), req)
 	switch {
 	case errors.Is(err, store.ErrNoWork):
 		w.WriteHeader(http.StatusNoContent)

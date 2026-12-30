@@ -20,6 +20,7 @@ type storedRoleChoice struct {
 	MaxMinutes   int               `json:"maxMinutes,omitempty"`
 	WhenStuck    *storedRoleChoice `json:"whenStuck,omitempty"`
 	Trial        *storedRoleTrial  `json:"trial,omitempty"`
+	RunsOn       string            `json:"runsOn,omitempty"`
 }
 
 type storedRoleTrial struct {
@@ -29,7 +30,7 @@ type storedRoleTrial struct {
 }
 
 func storedChoiceOf(c work.RoleChoice) storedRoleChoice {
-	out := storedRoleChoice{Harness: c.Harness, Model: c.Model, Agent: c.Agent, Skills: c.Skills, Tools: c.Tools, MaxBudgetUSD: c.MaxBudgetUSD, MaxMinutes: c.MaxMinutes}
+	out := storedRoleChoice{Harness: c.Harness, Model: c.Model, Agent: c.Agent, Skills: c.Skills, Tools: c.Tools, MaxBudgetUSD: c.MaxBudgetUSD, MaxMinutes: c.MaxMinutes, RunsOn: c.RunsOn}
 	if c.WhenStuck != nil {
 		next := storedChoiceOf(*c.WhenStuck)
 		out.WhenStuck = &next
@@ -42,7 +43,7 @@ func storedChoiceOf(c work.RoleChoice) storedRoleChoice {
 
 func (c storedRoleChoice) choice(role string, instructions map[string]string, at string) work.RoleChoice {
 	out := work.RoleChoice{Role: role, Harness: c.Harness, Model: c.Model, Agent: c.Agent, Instructions: instructions[at],
-		Skills: c.Skills, Tools: c.Tools, MaxBudgetUSD: c.MaxBudgetUSD, MaxMinutes: c.MaxMinutes}
+		Skills: c.Skills, Tools: c.Tools, MaxBudgetUSD: c.MaxBudgetUSD, MaxMinutes: c.MaxMinutes, RunsOn: c.RunsOn}
 	if c.WhenStuck != nil {
 		next := c.WhenStuck.choice(role, instructions, at+whenStuckInstructions)
 		out.WhenStuck = &next
@@ -155,7 +156,7 @@ const runChoiceSQL = `(CASE WHEN r.shadow AND r.trial IS NOT NULL THEN w.role_ch
 // roleChoicesSQL reads a role_instructions and a role_choices column as a JSON
 // list of OperatorRoleChoice.
 func roleChoicesSQL(instructions, choices string) string {
-	return `COALESCE((SELECT jsonb_agg(` + roleChoiceFields("c.value", instructions+`->>c.key`) + ` || jsonb_build_object('role', c.key, 'whenStuck',
+	return `COALESCE((SELECT jsonb_agg(` + roleChoiceFields("c.value", instructions+`->>c.key`) + ` || jsonb_build_object('role', c.key, 'runsOn', c.value->'runsOn', 'whenStuck',
 			CASE WHEN c.value ? 'whenStuck' THEN ` + roleChoiceFields("(c.value->'whenStuck')", instructions+`->>(c.key || '`+whenStuckInstructions+`')`) + ` END, 'trial',
 			CASE WHEN c.value ? 'trial' THEN ` + roleChoiceFields("(c.value->'trial')", instructions+`->>(c.key || '`+trialInstructions+`')`) + `
 				|| jsonb_build_object('ref', c.value->'trial'->'ref', 'tasks', c.value->'trial'->'tasks') END) ORDER BY c.key)
@@ -187,6 +188,9 @@ type OperatorRoleChoice struct {
 	// Trial is the agent that is tried next to this one (ADR-0224); null
 	// when none is.
 	Trial *OperatorRoleTrial `json:"trial"`
+	// RunsOn is "own-computer" when the person's own computer runs the
+	// Role's agent (ADR-0232); null when the cluster does.
+	RunsOn *string `json:"runsOn"`
 }
 
 // OperatorRoleTrial is a choice that is tried for a number of tasks.

@@ -1,0 +1,23 @@
+# CI-only values that MUST fail to render (scripts/helm-golden.sh): a misspelt
+# Team would offer a person's own computer nowhere, without a word (ADR-0232).
+networkPolicy:
+  ploegd:
+    ingressFrom:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}
+executor:
+  enabled: true
+  namespace: ploeg-workers
+  forgejo:
+    readTokenSecret: {name: agent-reader-token, key: FORGEJO_TOKEN}
+  credentialGateway:
+    enabled: true
+  ownComputer: {teams: [lead], ingressFrom: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}}]}
+  teams:
+    - name: bronze
+      model: litellm_proxy/deepseek-chat
+      budget: "2"
+      harness: {dind: false}
+      plan:
+        - roles:
+            - {name: builder, writes: true}
+supportProfile: unsupported

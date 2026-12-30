@@ -71,7 +71,7 @@ func (g *Gateway) serveRunRoute(w http.ResponseWriter, r *http.Request, ip strin
 		g.audit.anonymous(FamilyPloegd, r, rec.status, ip)
 		return
 	}
-	pod, running, err := g.pods.runningAt(r.Context(), ip)
+	pod, running, err := g.runningPod(r)
 	if err != nil {
 		g.refuseUnidentified(rec, r, FamilyPloegd, ip, err)
 		return
@@ -138,7 +138,7 @@ func (g *Gateway) prepareClaim(w http.ResponseWriter, r *http.Request, ip string
 		refuse(w, http.StatusForbidden, gatewaycontract.RefusedClaim, "credential gateway: claim refused: "+why)
 		return false
 	}
-	pod, ok := g.pods.claimant(r.Context(), ip)
+	pod, ok := g.claimingPod(r)
 	if !ok {
 		return refuseClaim("the source address is not one running Run pod of this namespace")
 	}

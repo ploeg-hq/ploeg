@@ -208,7 +208,7 @@ func (s *Store) RequestTakeOver(ctx context.Context, cmd TakeOverCommand) (TakeO
 		return TakeOver{}, ErrTakeOverPending
 	}
 
-	rows, err := tx.Query(ctx, `SELECT id, role, yields, carrier IS NOT NULL, COALESCE(harness, ''), COALESCE(harness_profile, '')
+	rows, err := tx.Query(ctx, `SELECT id, role, yields, `+clientStarted+`, COALESCE(harness, ''), COALESCE(harness_profile, '')
 		FROM agent_runs WHERE shift_id = $1 AND state = 'running' AND role <> 'ask' ORDER BY id`, shiftID)
 	if err != nil {
 		return TakeOver{}, err

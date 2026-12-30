@@ -1,0 +1,48 @@
+# CI-only values: a person may run silver's builder on their own computer
+# (ADR-0232). ploegd holds the builder's Run pod for every Harness it may use,
+# never the reviewer's or zinc's, which has no writing Role in a plan, and the
+# gateway's computer listener is open to the relay alone.
+networkPolicy:
+  ploegd:
+    ingressFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: gateway
+executor:
+  enabled: true
+  type: keda
+  namespace: ploeg-workers
+  forgejo:
+    readTokenSecret:
+      name: agent-reader-token
+      key: FORGEJO_TOKEN
+  credentialGateway:
+    enabled: true
+  ownComputer:
+    teams: ["*"]
+    ingressFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: relay
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: relay
+  teams:
+    - name: silver
+      model: litellm_proxy/deepseek-chat
+      budget: "4"
+      maxReplicaCount: 1
+      harnesses:
+        - {name: openhands, dind: false, default: true}
+        - {name: acp, acp: {profile: opencode}, image: registry.example/opencode-agent:1.0.0, dind: false}
+      plan:
+        - roles:
+            - {name: builder, writes: true, cap: "3.00"}
+        - roles:
+            - {name: reviewer, writes: false, cap: "0.75"}
+    - name: zinc
+      model: litellm_proxy/deepseek-chat
+      budget: "2"
+      maxReplicaCount: 1
+      harness: {dind: false}
+supportProfile: unsupported

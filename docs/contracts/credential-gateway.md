@@ -65,7 +65,7 @@ The grant has no model key and adds `claudeSession`, `title` and `reference`.
 
 ## Route families
 
-The gateway serves each family on its own listener: ploegd on `:8080`, the forge on `:8081`, the model gateway on `:8082`, registered MCP servers on `:8083` at `/mcp/<server key>`, claude-runner session pods on `:8084`, and `/healthz` on `:8090`.
+The gateway serves each family on its own listener: ploegd on `:8080`, the forge on `:8081`, the model gateway on `:8082`, registered MCP servers on `:8083` at `/mcp/<server key>`, claude-runner session pods on `:8084`, and `/healthz` on `:8090`. Run pods on people's own computers have [one listener](#run-pods-on-peoples-own-computers) for all their families, on `:8085`.
 
 - **ploegd** passes `POST /api/v1/claim` (above). A `/api/v1/runs/{token}/...` call must present the Run's `controlToken` as `Authorization: Bearer`, come from the pinned pod with its name or UID as the worker identity, and name the capability's own Run. The gateway then replaces the capability with the grant's transaction token (or keeps the `controlToken` when ploegd signs none), adds its own token and the stored pin headers, and audits the call under the `ploegd` family. After ploegd accepts the Run's outcome, the gateway forgets the Run's grant and refuses every further forge, model and MCP request of it with `run_settled`. Everything else answers `403 forbidden_route`.
 - **forge** serves git smart-HTTP and the forge API of the Run's own repository behind the fences of the worker's forge proxy, one implementation in [pkg/worker](../../pkg/worker/gatewayfence.go): repository and Role allowlist, path normalisation, the push fence to `refs/heads/<run branch>` without deletion or push options, edits and comments only on the pull request whose head is the Run branch in the Run's repository (`not_the_runs_pull_request`, or `unverified_pull_request` when the forge gives no answer), the refusal of a GitLab write whose text holds a quick action (a GitLab write is one JSON document or URL-encoded form that names its `Content-Type`), the prepare-repository fence of ADR-0194, the OpenHands hooks-file fence of ADR-0148 (when the claim named an OpenHands harness) and leak inspection. The gateway checks a push's content from the pushed pack itself: it fetches the forge's base branch into a bare repository of its own, indexes the pack with `--fix-thin`, and refuses a prepare Run's push unless it only adds the root `AGENTS.md`, and an OpenHands Run's push that touches `.openhands/hooks.json`. A Run without a base branch cannot pass those checks.
@@ -83,12 +83,25 @@ Before any upstream is reached, the gateway resolves the source address to exact
 | `run_settled` | 403 |
 | `pinned_to_another_pod` | 403 |
 | `rate_limited` | 429 |
+| `ticket_refused` | 403, on the computer listener only |
 | `credential_gateway_unavailable` | 503: ploegd or the Kubernetes API cannot be reached or answers an error. Nothing is forwarded. A worker keeps its Run and asks again; a `403` on a renewal makes it stop. |
 | a forge fence's reason (`outside_repository`, `push_to_other_branch`, …) | 403, or 200 for a push whose client asked for `report-status` and `side-band-64k`: git shows nothing of an HTTP error's body, so the refusal is git's own report with every ref `ng` |
 
 An upstream's own answer, `429` included, passes through unchanged.
 
 A gateway that is told to stop takes no new requests and finishes the ones it carries for up to 15 minutes, because a model may take ten minutes over one answer ([main.go](../../cmd/ploeg-credential-gateway/main.go)). The chart gives its pod that time. An upgrade or a new bootstrap Secret therefore does not cut off an answer: the other replica takes the Run's next request.
+
+## Run pods on people's own computers
+
+With `PLOEG_GATEWAY_COMPUTER_ADDR` the gateway also serves the Run pods that people run on their own computers ([ADR-0232](../adrs/0232-a-run-on-a-persons-own-computer-is-the-clusters-run-pod-behind-the-credential-gateway.md)). One relay carries all families, so each sits under its own name in the path: `/ploegd/...`, `/forge/...`, `/model/...` and `/mcp/...`. What follows the name is the request a pod of the cluster would have sent.
+
+Every request carries the session's ticket in `X-Ploeg-Computer-Ticket`: 64 hexadecimal characters. It takes the place of the source address. The gateway removes it and asks ploegd which session it opens:
+
+`POST /api/v1/credential-gateway/computers` with `{"ticket": "..."}` answers `{"sessionId", "team", "role"}`, or `403` when the ticket opens no Run of this gateway's Teams: it never existed, a newer start replaced it, nobody claimed with it within its hour, or its Run ended more than five minutes ago. The gateway keeps an answer for at most 10 seconds.
+
+The session is then the pod: its pin has the name and address `own-computer/<session id>` and the session's id as UID, which no pod of a cluster can have. The claim gets the one Run the session was started for and no other. The capability, pin, grant, fences, limits and audit are the ones above, and a capability from such a pod is refused on the cluster's listeners.
+
+A ticket the gateway has not seen shares one limit with all others like it (`rate_limited`), so guessing reaches ploegd at most at that rate and leaves live sessions alone. A refused ticket answers `403 ticket_refused`.
 
 ## Pluggable upstreams
 

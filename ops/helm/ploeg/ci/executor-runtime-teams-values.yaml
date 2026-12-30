@@ -1,5 +1,4 @@
-# CI-only values: the generic worker pools of ADR-0198 for runtime Teams, and
-# work on a person's own computer (ADR-0230) in every Team.
+# CI-only values: the generic worker pools of ADR-0198 for runtime Teams.
 executor:
   enabled: true
   harness:
@@ -17,9 +16,6 @@ executor:
       - tenant: default
         harness: acp/openhands
         maxReplicaCount: 2
-  ownComputer:
-    teams: ["*"]
-    timeout: 72h
 config:
   teamCreation:
     enabled: true

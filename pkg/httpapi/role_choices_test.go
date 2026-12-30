@@ -102,7 +102,7 @@ func TestATrackerBindingChoosesPerRole(t *testing.T) {
 	}
 	validateOperatorSchema(t, w.Body.Bytes())
 	created := bindingBody(t, w)["binding"].(map[string]any)
-	want := []any{map[string]any{"role": "reviewer", "harness": "openhands", "model": nil, "agent": nil, "instructions": nil, "skills": nil, "tools": nil, "maxBudgetUsd": nil, "maxMinutes": nil, "whenStuck": nil, "trial": nil}}
+	want := []any{map[string]any{"role": "reviewer", "harness": "openhands", "model": nil, "agent": nil, "instructions": nil, "skills": nil, "tools": nil, "maxBudgetUsd": nil, "maxMinutes": nil, "whenStuck": nil, "trial": nil, "runsOn": nil}}
 	if !reflect.DeepEqual(created["roles"], want) {
 		t.Fatalf("created binding roles = %v, want %v", created["roles"], want)
 	}
@@ -151,7 +151,7 @@ func TestAnAdmissionGivesARoleWhatItsAgentBrings(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []map[string]any{{"role": "reviewer", "harness": nil, "model": nil, "agent": map[string]any{"ref": "agt_rosa@3", "name": "Rosa"},
-		"instructions": "Watch for missing tests.\nSay which file.", "skills": []any{"skl_static_review"}, "tools": []any{}, "maxBudgetUsd": 0.5, "maxMinutes": 20.0, "whenStuck": nil, "trial": nil}}
+		"instructions": "Watch for missing tests.\nSay which file.", "skills": []any{"skl_static_review"}, "tools": []any{}, "maxBudgetUsd": 0.5, "maxMinutes": 20.0, "whenStuck": nil, "trial": nil, "runsOn": nil}}
 	if !reflect.DeepEqual(detail.Item.Roles, want) {
 		t.Fatalf("read back %v, want %v", detail.Item.Roles, want)
 	}

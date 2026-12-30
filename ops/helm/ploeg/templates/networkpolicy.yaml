@@ -120,6 +120,9 @@ spec:
 {{- if include "ploeg.claudeRunnerOrchestrator" . }}
 {{- $gatewayIngress = append $gatewayIngress (dict "from" (list (dict "podSelector" (dict "matchLabels" (include "ploeg.claudeRunnerSessionSelectorLabels" . | fromYaml)))) "ports" (list (dict "protocol" "TCP" "port" 8084))) }}
 {{- end }}
+{{- if (($ex.ownComputer | default dict).teams) }}
+{{- $gatewayIngress = append $gatewayIngress (dict "from" $ex.ownComputer.ingressFrom "ports" (list (dict "protocol" "TCP" "port" 8085))) }}
+{{- end }}
   ingress: {{- toYaml $gatewayIngress | nindent 4 }}
 {{- $gwMCP := ($ex.credentialGateway.mcp | default dict) }}
 {{- $gatewayExtra := $gwMCP.egress | default list }}

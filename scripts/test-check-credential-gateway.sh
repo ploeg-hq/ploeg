@@ -7,8 +7,29 @@ trap 'rm -rf "$work"' EXIT
 keys=silver--builder,silver--reviewer,zinc--default,tin--default,copper--default
 helm template ploeg "$chart" -f "$chart/ci/required-values.yaml" -f "$chart/ci/executor-credential-gateway-values.yaml" >"$work/render.yaml"
 
+own_computer_keys=silver--builder,silver--reviewer,zinc--default
+helm template ploeg "$chart" -f "$chart/ci/required-values.yaml" -f "$chart/ci/executor-own-computer-values.yaml" >"$work/own-computer.yaml"
+
 check() {
-  uv run -q --no-project --with pyyaml==6.0.3 python "$root/scripts/check-credential-gateway.py" "$1" ploeg-workers "$keys"
+  uv run -q --no-project --with pyyaml==6.0.3 python "$root/scripts/check-credential-gateway.py" "$1" ploeg-workers "${2:-$keys}"
+}
+
+mutate_own_computer() {
+  uv run -q --no-project --with pyyaml==6.0.3 python - "$work/own-computer.yaml" "$2" >"$1" <<'PY'
+import json
+import sys
+import yaml
+
+documents = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+offered = next(d for d in documents if d.get('kind') == 'ConfigMap' and d['metadata']['name'].endswith('-own-computer'))
+pods = json.loads(offered['data']['pods.json'])
+pod = pods[0]['pod']['spec']
+gateway = next(d for d in documents if d.get('kind') == 'NetworkPolicy' and d['metadata']['name'].endswith('-credential-gateway'))
+listener = next(r for r in gateway['spec']['ingress'] if any(p['port'] == 8085 for p in r['ports']))
+exec(sys.argv[2])
+offered['data']['pods.json'] = json.dumps(pods)
+yaml.safe_dump_all(documents, sys.stdout)
+PY
 }
 
 mutate() {
@@ -52,11 +73,17 @@ cases=(
   "adapter['spec']['containers'][0]['command'].remove('--sessions-dir=/sessions')|gives its sessions no directories of their own"
   "policy['spec']['egress'].append({'to': [{'ipBlock': {'cidr': '0.0.0.0/0'}}], 'ports': [{'protocol': 'TCP', 'port': 4318}]})|lets Run pods reach more than DNS and the gateway"
 )
-for case in "${cases[@]}"; do
-  mutation=${case%%|*}
-  expected=${case#*|}
-  mutate "$work/mutated.yaml" "$mutation"
-  if out=$(check "$work/mutated.yaml"); then
+own_computer_cases=(
+  "pod['containers'][0]['env'].append({'name': 'EXTRA', 'value': '1'})|is not the one the cluster runs"
+  "pod['volumes'].append({'name': 'home', 'hostPath': {'path': '/Users'}})|is not the one the cluster runs"
+  "listener['from'] = []|a Run pod can reach the gateway's computer listener"
+  "listener['from'].append({'podSelector': {'matchLabels': {'app.kubernetes.io/name': 'ploeg-worker'}}})|a Run pod can reach the gateway's computer listener"
+  "pods.clear()|0 Run pods are offered to people's own computers and 1 ingress rules"
+)
+refuses() { # <mutate function> <bootstrap keys> <mutation|expected>
+  local mutation=${3%%|*} expected=${3#*|}
+  "$1" "$work/mutated.yaml" "$mutation"
+  if out=$(check "$work/mutated.yaml" "$2"); then
     echo "the credential gateway check passed a Run pod after: $mutation" >&2
     exit 1
   fi
@@ -65,4 +92,11 @@ for case in "${cases[@]}"; do
     echo "$out" >&2
     exit 1
   fi
-done
+}
+for case in "${cases[@]}"; do refuses mutate "$keys" "$case"; done
+if ! out=$(check "$work/own-computer.yaml" "$own_computer_keys"); then
+  echo "the credential gateway check refuses the render that offers people's own computers:" >&2
+  echo "$out" >&2
+  exit 1
+fi
+for case in "${own_computer_cases[@]}"; do refuses mutate_own_computer "$own_computer_keys" "$case"; done

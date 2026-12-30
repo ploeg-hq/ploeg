@@ -277,11 +277,11 @@ func (s *Server) bindingHarnesses(ctx context.Context, w http.ResponseWriter, te
 		}
 	}
 	for _, line := range fields.RolesByLabel {
-		if !s.admitsRoleChoices(ctx, w, team, roles, line.Roles) {
+		if !s.admitsRoleChoices(ctx, w, team, roles, fields.Harness, line.Roles) {
 			return false
 		}
 	}
-	return s.admitsRoleChoices(ctx, w, team, roles, fields.RoleChoices)
+	return s.admitsRoleChoices(ctx, w, team, roles, fields.Harness, fields.RoleChoices)
 }
 
 func (s *Server) bindingConnection(ctx context.Context, w http.ResponseWriter, team, id string) (trackerbinding.Connection, bool) {
