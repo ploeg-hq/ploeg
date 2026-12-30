@@ -28,6 +28,8 @@ The exposition is written by hand in the Prometheus text format (`version=0.0.4`
 | `ploeg_shadow_reviews_total` | `team`, `role`, `primary`, `shadow` | Finished shadow Runs ([ADR-0096](../adrs/0096-a-shadow-reader-records-its-verdict-and-never-acts.md)) by Team and shadow Role, with the verdict the Round's acting readers gave (`primary`) and the shadow's own (`shadow`), each `approve`, `request_changes` or `none`. A counter. Absent until a shadow Run finishes. See [reading shadow reviews](#reading-shadow-reviews) |
 | `ploeg_runs_briefed_total` | `team`, `role`, `notes` | Finished Runs that recorded their briefing ([ADR-0124](../adrs/0124-agents-communicate-through-a-blackboard-of-four-owned-sources-that-ploeg-reads-at-a-version-vector.md)), by Team, Role and whether it held any Work Item Note (`with` or `without`). A counter. See [briefings](briefings.md) |
 | `ploeg_run_briefed_notes_total` | `team`, `role` | Work Item Notes those Runs were briefed with. A counter |
+| `ploeg_pull_request_fits_total` | `team`, `role`, `result` | Finished Runs whose delivery was merged on trial with the other open pull requests ([ADR-0226](../adrs/0226-a-writing-run-fits-its-pull-request-beside-the-others-that-are-open-before-review.md), proposed), by Team, Role and what came of it. `result` is `alone` (no other changes its files), `fits`, `fits_after_turn` (it conflicted and its agent solved it), `conflicts`, `conflicts_after_turn` (its agent did not solve it) or `unknown` (the others could not be compared). A counter. Absent for a Team without `fitOpenPullRequests`. See [how often pull requests get in each other's way](#how-often-pull-requests-get-in-each-others-way) |
+| `ploeg_pull_request_conflicts_total` | `team` | How often a delivered pull request came to conflict with its base branch, as the forge reported it. A counter, for every Team |
 | `ploeg_runs_pending_outside_allowlist` | `team`, `role`, `harness` | Pending Runs that store a Harness the current allowlist of their Role no longer contains, so no workload claims them ([ADR-0099](../adrs/0099-each-allowed-harness-runs-in-its-own-workload-and-the-claim-selects-on-it.md)). ploegd moves the ones nobody chose a Harness for at its next sweep. Absent when there are none. The Teams read shows the same counts as `pendingByHarness` |
 | `ploeg_awaiting_review_with_unsuccessful_ci` | | Work Items in `awaiting_review` whose open pull request's head CI, as last read from the forge, is not `success` ([ADR-0119](../adrs/0119-a-pull-request-is-ready-for-review-only-when-the-forges-ci-passed-on-its-head.md)). A pull request whose forge reported no checks does not count. Should stay at `0` |
 | `ploeg_tracker_webhooks_missing` | `tracker` | Configured Vikunja projects or ClickUp Lists with no assignment webhook to Ploeg |
@@ -74,6 +76,24 @@ max by (team, role, reason) (max_over_time(ploeg_runs_finished_total{outcome="fa
 ```
 
 This works because Ploeg never deletes a Run, so the totals only go up. The process counters (`ploeg_db_pool_*`, `ploeg_provider_api_*`, `ploeg_sweep_*`) do start at zero in a new pod, so `increase()` is right for those.
+
+### How often pull requests get in each other's way
+
+Two numbers belong together. `ploeg_pull_request_fits_total` says what Ploeg found and solved before a person was asked to review. `ploeg_pull_request_conflicts_total` says what still went wrong after that, so it is the one that has to go down. It counts for every Team, so you can read it before you turn `fitOpenPullRequests` on.
+
+How many of the conflicts an agent got a further turn for did it solve, over 30 days:
+
+```promql
+sum by (team) (max by (team, role) (max_over_time(ploeg_pull_request_fits_total{result="fits_after_turn"}[30d]))
+  - min by (team, role) (min_over_time(ploeg_pull_request_fits_total{result="fits_after_turn"}[30d])))
+/
+sum by (team) (max by (team, role, result) (max_over_time(ploeg_pull_request_fits_total{result=~".*_after_turn"}[30d]))
+  - min by (team, role, result) (min_over_time(ploeg_pull_request_fits_total{result=~".*_after_turn"}[30d])))
+```
+
+The operator API serves the same counts per Team in `/summary` under `fits`. Each delivery that met another pull request also writes an audit row `pull_request.fit_tried` with the result as its `reason`, so the events of a Work Item show it. No alert fires on them: a conflict that is left goes to review with the order in which to merge.
+
+The numbers are about text. Two changes that merge can still break each other, and only CI or the merge queue on the merged result finds that.
 
 ## Enable the alerts
 

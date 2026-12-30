@@ -368,6 +368,12 @@
           "type": "integer",
           "minimum": 0,
           "description": "How many open pull requests were not compared or not merged on trial, so nothing is known of them: a branch that could not be read, one that conflicts with the base branch itself, one past the limit, or one that got a new head since."
+        },
+        "asked": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "integer", "minimum": 1 },
+          "description": "The numbers of the pull requests this one conflicted with when its agent's turn ended, for which the agent got one further turn to change its own work. beside says how they merge after that. Empty or absent = it was not asked."
         }
       },
       "required": ["beside", "untried"],

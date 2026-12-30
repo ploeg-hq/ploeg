@@ -268,6 +268,9 @@ func TestThreeAgentsThatChangeOneFileDeliverPullRequestsThatMergeInEveryOrder(t 
 				if fitted && (r.Delivery.Fit == nil || len(r.Delivery.Fit.Conflicting()) != 0 || len(r.Delivery.Fit.Beside) != i) {
 					t.Errorf("agent %d delivered with fit %+v, want %d pull requests beside it and no conflict", i, r.Delivery.Fit, i)
 				}
+				if fitted && r.Delivery.Fit != nil && (len(r.Delivery.Fit.Asked) > 0) != (i > 0) {
+					t.Errorf("agent %d was asked to fit beside %v, want that of every agent but the first", i, r.Delivery.Fit.Asked)
+				}
 			}
 			var failed error
 			for _, order := range ordersOf(branches) {
@@ -357,6 +360,9 @@ func TestAConflictTheAgentLeavesStillGoesToReviewWithTheOrder(t *testing.T) {
 	if fit := report.Delivery.Fit; fit == nil || len(fit.Beside) != 1 || fmt.Sprint(fit.Beside[0]) != fmt.Sprint(want) {
 		t.Errorf("fit = %+v, want %+v", fit, want)
 	}
+	if fit := report.Delivery.Fit; fit != nil && (fmt.Sprint(fit.Asked) != "[1]" || fit.Result() != work.FitConflictsAfterTurn) {
+		t.Errorf("asked = %v with result %s, want the conflict its further turn was for", fit.Asked, fit.Result())
+	}
 	if !strings.Contains(report.Findings, harness.FitHeading) || !strings.Contains(report.Findings, want.URL+" in `catalog.md`. Merge that one first") {
 		t.Errorf("the findings do not say which goes first:\n%s", report.Findings)
 	}
@@ -430,6 +436,24 @@ func TestAPullRequestThatConflictsWithItsOwnBaseIsNotTried(t *testing.T) {
 
 	if fit := tried(t, open, head); len(fit.Beside) != 0 || fit.Untried != 1 {
 		t.Errorf("fit = %+v, want one pull request that was not tried", fit)
+	}
+}
+
+func TestTwoThatDisagreeAboutWhetherAFileExistsConflict(t *testing.T) {
+	for name, c := range map[string]struct{ theirs, mine, file string }{
+		"they delete what this one changes": {"git rm -q " + catalogFile, addsAtTheEnd("honey"), catalogFile},
+		"this one deletes what they change": {"echo '- grapes' >> " + catalogFile, "git rm -q " + catalogFile + "\n", catalogFile},
+		"both add the same new file":        {"echo theirs > prices.md", "echo mine > prices.md\n", "prices.md"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			forge := newTeamForge(t)
+			forge.push(t, "people/ada", c.theirs)
+			open, head := openChangesOn(t, forge, startsBranch+c.mine+commitsAll)
+
+			if fit := tried(t, open, head); len(fit.Beside) != 1 || fmt.Sprint(fit.Beside[0].Conflicts) != fmt.Sprint([]string{c.file}) {
+				t.Errorf("fit = %+v, want a conflict on %s", fit, c.file)
+			}
+		})
 	}
 }
 

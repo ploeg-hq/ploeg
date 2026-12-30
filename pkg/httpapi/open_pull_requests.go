@@ -102,6 +102,9 @@ func validateFit(d *harness.Delivery) error {
 	if len(d.Fit.Beside) > work.MaxFitTrials || d.Fit.Untried < 0 {
 		return fmt.Errorf("delivery.fit.beside takes at most %d pull requests", work.MaxFitTrials)
 	}
+	if len(d.Fit.Asked) > work.MaxFitTrials || slices.ContainsFunc(d.Fit.Asked, func(number int) bool { return number <= 0 }) {
+		return fmt.Errorf("delivery.fit.asked takes at most %d pull request numbers", work.MaxFitTrials)
+	}
 	for _, b := range d.Fit.Beside {
 		if b.Number <= 0 || b.Head == "" || len(b.Shared) > work.MaxFitPaths || len(b.Conflicts) > work.MaxFitPaths {
 			return errors.New("each pull request in delivery.fit.beside needs a number and a head, and names a limited number of paths")

@@ -59,7 +59,7 @@ type openChanges struct {
 	unread int
 	readAt time.Time
 	off    bool
-	asked  bool
+	asked  []int
 
 	stop chan struct{}
 	done chan struct{}
@@ -376,7 +376,7 @@ func filesOf(list []openChange) map[string]bool {
 // and returns what it is asked to change when one conflicts. It asks
 // once in a Run.
 func (o *openChanges) beforeFinish(ctx context.Context) string {
-	if o == nil || o.asked || o.isOff() {
+	if o == nil || len(o.asked) > 0 || o.isOff() {
 		return ""
 	}
 	o.refresh(ctx)
@@ -402,8 +402,8 @@ func (o *openChanges) beforeFinish(ctx context.Context) string {
 	if len(conflicting) == 0 {
 		return ""
 	}
-	o.asked = true
-	o.log.Info("the change conflicts with open pull requests; the agent gets one more turn", "pull_requests", numbersOf(conflicting))
+	o.asked = numbersOf(conflicting)
+	o.log.Info("the change conflicts with open pull requests; the agent gets one more turn", "pull_requests", o.asked)
 	var changes []work.BoardChange
 	for _, b := range conflicting {
 		i := slices.IndexFunc(list, func(c openChange) bool { return c.Number == b.Number })
@@ -450,7 +450,8 @@ func (o *openChanges) atDelivery(ctx context.Context, report harness.OutcomeRepo
 		o.log.Warn("the delivered head was not merged on trial", "err", err)
 		return report
 	}
-	o.log.Info("merged the delivered head on trial with the open pull requests", "head", d.Head, "beside", len(fit.Beside),
+	fit.Asked = o.asked
+	o.log.Info("merged the delivered head on trial with the open pull requests", "head", d.Head, "result", fit.Result(), "beside", len(fit.Beside),
 		"conflicting", numbersOf(fit.Conflicting()), "untried", fit.Untried)
 	delivery := *d
 	delivery.Fit = &fit

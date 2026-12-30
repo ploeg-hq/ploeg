@@ -79,6 +79,12 @@ type OperationalMetrics struct {
 	// FinishedRuns both only grow.
 	BriefedRuns  map[BriefedRunsKey]int
 	BriefedNotes map[BriefedRunsKey]int
+	// PullRequestFits counts every finished Run whose delivery was merged on
+	// trial with the other open pull requests (ADR-0226) by team, Role and
+	// result, and PullRequestConflicts how often a pull request of a team came
+	// to conflict with its base branch. Like FinishedRuns both only grow.
+	PullRequestFits      map[PullRequestFitKey]int
+	PullRequestConflicts map[string]int
 	// AwaitingReviewWithUnsuccessfulCI counts the Work Items in
 	// awaiting_review whose pull request's last recorded head CI is not
 	// success (ADR-0119). A pull request whose forge reported no checks does
@@ -141,6 +147,8 @@ func (s *Store) OperationalMetrics(ctx context.Context) (OperationalMetrics, err
 		ShadowReviews:                      map[ShadowReviewKey]int{},
 		BriefedRuns:                        map[BriefedRunsKey]int{},
 		BriefedNotes:                       map[BriefedRunsKey]int{},
+		PullRequestFits:                    map[PullRequestFitKey]int{},
+		PullRequestConflicts:               map[string]int{},
 		UnsettledLLMAccounts:               map[string]int{},
 	}
 	for _, state := range UnsettledLLMAccountStates {
@@ -385,6 +393,12 @@ func (s *Store) OperationalMetrics(ctx context.Context) (OperationalMetrics, err
 		return m, err
 	}
 	if err := briefedRuns(ctx, tx, m.BriefedRuns, m.BriefedNotes); err != nil {
+		return m, err
+	}
+	if err := pullRequestFits(ctx, tx, m.PullRequestFits); err != nil {
+		return m, err
+	}
+	if err := pullRequestConflicts(ctx, tx, m.PullRequestConflicts); err != nil {
 		return m, err
 	}
 	if m.TeamSpend, err = s.teamPeriodSpends(ctx, tx); err != nil {

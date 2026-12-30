@@ -140,7 +140,7 @@ The check does not compare enum values: a consumer must treat an unknown value a
   review poll reads the forge's `mergeable` flag for every `awaiting_review`
   pull request, and `conflicted` needs two polls in a row at one head SHA
   that report a conflict. A new head resets it to `unknown`, a forge that
-  does not report mergeability (GitLab today) leaves it `unknown`, and a
+  does not report mergeability leaves it `unknown`, and a
   failed forge read leaves the state and `checkedAt` as they were. Entering
   or leaving `conflicted` writes a `pull_request.conflicted` or
   `pull_request.mergeable` audit row with the Work Item's id, so the item's
@@ -386,7 +386,10 @@ total, current Work Item counts by state, current pending and running Runs and
 the budget held for them (`heldUsd`, the Hold), and the Runs finished and spend
 settled inside the window.
 Settled spend is the sum of gateway reconciliation deltas plus the reported
-cost of Runs without a gateway account. `lastActivityAt` is the team's latest
+cost of Runs without a gateway account. `fits` counts what came of merging the
+pull requests delivered in the window on trial with the others open, and in
+`conflictedInReview` how often one came to conflict with its base branch later;
+an older ploegd omits it. `lastActivityAt` is the team's latest
 bound audit event. Teams appear when they have a Work Item or are registered.
 
 `/runs` lists Runs newest first by id. It filters on `team`, `state` and
@@ -642,6 +645,11 @@ proposed). `beside` lists each one that changes a file it changes too, with the
 files in `shared`. `conflicts` names the files that need a choice when both are
 merged; without it they merge in either order. `goesFirst: true` means that the
 other one is to be merged first.
+
+`asked` lists the pull requests it conflicted with when its agent's turn ended.
+The agent then got one further turn to change its own work. When `asked` holds a
+number and `beside` has no `conflicts`, the agent solved the conflict itself.
+An older ploegd omits `asked`.
 
 Read it as a fact about two commits. It holds while `headSha` is still the head
 of this pull request and `head` that of the other. ploegd takes out one that was

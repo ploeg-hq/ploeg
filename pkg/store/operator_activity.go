@@ -45,6 +45,7 @@ type OperatorSummaryTotals struct {
 	WorkItems OperatorWorkItemCounts `json:"workItems"`
 	Runs      OperatorRunCounts      `json:"runs"`
 	Spend     OperatorSpend          `json:"spend"`
+	Fits      OperatorFitCounts      `json:"fits"`
 }
 
 // OperatorTeamSummary is one Team's activity summary.
@@ -53,6 +54,7 @@ type OperatorTeamSummary struct {
 	WorkItems      OperatorWorkItemCounts `json:"workItems"`
 	Runs           OperatorRunCounts      `json:"runs"`
 	Spend          OperatorSpend          `json:"spend"`
+	Fits           OperatorFitCounts      `json:"fits"`
 	LastActivityAt *time.Time             `json:"lastActivityAt"`
 }
 
@@ -204,7 +206,7 @@ func (s *Store) OperatorRuns(ctx context.Context, f OperatorRunFilter) ([]Operat
 
 // OperatorSummary summarises every Team in scope that has a Work Item or is
 // registered. Work Item counts, pending and running Runs, and held budget
-// are current; finished Runs and settled spend count from since onwards.
+// are current; finished Runs, settled spend and fits count from since onwards.
 func (s *Store) OperatorSummary(ctx context.Context, teams []string, registered map[string][]string, since time.Time) ([]OperatorTeamSummary, error) {
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -349,6 +351,31 @@ func (s *Store) OperatorSummary(ctx context.Context, teams []string, registered 
 	}); err != nil {
 		return nil, err
 	}
+	if err := scan(`SELECT i.team, `+fitResultSQL+`, count(*) FROM agent_runs r JOIN work_items i ON i.id = r.work_item_id
+		WHERE r.finished_at >= $2 AND `+triedRunSQL+` AND `+operatorScope+` GROUP BY 1, 2`, []any{teams, since}, func(rows pgx.Rows) error {
+		var team string
+		var result work.FitResult
+		var n int64
+		if err := rows.Scan(&team, &result, &n); err != nil {
+			return err
+		}
+		ensure(team).Fits.count(result, n)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if err := scan(`SELECT i.team, count(*) FROM audit_log a JOIN work_items i ON i.id = a.work_item_id
+		WHERE a.at >= $2 AND `+conflictedSQL+` AND `+operatorScope+` GROUP BY 1`, []any{teams, since}, func(rows pgx.Rows) error {
+		var team string
+		var n int64
+		if err := rows.Scan(&team, &n); err != nil {
+			return err
+		}
+		ensure(team).Fits.ConflictedInReview = n
+		return nil
+	}); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
@@ -380,6 +407,7 @@ func OperatorSummaryTotal(teams []OperatorTeamSummary) OperatorSummaryTotals {
 		t.Runs.Stuck += s.Runs.Stuck
 		t.Spend.SettledUSD += s.Spend.SettledUSD
 		t.Spend.HeldUSD += s.Spend.HeldUSD
+		t.Fits.add(s.Fits)
 	}
 	return t
 }

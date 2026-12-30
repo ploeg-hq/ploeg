@@ -183,6 +183,17 @@ func sortedBriefedRuns(m map[store.BriefedRunsKey]int) []store.BriefedRunsKey {
 	return keys
 }
 
+func sortedPullRequestFits(m map[store.PullRequestFitKey]int) []store.PullRequestFitKey {
+	keys := make([]store.PullRequestFitKey, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b store.PullRequestFitKey) int {
+		return cmp.Or(cmp.Compare(a.Team, b.Team), cmp.Compare(a.Role, b.Role), cmp.Compare(a.Result, b.Result))
+	})
+	return keys
+}
+
 func sortedShadowReviews(m map[store.ShadowReviewKey]int) []store.ShadowReviewKey {
 	keys := make([]store.ShadowReviewKey, 0, len(m))
 	for k := range m {
@@ -285,6 +296,14 @@ func renderMetrics(m store.OperationalMetrics, webhooks map[string]*WebhookCover
 	b.family("ploeg_run_briefed_notes_total", "counter", "Work Item Notes the finished Runs of a team and Role were briefed with (ADR-0124).")
 	for _, k := range sortedBriefedRuns(m.BriefedNotes) {
 		b.sample("ploeg_run_briefed_notes_total", float64(m.BriefedNotes[k]), labels(k.Team, "role", k.Role)...)
+	}
+	b.family("ploeg_pull_request_fits_total", "counter", "Finished Runs whose delivery was merged on trial with the other open pull requests (ADR-0226), by team, Role and result: alone, fits, fits_after_turn, conflicts, conflicts_after_turn or unknown.")
+	for _, k := range sortedPullRequestFits(m.PullRequestFits) {
+		b.sample("ploeg_pull_request_fits_total", float64(m.PullRequestFits[k]), labels(k.Team, "role", k.Role, "result", string(k.Result))...)
+	}
+	b.family("ploeg_pull_request_conflicts_total", "counter", "Times a delivered pull request came to conflict with its base branch, as the forge reported it, by team.")
+	for _, team := range sortedKeys(m.PullRequestConflicts) {
+		b.sample("ploeg_pull_request_conflicts_total", float64(m.PullRequestConflicts[team]), labels(team)...)
 	}
 	if directory != nil {
 		renderTeamInfo(&b, directory)

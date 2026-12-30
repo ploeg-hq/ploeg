@@ -725,7 +725,7 @@ func (s *Store) ReportOutcome(ctx context.Context, runToken string, rep harnessR
 		}
 	}
 	if writes && !shadow {
-		if err := recordFit(ctx, tx, id, rep.Delivery); err != nil {
+		if err := recordFit(ctx, tx, team, id, rep.Delivery); err != nil {
 			return OutcomeResult{}, err
 		}
 	}

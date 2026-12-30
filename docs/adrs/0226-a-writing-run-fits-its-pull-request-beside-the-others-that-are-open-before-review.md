@@ -74,8 +74,9 @@ This adds to two records and changes neither. ADR-0123's active work stays the l
 * `pkg/httpapi/open_pull_requests_test.go`: versions, forks and its own pull request are left out; the route and the claim are silent while it is off; a forge that does not answer is no empty list.
 * `pkg/store/pull_request_fits_test.go` and `pkg/shiftengine/review_fits_test.go`: when a result is dropped.
 * `go test ./pkg/harness/ -run TestOpenPullRequestBodies` validates the bodies against `docs/contracts/`.
+* `go test ./pkg/store/ -run TestWhatEachTrialMergeCameToIsCountedAndShown`: every result is counted in the metrics and the summary and told as an event.
 
-In production the worker logs `merged the delivered head on trial with the open pull requests` for each delivery, with what conflicts, and `the change conflicts with open pull requests; the agent gets one more turn` for each further turn.
+In production the worker logs `merged the delivered head on trial with the open pull requests` for each delivery, with what conflicts, and `the change conflicts with open pull requests; the agent gets one more turn` for each further turn. `ploeg_pull_request_fits_total` counts the results and `ploeg_pull_request_conflicts_total` the conflicts that came up after the delivery ([how to read them](../ops/alerts.md#how-often-pull-requests-get-in-each-others-way)).
 
 ## Pros and Cons of the Options
 
@@ -105,7 +106,7 @@ In production the worker logs `merged the delivered head on trial with the open 
 ## Re-evaluation triggers
 
 * Three rounds of three tasks on one file were built with it and three without, with a real model. Compare the conflicts a person met, the spend and the time. Without fewer conflicts, take it out.
-* In a month, more than half of the further turns end with the conflict still there.
+* In a month, more than half of the further turns end with the conflict still there: `conflicts_after_turn` grows faster than `fits_after_turn` in `ploeg_pull_request_fits_total`.
 * Three pull requests that fitted in pairs conflict together more than twice in a month.
 * A repository has more than 50 pull requests open at once, or reading them takes more than a minute of a Run.
 * A forge offers a trial merge of two pull requests itself.

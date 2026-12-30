@@ -347,6 +347,12 @@
           "minimum": 0,
           "description": "How many open pull requests were not compared or not merged on trial, so nothing is known of them: a branch that could not be read, one that conflicts with the base branch itself, one past the limit, or one that got a new head since."
         },
+        "asked": {
+          "type": "array",
+          "maxItems": 20,
+          "items": { "type": "integer", "minimum": 1 },
+          "description": "The numbers of the pull requests this one conflicted with when its agent's turn ended, for which the agent got one further turn to change its own work. beside says how they merge after that. Empty or absent = it was not asked."
+        },
         "headSha": { "type": "string", "description": "The head commit of this pull request that was merged on trial." },
         "checkedAt": { "type": "string", "format": "date-time", "description": "When it was merged on trial." }
       },
@@ -2792,6 +2798,20 @@
         }
       }
     },
+    "summaryFits": {
+      "type": "object",
+      "description": "What came of merging pull requests on trial with the others open (ADR-0226, proposed), for the Runs that finished inside the window. An older ploegd omits it.",
+      "additionalProperties": false,
+      "required": ["tried", "fits", "fitsAfterTurn", "conflicts", "conflictsAfterTurn", "conflictedInReview"],
+      "properties": {
+        "tried": { "type": "integer", "minimum": 0, "description": "Runs that delivered a pull request which was merged on trial with the others open, those that shared no file with one included." },
+        "fits": { "type": "integer", "minimum": 0, "description": "It shared a file with another and merges with each of them." },
+        "fitsAfterTurn": { "type": "integer", "minimum": 0, "description": "It conflicted, its agent got a further turn, and it merges with each of them now." },
+        "conflicts": { "type": "integer", "minimum": 0, "description": "It still conflicts with another, and its agent got no further turn." },
+        "conflictsAfterTurn": { "type": "integer", "minimum": 0, "description": "It still conflicts with another after its agent's further turn." },
+        "conflictedInReview": { "type": "integer", "minimum": 0, "description": "How often a delivered pull request came to conflict with its base branch, as the forge reported it. Counted for every Team, also one that does not fit its pull requests." }
+      }
+    },
     "teamSummary": {
       "type": "object",
       "additionalProperties": false,
@@ -2814,6 +2834,9 @@
         },
         "spend": {
           "$ref": "#/$defs/summarySpend"
+        },
+        "fits": {
+          "$ref": "#/$defs/summaryFits"
         },
         "lastActivityAt": {
           "anyOf": [
@@ -2845,6 +2868,9 @@
         },
         "spend": {
           "$ref": "#/$defs/summarySpend"
+        },
+        "fits": {
+          "$ref": "#/$defs/summaryFits"
         }
       }
     },
