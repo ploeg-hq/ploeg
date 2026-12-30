@@ -165,10 +165,10 @@ func TestADeliveredFitIsServedToAnOperatorAndRefusedWhenOutOfBounds(t *testing.T
 	id := fittedShift(t, "801", builderRole)
 	_, claim := postClaim(t, s.Handler(), claimBody("builder"))
 	head, other := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	report := func(beside ...work.PullRequestBeside) int {
+	report := func(asked []int, beside ...work.PullRequestBeside) int {
 		body, err := json.Marshal(map[string]any{"outcome": "pr_opened", "summary": "done", "links": []string{"https://forge.example/webgrip/example/pulls/15"},
 			"delivery": map[string]any{"forge": "acme", "repository": "webgrip/example", "branch": "agent/vik-801", "observed": "opened", "number": 15,
-				"url": "https://forge.example/webgrip/example/pulls/15", "base": "development", "head": head, "fit": work.Fit{Beside: beside, Untried: 2}}})
+				"url": "https://forge.example/webgrip/example/pulls/15", "base": "development", "head": head, "fit": work.Fit{Beside: beside, Untried: 2, Asked: asked}}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -176,11 +176,16 @@ func TestADeliveredFitIsServedToAnOperatorAndRefusedWhenOutOfBounds(t *testing.T
 		s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/runs/"+claim.RunToken+"/outcome", strings.NewReader(string(body))))
 		return rec.Code
 	}
-	if code := report(work.PullRequestBeside{Number: 12, Shared: []string{"a.go"}}); code != http.StatusBadRequest {
+	if code := report(nil, work.PullRequestBeside{Number: 12, Shared: []string{"a.go"}}); code != http.StatusBadRequest {
 		t.Fatalf("a trial merge without its head was answered %d, want 400", code)
 	}
+	for name, asked := range map[string][]int{"no number": {0}, "too many": make([]int, work.MaxFitTrials+1)} {
+		if code := report(asked); code != http.StatusBadRequest {
+			t.Errorf("asked with %s was answered %d, want 400", name, code)
+		}
+	}
 	conflict := work.PullRequestBeside{Number: 12, URL: "https://forge.example/pulls/12", Head: other, Shared: []string{"a.go", "b.go"}, Conflicts: []string{"a.go"}, GoesFirst: true}
-	if code := report(conflict); code >= 300 {
+	if code := report([]int{12}, conflict); code >= 300 {
 		t.Fatalf("outcome answered %d", code)
 	}
 
@@ -194,7 +199,23 @@ func TestADeliveredFitIsServedToAnOperatorAndRefusedWhenOutOfBounds(t *testing.T
 		t.Fatal(err)
 	}
 	fit := detail.Item.PullRequest.Fit
-	if fit == nil || fit.HeadSHA != head || fit.CheckedAt.IsZero() || fit.Untried != 2 || len(fit.Beside) != 1 || fmt.Sprint(fit.Beside[0]) != fmt.Sprint(conflict) {
+	if fit == nil || fit.HeadSHA != head || fit.CheckedAt.IsZero() || fit.Untried != 2 || fmt.Sprint(fit.Asked) != "[12]" || len(fit.Beside) != 1 || fmt.Sprint(fit.Beside[0]) != fmt.Sprint(conflict) {
 		t.Errorf("fit = %+v, want what the Run reported", fit)
 	}
+
+	var summary struct {
+		Totals store.OperatorSummaryTotals `json:"totals"`
+	}
+	if err := json.Unmarshal(operatorSchemaGET(t, s, operator, "summary"), &summary); err != nil {
+		t.Fatal(err)
+	}
+	if summary.Totals.Fits != (store.OperatorFitCounts{Tried: 1, ConflictsAfterTurn: 1}) {
+		t.Errorf("summary fits = %+v, want the one delivery that still conflicts", summary.Totals.Fits)
+	}
+	requireLines(t, scrape(t, s.Handler()),
+		"# TYPE ploeg_pull_request_fits_total counter",
+		`ploeg_pull_request_fits_total{team="bronze",role="builder",result="conflicts_after_turn"} 1`,
+		`ploeg_pull_request_fits_total{team="bronze",role="builder",result="fits"} 0`,
+		"# TYPE ploeg_pull_request_conflicts_total counter",
+	)
 }

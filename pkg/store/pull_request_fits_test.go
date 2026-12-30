@@ -158,6 +158,91 @@ func TestADeliveryWithoutATrialLeavesNoOldFitStanding(t *testing.T) {
 	}
 }
 
+func TestWhatEachTrialMergeCameToIsCountedAndShown(t *testing.T) {
+	resetTables(t)
+	ctx := context.Background()
+	fits := []*work.Fit{
+		{},
+		{Untried: 3},
+		{Beside: []work.PullRequestBeside{beside(11, "h11")}},
+		{Beside: []work.PullRequestBeside{beside(11, "h11")}, Asked: []int{11}},
+		{Beside: []work.PullRequestBeside{beside(11, "h11"), beside(12, "h12", "a.go")}},
+		{Beside: []work.PullRequestBeside{beside(12, "h12", "a.go")}, Asked: []int{11, 12}},
+		{Beside: []work.PullRequestBeside{beside(12, "h12", "a.go")}, Asked: []int{12}},
+		nil,
+	}
+	want := map[PullRequestFitKey]int{}
+	for i, fit := range fits {
+		id := fitItem(t, fmt.Sprint(i+1))
+		deliverFit(t, id, 20+i, fitHead, fit)
+		events, _, err := testStore.OperatorEvents(ctx, OperatorFilter{WorkItemID: id, Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var told []string
+		for _, e := range events {
+			if e.Action == FitTriedAction {
+				told = append(told, fmt.Sprint(e.Detail["reason"]))
+			}
+		}
+		if fit == nil {
+			if len(told) != 0 {
+				t.Errorf("a delivery that was not tried is told as %v", told)
+			}
+			continue
+		}
+		want[PullRequestFitKey{"silver", "builder", fit.Result()}]++
+		if wantTold := fit.Result().MetOpenWork(); wantTold != (len(told) == 1) || wantTold && told[0] != string(fit.Result()) {
+			t.Errorf("fit %+v is told as %v, want one event only when it met open work, with %s", fit, told, fit.Result())
+		}
+		if served := servedFit(t, id); fmt.Sprint(served.Asked) != fmt.Sprint(append([]int{}, fit.Asked...)) {
+			t.Errorf("served asked = %v, want %v", served.Asked, fit.Asked)
+		}
+	}
+	if len(want) != len(work.FitResults()) {
+		t.Fatalf("the deliveries end in %d results, want all %d", len(want), len(work.FitResults()))
+	}
+
+	conflictedLater := fitItem(t, "99")
+	if _, err := testStore.pool.Exec(ctx, `INSERT INTO audit_log(actor, action, work_item_id, at) VALUES
+		('ploegd:review', 'pull_request.conflicted', $1, now()), ('ploegd:review', 'pull_request.conflicted', $1, now() - interval '8 days'),
+		('ploegd:review', 'pull_request.mergeable', $1, now())`, conflictedLater); err != nil {
+		t.Fatal(err)
+	}
+	m, err := testStore.OperationalMetrics(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(m.PullRequestFits) != fmt.Sprint(want) || fmt.Sprint(m.PullRequestConflicts) != "map[silver:2]" {
+		t.Errorf("metrics = %v and %v, want %v and 2 conflicts", m.PullRequestFits, m.PullRequestConflicts, want)
+	}
+	week, err := testStore.OperatorSummary(ctx, []string{"silver"}, nil, time.Now().Add(-7*24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inWeek := OperatorFitCounts{Tried: 7, Fits: 1, FitsAfterTurn: 1, Conflicts: 1, ConflictsAfterTurn: 2, ConflictedInReview: 1}
+	if len(week) != 1 || week[0].Fits != inWeek || OperatorSummaryTotal(append(week, week...)).Fits.Tried != 14 {
+		t.Errorf("week = %+v, want fits %+v", week, inWeek)
+	}
+	if gold, err := testStore.OperatorSummary(ctx, []string{"gold"}, nil, time.Now().Add(-time.Hour)); err != nil || len(gold) != 0 {
+		t.Errorf("another Team's summary holds %+v (%v)", gold, err)
+	}
+}
+
+func TestATeamsFitSeriesStartAtZeroForEveryResult(t *testing.T) {
+	resetTables(t)
+	deliverFit(t, fitItem(t, "1"), 15, fitHead, &work.Fit{})
+	m, err := testStore.OperationalMetrics(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, result := range work.FitResults() {
+		if n, ok := m.PullRequestFits[PullRequestFitKey{"silver", "builder", result}]; !ok || (n == 1) != (result == work.FitAlone) {
+			t.Errorf("%s = %d (present %v), want it present and 1 only for alone", result, n, ok)
+		}
+	}
+}
+
 func TestOwnersOfBranches_KnowsTheSameTaskFromAnother(t *testing.T) {
 	resetTables(t)
 	ctx := context.Background()

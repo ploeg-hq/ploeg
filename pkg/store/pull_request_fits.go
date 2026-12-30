@@ -54,7 +54,7 @@ func (s *Store) OwnersOfBranches(ctx context.Context, workItemID int64, branches
 
 // recordFit keeps what a writing Run's delivery was tried with. A delivery that
 // was not tried drops what an earlier head was tried with.
-func recordFit(ctx context.Context, tx pgx.Tx, workItemID int64, d *harness.Delivery) error {
+func recordFit(ctx context.Context, tx pgx.Tx, team string, workItemID int64, d *harness.Delivery) error {
 	if d == nil || d.Number <= 0 || d.Head == "" {
 		return nil
 	}
@@ -67,11 +67,124 @@ func recordFit(ctx context.Context, tx pgx.Tx, workItemID int64, d *harness.Deli
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO pull_request_fits (work_item_id, number, head_sha, beside, untried)
-		SELECT `+repairedItemSQL("w")+`, $2, $3, $4::jsonb, $5 FROM work_items w WHERE w.id = $1
+	if _, err := tx.Exec(ctx, `INSERT INTO pull_request_fits (work_item_id, number, head_sha, beside, untried, asked)
+		SELECT `+repairedItemSQL("w")+`, $2, $3, $4::jsonb, $5, $6 FROM work_items w WHERE w.id = $1
 		ON CONFLICT (work_item_id) DO UPDATE SET number = EXCLUDED.number, head_sha = EXCLUDED.head_sha,
-			beside = EXCLUDED.beside, untried = EXCLUDED.untried, checked_at = now()`,
-		workItemID, d.Number, d.Head, beside, d.Fit.Untried)
+			beside = EXCLUDED.beside, untried = EXCLUDED.untried, asked = EXCLUDED.asked, checked_at = now()`,
+		workItemID, d.Number, d.Head, beside, d.Fit.Untried, append([]int{}, d.Fit.Asked...)); err != nil {
+		return err
+	}
+	result := d.Fit.Result()
+	if !result.MetOpenWork() {
+		return nil
+	}
+	return audit(ctx, tx, "team:"+team, FitTriedAction, &workItemID, map[string]any{
+		"number": d.Number, "head_sha": d.Head, "reason": result, "untried": d.Fit.Untried, "asked": d.Fit.Asked,
+		"conflicting": conflictingNumbers(*d.Fit)})
+}
+
+// FitTriedAction is the audit action of a delivery that shared a file with
+// another open pull request, or did until its agent changed its own work. Its
+// reason is the work.FitResult.
+const FitTriedAction = "pull_request.fit_tried"
+
+func conflictingNumbers(fit work.Fit) []int {
+	numbers := []int{}
+	for _, b := range fit.Conflicting() {
+		numbers = append(numbers, b.Number)
+	}
+	return numbers
+}
+
+// fitResultSQL is work.Fit.Result over the delivery a Run r reported.
+const fitResultSQL = `CASE
+	WHEN jsonb_path_exists(r.delivery, '$.fit.beside[*].conflicts[*] ? (@ != null)') THEN
+		CASE WHEN jsonb_path_exists(r.delivery, '$.fit.asked[*] ? (@ > 0)') THEN 'conflicts_after_turn' ELSE 'conflicts' END
+	WHEN jsonb_path_exists(r.delivery, '$.fit.asked[*] ? (@ > 0)') THEN 'fits_after_turn'
+	WHEN jsonb_path_exists(r.delivery, '$.fit.beside[*].number') THEN 'fits'
+	WHEN jsonb_path_exists(r.delivery, '$.fit.untried ? (@ > 0)') THEN 'unknown'
+	ELSE 'alone' END`
+
+// triedRunSQL selects the finished Runs r whose delivery was merged on trial.
+const triedRunSQL = `r.state = 'finished' AND jsonb_typeof(r.delivery->'fit') = 'object'`
+
+// conflictedSQL selects the audit rows a of a pull request that its forge
+// began to report as in conflict with the base branch.
+const conflictedSQL = `a.action = 'pull_request.conflicted'`
+
+// OperatorFitCounts counts what came of merging pull requests on trial with
+// the others open (ADR-0226), for the deliveries inside the summary window.
+// Tried is all of them, those that shared no file included.
+// ConflictedInReview counts how often a pull request came to conflict with its
+// base branch after its delivery, for every Team.
+type OperatorFitCounts struct {
+	Tried              int64 `json:"tried"`
+	Fits               int64 `json:"fits"`
+	FitsAfterTurn      int64 `json:"fitsAfterTurn"`
+	Conflicts          int64 `json:"conflicts"`
+	ConflictsAfterTurn int64 `json:"conflictsAfterTurn"`
+	ConflictedInReview int64 `json:"conflictedInReview"`
+}
+
+func (c *OperatorFitCounts) add(other OperatorFitCounts) {
+	c.Tried += other.Tried
+	c.Fits += other.Fits
+	c.FitsAfterTurn += other.FitsAfterTurn
+	c.Conflicts += other.Conflicts
+	c.ConflictsAfterTurn += other.ConflictsAfterTurn
+	c.ConflictedInReview += other.ConflictedInReview
+}
+
+func (c *OperatorFitCounts) count(result work.FitResult, n int64) {
+	c.Tried += n
+	switch result {
+	case work.FitFits:
+		c.Fits += n
+	case work.FitFitsAfterTurn:
+		c.FitsAfterTurn += n
+	case work.FitConflicts:
+		c.Conflicts += n
+	case work.FitConflictsAfterTurn:
+		c.ConflictsAfterTurn += n
+	}
+}
+
+// PullRequestFitKey labels one ploeg_pull_request_fits_total series.
+type PullRequestFitKey struct {
+	Team, Role string
+	Result     work.FitResult
+}
+
+func pullRequestFits(ctx context.Context, tx pgx.Tx, into map[PullRequestFitKey]int) error {
+	rows, err := tx.Query(ctx, `SELECT r.team, COALESCE(r.role, ''), `+fitResultSQL+`, count(*)
+		FROM agent_runs r WHERE `+triedRunSQL+` GROUP BY 1, 2, 3`)
+	if err != nil {
+		return err
+	}
+	var k PullRequestFitKey
+	var n int
+	_, err = pgx.ForEachRow(rows, []any{&k.Team, &k.Role, &k.Result, &n}, func() error {
+		for _, result := range work.FitResults() {
+			into[PullRequestFitKey{k.Team, k.Role, result}] += 0
+		}
+		into[k] += n
+		return nil
+	})
+	return err
+}
+
+func pullRequestConflicts(ctx context.Context, tx pgx.Tx, into map[string]int) error {
+	rows, err := tx.Query(ctx, `SELECT i.team, count(*) FROM audit_log a JOIN work_items i ON i.id = a.work_item_id
+		WHERE `+conflictedSQL+` GROUP BY 1`)
+	if err != nil {
+		return err
+	}
+	var team string
+	var n int
+	_, err = pgx.ForEachRow(rows, []any{&team, &n}, func() error {
+		into[team] = n
+		return nil
+	})
 	return err
 }
 
@@ -170,7 +283,7 @@ func (s *Store) FittedBeside(ctx context.Context, workItemIDs []int64) ([]int64,
 // was never tried or the pull request moved since. A newer row of
 // pull_requests decides whether it moved; an older one may not have heard of
 // the delivery yet.
-const operatorFitJSON = `(SELECT jsonb_build_object('headSha', f.head_sha, 'checkedAt', f.checked_at, 'beside', f.beside, 'untried', f.untried)
+const operatorFitJSON = `(SELECT jsonb_build_object('headSha', f.head_sha, 'checkedAt', f.checked_at, 'beside', f.beside, 'untried', f.untried, 'asked', f.asked)
 	FROM pull_request_fits f WHERE f.work_item_id = i.id AND NOT EXISTS (
 		SELECT 1 FROM pull_requests p WHERE p.work_item_id = i.id AND p.updated_at > f.checked_at
 			AND (p.number > f.number OR p.number = f.number AND (p.head_sha <> f.head_sha OR p.state IN ('merged', 'closed')))))`

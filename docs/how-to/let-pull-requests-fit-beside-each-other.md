@@ -37,7 +37,9 @@ Look at the log of a writing Run's worker:
 * `the change conflicts with open pull requests; the agent gets one more turn`: a conflict was found and given to the agent.
 * `merged the delivered head on trial with the open pull requests`: the result, with `conflicting` and `untried`.
 
-`pullRequest.fit` in the operator API holds the same result ([contract](../contracts/README.md#which-pull-request-goes-first)).
+`pullRequest.fit` in the operator API holds the same result ([contract](../contracts/README.md#which-pull-request-goes-first)), with the pull requests its agent got a further turn for in `asked`. The Work Item's events show it as `pull_request.fit_tried`.
+
+To see whether it helps, compare what was solved before review with what still conflicts after it: `ploeg_pull_request_fits_total` and `ploeg_pull_request_conflicts_total`, or `fits` in the operator API's `/summary` ([how to read them](../ops/alerts.md#how-often-pull-requests-get-in-each-others-way)). Note the second number before you turn this on.
 
 ## What it does not do
 

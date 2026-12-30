@@ -39,11 +39,54 @@ type OpenPullRequestsResponse struct {
 // base branch, as merging them on trial showed. Beside lists those that change
 // a file it changes too, lowest number first. Untried counts the open pull
 // requests nothing is known of: over the limit, not readable, in conflict with
-// the base branch themselves, or moved since the trial.
+// the base branch themselves, or moved since the trial. Asked are the pull
+// requests its agent was asked to change its own work for, by number: they
+// conflicted when its turn ended, before the delivery this Fit describes.
 type Fit struct {
 	Beside  []PullRequestBeside `json:"beside"`
 	Untried int                 `json:"untried"`
+	Asked   []int               `json:"asked,omitempty"`
 }
+
+// FitResult sums a Fit up in one word for counts and events.
+type FitResult string
+
+// The results a Fit can have. The two that end in after_turn are about a change
+// whose agent got one further turn to make it fit.
+const (
+	FitAlone              FitResult = "alone"
+	FitUnknown            FitResult = "unknown"
+	FitFits               FitResult = "fits"
+	FitFitsAfterTurn      FitResult = "fits_after_turn"
+	FitConflicts          FitResult = "conflicts"
+	FitConflictsAfterTurn FitResult = "conflicts_after_turn"
+)
+
+// FitResults are all results a Fit can have.
+func FitResults() []FitResult {
+	return []FitResult{FitAlone, FitUnknown, FitFits, FitFitsAfterTurn, FitConflicts, FitConflictsAfterTurn}
+}
+
+// Result is what came of merging a pull request on trial with the others open.
+func (f Fit) Result() FitResult {
+	switch conflicts, asked := len(f.Conflicting()) > 0, len(f.Asked) > 0; {
+	case conflicts && asked:
+		return FitConflictsAfterTurn
+	case conflicts:
+		return FitConflicts
+	case asked:
+		return FitFitsAfterTurn
+	case len(f.Beside) > 0:
+		return FitFits
+	case f.Untried > 0:
+		return FitUnknown
+	}
+	return FitAlone
+}
+
+// MetOpenWork says that the pull request shares a file with another open one,
+// or did until its agent changed its own work.
+func (r FitResult) MetOpenWork() bool { return r != FitAlone && r != FitUnknown }
 
 // PullRequestBeside is one open pull request that changes a file another one
 // changes too. Conflicts are the files that need a choice when both are merged;
