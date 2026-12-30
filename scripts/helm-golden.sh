@@ -84,6 +84,7 @@ for case in ":default" \
 	"ops/helm/ploeg/ci/secret-store-kubernetes-values.yaml:secret-store-kubernetes" \
 	"ops/helm/ploeg/ci/executor-credential-gateway-values.yaml:executor-credential-gateway" \
 	"ops/helm/ploeg/ci/executor-credential-gateway-claude-environment-values.yaml:executor-credential-gateway-claude-environment" \
+	"ops/helm/ploeg/ci/executor-own-computer-values.yaml:executor-own-computer" \
 	"ops/helm/ploeg/ci/executor-runtime-teams-values.yaml:executor-runtime-teams"; do
 	values=${case%%:*}
 	name=${case##*:}
@@ -156,6 +157,10 @@ for case in "ops/helm/ploeg/ci/reject-reader-without-read-token-values.yaml:read
 	"ops/helm/ploeg/ci/reject-credential-gateway-worker-dispatched-claude-environment-values.yaml:team pewter: harness claude-environment cannot run with executor.credentialGateway.enabled unless harness.claudeEnvironment.carrier is client or routine" \
 	"ops/helm/ploeg/ci/reject-credential-gateway-client-without-orchestrator-values.yaml:team pewter: harness.claudeEnvironment.carrier client with executor.credentialGateway.enabled needs claudeRunner.enabled with claudeRunner.mode orchestrator" \
 	"ops/helm/ploeg/ci/reject-credential-gateway-routine-without-orchestrator-values.yaml:team pewter: harness.claudeEnvironment.carrier routine with executor.credentialGateway.enabled needs claudeRunner.enabled with claudeRunner.mode orchestrator" \
+	"ops/helm/ploeg/ci/reject-own-computer-without-gateway-values.yaml:executor.ownComputer.teams needs executor.credentialGateway.enabled" \
+	"ops/helm/ploeg/ci/reject-own-computer-without-ingress-values.yaml:executor.ownComputer.teams needs executor.ownComputer.ingressFrom" \
+	"ops/helm/ploeg/ci/reject-own-computer-unknown-team-values.yaml:executor.ownComputer.teams names team lead, which executor.teams does not have" \
+	"ops/helm/ploeg/ci/reject-own-computer-without-writer-values.yaml:executor.ownComputer.teams names no Team whose plan has a Role that writes" \
 	"ops/helm/ploeg/ci/reject-credential-gateway-dind-values.yaml:team silver: harness.dind cannot run with executor.credentialGateway.enabled" \
 	"ops/helm/ploeg/ci/reject-credential-gateway-sandbox-network-policy-values.yaml:executor.sandbox.networkPolicy cannot be set with executor.credentialGateway.enabled" \
 	"ops/helm/ploeg/ci/reject-credential-gateway-without-network-policy-values.yaml:executor.credentialGateway.enabled needs networkPolicy.enabled" \

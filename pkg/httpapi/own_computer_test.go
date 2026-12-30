@@ -197,7 +197,7 @@ func TestATaskOnAPersonsOwnComputerWaitsForThemAndIsClaimedByNobodyElse(t *testi
 	if wait == nil || wait.Harness == nil || *wait.Harness != store.HarnessOwnComputer || wait.ActsFor == nil || *wait.ActsFor != "alice" {
 		t.Fatalf("waitingForClient = %+v, want alice's own computer", wait)
 	}
-	if want := store.ClientWaitMessage(store.HarnessOwnComputer, "alice", ""); wait.Message != want || !strings.Contains(want, "own computer") {
+	if want := store.ClientWaitMessage(store.HarnessOwnComputer, store.CarrierClient, "alice", ""); wait.Message != want || !strings.Contains(want, "own computer") {
 		t.Errorf("message = %q, want %q", wait.Message, want)
 	}
 	for _, harness := range []string{"openhands", store.HarnessOwnComputer} {

@@ -1074,34 +1074,65 @@ person does answers 409 `own_work`; `hand-over` is that command.
 
 ## A Run on a person's own computer
 
-A Work Item admitted with the Harness `own-computer`, for all its Roles or for
-one, waits as `needs_human` with `waitingForClient.harness: own-computer`
-([ADR-0230](../adrs/0230-a-person-does-a-writing-run-on-their-own-computer-and-the-forge-decides-what-they-delivered.md)).
-A consumer works with it in three calls, each made for the person the Run acts
-for; another person gets `403 not_your_run`.
+A role choice with `runsOn: own-computer` has a writing Role run on the
+computer of the person the Work Item acts for
+([ADR-0232](../adrs/0232-a-run-on-a-persons-own-computer-is-the-clusters-run-pod-behind-the-credential-gateway.md)).
+`GET /api/v1/operator/teams` marks the Harnesses that may with `ownComputer`.
+The Run waits as `needs_human`, and `waitingForClient.runsOn` is
+`own-computer`.
 
-1. `POST /api/v1/operator/work-items/{id}/take`, without a body. The answer
-   names the repository, the branch to work on, the ref it starts from and
-   `prompt`, the whole text to give the person's agent. It holds no credential:
-   the person clones and pushes with their own. A second take answers the same
-   Run with `alreadyTaken: true`, so a consumer that starts agents by itself
-   skips those.
-2. The agent pushes `work.branch` and opens no pull request. It writes its
-   report as `ploeg-outcome.json` at `git rev-parse --git-path
-   ploeg-outcome.json`: the report of [outcomereport.v1.schema.json](outcomereport.v1.schema.json),
-   with `title` and `description` for the pull request beside it.
-3. `POST .../hand-in` with `{"runId": "...", "report": ...}`. `report` is that
-   JSON object, or the file's text as a string when a consumer does not want to
-   parse it, or absent when a person did the work by hand. ploegd opens the pull
-   request if the branch has none and reads from the forge what was delivered.
-   The report's `outcome` counts only for `stuck` with a reason, and for no
-   change when the branch has no new commit. `409 already_handed_in` means an
-   earlier call got through.
+`POST /api/v1/operator/work-items/{id}/computer-run`, without a body and made
+for that person, answers:
 
-`POST .../hand-back` with `{}` leaves the Run waiting for the person;
-`{"toAgent": true}` gives it to the Role's normal agent, in this Round and
-later ones. A Run whose time is over ends and waits again, and its branch keeps
-what was pushed.
+- `run`, `harness` and `model`: what will run.
+- `pod`: the pod template the cluster runs this Role's Harness with, as
+  Kubernetes writes it. It holds no secret.
+- `session`: its `id`, the `ticket` for the credential gateway and `claimBy`,
+  the moment by which the pod must have claimed the Run. The ticket is answered
+  once and never stored by Ploeg in clear. A second call ends the first ticket.
+
+The consumer starts it on the computer and owes the sandbox. An agent there
+must not be able to do anything it could not do on the cluster, so:
+
+1. **The tunnel** is one container of the pod's `ploeg-worker` image that runs
+   `ploeg-worker computer-tunnel` with `PLOEG_TUNNEL_RELAY_URL` and
+   `PLOEG_TUNNEL_TICKET`. It listens on 8080 to 8083 and answers under the host
+   name the pod's `PLOEG_API_URL` has. It is the only container with a network
+   outside, and the only one that holds the ticket.
+2. **The pod's containers** share one network namespace on a network without a
+   route to the internet, the computer or its local network. They reach the
+   tunnel and nothing else, and no name server that answers for the outside.
+3. **The pod is translated, never extended.** Every volume is a fresh volume or
+   an image, never a directory of the computer. The user, dropped capabilities,
+   read-only root, `no-new-privileges` and the limits are the pod's. No device,
+   socket, sign-in, environment or agent setting of the person goes in.
+   `NODE_NAME` and `POD_UID` are the consumer's to fill; `POD_UID` is the
+   session's `id`.
+4. **An unknown field is a refusal.** A consumer that meets a field of the pod
+   it does not know starts nothing. It may leave out only what places a pod in a
+   cluster: node selection, tolerations, affinity, priority, the service account,
+   pull secrets and the runtime class.
+5. **The relay** passes `<relay>/<family>/<path>` unchanged and unbuffered to
+   the gateway's computer listener ([credential gateway](credential-gateway.md#route-families)),
+   with `X-Ploeg-Computer-Ticket`. It needs no sign-in of its own: the gateway
+   refuses a request without a live ticket.
+6. **Afterwards** the consumer removes the containers, the networks and the
+   volumes.
+
+`POST .../computer-run/to-cluster` gives a waiting Run to the cluster, in this
+Round and later ones. Anybody may call it for a Run whose person Ploeg does not
+know.
+
+Errors: 422 `own_computer_not_offered` at admission; 409
+`own_computer_not_offered`, `no_computer_run`, `already_running`, `team_full` or
+`person_unknown`; 403 `not_your_run`.
+
+### Deprecated: the Harness `own-computer`
+
+The Harness key `own-computer` with `POST .../take`, `.../hand-in` and
+`.../hand-back` of [ADR-0230](../adrs/0230-a-person-does-a-writing-run-on-their-own-computer-and-the-forge-decides-what-they-delivered.md)
+has the person's own agent do the Run without any isolation. The chart no longer
+switches it on, and a later release removes it.
 
 ## Notes and their provenance
 

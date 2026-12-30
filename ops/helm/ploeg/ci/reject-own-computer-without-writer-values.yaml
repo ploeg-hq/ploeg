@@ -1,0 +1,24 @@
+# CI-only values that MUST fail to render (scripts/helm-golden.sh): who owns the
+# computer can change what its agent says, so a Role that judges stays on the
+# cluster (ADR-0232).
+networkPolicy:
+  ploegd:
+    ingressFrom:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}
+executor:
+  enabled: true
+  namespace: ploeg-workers
+  forgejo:
+    readTokenSecret: {name: agent-reader-token, key: FORGEJO_TOKEN}
+  credentialGateway:
+    enabled: true
+  ownComputer: {teams: [bronze], ingressFrom: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}}]}
+  teams:
+    - name: bronze
+      model: litellm_proxy/deepseek-chat
+      budget: "2"
+      harness: {dind: false}
+      plan:
+        - roles:
+            - {name: builder, writes: false}
+supportProfile: unsupported

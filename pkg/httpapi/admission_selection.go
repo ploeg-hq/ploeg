@@ -18,7 +18,7 @@ func normalHarnessKey(key string) string {
 }
 
 func (s *Server) selections() RunSelections {
-	return RunSelections{Harnesses: s.OperatorConfig.TeamHarnesses, LLM: s.LLMControl, Runtime: s.runtimeHarness, OwnComputer: s.offersOwnComputer}
+	return RunSelections{Harnesses: s.OperatorConfig.TeamHarnesses, LLM: s.LLMControl, Runtime: s.runtimeHarness, OwnComputer: s.offersOwnComputer, Computer: s.computerHarnesses}
 }
 
 // runtimeHarness is the Harness a runtime Team's Role runs on.
@@ -43,7 +43,7 @@ func (s *Server) admissionSelection(ctx context.Context, w http.ResponseWriter, 
 	if in.Model != "" && !s.admitsModel(w, in.Team, roles, in.Model) {
 		return false
 	}
-	return s.admitsRoleChoices(ctx, w, in.Team, roles, in.Roles)
+	return s.admitsRoleChoices(ctx, w, in.Team, roles, in.Harness, in.Roles)
 }
 
 // admitsTeamHarness reports whether a Role of the Team, declared or runtime,

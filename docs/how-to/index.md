@@ -38,7 +38,7 @@ These runbooks cover the recurring operator tasks for a cluster deployment of Pl
 | [Read pull requests others open](read-pull-requests-others-open.md) | A dependency bot, a designer or a client opens pull requests and the people who merge them want a Team's report on each one, on the pull request |
 | [Do a Work Item yourself](do-a-work-item-yourself.md) | A person does a task without an agent and wants it on the same Work Item, with a review and a film of their own pull request |
 | [Run Claude Code in the claude-runner](run-claude-code-in-the-claude-runner.md) | You upgrade from a release whose claude-runner image shipped Claude Code, a runner or `claude-environment` worker fails with a `ploeg-install-claude-code:` message, or you need another Claude Code version or no download at start |
-| [Let people do a task on their own computer](let-people-do-a-task-on-their-own-computer.md) | People want to do a task in their own cockpit or editor, with their own agent and subscription, and have the pull request reviewed by Ploeg |
+| [Let people run a task on their own computer](let-people-do-a-task-on-their-own-computer.md) | People want an agent to work on their own computer, where they can follow and steer it, with no more reach than it has on the cluster |
 | [Give dashboards and exporters read access](give-dashboards-read-access.md) | Grafana, a metrics exporter or the KEDA scaler reads the database with `pg_read_all_data`, or a reader gets `permission denied` |
 
 For accounts whose final cost is uncertain, [Reconcile uncertainty](../ops/managed-workers.md#reconcile-uncertainty) sets the rules these runbooks follow.

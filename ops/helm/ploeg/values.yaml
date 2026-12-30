@@ -1234,13 +1234,16 @@ executor:
     #   harness: openhands
     #   maxReplicaCount: 4
     #   isolation: proxy   # gateway is refused until ADR-0197's gateway ships
-  # Teams in which a person may do a writing Role's work on their own computer,
-  # with the agent and the subscription they have there (ADR-0230). "*" is
-  # every Team. ploegd starts nothing for such a Run, holds none of its budget
-  # and cannot stop its spending. timeout is how long the person keeps a Run
-  # they took; "" is 168h.
+  # Teams whose writing Roles a person may run on their own computer
+  # (ADR-0232): the same Run pod, Harness and model as here, in closed
+  # containers whose only way out is this release's credential gateway. "*" is
+  # every Team in executor.teams. It needs credentialGateway.enabled.
+  # ingressFrom are the NetworkPolicy peers that relay those computers to the
+  # gateway; the gateway runs in executor.namespace, so give each a
+  # namespaceSelector. timeout is no longer used.
   ownComputer:
     teams: []
+    ingressFrom: []
     timeout: ""
   teams: []
   # - name: bronze

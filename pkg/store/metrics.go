@@ -173,7 +173,7 @@ func (s *Store) OperationalMetrics(ctx context.Context) (OperationalMetrics, err
 	rows, err := tx.Query(ctx, `SELECT sh.team, count(*),
 		COALESCE(max(EXTRACT(EPOCH FROM now() - GREATEST(sh.opened_at, p.last)))
 			FILTER (WHERE NOT EXISTS (SELECT 1 FROM operator_executions e WHERE e.shift_id = sh.id)
-				AND NOT EXISTS (SELECT 1 FROM agent_runs o WHERE o.shift_id = sh.id AND o.state <> 'finished' AND `+ownComputerRun+`)), 0)::float8
+				AND NOT EXISTS (SELECT 1 FROM agent_runs o WHERE o.shift_id = sh.id AND o.state <> 'finished' AND (`+ownComputerRun+` OR (o.state = 'pending' AND o.carrier = '`+CarrierOwnComputer+`')))), 0)::float8
 		FROM shifts sh
 		LEFT JOIN LATERAL (
 			SELECT GREATEST(max(r.started_at) FILTER (WHERE r.outcome IS DISTINCT FROM 'failed'),

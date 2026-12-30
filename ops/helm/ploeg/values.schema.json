@@ -1739,18 +1739,24 @@
         "ownComputer": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Where a person may do a writing Role's work on their own computer (ADR-0230): the Harness own-computer, beside the Harness an agent runs for the Role. Such a Run is taken and handed in through the operator API, holds no budget of its Shift and gets no credential from Ploeg.",
+          "description": "Where a person may run a writing Role on their own computer (ADR-0232): the same Run pod, Harness and model as on the cluster, in closed containers whose only way out is the credential gateway. Needs executor.credentialGateway.enabled.",
           "properties": {
             "teams": {
               "type": "array",
               "uniqueItems": true,
-              "description": "The Teams that offer it, by name, or * for every Team, runtime Teams included. ploegd refuses to start when a named Team sets independentReview.model, and * leaves such a Team out: nothing proves which model a person's own agent runs (ADR-0163).",
+              "description": "The Teams of executor.teams that offer it, by name, or * for each of them.",
               "items": {"type": "string", "pattern": "^([*]|[a-z0-9]([a-z0-9-]*[a-z0-9])?)$"}
+            },
+            "ingressFrom": {
+              "type": "array",
+              "description": "The NetworkPolicy peers that relay a person's computer to the credential gateway, required once teams names one. The gateway runs in executor.namespace, so a peer elsewhere needs a namespaceSelector.",
+              "items": {"type": "object", "minProperties": 1}
             },
             "timeout": {
               "type": "string",
+              "deprecated": true,
               "pattern": "^([0-9]+(h|m|s))*$",
-              "description": "How long a person keeps a Run they took before it waits to be taken again, as a Go duration of at least a minute. Empty is 168h."
+              "description": "Not used since ADR-0232: a Run on a person's computer ends as any Run does, when its worker stops renewing its Lease."
             }
           }
         },

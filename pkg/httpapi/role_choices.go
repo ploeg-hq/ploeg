@@ -33,7 +33,7 @@ const (
 
 var trialRef = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 
-const roleChoiceRule = "names each Role once and chooses at least one of: a harness key or a model alias from the Teams read; an agent with a name of at most 80 or a ref of at most 128 characters; instructions of at most 4000 characters; skills and tools, each a list of ids the Teams read gives for the Role; maxBudgetUsd from 0.1; maxMinutes from 5 to 1440; whenStuck, a choice of the same parts without a role, a whenStuck and a trial; and trial, such a choice with a ref of at most 64 letters, digits, dots, dashes and underscores and with tasks from 1 to 100."
+const roleChoiceRule = "names each Role once and chooses at least one of: a harness key or a model alias from the Teams read; an agent with a name of at most 80 or a ref of at most 128 characters; instructions of at most 4000 characters; skills and tools, each a list of ids the Teams read gives for the Role; maxBudgetUsd from 0.1; maxMinutes from 5 to 1440; whenStuck, a choice of the same parts without a role, a whenStuck and a trial; trial, such a choice with a ref of at most 64 letters, digits, dots, dashes and underscores and with tasks from 1 to 100; and runsOn, which is own-computer or absent, and which whenStuck and trial do not have."
 
 func validRoleChoices(choices work.RoleChoices) bool {
 	seen := map[string]bool{}
@@ -56,6 +56,7 @@ func validRoleChoice(c work.RoleChoice) bool {
 		!validOffers(c.Skills), !validOffers(c.Tools),
 		c.MaxBudgetUSD != 0 && !(c.MaxBudgetUSD >= minChoiceBudgetUSD && !math.IsInf(c.MaxBudgetUSD, 1)),
 		c.MaxMinutes != 0 && (c.MaxMinutes < minChoiceMinutes || c.MaxMinutes > maxChoiceMinutes),
+		c.RunsOn != "" && c.RunsOn != work.RunsOnOwnComputer,
 		c.WhenStuck != nil && !validNestedChoice(*c.WhenStuck),
 		c.Trial != nil && (!trialRef.MatchString(c.Trial.Ref) || c.Trial.Tasks < 1 || c.Trial.Tasks > maxTrialTasks || !validNestedChoice(c.Trial.RoleChoice)):
 		return false
@@ -64,7 +65,7 @@ func validRoleChoice(c work.RoleChoice) bool {
 }
 
 func validNestedChoice(c work.RoleChoice) bool {
-	return c.Role == "" && c.WhenStuck == nil && c.Trial == nil && validRoleChoice(c)
+	return c.Role == "" && c.WhenStuck == nil && c.Trial == nil && c.RunsOn == "" && validRoleChoice(c)
 }
 
 func plainLine(text string, limit int) bool {
@@ -122,13 +123,13 @@ func normalOffers(refs []string) []string {
 // and itself admits what was chosen for it (ADR-0216, ADR-0218), and answers
 // the refusal itself. Unlike a choice for the whole Work Item, one a Role
 // does not admit is refused and never falls back to its default.
-func (s *Server) admitsRoleChoices(ctx context.Context, w http.ResponseWriter, team string, planned []string, choices work.RoleChoices) bool {
+func (s *Server) admitsRoleChoices(ctx context.Context, w http.ResponseWriter, team string, planned []string, itemHarness string, choices work.RoleChoices) bool {
 	for _, c := range choices {
 		if !slices.Contains(planned, c.Role) {
 			operatorError(w, 422, "role_not_in_plan", "Role "+c.Role+" is not in the plan of team "+team+". Its Roles: "+strings.Join(planned, ", ")+".")
 			return false
 		}
-		if !s.admitsRoleChoice(ctx, w, team, c) || (c.WhenStuck != nil && !s.admitsRoleChoice(ctx, w, team, *c.WhenStuck)) ||
+		if !s.admitsRoleChoice(ctx, w, team, c) || !s.admitsRunsOn(w, team, itemHarness, c) || (c.WhenStuck != nil && !s.admitsRoleChoice(ctx, w, team, *c.WhenStuck)) ||
 			(c.Trial != nil && !s.admitsTrial(ctx, w, team, c.Trial.RoleChoice)) {
 			return false
 		}
@@ -290,7 +291,7 @@ func chosenGrant(g toolregistry.Grant, c work.RoleChoice) toolregistry.Grant {
 
 func roleChoiceJSON(c work.RoleChoice) map[string]any {
 	out := chosenJSON(c)
-	out["role"], out["whenStuck"], out["trial"] = c.Role, nil, nil
+	out["role"], out["whenStuck"], out["trial"], out["runsOn"] = c.Role, nil, nil, nullString(c.RunsOn)
 	if c.WhenStuck != nil {
 		out["whenStuck"] = chosenJSON(*c.WhenStuck)
 	}

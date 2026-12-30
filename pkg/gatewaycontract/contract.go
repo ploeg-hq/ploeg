@@ -16,6 +16,10 @@ const (
 	GrantsPath          = "/api/v1/credential-gateway/grants"
 	SessionGrantsPath   = "/api/v1/credential-gateway/session-grants"
 	AuditPath           = "/api/v1/credential-gateway/audit"
+	ComputersPath       = "/api/v1/credential-gateway/computers"
+	// TicketHeader carries the ticket of a Run pod on a person's own computer
+	// to the gateway's computer listener (ADR-0232).
+	TicketHeader = "X-Ploeg-Computer-Ticket"
 )
 
 // Refusal reasons the gateway and ploegd name.
@@ -34,6 +38,7 @@ const (
 	RefusedSession      = "session_refused"
 	RefusedSessionNone  = "session_unknown"
 	RefusedPullRequest  = "not_the_runs_pull_request"
+	RefusedTicket       = "ticket_refused"
 )
 
 // Pin is the pod that claimed a Run through a credential gateway: its
@@ -43,6 +48,32 @@ type Pin struct {
 	PodName   string `json:"podName"`
 	PodUID    string `json:"podUid"`
 	PodIP     string `json:"podIp"`
+}
+
+const ownComputer = "own-computer/"
+
+// OwnComputerPod is the name and the address the pod of a session on a
+// person's own computer has in a Pin, whose PodUID is the session's id
+// (ADR-0232). No pod of a cluster has a slash in either.
+func OwnComputerPod(sessionID string) string { return ownComputer + sessionID }
+
+// OnOwnComputer reports whether the pin is a pod on a person's own computer.
+func (p Pin) OnOwnComputer() bool {
+	return p.PodUID != "" && p.PodIP == OwnComputerPod(p.PodUID) && p.PodName == p.PodIP
+}
+
+// ComputerRequest asks ploegd which session on a person's own computer a
+// ticket belongs to.
+type ComputerRequest struct {
+	Ticket string `json:"ticket"`
+}
+
+// Computer is a live session on a person's own computer and the Team and Role
+// of its one Run.
+type Computer struct {
+	SessionID string `json:"sessionId"`
+	Team      string `json:"team"`
+	Role      string `json:"role"`
 }
 
 // GrantRequest asks ploegd for the grant of the Run a capability belongs to.

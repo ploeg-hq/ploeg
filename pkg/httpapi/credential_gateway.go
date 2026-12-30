@@ -113,7 +113,8 @@ func (g *CredentialGateways) bindingForTeam(team string) (GatewayBinding, bool) 
 	return GatewayBinding{}, false
 }
 
-func (g *CredentialGateways) gates(team string) bool {
+// Gates reports whether the Team runs behind a credential gateway.
+func (g *CredentialGateways) Gates(team string) bool {
 	_, gated := g.bindingForTeam(team)
 	return gated
 }
@@ -374,6 +375,7 @@ func (s *Server) registerCredentialGateway(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+gatewaycontract.GrantsPath, s.handleGatewayGrant)
 	mux.HandleFunc("POST "+gatewaycontract.AuditPath, s.handleGatewayAudit)
 	mux.HandleFunc("POST "+gatewaycontract.SessionGrantsPath, s.handleGatewaySessionGrant)
+	mux.HandleFunc("POST "+gatewaycontract.ComputersPath, s.handleGatewayComputer)
 }
 
 func (s *Server) handleGatewayGrant(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,12 @@
+{{- $pods := include "ploeg.ownComputerPods" . | fromJsonArray }}
+{{- if $pods }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ploeg.fullname" . }}-own-computer
+  labels: {{- include "ploeg.labels" . | nindent 4 }}
+data:
+  pods.json: |
+    {{- $pods | toPrettyJson | nindent 4 }}
+{{- end }}

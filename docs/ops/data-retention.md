@@ -26,6 +26,7 @@ What Ploeg keeps, for how long, what you can switch off, and what it never delet
 | Pull request facts | `pull_requests` and `pull_request_*` | Titles, review states, CI results, changed file paths (never file contents), labels. `pull_request_fits` holds the file paths in which two open ones conflict | For the life of the database. Changed paths and events are replaced when Ploeg reads the pull request again |
 | Webhook delivery ids | `forge_deliveries` | Forge and tracker delivery ids, synthetic ids derived from the payload, and each delivery's claim and completion time; no payload | 48 hours, then the sweep deletes them ([sweep.go](../../cmd/ploegd/sweep.go), `deliveryRetention`) |
 | Leases | `leases` | None | Until the Lease is released, expires or its Run ends |
+| Starts on people's own computers | `computer_sessions` | The person's id and the SHA-256 of the ticket, never the ticket | As long as their Run |
 | Run tokens | `agent_runs.run_token` | A credential while its Run is live | For the life of the database. No operator read, metric or log returns it; operator reads show only the alias `ploeg-<first 12 hex>` |
 
 Ploeg never stores the gateway key itself (only LiteLLM's hashed id), the forge token a Run used (only its id), the worker bootstrap token, or the text of an Ask or chat message. It never stores file contents of a repository, except where the agent printed them into a transcript, a person attached a file as context, or two Shifts change the same file at the same time, and then only until they close.

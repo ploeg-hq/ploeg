@@ -64,6 +64,9 @@ func run(log *slog.Logger) error {
 	if model := g.Handler(credentialgateway.FamilyModel); model != nil {
 		listeners = append(listeners, listener{envOr("PLOEG_GATEWAY_MODEL_ADDR", ":8082"), model})
 	}
+	if addr := os.Getenv("PLOEG_GATEWAY_COMPUTER_ADDR"); addr != "" {
+		listeners = append(listeners, listener{addr, g.ComputerHandler()})
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	log.Info("ploeg-credential-gateway starting", "version", version, "namespace", cfg.Namespace, "bootstraps", len(cfg.Bootstraps))

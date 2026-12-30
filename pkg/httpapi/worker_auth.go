@@ -188,7 +188,7 @@ func (s *Server) WorkerHandler(next http.Handler) http.Handler {
 			}
 			r.Body = io.NopCloser(bytes.NewReader(body))
 			if gated {
-				r = r.WithContext(withGatewayClaim(r.Context()))
+				r = r.WithContext(withComputerSession(withGatewayClaim(r.Context()), pin))
 			}
 			capture := &workerResponse{header: make(http.Header)}
 			next.ServeHTTP(capture, r)

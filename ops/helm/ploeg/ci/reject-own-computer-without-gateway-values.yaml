@@ -1,0 +1,18 @@
+# CI-only values that MUST fail to render (scripts/helm-golden.sh): without the
+# credential gateway a Run pod holds Ploeg's own credentials, so it never runs
+# on a person's own computer (ADR-0232).
+executor:
+  enabled: true
+  type: keda
+  ownComputer:
+    teams: [bronze]
+    ingressFrom:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: gateway}}
+  teams:
+    - name: bronze
+      model: litellm_proxy/deepseek-chat
+      budget: "2"
+      plan:
+        - roles:
+            - {name: builder, writes: true}
+supportProfile: unsupported

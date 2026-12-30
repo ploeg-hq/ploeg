@@ -231,7 +231,7 @@ func (s *Store) HandBackOwnComputerRun(ctx context.Context, in OwnComputerHandBa
 		}
 	}
 	if harness != "" {
-		err = waitForClient(ctx, tx, in.WorkItemID, p.team, p.role, harness, p.round)
+		err = waitForPerson(ctx, tx, waitingRun{workItemID: in.WorkItemID, team: p.team, role: p.role, harness: harness, carrier: CarrierClient, round: p.round})
 	}
 	if err != nil {
 		return 0, err
@@ -260,7 +260,7 @@ func giveToAgent(ctx context.Context, tx pgx.Tx, p pendingRun, selection RoleSel
 		return "", err
 	}
 	harness, model := selection.Resolve(asked.forRole(p.role))
-	carrier := selection.carrierOf(harness)
+	carrier := selection.carrierOf(harness, asked.runsOn(p.role))
 	if _, err := tx.Exec(ctx, `UPDATE agent_runs SET harness_requested = NULLIF($2, ''), model_selected = NULLIF($3, ''), carrier = NULLIF($4, '') WHERE id = $1`,
 		p.runID, harness, model, carrier); err != nil {
 		return "", err
@@ -268,10 +268,7 @@ func giveToAgent(ctx context.Context, tx pgx.Tx, p pendingRun, selection RoleSel
 	if carrier != "" {
 		return harness, nil
 	}
-	_, err = tx.Exec(ctx, `UPDATE work_items SET updated_at = now(),
-			state = CASE WHEN EXISTS (SELECT 1 FROM agent_runs WHERE shift_id = $2 AND started_at IS NOT NULL) THEN $3 ELSE $4 END
-		WHERE id = $1`, p.workItemID, p.shiftID, string(work.StateActive), string(work.StateQueued))
-	return "", err
+	return "", stopWaitingForPerson(ctx, tx, p.workItemID, p.shiftID)
 }
 
 func forgetOwnComputer(ctx context.Context, tx pgx.Tx, workItemID int64, role string) (runRequest, error) {
