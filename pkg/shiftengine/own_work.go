@@ -213,22 +213,25 @@ func (w *OwnWorkWatch) Start(ctx context.Context, workItemID int64) {
 	}
 }
 
-// MoveTask moves the tracker task of own work to the status its tracker maps
-// state to. It says nothing on the task: the person knows what they do. Work
-// no tracker holds has no task to move.
-func (w *OwnWorkWatch) MoveTask(ctx context.Context, workItemID int64, state work.State) {
+// MoveTask moves the tracker task of a Work Item to the status its tracker
+// maps state to, for a person who said so, and reports whether it did. It says
+// nothing on the task: the person knows what they do. Work no tracker holds
+// has no task to move.
+func (w *OwnWorkWatch) MoveTask(ctx context.Context, workItemID int64, state work.State) bool {
 	item, err := w.Store.WorkItem(ctx, workItemID)
 	if err != nil {
 		w.log().Error("own work: tracker status not written: work item read failed", "work_item", workItemID, "err", err)
-		return
+		return false
 	}
 	tp, ok := w.Trackers[item.Provider]
 	if !ok || item.ExternalID == "" {
-		return
+		return false
 	}
 	if err := tp.SetStatus(ctx, item.ExternalID, state); err != nil {
 		w.log().Warn("own work: tracker status write failed", "work_item", workItemID, "external_id", item.ExternalID, "state", string(state), "err", err)
+		return false
 	}
+	return true
 }
 
 func (w *OwnWorkWatch) forgeID(t work.Target) string {

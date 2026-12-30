@@ -189,6 +189,9 @@ type Team struct {
 	// other open pull requests of their repository and to being merged with
 	// them on trial before review (ADR-0226). Omitted = neither happens.
 	FitOpenPullRequests bool `yaml:"fitOpenPullRequests"`
+	// LiveMessages lets this Team's agents talk while they work, or keeps
+	// them from it (ADR-0220). Omitted = the Team follows PLOEG_LIVE_MESSAGES.
+	LiveMessages *bool `yaml:"liveMessages"`
 	// CreatedWork limits the Work Items this Team's Runs may create
 	// (ADR-0031). Absent fields take followup.Default.
 	CreatedWork *CreatedWork `yaml:"createdWork"`
@@ -833,6 +836,18 @@ func (f *File) FitsOpenPullRequests() map[string]bool {
 	for name, t := range f.Teams {
 		if t.FitOpenPullRequests {
 			out[name] = true
+		}
+	}
+	return out
+}
+
+// LiveMessages says for every Team that set liveMessages whether its agents
+// talk while they work. A team that is missing follows the installation.
+func (f *File) LiveMessages() map[string]bool {
+	out := map[string]bool{}
+	for name, t := range f.Teams {
+		if t.LiveMessages != nil {
+			out[name] = *t.LiveMessages
 		}
 	}
 	return out

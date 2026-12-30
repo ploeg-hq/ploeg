@@ -196,12 +196,12 @@ func (s *Store) toldWhileWorking(ctx context.Context, runID int64) (map[string]b
 	return heard, err
 }
 
-// WorkItemOfRun returns the Work Item of a running Run and whether the Run
-// writes.
-func (s *Store) WorkItemOfRun(ctx context.Context, runToken string) (workItemID int64, writes bool, err error) {
-	err = s.pool.QueryRow(ctx, `SELECT work_item_id, writes FROM agent_runs WHERE run_token = $1 AND state = 'running'`, runToken).Scan(&workItemID, &writes)
+// WorkItemOfRun returns the Work Item and the Team of a running Run and
+// whether the Run writes.
+func (s *Store) WorkItemOfRun(ctx context.Context, runToken string) (workItemID int64, team string, writes bool, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT work_item_id, team, writes FROM agent_runs WHERE run_token = $1 AND state = 'running'`, runToken).Scan(&workItemID, &team, &writes)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, false, ErrUnknownRun
+		return 0, "", false, ErrUnknownRun
 	}
-	return workItemID, writes, err
+	return workItemID, team, writes, err
 }

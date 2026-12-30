@@ -34,7 +34,7 @@ func (s *Server) pullRequestsBeside(team string, item work.WorkItem) (provider.P
 // writing Run works on, newest first. The Run's own pull request and those of
 // other versions of its task are left out (ADR-0215).
 func (s *Server) handleRunOpenPullRequests(w http.ResponseWriter, r *http.Request) {
-	id, writes, err := s.Store.WorkItemOfRun(r.Context(), r.PathValue("token"))
+	id, _, writes, err := s.Store.WorkItemOfRun(r.Context(), r.PathValue("token"))
 	if err != nil {
 		s.runError(w, err)
 		return

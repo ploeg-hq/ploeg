@@ -301,6 +301,10 @@ type OperatorItem struct {
 	// AwaitsChoice says that a person has yet to choose between this version
 	// of a task and others (ADR-0233).
 	AwaitsChoice bool `json:"awaitsChoice"`
+	// AwaitsAnswerTaken says that the last Shift ended with an answer instead
+	// of a change, and that a person has yet to say whether it settles the
+	// task (ADR-0236).
+	AwaitsAnswerTaken bool `json:"awaitsAnswerTaken"`
 	// OwnWork is the work a person does or did on this Work Item themselves
 	// (ADR-0227), nil when nobody did.
 	OwnWork *OperatorOwnWork `json:"ownWork"`
@@ -510,7 +514,7 @@ type OperatorDetail struct {
 	// Versions are all versions of the Work Item's task, this one included,
 	// oldest first (ADR-0215); empty when it has only one.
 	Versions []OperatorVersion `json:"versions"`
-	// LiveMessages is whether an agent of this Ploeg can say something to
+	// LiveMessages is whether an agent of the item's Team can say something to
 	// other agents, and be told something, while it works (ADR-0220). The
 	// server fills it. Messages are what the Work Item's agents said.
 	LiveMessages bool               `json:"liveMessages"`
@@ -598,7 +602,7 @@ var operatorItemJSON = `jsonb_build_object(
 	'team', i.team, 'state', i.state, 'kind', i.kind, 'title', left(i.title, 4096), 'description', left(i.description, 16384),
 	'url', left(i.url, 4096), 'priority', i.priority, 'attempts', i.attempts, 'infraFailures', i.infra_failures,
 	'nextEligibleAt', i.next_eligible_at, 'createdAt', i.created_at, 'updatedAt', i.updated_at,
-	'harness', i.harness_requested, 'roles', ` + roleChoicesSQL("i.role_instructions", "i.role_choices") + `, 'versionOf', i.version_of::text, 'awaitsChoice', ` + awaitsChoiceSQL("i") + `, 'ownWork', ` + operatorOwnWorkJSON + `,
+	'harness', i.harness_requested, 'roles', ` + roleChoicesSQL("i.role_instructions", "i.role_choices") + `, 'versionOf', i.version_of::text, 'awaitsChoice', ` + awaitsChoiceSQL("i") + `, 'awaitsAnswerTaken', ` + awaitsAnswerTakenSQL("i") + `, 'ownWork', ` + operatorOwnWorkJSON + `,
 	'target', CASE WHEN i.target_forge <> '' AND i.target_owner <> '' AND i.target_repo <> '' THEN
 		jsonb_build_object('forge', i.target_forge, 'owner', i.target_owner, 'repo', i.target_repo, 'baseBranch', i.target_base_branch) ELSE NULL END,
 	'latestShift', (SELECT ` + operatorShiftJSON + ` FROM shifts sh WHERE sh.work_item_id = i.id ORDER BY sh.id DESC LIMIT 1),

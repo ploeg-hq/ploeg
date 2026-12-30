@@ -632,8 +632,9 @@ them, decides which Work Item may get one, and leaves it there as a note with
 a `commandId` made from the message's `id`, so that a retry sends it once. It
 says in the note's text whose agent speaks, because the agent that reads it
 weighs a colleague's words differently from a person's. Do not pass messages
-between versions of one task (`versions`). A ploegd without the setting
-answers `liveMessages: false` and an empty list; an older one omits both.
+between versions of one task (`versions`). The installation turns
+it on, or one Team does with `liveMessages`: for a Work Item whose Team does not
+talk ploegd answers `liveMessages: false`, and an older one omits both.
 
 ### Which pull request goes first
 
@@ -826,6 +827,18 @@ and `chosenBy`. It answers 409 `nothing_to_choose`, `version_without_pull_reques
 `version_merged`, `version_taken_back`, `choice_replaced` or
 `command_conflict`, and 502 `pull_request_not_open` when the forge would not
 open the pull request; each changes nothing.
+
+A task can be a question. Its writer then changes nothing and answers, the
+Shift closes `nothing_changed`, and the Work Item says `awaitsAnswerTaken`
+until a person says whether that settles it. `POST
+/api/v1/operator/work-items/{id}/take-answer`, without a body, says that it
+does ([ADR-0236](../adrs/0236-a-person-takes-an-answer-and-that-finishes-the-work-item.md),
+proposed): the Work Item is `done`, and so is its tracker task where a merge
+would set it to done (`answerTaken.taskDone`). It starts nothing and spends
+nothing. A repeat answers `replayed`. It answers 409 `no_answer_to_take` when
+the last Shift ended another way or a person does the work themselves. To ask
+on, requeue the Work Item with a note. Closing the task in its tracker does
+the same.
 
 The body may also name a `harness` and a `model`
 ([ADR-0098](../adrs/0098-an-operator-admission-may-choose-each-runs-harness-from-its-teams-allowlist.md),
