@@ -46,11 +46,20 @@ func openWorkerRepository(ctx context.Context, checkoutDir, remote, token string
 	if err != nil {
 		return nil, err
 	}
+	return openWorkerRepositoryIn(ctx, filepath.Dir(workTree), workTree, remote, token)
+}
+
+// openWorkerRepositoryIn makes the repository in parent, or in the worker's
+// temporary directory when parent is empty. One that is used more than once
+// while the agent works belongs in the latter: the harness container shares the
+// work directory, and a git configuration it could change would get the Run's
+// forge token with the next fetch.
+func openWorkerRepositoryIn(ctx context.Context, parent, workTree, remote, token string) (*workerRepository, error) {
 	refs, err := readCheckoutRefs(filepath.Join(workTree, ".git"))
 	if err != nil {
 		return nil, fmt.Errorf("read the checkout's refs: %w", err)
 	}
-	gitDir, err := os.MkdirTemp(filepath.Dir(workTree), workerGitDirPattern)
+	gitDir, err := os.MkdirTemp(parent, workerGitDirPattern)
 	if err != nil {
 		return nil, err
 	}

@@ -26,6 +26,7 @@ Every column is written once and is `NULL` for a Run claimed before migration `0
 | `review_findings` | 8,000 bytes | The last review's findings by id, with the writer's answers for a reader (ADR-0121) |
 | `questions` | 4,000 bytes | Questions earlier Runs asked and their answers (ADR-0121) |
 | `active_work` | 2,000 bytes | Other live Shifts on the same repository and the paths they touch, overlaps first (ADR-0123) |
+| `open_pull_requests` | 4,000 bytes | The other pull requests open on the same base branch and the files each changes, newest first. Only for a writing Run of a Team with `fitOpenPullRequests` ([ADR-0226](../adrs/0226-a-writing-run-fits-its-pull-request-beside-the-others-that-are-open-before-review.md), proposed) |
 
 `PLOEG_KNOWLEDGE_BUDGET_BYTES` sets the knowledge budget the four levels split. A level's unused budget is not lent to another.
 
@@ -52,6 +53,16 @@ With `PLOEG_LIVE_MESSAGES=on` (chart `liveMessages.enabled`, [ADR-0220](../adrs/
 | `claude-environment` | Not at all; its prompt does not mention it |
 
 The same exchange carries what the agent says to others and which files it plans to change, which it writes to `PLOEG_OUTBOX_FILE`. Every 30 seconds the worker adds the files the Run changed in its checkout, so that an agent that names none still shows where it works. When another Run changes one of those files too, the worker also sends how its own Run changed it, and the other agent is shown that: a warning alone sent agents looking for a version that is on no branch yet. ploegd keeps the messages in `run_messages` and lists them in the Work Item's detail as `messages`. It passes none of them on: an operator consumer decides who gets one and leaves it as a note.
+
+## Fitting beside the other open pull requests
+
+A Team with `fitOpenPullRequests: true` ([how to](../how-to/let-pull-requests-fit-beside-each-other.md)) has its writing Runs merged on trial with the other open pull requests. The worker reads them when the Run starts, every five minutes, and once more before it delivers. The agent gets what concerns it in three places:
+
+| When | What |
+| --- | --- |
+| In the prompt | The list, with the files each pull request changes |
+| When it changes a file one of them changes too | How the other changed it, within seconds of its next step, or in the board file for a Harness that takes nothing during a turn. This needs no `PLOEG_LIVE_MESSAGES` |
+| When its turn ends and the trial finds a conflict | One further turn, together with the catch-up above. `exec` and `openhands` take none |
 
 ## Do Work Item Notes help?
 

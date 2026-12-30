@@ -332,6 +332,42 @@
         }
       }
     },
+    "pullRequestFit": {
+      "type": "object",
+      "description": "The recorded trial merges of a Work Item's pull request. Ploeg leaves out a pull request that was merged or closed since, and counts one that got a new head as untried. The other direction is recorded on the other Work Item: the pull request delivered last holds the newest result for a pair.",
+      "properties": {
+        "beside": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "The open pull requests into the same base branch that change a file this one changes too, by number. Empty = this one shares no file with another that was compared.",
+          "items": { "$ref": "#/$defs/pullRequestBeside" }
+        },
+        "untried": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many open pull requests were not compared or not merged on trial, so nothing is known of them: a branch that could not be read, one that conflicts with the base branch itself, one past the limit, or one that got a new head since."
+        },
+        "headSha": { "type": "string", "description": "The head commit of this pull request that was merged on trial." },
+        "checkedAt": { "type": "string", "format": "date-time", "description": "When it was merged on trial." }
+      },
+      "required": ["beside", "untried", "headSha", "checkedAt"],
+      "additionalProperties": false
+    },
+    "pullRequestBeside": {
+      "type": "object",
+      "description": "One open pull request merged on trial with the delivered one (ADR-0226). The result holds for these two heads and no longer once either moves.",
+      "properties": {
+        "number": { "type": "integer", "minimum": 1 },
+        "url": { "type": "string" },
+        "head": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$", "description": "The head commit it was merged on trial at." },
+        "draft": { "type": "boolean", "description": "true = it was a draft, which never goes first. Absent = it was not." },
+        "shared": { "type": "array", "maxItems": 20, "items": { "type": "string" }, "description": "The files both change, at most 20." },
+        "conflicts": { "type": "array", "maxItems": 20, "items": { "type": "string" }, "description": "The files that need a choice when both are merged, at most 20. Absent = they merge. A file that conflicts with the base branch anyway is left out." },
+        "goesFirst": { "type": "boolean", "description": "true = they conflict and this other pull request is the one to merge first: it was opened earlier and is no draft. Absent = it is not." }
+      },
+      "required": ["number", "head", "shared"],
+      "additionalProperties": false
+    },
     "pullRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -432,6 +468,13 @@
         "mergedBy": {
           "type": "string",
           "description": "The forge login that merged the pull request. Absent when unknown."
+        },
+        "fit": {
+          "description": "How the pull request merges with the others that were open when its last Run delivered it (ADR-0226, proposed). Null when its Team does not fit its pull requests, when it was never tried, and once its own head moved or it was merged or closed: null means unknown, never that it fits. Absent from an older Ploeg.",
+          "anyOf": [
+            { "$ref": "#/$defs/pullRequestFit" },
+            { "type": "null" }
+          ]
         },
         "headSha": {
           "type": "string",
@@ -7444,7 +7487,8 @@
             "tenant",
             "review_findings",
             "questions",
-            "active_work"
+            "active_work",
+            "open_pull_requests"
           ]
         },
         "budget": {

@@ -22,6 +22,7 @@ These runbooks cover the recurring operator tasks for a cluster deployment of Pl
 | [Use a forge with a private certificate authority](use-a-forge-with-a-private-certificate-authority.md) | `ploegd` stops with `x509: certificate signed by unknown authority` |
 | [Recover from a failed upgrade](recover-from-a-failed-upgrade.md) | `ploegd` stops on a migration after an upgrade, the new release misbehaves, or you must decide between rolling back and restoring |
 | [Give Runs a toolchain and checks](give-runs-a-toolchain-and-checks.md) | Agents open pull requests that fail checks they could not run in the sandbox |
+| [Let pull requests fit beside each other](let-pull-requests-fit-beside-each-other.md) | Several agents change the same files at once, and the second pull request conflicts once the first is merged |
 | [Show the change before a person reviews it](show-a-change-before-review.md) | A person should get a short film of the change, with a result per acceptance criterion, when Ploeg asks for a review |
 | [Route a board that serves several repositories](route-a-multi-repo-board.md) | One board holds tickets for more than one repository, or a ticket was refused with a `repo/*` label reason |
 | [Send deploys from a pipeline to Ploeg](send-deploys-from-a-pipeline.md) | An operator consumer should see where a merged change is live |

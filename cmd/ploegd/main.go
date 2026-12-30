@@ -596,6 +596,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 		WorkTargets:           &httpapi.WorkTargets{Service: workTargets},
 		ToolRegistry:          tools,
 		LiveMessages:          liveMessages,
+		FitOpenPullRequests:   cfg.FitsOpenPullRequests(),
 	}
 	runtimeTeams.OnStopped = func(ctx context.Context, runTokens, forgeTokenIDs []string) {
 		srv.StopRunCredentials(ctx, "expired Team drain", runTokens, forgeTokenIDs)
@@ -610,6 +611,7 @@ func runWithSecretStore(ctx context.Context, log *slog.Logger, openSecretStore f
 	}
 	log.Info("forge follow-ups loaded", "teams", len(srv.FollowUps))
 	log.Info("fast checks loaded", "repositories", len(srv.FastChecks))
+	log.Info("teams that fit their pull requests beside the others open", "teams", len(srv.FitOpenPullRequests))
 	if engine != nil {
 		engine.OutcomeNotes = srv.Notes != nil
 		srv.WorkItemLink = engine.PrivateWorkItemLink

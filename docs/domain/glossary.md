@@ -113,6 +113,13 @@ The component that performs admitted Runs and reports progress and outcomes. Cur
 
 **See also:** [Run](#run)  
 
+## Fit
+*Context: Dispatch*
+
+How a Work Item's pull request merges with the others that are open into the same base branch, as merging them on trial showed (Ploeg ADR-0226, proposed): which ones change a file it changes too, in which files the two conflict, and which of the two goes first, the oldest that is no draft. A writing Run of a Team with fitOpenPullRequests reports it with its delivery, after its agent got one further turn to change its own work. It is about two commits: it is unknown once the pull request moved, and it changes no Work Item state.
+
+**See also:** [Run](#run), [Work Item](#work-item), [Follow-Up](#follow-up)  
+
 ## Follow-Up
 *Context: Dispatch*
 

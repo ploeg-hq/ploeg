@@ -185,6 +185,10 @@ type Team struct {
 	// ForgeFollowUps opts this team in to acting on forge events on its pull
 	// requests. Omitted = forge events are recorded and nothing else happens.
 	ForgeFollowUps work.ForgeFollowUps `yaml:"forgeFollowUps"`
+	// FitOpenPullRequests opts this Team's writing Runs in to being shown the
+	// other open pull requests of their repository and to being merged with
+	// them on trial before review (ADR-0226). Omitted = neither happens.
+	FitOpenPullRequests bool `yaml:"fitOpenPullRequests"`
 	// CreatedWork limits the Work Items this Team's Runs may create
 	// (ADR-0031). Absent fields take followup.Default.
 	CreatedWork *CreatedWork `yaml:"createdWork"`
@@ -818,6 +822,17 @@ func (f *File) ForgeFollowUps() map[string]work.ForgeFollowUps {
 	for name, t := range f.Teams {
 		if t.ForgeFollowUps.Enabled() {
 			out[name] = t.ForgeFollowUps
+		}
+	}
+	return out
+}
+
+// FitsOpenPullRequests names every Team that set fitOpenPullRequests.
+func (f *File) FitsOpenPullRequests() map[string]bool {
+	out := map[string]bool{}
+	for name, t := range f.Teams {
+		if t.FitOpenPullRequests {
+			out[name] = true
 		}
 	}
 	return out

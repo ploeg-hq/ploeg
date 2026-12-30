@@ -226,6 +226,10 @@ type Server struct {
 	// agents, name the files it plans to change and be told something at its
 	// next step (ADR-0220). False answers 404 on the route that carries it.
 	LiveMessages bool
+	// FitOpenPullRequests names the Teams whose writing Runs are shown the
+	// other open pull requests of their repository and are merged with them on
+	// trial before review (ADR-0226).
+	FitOpenPullRequests map[string]bool
 	// Notes is the Tenant's notes graph (ADR-0088, proposed). Nil writes
 	// and serves no Work Item Notes, so a Run's learnings stay where the
 	// worker keeps them.
@@ -394,6 +398,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/v1/runs/{token}/notes", s.handleRunNotes)
 	mux.HandleFunc("POST /api/v1/runs/{token}/board", s.handleRunBoard)
 	mux.HandleFunc("POST /api/v1/runs/{token}/messages", s.handleRunMessages)
+	mux.HandleFunc("GET /api/v1/runs/{token}/open-pull-requests", s.handleRunOpenPullRequests)
 	mux.HandleFunc("POST /api/v1/runs/{token}/claude-session", s.handleRecordClaudeSession)
 	mux.HandleFunc("GET /api/v1/runs/{token}/claude-session", s.handleClaudeSessionState)
 	mux.HandleFunc("POST /api/v1/runs/{token}/transcript", s.handleRunTranscript)
@@ -910,6 +915,10 @@ type claimResponse struct {
 	// LiveMessages is whether the Run's agent takes part in the messages of
 	// POST /api/v1/runs/{token}/messages (ADR-0220).
 	LiveMessages bool `json:"liveMessages,omitempty"`
+	// OpenPullRequests is whether a writing Run is to read GET
+	// /api/v1/runs/{token}/open-pull-requests and fit its own beside them
+	// (ADR-0226).
+	OpenPullRequests bool `json:"openPullRequests,omitempty"`
 }
 
 // FastCheckRoute keys Server.FastChecks: a repository "owner/name" on a forge
@@ -1105,6 +1114,7 @@ func (s *Server) respondClaimedRun(w http.ResponseWriter, r *http.Request, req c
 	resp.LiveMessages = s.LiveMessages && run.ShiftID != 0 && resp.Board != nil
 	if run.Writes {
 		resp.Handback = s.claimHandback(r.Context(), run.ShiftID, run.Round)
+		_, resp.OpenPullRequests = s.pullRequestsBeside(req.Team, run.Item)
 	}
 	resp.FastCheck = s.fastCheckFor(run.Item, run.Writes)
 	// Push rights are minted per writing Run, so holding the Lease and being
@@ -1331,6 +1341,9 @@ func validateOutcomeReport(req harness.OutcomeReport) error {
 		if err := req.Verification.Validate(); err != nil {
 			return err
 		}
+	}
+	if err := validateFit(req.Delivery); err != nil {
+		return err
 	}
 	if req.Delivery != nil && !req.Delivery.Observed.Valid() {
 		return errors.New("delivery.observed must be opened, updated, none or unknown")

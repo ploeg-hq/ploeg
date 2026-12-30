@@ -151,6 +151,10 @@ type ClaimResponse struct {
 	// and be told something, while it works (ADR-0220). False from an older
 	// ploegd.
 	LiveMessages bool `json:"liveMessages,omitempty"`
+	// OpenPullRequests is whether ploegd lists the other open pull requests of
+	// a writing Run's repository, for the worker to fit its own beside them
+	// (ADR-0226). False from an older ploegd.
+	OpenPullRequests bool `json:"openPullRequests,omitempty"`
 	// Handback is set on the first writing Run of a Shift a person handed
 	// back (ADR-0142): the worker checks the branch out as the person left
 	// it and names the commits they added. Nil from an older ploegd.
@@ -590,6 +594,27 @@ func (a *APIClient) BoardChanges(ctx context.Context, runToken string, req work.
 
 // errMessagesOff is a ploegd that carries no messages for the Run.
 var errMessagesOff = errors.New("ploegd carries no messages during a Run")
+
+// OpenPullRequests lists the open pull requests beside the one the Run works on
+// (ADR-0226).
+func (a *APIClient) OpenPullRequests(ctx context.Context, runToken string) (work.OpenPullRequestsResponse, error) {
+	var out work.OpenPullRequestsResponse
+	resp, err := a.request(ctx, http.MethodGet, "/api/v1/runs/"+runToken+"/open-pull-requests", nil, a.runCredential(runToken))
+	if err != nil {
+		return out, err
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return out, errOpenPullRequestsOff
+	case resp.StatusCode != http.StatusOK:
+		return out, fmt.Errorf("open pull requests: HTTP %d", resp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
+		return out, fmt.Errorf("open pull requests: %w", err)
+	}
+	return out, nil
+}
 
 // Messages hands ploegd what the agent said and planned since the last call,
 // and answers what the agent should be told now (ADR-0220).

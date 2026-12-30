@@ -1386,5 +1386,6 @@ config: {}
 #         reworkOnChangesRequested: true  # a person's review with comments, or a comment that starts with /ploeg, sends it back
 #         reworkReviewers: [ryan]     # also send back on these logins; forge writers always count
 #         maxReworks: 3               # re-queues by reviews per Work Item; 0 = 3
+#       fitOpenPullRequests: true     # ADR-0226: merge a writing Run's work on trial with the other open pull requests and let its agent fit it; omit = off
 #       premiseCheck:                 # ADR-0123; omit = no premise check (the default)
 #         model: hetzner-qwen3-8-27b  # a gateway model priced at zero; ploegd refuses any other

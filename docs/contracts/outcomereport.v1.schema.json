@@ -342,6 +342,9 @@
         "reason": {
           "type": "string",
           "description": "why observed is unknown"
+        },
+        "fit": {
+          "$ref": "#/$defs/fit"
         }
       },
       "required": [
@@ -349,6 +352,40 @@
         "branch",
         "observed"
       ],
+      "additionalProperties": false
+    },
+    "fit": {
+      "type": "object",
+      "description": "How head merges with the other pull requests that were open into the same base branch when the Run delivered it (ADR-0226, proposed). The worker merged them on trial in a repository of its own; it changes no branch. Absent when the Team does not fit its pull requests, when a read failed and from an older worker: absent means unknown, never that it fits.",
+      "properties": {
+        "beside": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "The open pull requests into the same base branch that change a file this one changes too, by number. Empty = this one shares no file with another that was compared.",
+          "items": { "$ref": "#/$defs/pullRequestBeside" }
+        },
+        "untried": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many open pull requests were not compared or not merged on trial, so nothing is known of them: a branch that could not be read, one that conflicts with the base branch itself, one past the limit, or one that got a new head since."
+        }
+      },
+      "required": ["beside", "untried"],
+      "additionalProperties": false
+    },
+    "pullRequestBeside": {
+      "type": "object",
+      "description": "One open pull request merged on trial with the delivered one (ADR-0226). The result holds for these two heads and no longer once either moves.",
+      "properties": {
+        "number": { "type": "integer", "minimum": 1 },
+        "url": { "type": "string" },
+        "head": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$", "description": "The head commit it was merged on trial at." },
+        "draft": { "type": "boolean", "description": "true = it was a draft, which never goes first. Absent = it was not." },
+        "shared": { "type": "array", "maxItems": 20, "items": { "type": "string" }, "description": "The files both change, at most 20." },
+        "conflicts": { "type": "array", "maxItems": 20, "items": { "type": "string" }, "description": "The files that need a choice when both are merged, at most 20. Absent = they merge. A file that conflicts with the base branch anyway is left out." },
+        "goesFirst": { "type": "boolean", "description": "true = they conflict and this other pull request is the one to merge first: it was opened earlier and is no draft. Absent = it is not." }
+      },
+      "required": ["number", "head", "shared"],
       "additionalProperties": false
     },
     "modelUsage": {
