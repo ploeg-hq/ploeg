@@ -28,6 +28,8 @@ const (
 	modernProtocol   = "2026-07-28"
 	maxSessionRounds = 10
 	confirmFieldName = "confirm"
+	approveChoice    = "Approve"
+	declineChoice    = "Decline"
 )
 
 var identityName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
@@ -226,7 +228,7 @@ func (a action[In]) step(ctx context.Context, req *mcp.CallToolRequest, in In) (
 			}
 			return pages.request(state.ID, link, effect, a.confirm.seal(state)), out, nil
 		}
-		return askForm(state.ID, effect, a.confirm.seal(state)), out, nil
+		return askForm(req.ClientInfo(), state.ID, effect, a.confirm.seal(state)), out, nil
 	}
 	state, err := a.confirm.open(req.Params.RequestState)
 	if err != nil {
@@ -237,7 +239,7 @@ func (a action[In]) step(ctx context.Context, req *mcp.CallToolRequest, in In) (
 	}
 	answer, _ := req.Params.InputResponses[state.ID].(*mcp.ElicitResult)
 	if answer == nil {
-		return a.askAgain(state.ID, effect, req.Params.RequestState)
+		return a.askAgain(req.ClientInfo(), state.ID, effect, req.Params.RequestState)
 	}
 	if pages != nil {
 		if answer.Action != "accept" {
@@ -267,7 +269,7 @@ func (a action[In]) step(ctx context.Context, req *mcp.CallToolRequest, in In) (
 	if state.Effect != digest(effect) {
 		return nil, out, errors.New("what this would do changed while you decided; nothing changed. Call the tool again to see the new effect")
 	}
-	if pages == nil && (answer.Action != "accept" || answer.Content[confirmFieldName] != true) {
+	if pages == nil && !approved(req.ClientInfo(), answer) {
 		return nil, actionOut{Summary: refusal(answer)}, nil
 	}
 	who.Confirmation = state.ID + ":" + state.Effect
@@ -301,10 +303,10 @@ func (a action[In]) effect(ctx context.Context, p person, who operatorclient.Att
 // askAgain answers a retry whose inputResponses lack this confirmation with
 // the same question and state, as MCP 2026-07-28 asks of a server that is
 // missing input it needs.
-func (a action[In]) askAgain(id, effect, sealed string) (*mcp.CallToolResult, actionOut, error) {
+func (a action[In]) askAgain(client *mcp.Implementation, id, effect, sealed string) (*mcp.CallToolResult, actionOut, error) {
 	pages := a.confirm.pages
 	if pages == nil {
-		return askForm(id, effect, sealed), actionOut{}, nil
+		return askForm(client, id, effect, sealed), actionOut{}, nil
 	}
 	switch state, link, _ := pages.status(id); state {
 	case pageMissing:
@@ -317,9 +319,9 @@ func (a action[In]) askAgain(id, effect, sealed string) (*mcp.CallToolResult, ac
 	}
 }
 
-func askForm(id, effect, sealed string) *mcp.CallToolResult {
+func askForm(client *mcp.Implementation, id, effect, sealed string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{
-		InputRequests: mcp.InputRequestMap{id: &mcp.ElicitParams{Mode: "form", Message: effect, RequestedSchema: confirmSchema}},
+		InputRequests: mcp.InputRequestMap{id: &mcp.ElicitParams{Mode: "form", Message: effect, RequestedSchema: confirmSchema(client)}},
 		RequestState:  sealed,
 	}
 }
@@ -331,12 +333,33 @@ func refusal(answer *mcp.ElicitResult) string {
 	return notConfirmed
 }
 
-var confirmSchema = map[string]any{
-	"type": "object",
-	"properties": map[string]any{
-		confirmFieldName: map[string]any{"type": "boolean", "title": "Do it", "description": "Tick to let Ploeg make exactly this change."},
-	},
-	"required": []string{confirmFieldName},
+// alwaysAsks reports whether the client puts every form in front of its person.
+// T3 Code answers a form with its own Approve button only when a choice is
+// called approve. It shows that button in a Claude Code thread, and presses it
+// by itself in a Codex thread with full access, so only Claude Code gets that
+// choice; every other client gets a box that no button ticks.
+func alwaysAsks(client *mcp.Implementation) bool {
+	return client != nil && client.Name == "claude-code"
+}
+
+func approved(client *mcp.Implementation, answer *mcp.ElicitResult) bool {
+	var yes any = true
+	if alwaysAsks(client) {
+		yes = approveChoice
+	}
+	return answer.Action == "accept" && answer.Content[confirmFieldName] == yes
+}
+
+func confirmSchema(client *mcp.Implementation) map[string]any {
+	field := map[string]any{"type": "boolean", "title": "Do it", "description": "Tick to let Ploeg make exactly this change."}
+	if alwaysAsks(client) {
+		field = map[string]any{"type": "string", "title": "Do it?", "description": "Approve lets Ploeg make exactly this change.", "enum": []string{approveChoice, declineChoice}}
+	}
+	return map[string]any{
+		"type":       "object",
+		"properties": map[string]any{confirmFieldName: field},
+		"required":   []string{confirmFieldName},
+	}
 }
 
 func explainWrite(err error, commandID string) error {
