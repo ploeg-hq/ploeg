@@ -82,6 +82,9 @@ func (p *Provider) PullRequestSummary(ctx context.Context, repo string, pr int) 
 	if err != nil {
 		return provider.PullRequestSummary{}, err
 	}
+	if status == http.StatusNotFound {
+		return provider.PullRequestSummary{}, provider.NotFound(fmt.Errorf("forgejo: read %s#%d: HTTP %d", repo, pr, status))
+	}
 	if status != http.StatusOK {
 		return provider.PullRequestSummary{}, fmt.Errorf("forgejo: read %s#%d: HTTP %d", repo, pr, status)
 	}

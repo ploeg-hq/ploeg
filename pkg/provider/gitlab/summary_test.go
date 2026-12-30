@@ -2,6 +2,7 @@ package gitlab
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -69,7 +70,7 @@ func TestPullRequestSummary_ReadsOneMergeRequest(t *testing.T) {
 	if fork, err := p.PullRequestSummary(context.Background(), "acme/internal/widgets", 387); err != nil || !fork.FromFork {
 		t.Errorf("a merge request from a fork read as %+v, %v", fork, err)
 	}
-	if _, err := p.PullRequestSummary(context.Background(), "acme/internal/widgets", 1); err == nil {
-		t.Error("a missing merge request must be an error")
+	if _, err := p.PullRequestSummary(context.Background(), "acme/internal/widgets", 1); !errors.Is(err, provider.ErrNotFound) {
+		t.Errorf("a missing merge request read as %v, want not found", err)
 	}
 }

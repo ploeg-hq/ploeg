@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 
+	"github.com/ploeg-hq/ploeg/pkg/githubapi"
 	"github.com/ploeg-hq/ploeg/pkg/provider"
 )
 
@@ -49,6 +51,9 @@ func (p *Provider) ListOpenPullRequests(ctx context.Context, repo string) ([]pro
 // from GET /repos/{owner}/{repo}/pulls/{number}.
 func (p *Provider) PullRequestSummary(ctx context.Context, repo string, number int) (provider.PullRequestSummary, error) {
 	pr, err := p.pull(ctx, repo, number)
+	if githubapi.StatusOf(err) == http.StatusNotFound {
+		err = provider.NotFound(err)
+	}
 	if err != nil {
 		return provider.PullRequestSummary{}, err
 	}

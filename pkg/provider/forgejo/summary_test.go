@@ -3,6 +3,7 @@ package forgejo
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -81,8 +82,8 @@ func TestPullRequestSummary_ReadsOnePullRequest(t *testing.T) {
 	if got.FromFork {
 		t.Error("a pull request whose repository Forgejo did not name read as a fork's")
 	}
-	if _, err := p.PullRequestSummary(context.Background(), "webgrip/example", 1); err == nil {
-		t.Error("a missing pull request must be an error")
+	if _, err := p.PullRequestSummary(context.Background(), "webgrip/example", 1); !errors.Is(err, provider.ErrNotFound) {
+		t.Errorf("a missing pull request read as %v, want not found", err)
 	}
 }
 

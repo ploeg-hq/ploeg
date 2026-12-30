@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
@@ -55,7 +56,7 @@ func TestPullRequestSummary_ReadsOnePullRequest(t *testing.T) {
 	if fork, err := p.PullRequestSummary(context.Background(), "acme/widgets", 387); err != nil || !fork.FromFork {
 		t.Errorf("a pull request from a fork read as %+v, %v", fork, err)
 	}
-	if _, err := p.PullRequestSummary(context.Background(), "acme/widgets", 1); err == nil {
-		t.Error("a missing pull request must be an error")
+	if _, err := p.PullRequestSummary(context.Background(), "acme/widgets", 1); !errors.Is(err, provider.ErrNotFound) {
+		t.Errorf("a missing pull request read as %v, want not found", err)
 	}
 }
