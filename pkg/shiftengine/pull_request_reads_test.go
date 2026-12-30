@@ -260,8 +260,13 @@ func TestPullRequestReads_ConsiderTakesAWebhookOnceAndIgnoresOtherAuthors(t *tes
 	forge.lmu.Unlock()
 	w.Consider(ctx, "forgejo", "webgrip/example", 400, "ryan")
 	w.Consider(ctx, "forgejo", "webgrip/other", 386, "renovate")
+	forge.lmu.Lock()
+	forge.pulls = append(forge.pulls, provider.PullRequestSummary{Number: 401, Title: "from a fork", Author: "renovate",
+		HeadBranch: "development", BaseBranch: "development", FromFork: true})
+	forge.lmu.Unlock()
+	w.Consider(ctx, "forgejo", "webgrip/example", 401, "renovate")
 	if err := testPool.QueryRow(ctx, `SELECT count(*) FROM work_items WHERE origin = 'pull_request'`).Scan(&items); err != nil || items != 1 {
-		t.Errorf("reading items = %d, want 1: other authors and repositories are not explained", items)
+		t.Errorf("reading items = %d, want 1: other authors, other repositories and forks are not explained", items)
 	}
 	if got := itemState(t, id); got != "queued" && got != "active" {
 		t.Errorf("item state = %q", got)

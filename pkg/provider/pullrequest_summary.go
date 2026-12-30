@@ -20,12 +20,15 @@ type PullRequestSummary struct {
 	BaseBranch string
 	// URL is where a person reads the pull request.
 	URL string
+	// FromFork reports that the head branch lives in another repository, so
+	// a Run cannot check it out by its name.
+	FromFork bool
 }
 
 // PullRequestLister is implemented by a ForgeProvider that can list a
 // repository's open pull requests and read one of them with its title and
 // description (ADR-0109). A pull request from a fork is not the repository's
-// own and is never listed.
+// own: it is never listed, and reading it by number sets FromFork.
 type PullRequestLister interface {
 	ListOpenPullRequests(ctx context.Context, repo string) ([]PullRequestSummary, error)
 	PullRequestSummary(ctx context.Context, repo string, pr int) (PullRequestSummary, error)

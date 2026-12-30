@@ -78,7 +78,21 @@ func TestPullRequestSummary_ReadsOnePullRequest(t *testing.T) {
 	if got.Number != 386 || !got.Draft || got.Author != "renovate" || got.HeadBranch != "renovate/opencode" || got.BaseBranch != "development" || got.Body != "b" {
 		t.Errorf("summary = %+v", got)
 	}
+	if got.FromFork {
+		t.Error("a pull request whose repository Forgejo did not name read as a fork's")
+	}
 	if _, err := p.PullRequestSummary(context.Background(), "webgrip/example", 1); err == nil {
 		t.Error("a missing pull request must be an error")
+	}
+}
+
+func TestPullRequestSummary_SaysWhenTheBranchIsInAFork(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"number":387,"user":{"login":"someone"},"head":{"ref":"development","repo":{"full_name":"someone/fork"}}}`)
+	}))
+	defer srv.Close()
+	got, err := (&Provider{BaseURL: srv.URL}).PullRequestSummary(context.Background(), "webgrip/example", 387)
+	if err != nil || !got.FromFork {
+		t.Errorf("summary = %+v, %v; want FromFork", got, err)
 	}
 }
