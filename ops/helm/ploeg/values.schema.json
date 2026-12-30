@@ -1751,12 +1751,6 @@
               "type": "array",
               "description": "The NetworkPolicy peers that relay a person's computer to the credential gateway, required once teams names one. The gateway runs in executor.namespace, so a peer elsewhere needs a namespaceSelector.",
               "items": {"type": "object", "minProperties": 1}
-            },
-            "timeout": {
-              "type": "string",
-              "deprecated": true,
-              "pattern": "^([0-9]+(h|m|s))*$",
-              "description": "Not used since ADR-0232: a Run on a person's computer ends as any Run does, when its worker stops renewing its Lease."
             }
           }
         },

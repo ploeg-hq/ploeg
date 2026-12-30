@@ -131,7 +131,13 @@ func (r *computerRig) start(t *testing.T, id int64) computerRunResponse {
 
 func (r *computerRig) waiting(t *testing.T, id int64) *store.OperatorClientWait {
 	t.Helper()
-	return ownComputerFixture{selectionFixture: r.selectionFixture}.waiting(t, id)
+	var detail struct {
+		Item store.OperatorItem `json:"item"`
+	}
+	if err := json.Unmarshal(operatorSchemaGET(t, r.server, r.token, fmt.Sprintf("work-items/%d", id)), &detail); err != nil {
+		t.Fatal(err)
+	}
+	return detail.Item.WaitingForClient
 }
 
 // sandbox is the Run pod on a person's computer: it knows its session's id
@@ -250,7 +256,7 @@ func TestARunForAPersonsComputerWaitsForThemAndNoPodOfTheClusterClaimsIt(t *test
 	if wait == nil || wait.RunsOn == nil || *wait.RunsOn != work.RunsOnOwnComputer || wait.Harness == nil || *wait.Harness != "openhands" || wait.ActsFor == nil || *wait.ActsFor != "alice" {
 		t.Fatalf("waitingForClient = %+v, want alice's computer running openhands", wait)
 	}
-	if want := store.ClientWaitMessage("openhands", store.CarrierOwnComputer, "alice", ""); wait.Message != want {
+	if want := store.ClientWaitMessage(store.CarrierOwnComputer, "alice", ""); wait.Message != want {
 		t.Errorf("message = %q, want %q", wait.Message, want)
 	}
 	if n, err := testStore.PendingRunsFor(context.Background(), "bronze", "builder", "openhands"); err != nil || n != 0 {
@@ -261,7 +267,6 @@ func TestARunForAPersonsComputerWaitsForThemAndNoPodOfTheClusterClaimsIt(t *test
 		t.Errorf("a worker on the cluster claims a person's Run: %d", code)
 	}
 	rig.refused(t, "alice", id, "claim", http.StatusConflict, "no_client_run")
-	rig.refused(t, "alice", id, "take", http.StatusConflict, "no_own_computer_run")
 	rig.refused(t, "bob", id, "computer-run", http.StatusForbidden, "not_your_run")
 	rig.refused(t, "bob", id, "computer-run/to-cluster", http.StatusForbidden, "not_your_run")
 	if got := runStates(t, id); got != "pending" {

@@ -237,8 +237,8 @@ func (s *Server) clientClaimBody(w http.ResponseWriter, r *http.Request, claim s
 	return resp, true
 }
 
-// carriedTask is what a person's own client or computer works on for a claimed
-// Run, briefed as a worker's Run is.
+// carriedTask is what a person's own client works on for a claimed Run,
+// briefed as a worker's Run is.
 type carriedTask struct {
 	spec harness.TaskSpec
 	// base is the branch the pull request targets and ref the one the work

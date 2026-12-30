@@ -18,7 +18,7 @@ func normalHarnessKey(key string) string {
 }
 
 func (s *Server) selections() RunSelections {
-	return RunSelections{Harnesses: s.OperatorConfig.TeamHarnesses, LLM: s.LLMControl, Runtime: s.runtimeHarness, OwnComputer: s.offersOwnComputer, Computer: s.computerHarnesses}
+	return RunSelections{Harnesses: s.OperatorConfig.TeamHarnesses, LLM: s.LLMControl, Runtime: s.runtimeHarness, Computer: s.computerHarnesses}
 }
 
 // runtimeHarness is the Harness a runtime Team's Role runs on.
@@ -49,9 +49,6 @@ func (s *Server) admissionSelection(ctx context.Context, w http.ResponseWriter, 
 // admitsTeamHarness reports whether a Role of the Team, declared or runtime,
 // admits the Harness key, and answers the refusal itself.
 func (s *Server) admitsTeamHarness(w http.ResponseWriter, team string, roles []string, key string) bool {
-	if key == store.HarnessOwnComputer {
-		return s.admitsOwnComputer(w, team, roles)
-	}
 	allowed, runtime := s.runtimeHarnesses(team, roles)
 	if !runtime {
 		return s.admitsHarness(w, team, roles, key)

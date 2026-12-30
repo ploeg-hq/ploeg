@@ -141,11 +141,41 @@ type computerRunSession struct {
 	ClaimBy time.Time `json:"claimBy"`
 }
 
+type computerCall struct {
+	consumer OperatorPrincipal
+	// person is who the Run must act for and auditActor who the audit log
+	// names.
+	person, auditActor string
+	item               work.WorkItem
+	itemID             int64
+}
+
+func (s *Server) computerCall(w http.ResponseWriter, r *http.Request) (computerCall, bool) {
+	p, actor, ok := executionActor(w, r)
+	if !ok {
+		return computerCall{}, false
+	}
+	id, ok := operatorID(w, r)
+	if !ok {
+		return computerCall{}, false
+	}
+	item, err := s.Store.WorkItem(r.Context(), id)
+	switch {
+	case errors.Is(err, store.ErrWorkItemNotFound) || (err == nil && !p.AllowsTeam(item.Team)):
+		operatorError(w, 404, "not_found", "The resource was not found in the consumer's scope.")
+		return computerCall{}, false
+	case err != nil:
+		s.operatorUnavailable(w, "unavailable", "Ploeg could not read the Work Item.", err)
+		return computerCall{}, false
+	}
+	return computerCall{consumer: p, person: store.ActingPerson(r.Context(), actor), auditActor: operatorAuditActor(r, p, actor), item: item, itemID: id}, true
+}
+
 // handleComputerRun hands the person a Work Item's Run acts for the pod that
 // does it and a ticket for the credential gateway. The Run starts when a
 // worker in that pod claims it.
 func (s *Server) handleComputerRun(w http.ResponseWriter, r *http.Request) {
-	call, ok := s.ownComputerCall(w, r)
+	call, ok := s.computerCall(w, r)
 	if !ok {
 		return
 	}
@@ -181,7 +211,7 @@ func (s *Server) handleComputerRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleComputerRunToCluster(w http.ResponseWriter, r *http.Request) {
-	call, ok := s.ownComputerCall(w, r)
+	call, ok := s.computerCall(w, r)
 	if !ok {
 		return
 	}
@@ -195,7 +225,7 @@ func (s *Server) handleComputerRunToCluster(w http.ResponseWriter, r *http.Reque
 	operatorJSON(w, http.StatusOK, map[string]any{"schemaVersion": "1.0", "runId": strconv.FormatInt(run, 10)})
 }
 
-func (s *Server) refuseComputerRun(w http.ResponseWriter, call ownComputerCall, err error) {
+func (s *Server) refuseComputerRun(w http.ResponseWriter, call computerCall, err error) {
 	switch {
 	case errors.Is(err, store.ErrNoComputerRun):
 		operatorError(w, 409, "no_computer_run", "No Run of this Work Item waits for a person's own computer.")

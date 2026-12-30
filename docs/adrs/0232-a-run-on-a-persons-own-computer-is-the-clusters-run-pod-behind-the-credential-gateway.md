@@ -47,7 +47,7 @@ Chosen option: "**the cluster's own Run pod, whose only network is the credentia
 8. **Back to the cluster.** `POST .../computer-run/to-cluster` gives a waiting Run to the cluster, now and in later Rounds. Anybody may do that for a Run whose person Ploeg does not know.
 9. **What the consumer must do.** The consumer that starts the containers owes the sandbox: no mount of the computer's files, no network but the tunnel, no added privilege, and a refusal of any field of the pod it does not know. The [contract](../contracts/README.md#a-run-on-a-persons-own-computer) lists it.
 
-The routes and the Harness key `own-computer` of ADR-0230 are deprecated. The chart no longer switches them on.
+The routes and the Harness key `own-computer` of ADR-0230 were deprecated in 0.2.0-rc.298, which no longer switched them on, and are gone from the release after it. An installation that could still switch on the form without isolation would break the requirement above.
 
 ### What this does not promise
 

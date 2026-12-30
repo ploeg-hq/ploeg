@@ -105,9 +105,6 @@ type OperatorConfig struct {
 	DeliveryPolicies map[string]DeliveryPolicy
 	TeamHarnesses    TeamHarnesses
 	Attribution      AttributionMode
-	// OwnComputer says where a person may do a task on their own computer
-	// (ADR-0230).
-	OwnComputer OwnComputer
 	// ComputerPods are the Run pods a person may run on their own computer
 	// (ADR-0232).
 	ComputerPods ComputerPods
@@ -497,7 +494,6 @@ func (s *Server) operatorRoutes() *http.ServeMux {
 	mux.HandleFunc("POST /api/v1/operator/work-items/{id}/notes", s.handleOperatorNote)
 	mux.HandleFunc("POST /api/v1/operator/work-items/{id}/take-over", s.handleOperatorTakeOver)
 	mux.HandleFunc("POST /api/v1/operator/work-items/{id}/claim", s.handleClientClaim)
-	s.registerOwnComputer(mux)
 	s.registerComputerRuns(mux)
 	mux.HandleFunc("POST /api/v1/operator/work-items/{id}/questions/{question}/answer", s.handleOperatorQuestionAnswer)
 	mux.HandleFunc("GET /api/v1/operator/summary", s.handleOperatorSummary)

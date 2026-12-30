@@ -13,9 +13,6 @@ type RunSelections struct {
 	// Runtime is the Harness a runtime Team's Role runs on (ADR-0198);
 	// its Runs store it, so only that Harness's pool claims them.
 	Runtime func(team, role string) (string, bool)
-	// OwnComputer reports whether the Role's person may do its work on their
-	// own computer (ADR-0230). Nil offers that to nobody.
-	OwnComputer func(team, role string) bool
 	// Computer names the Harness keys of the Role whose Run pod its person may
 	// run on their own computer (ADR-0232). Nil names none.
 	Computer func(team, role string) []string
@@ -25,10 +22,6 @@ type RunSelections struct {
 // models its policy lists, and both defaults.
 func (r RunSelections) RoleSelection(team, role string) store.RoleSelection {
 	sel := r.configured(team, role)
-	if r.OwnComputer != nil && r.OwnComputer(team, role) {
-		sel.Harnesses = append(sel.Harnesses, store.HarnessOwnComputer)
-		sel.ClientCarried = append(sel.ClientCarried, store.HarnessOwnComputer)
-	}
 	if r.Computer != nil {
 		sel.OwnComputer = r.Computer(team, role)
 	}

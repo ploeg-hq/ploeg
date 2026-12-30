@@ -1127,13 +1127,6 @@ Errors: 422 `own_computer_not_offered` at admission; 409
 `own_computer_not_offered`, `no_computer_run`, `already_running`, `team_full` or
 `person_unknown`; 403 `not_your_run`.
 
-### Deprecated: the Harness `own-computer`
-
-The Harness key `own-computer` with `POST .../take`, `.../hand-in` and
-`.../hand-back` of [ADR-0230](../adrs/0230-a-person-does-a-writing-run-on-their-own-computer-and-the-forge-decides-what-they-delivered.md)
-has the person's own agent do the Run without any isolation. The chart no longer
-switches it on, and a later release removes it.
-
 ## Notes and their provenance
 
 [ADR-0122](../adrs/0122-every-note-carries-its-provenance-untrusted-text-is-quoted-and-a-wider-level-needs-evidence-or-a-person.md)

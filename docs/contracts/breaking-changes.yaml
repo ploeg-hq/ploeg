@@ -199,3 +199,39 @@ exceptions:
     surface: ops/helm/ploeg/values.yaml
     pointer: executor.ownComputer.teams
     adr: "0232"
+  - base: v0.2.0-rc.298
+    surface: docs/contracts/operator-api.v1.schema.json
+    pointer: /$defs/handBackRequest
+    adr: "0232"
+  - base: v0.2.0-rc.298
+    surface: docs/contracts/operator-api.v1.schema.json
+    pointer: /$defs/handBackResponse
+    adr: "0232"
+  - base: v0.2.0-rc.298
+    surface: docs/contracts/operator-api.v1.schema.json
+    pointer: /$defs/handInRequest
+    adr: "0232"
+  - base: v0.2.0-rc.298
+    surface: docs/contracts/operator-api.v1.schema.json
+    pointer: /$defs/handInResponse
+    adr: "0232"
+  - base: v0.2.0-rc.298
+    surface: docs/contracts/operator-api.v1.schema.json
+    pointer: /$defs/takeResponse
+    adr: "0232"
+  - base: v0.2.0-rc.298
+    surface: docs/contracts/operator-api.v1.schema.json
+    pointer: /oneOf
+    adr: "0232"
+  - base: v0.2.0-rc.298
+    surface: ops/helm/ploeg/values.schema.json
+    pointer: /properties/executor/properties/ownComputer/properties/timeout
+    adr: "0232"
+  - base: v0.2.0-rc.298
+    surface: environment
+    pointer: ploegd/PLOEG_OWN_COMPUTER_TEAMS
+    adr: "0232"
+  - base: v0.2.0-rc.298
+    surface: environment
+    pointer: ploegd/PLOEG_OWN_COMPUTER_TIMEOUT
+    adr: "0232"

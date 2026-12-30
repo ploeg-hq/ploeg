@@ -207,15 +207,11 @@ func (s *Server) describeRoles(ctx context.Context, teams []store.OperatorTeam) 
 				role.Harnesses = describeAllowlist(h, observed[teams[i].ID][role.ID])
 				markOwnComputer(role.Harnesses, s.computerHarnesses(teams[i].ID, role.ID))
 			}
-			offered := s.offersOwnComputer(teams[i].ID, role.ID)
-			if offered {
-				role.Harnesses = append(role.Harnesses, ownComputerOffer())
-			}
 			role.PendingByHarness = []store.OperatorPendingHarness{}
 			for _, p := range pending {
 				if p.Team == teams[i].ID && p.Role == role.ID {
 					role.PendingByHarness = append(role.PendingByHarness, store.OperatorPendingHarness{
-						Harness: p.Harness, Pending: p.Pending, Allowed: s.harnessAllowed(p.Team, p.Role, p.Harness)})
+						Harness: p.Harness, Pending: p.Pending, Allowed: configured && h.Allows(p.Harness)})
 				}
 			}
 			if s.LLMControl != nil {
