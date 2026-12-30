@@ -423,6 +423,17 @@ rows:
           contains: ["`claude-environment` and the `claudeRunner`"]
     limits: It runs outside the pod on a person's login. Since 2026-11-18 the chart refuses to render a worker-dispatched `claude-environment`, and ploegd refuses its claim (`credential_isolation_required`, ADR-0034); a client-carried Run (ADR-0112) stays allowed.
 
+  - id: harness-own-computer
+    axis: harness
+    item: "`own-computer` (a person's own agent)"
+    cells: {0.2.0-rc: unsupported, 0.2.0: unsupported}
+    evidence:
+      - doc:
+          path: docs/security/threat-model.md#what-the-profile-excludes
+          label: threat model, excluded
+          contains: ["`executor.ownComputer.teams`"]
+    limits: It runs outside the cluster, on a person's computer and login, without isolation or a spend limit (ADR-0230). An operator switches it on per Team; it is off unless `executor.ownComputer.teams` names one.
+
   - id: harness-acp-opencode
     axis: harness
     item: "`acp/opencode` (the `acp` default)"

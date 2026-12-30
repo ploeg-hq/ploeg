@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -190,33 +191,11 @@ func (s *Server) claimClientRun(w http.ResponseWriter, r *http.Request, p Operat
 // It answers the request itself when it returns false.
 func (s *Server) clientClaimBody(w http.ResponseWriter, r *http.Request, claim store.ClientClaim, person string, sessionForge ClaimForge, credential bool) (clientClaimResponse, bool) {
 	s.recordRunConfig(r.Context(), claim.RunToken, claim.Team, claim.Role, true, runHarness{Name: claudeenv.Name, Model: claim.Model})
-	s.forgetCommentsTakenBack(r.Context(), &claim.ClaimedRun)
-	s.recordBoardClaim(r.Context(), claim.RunToken)
-	briefing, findings, questions := s.runBriefing(r.Context(), &claim.ClaimedRun)
-	if claim.Role != "ask" {
-		briefing = append(briefing, s.operatorNotesBriefing(r.Context(), claim.Item.ID, claim.RunToken, claim.Round)...)
-	}
-	target := *claim.Item.Target
-	spec := harness.TaskSpec{
-		WorkItem: claim.Item, Role: claim.Role, Branch: claim.Branch, TraceID: litellm.Alias(claim.RunToken),
-		Repo:     harness.RepoRef{Forge: target.Forge, Owner: target.Owner, Name: target.Repo, BaseBranch: target.BaseBranch},
-		Briefing: briefing, ReviewFindings: findings, Questions: questions,
-		ActiveWork:   s.activeWork(r.Context(), claim.Item.ID),
-		Instructions: claim.Choice.Instructions,
-		Limits:       harness.RunLimits{Round: claim.Round, MaxRounds: s.maxRounds(claim.Team)},
-	}
+	task := s.carriedTask(r.Context(), claim)
+	spec, target, base, branchExists := task.spec, *claim.Item.Target, task.base, task.branchExists
 	if s.ClaudeSessions != nil {
 		spec.Repo.ForgeURL = sessionForge.PloegdURL
 		spec.Limits.Time = s.ClaudeSessions.sessionTimeout()
-	}
-	base := target.BaseBranch
-	if base == "" {
-		base = "main"
-	}
-	branchExists := claim.BranchExists || claim.Item.Origin == work.OriginPullRequest
-	ref := base
-	if branchExists && claim.Branch != "" {
-		ref = claim.Branch
 	}
 	planner := false
 	if planners, ok := s.RoleCaps.(PlannerRoles); ok && !claim.Writes {
@@ -228,7 +207,7 @@ func (s *Server) clientClaimBody(w http.ResponseWriter, r *http.Request, claim s
 			Team: claim.Team, Role: claim.Role, Round: claim.Round, Writes: claim.Writes, ActsFor: claim.ActsFor},
 		Dispatch: clientClaimDispatch{
 			EnvironmentID: s.OperatorConfig.TeamHarnesses[claim.Team][claim.Role].EnvironmentID,
-			Ref:           ref, Branch: claim.Branch, BaseBranch: base,
+			Ref:           task.ref, Branch: claim.Branch, BaseBranch: base,
 			Repository: clientClaimRepository{Forge: target.Forge, Owner: target.Owner, Repo: target.Repo},
 			Title:      claim.Item.Title, Reference: work.Reference(claim.Item),
 			Prompt: taskprompt.ForRun(spec, planner, claim.Writes, "", branchExists) +
@@ -256,6 +235,40 @@ func (s *Server) clientClaimBody(w http.ResponseWriter, r *http.Request, claim s
 		}
 	}
 	return resp, true
+}
+
+// carriedTask is what a person's own client or computer works on for a claimed
+// Run, briefed as a worker's Run is.
+type carriedTask struct {
+	spec harness.TaskSpec
+	// base is the branch the pull request targets and ref the one the work
+	// starts from: the Shift's own branch once an earlier Round wrote it.
+	base, ref    string
+	branchExists bool
+}
+
+func (s *Server) carriedTask(ctx context.Context, claim store.ClientClaim) carriedTask {
+	s.forgetCommentsTakenBack(ctx, &claim.ClaimedRun)
+	s.recordBoardClaim(ctx, claim.RunToken)
+	briefing, findings, questions := s.runBriefing(ctx, &claim.ClaimedRun)
+	if claim.Role != "ask" {
+		briefing = append(briefing, s.operatorNotesBriefing(ctx, claim.Item.ID, claim.RunToken, claim.Round)...)
+	}
+	target := *claim.Item.Target
+	task := carriedTask{base: cmp.Or(target.BaseBranch, "main"), branchExists: claim.BranchExists || claim.Item.Origin == work.OriginPullRequest,
+		spec: harness.TaskSpec{
+			WorkItem: claim.Item, Role: claim.Role, Branch: claim.Branch, TraceID: litellm.Alias(claim.RunToken),
+			Repo:     harness.RepoRef{Forge: target.Forge, Owner: target.Owner, Name: target.Repo, BaseBranch: target.BaseBranch},
+			Briefing: briefing, ReviewFindings: findings, Questions: questions,
+			ActiveWork:   s.activeWork(ctx, claim.Item.ID),
+			Instructions: claim.Choice.Instructions,
+			Limits:       harness.RunLimits{Round: claim.Round, MaxRounds: s.maxRounds(claim.Team)},
+		}}
+	task.ref = task.base
+	if task.branchExists && claim.Branch != "" {
+		task.ref = claim.Branch
+	}
+	return task
 }
 
 // clientCarriesTeam reports whether any Role of the team has its Runs carried

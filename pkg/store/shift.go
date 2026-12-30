@@ -591,6 +591,9 @@ type pendingRun struct {
 	// teamID counts a runtime Team's spend by its id, so a rename or an
 	// alias never starts a fresh cap (ADR-0198).
 	teamID string
+	// ownComputer is a Run that spends its person's own subscription
+	// (ADR-0230), so it takes no authorization and no budget stops it.
+	ownComputer bool
 }
 
 // startPendingRun moves a locked pending Run to running inside tx: it
@@ -628,24 +631,8 @@ func startPendingRun(ctx context.Context, tx pgx.Tx, p pendingRun, ttl time.Dura
 			return nil, err
 		}
 	}
-	var reserved float64
-	if err := tx.QueryRow(ctx,
-		`SELECT COALESCE(SUM(reserved), 0) FROM run_budget_holds WHERE shift_id = $1`,
-		shiftID).Scan(&reserved); err != nil {
-		return nil, err
-	}
-
-	authorized := budget - spent - reserved
-	if budget <= 0 {
-		authorized = cap
-	}
-	if cap > 0 && cap < authorized {
-		authorized = cap
-	}
-	if budget > 0 && authorized < minViableAuthorization {
-		return nil, ErrBudgetExhausted
-	}
-	if err := checkTeamSpendCap(ctx, tx, p, authorized); err != nil {
+	authorized, err := authorizeRun(ctx, tx, p, budget-spent, cap, budget > 0)
+	if err != nil {
 		return nil, err
 	}
 
@@ -713,6 +700,31 @@ func startPendingRun(ctx context.Context, tx pgx.Tx, p pendingRun, ttl time.Dura
 		Role: role, Round: round, Writes: writes, Branch: branch, Authorized: authorized,
 		PreAuthor: preAuthor, Model: model, Choice: choice,
 	}, nil
+}
+
+// authorizeRun is what the Run may spend: what its Shift's pool has left when
+// the Shift is pooled, never more than cap when there is one.
+func authorizeRun(ctx context.Context, tx pgx.Tx, p pendingRun, left, cap float64, pooled bool) (float64, error) {
+	if p.ownComputer {
+		return 0, nil
+	}
+	var reserved float64
+	if err := tx.QueryRow(ctx,
+		`SELECT COALESCE(SUM(reserved), 0) FROM run_budget_holds WHERE shift_id = $1`,
+		p.shiftID).Scan(&reserved); err != nil {
+		return 0, err
+	}
+	authorized := left - reserved
+	if !pooled {
+		authorized = cap
+	}
+	if cap > 0 && cap < authorized {
+		authorized = cap
+	}
+	if pooled && authorized < minViableAuthorization {
+		return 0, ErrBudgetExhausted
+	}
+	return authorized, checkTeamSpendCap(ctx, tx, p, authorized)
 }
 
 // refuseHeldBranch returns ErrBranchHeld while a Run of another Work Item with

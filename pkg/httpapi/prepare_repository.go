@@ -75,6 +75,8 @@ func (s *Server) prepareUnsupported(team, requestedHarness string) string {
 			return fmt.Sprintf("its writing Role %q is carried by a person's own client, which pushes without the worker's forge proxy", role)
 		case configured && h.Name == claudeEnvironmentHarness:
 			return fmt.Sprintf("its writing Role %q runs in a Claude environment, whose runner pushes without the worker's forge proxy", role)
+		case requestedHarness == store.HarnessOwnComputer:
+			return fmt.Sprintf("the requested Harness has a person do the work of its writing Role %q on their own computer, which pushes without the worker's forge proxy", role)
 		case requestedHarness == claudeEnvironmentHarness:
 			return fmt.Sprintf("the requested Harness runs its writing Role %q in a Claude environment, whose runner pushes without the worker's forge proxy", role)
 		}
