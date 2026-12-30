@@ -494,6 +494,7 @@ func (s *Server) operatorRoutes() *http.ServeMux {
 	mux.HandleFunc("POST /api/v1/operator/work-items/{id}/notes", s.handleOperatorNote)
 	mux.HandleFunc("POST /api/v1/operator/work-items/{id}/take-over", s.handleOperatorTakeOver)
 	mux.HandleFunc("POST /api/v1/operator/work-items/{id}/choose", s.handleOperatorChoose)
+	mux.HandleFunc("POST /api/v1/operator/work-items/{id}/take-answer", s.handleOperatorTakeAnswer)
 	mux.HandleFunc("POST /api/v1/operator/work-items/{id}/claim", s.handleClientClaim)
 	s.registerComputerRuns(mux)
 	mux.HandleFunc("POST /api/v1/operator/work-items/{id}/questions/{question}/answer", s.handleOperatorQuestionAnswer)

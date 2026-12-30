@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	reasonNothingChanged = "nothing_changed"
+	reasonNothingChanged = store.CloseReasonNothingChanged
 	// reasonNothingLeftToRepair closes a Follow-Up that found its pull request
 	// already repaired, by a person or by the source's own next Shift.
 	reasonNothingLeftToRepair = "nothing_left_to_repair"

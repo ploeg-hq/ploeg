@@ -821,6 +821,18 @@ and `chosenBy`. It answers 409 `nothing_to_choose`, `version_without_pull_reques
 `command_conflict`, and 502 `pull_request_not_open` when the forge would not
 open the pull request; each changes nothing.
 
+A task can be a question. Its writer then changes nothing and answers, the
+Shift closes `nothing_changed`, and the Work Item says `awaitsAnswerTaken`
+until a person says whether that settles it. `POST
+/api/v1/operator/work-items/{id}/take-answer`, without a body, says that it
+does ([ADR-0236](../adrs/0236-a-person-takes-an-answer-and-that-finishes-the-work-item.md),
+proposed): the Work Item is `done`, and so is its tracker task where a merge
+would set it to done (`answerTaken.taskDone`). It starts nothing and spends
+nothing. A repeat answers `replayed`. It answers 409 `no_answer_to_take` when
+the last Shift ended another way or a person does the work themselves. To ask
+on, requeue the Work Item with a note. Closing the task in its tracker does
+the same.
+
 The body may also name a `harness` and a `model`
 ([ADR-0098](../adrs/0098-an-operator-admission-may-choose-each-runs-harness-from-its-teams-allowlist.md),
 [ADR-0103](../adrs/0103-an-operator-admission-may-choose-each-runs-model-from-the-models-its-roles-policy-lists.md)).

@@ -348,6 +348,15 @@ release the item's live-Shift slot so a later re-mandate can open a fresh one.
 - **AND** a later assignment, edit or review reaches the chosen version, on the
   branch it already had
 
+#### Scenario: A person takes the answer of a task that was a question
+
+- **GIVEN** a Shift that closed `nothing_changed`, whose Work Item waits for a
+  person
+- **WHEN** a person takes the answer in an operator consumer, or closes the
+  task in its tracker (ADR-0236)
+- **THEN** the Work Item becomes `done`, and no Run opens
+- **AND** an answer that is not taken keeps waiting for a person
+
 #### Scenario: A person closes the task while a Run works
 
 - **GIVEN** a Shift with a running Run whose tracker task a person closes and
