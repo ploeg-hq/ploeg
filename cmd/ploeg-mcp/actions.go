@@ -28,6 +28,8 @@ const (
 	modernProtocol   = "2026-07-28"
 	maxSessionRounds = 10
 	confirmFieldName = "confirm"
+	approveChoice    = "Approve"
+	declineChoice    = "Decline"
 )
 
 var identityName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
@@ -267,7 +269,7 @@ func (a action[In]) step(ctx context.Context, req *mcp.CallToolRequest, in In) (
 	if state.Effect != digest(effect) {
 		return nil, out, errors.New("what this would do changed while you decided; nothing changed. Call the tool again to see the new effect")
 	}
-	if pages == nil && (answer.Action != "accept" || answer.Content[confirmFieldName] != true) {
+	if pages == nil && !approved(answer) {
 		return nil, actionOut{Summary: refusal(answer)}, nil
 	}
 	who.Confirmation = state.ID + ":" + state.Effect
@@ -331,10 +333,17 @@ func refusal(answer *mcp.ElicitResult) string {
 	return notConfirmed
 }
 
+func approved(answer *mcp.ElicitResult) bool {
+	return answer.Action == "accept" && answer.Content[confirmFieldName] == approveChoice
+}
+
+// confirmSchema asks for one choice whose yes is called approve: a cockpit such
+// as T3 Code answers a form with its own Approve button only then, and closes
+// any other form without showing it.
 var confirmSchema = map[string]any{
 	"type": "object",
 	"properties": map[string]any{
-		confirmFieldName: map[string]any{"type": "boolean", "title": "Do it", "description": "Tick to let Ploeg make exactly this change."},
+		confirmFieldName: map[string]any{"type": "string", "title": "Do it?", "description": "Approve lets Ploeg make exactly this change.", "enum": []string{approveChoice, declineChoice}},
 	},
 	"required": []string{confirmFieldName},
 }

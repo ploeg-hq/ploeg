@@ -163,7 +163,7 @@ func (a acting) client(t *testing.T, groups []string, c *confirmer) *mcp.ClientS
 }
 
 func accept() *confirmer {
-	return &confirmer{answer: &mcp.ElicitResult{Action: "accept", Content: map[string]any{"confirm": true}}}
+	return &confirmer{answer: &mcp.ElicitResult{Action: "accept", Content: map[string]any{"confirm": "Approve"}}}
 }
 
 func act(t *testing.T, cs *mcp.ClientSession, name string, args map[string]any) (actionOut, *mcp.CallToolResult) {
@@ -444,7 +444,8 @@ func TestADeclinedOrCancelledConfirmationChangesNothing(t *testing.T) {
 	for _, answer := range []*mcp.ElicitResult{
 		{Action: "decline"},
 		{Action: "cancel"},
-		{Action: "accept", Content: map[string]any{"confirm": false}},
+		{Action: "accept", Content: map[string]any{"confirm": "Decline"}},
+		{Action: "accept"},
 	} {
 		asked := &confirmer{answer: answer}
 		cs := a.client(t, []string{"ploeg-stewards"}, asked)
@@ -463,6 +464,43 @@ func TestADeclinedOrCancelledConfirmationChangesNothing(t *testing.T) {
 		if _, n := lastAttribution(t, id, "work_item.withdrawn"); n != 0 {
 			t.Fatalf("%s: ploegd was called", answer.Action)
 		}
+	}
+}
+
+func TestACockpitCanConfirmWithItsApproveButton(t *testing.T) {
+	encoded, err := json.Marshal(confirmSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var form struct {
+		Properties map[string]struct {
+			Type    string
+			Enum    []string
+			Default any
+		}
+		Required []string
+	}
+	if err := json.Unmarshal(encoded, &form); err != nil {
+		t.Fatal(err)
+	}
+	content := map[string]any{}
+	for name, field := range form.Properties {
+		if field.Default != nil {
+			t.Fatalf("%s is answered before the person reads it: %v", name, field.Default)
+		}
+		for _, choice := range field.Enum {
+			if strings.EqualFold(choice, "approve") {
+				content[name] = choice
+			}
+		}
+	}
+	for _, name := range form.Required {
+		if content[name] == nil {
+			t.Fatalf("an Approve button cannot fill %s in: %s", name, encoded)
+		}
+	}
+	if !approved(&mcp.ElicitResult{Action: "accept", Content: content}) {
+		t.Fatalf("the Approve button's answer %v does not confirm", content)
 	}
 }
 
