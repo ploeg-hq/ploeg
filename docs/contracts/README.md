@@ -186,8 +186,10 @@ The check does not compare enum values: a consumer must treat an unknown value a
   the optional, nullable `changeProof` of the facts carries what shows the
   newest pull request head: `state` (`described`, `making`, `made` or
   `missing`, with `reason`), and `criteria` in the writer's own words, each
-  with the `result` the repository's CI job found. `film`, `before`, `after`
-  and a criterion's `picture` are names, not addresses. `GET
+  with the `result` the repository's CI job found, and optionally `test`
+  (`passed`, `failed` or `not_run`): what the test it names did in the same
+  pipeline. `film`, `before`, `after` and a criterion's `picture` are names,
+  not addresses. `GET
   /api/v1/operator/work-items/{id}/change-proof/{commit}/{file}` hands on the
   file with that name from the forge, and answers 502 when the forge no longer
   has it. An older Ploeg leaves `changeProof` out and answers 404.

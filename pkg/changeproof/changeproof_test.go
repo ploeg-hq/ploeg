@@ -94,6 +94,35 @@ func TestWithReportAnswersACriterionWithALink(t *testing.T) {
 	}
 }
 
+func TestACriterionWithoutAPageIsAnsweredByItsTest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		test   TestResult
+		showed bool
+	}{
+		"its test passed":   {TestPassed, true},
+		"its test failed":   {TestFailed, true},
+		"its test not run":  {TestNotRun, false},
+		"no test looked at": {"", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			row := `{"doneWhen":"A planner saves an order","result":"not_tried"`
+			if tc.test != "" {
+				row += `,"test":"` + string(tc.test) + `"`
+			}
+			got, err := Read(described).WithReport([]byte(`{"version":1,"criteria":[` + row + `}]}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c := got.Criteria[0]; c.Test != tc.test || c.Result != NotTried {
+				t.Errorf("criterion = %+v, want the test %q and nothing claimed about the browser", c, tc.test)
+			}
+			if got.Showed() != tc.showed {
+				t.Errorf("Showed = %v, want %v", got.Showed(), tc.showed)
+			}
+		})
+	}
+}
+
 func TestAReportCanSayWhyThereIsNoFilm(t *testing.T) {
 	got, err := Read(described).WithReport([]byte(`{"version":1,"note":"the preview did not start"}`))
 	if err != nil || got.Showed() || got.Note != "the preview did not start" || len(got.Criteria) != 2 {
@@ -103,15 +132,16 @@ func TestAReportCanSayWhyThereIsNoFilm(t *testing.T) {
 
 func TestWithReportRefusesWhatItCannotTrust(t *testing.T) {
 	for name, raw := range map[string]string{
-		"not JSON":              `film`,
-		"another version":       `{"version":2}`,
-		"an unknown result":     `{"version":1,"criteria":[{"doneWhen":"a","result":"fine"}]}`,
-		"a path upwards":        `{"version":1,"film":"../secret.webm"}`,
-		"an absolute path":      `{"version":1,"before":"/etc/a.png"}`,
-		"a page as a picture":   `{"version":1,"after":"after.html"}`,
-		"a picture as the film": `{"version":1,"film":"demo.png"}`,
-		"a second without film": `{"version":1,"criteria":[{"doneWhen":"a","result":"shown","seconds":3}]}`,
-		"a second before zero":  `{"version":1,"film":"demo.webm","criteria":[{"doneWhen":"a","result":"shown","seconds":-3}]}`,
+		"not JSON":               `film`,
+		"another version":        `{"version":2}`,
+		"an unknown result":      `{"version":1,"criteria":[{"doneWhen":"a","result":"fine"}]}`,
+		"an unknown test result": `{"version":1,"criteria":[{"doneWhen":"a","result":"not_tried","test":"green"}]}`,
+		"a path upwards":         `{"version":1,"film":"../secret.webm"}`,
+		"an absolute path":       `{"version":1,"before":"/etc/a.png"}`,
+		"a page as a picture":    `{"version":1,"after":"after.html"}`,
+		"a picture as the film":  `{"version":1,"film":"demo.png"}`,
+		"a second without film":  `{"version":1,"criteria":[{"doneWhen":"a","result":"shown","seconds":3}]}`,
+		"a second before zero":   `{"version":1,"film":"demo.webm","criteria":[{"doneWhen":"a","result":"shown","seconds":-3}]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := Read(described)

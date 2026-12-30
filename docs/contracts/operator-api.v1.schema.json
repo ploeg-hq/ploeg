@@ -5926,6 +5926,14 @@
                 ],
                 "description": "What the CI job found. Absent when it said nothing about this criterion."
               },
+              "test": {
+                "enum": [
+                  "passed",
+                  "failed",
+                  "not_run"
+                ],
+                "description": "What the test the criterion names did in the CI job's pipeline. Absent when the job did not look at tests."
+              },
               "note": {
                 "type": "string"
               },

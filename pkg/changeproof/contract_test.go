@@ -49,7 +49,7 @@ func TestTheReportInTheGuideIsOnePloegReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !proof.Showed() || proof.Criteria[0].Result != Shown || proof.Criteria[1].Result != NotShown || proof.Criteria[2].Result != NotTried {
+	if !proof.Showed() || proof.Criteria[0].Result != Shown || proof.Criteria[1].Result != NotShown || proof.Criteria[2].Result != NotTried || proof.Criteria[2].Test != TestPassed {
 		t.Errorf("the guide's report was read as %+v", proof)
 	}
 }
@@ -70,6 +70,8 @@ func TestTheSchemaAndPloegRefuseTheSameReports(t *testing.T) {
 		"a film as picture":          {`{"version":1,"before":"before.webm"}`, false},
 		"a drawing with scripts":     {`{"version":1,"after":"after.svg"}`, false},
 		"a result Ploeg cannot name": {`{"version":1,"criteria":[{"doneWhen":"An order can be saved","result":"fine"}]}`, false},
+		"a test that passed":         {`{"version":1,"criteria":[{"doneWhen":"An order can be saved","result":"not_tried","test":"passed"}]}`, true},
+		"a test Ploeg cannot name":   {`{"version":1,"criteria":[{"doneWhen":"An order can be saved","result":"not_tried","test":"skipped"}]}`, false},
 		"a moment before the start":  {`{"version":1,"film":"d.webm","criteria":[{"doneWhen":"An order can be saved","result":"shown","seconds":-1}]}`, false},
 	} {
 		t.Run(name, func(t *testing.T) {

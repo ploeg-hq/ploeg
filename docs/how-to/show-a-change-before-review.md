@@ -79,15 +79,27 @@ The job writes `change-proof/report.json` ([schema](../contracts/change-proof.v1
   "criteria": [
     { "doneWhen": "An order can be saved", "result": "shown", "seconds": 4.5, "picture": "scenes/01.png" },
     { "doneWhen": "A locked order cannot be changed", "result": "not_shown", "note": "\"This order is locked\" was not on the page" },
-    { "doneWhen": "Old orders keep their number", "result": "not_tried", "note": "No page shows this" }
+    { "doneWhen": "Old orders keep their number", "result": "not_tried", "test": "passed", "note": "No page shows this" }
   ]
 }
 ```
 
 - `doneWhen` repeats the words of the row in the table. A row with other words is left out.
 - `shown` means the script looked for the text and found it. Without a look it is `not_tried`.
+- `test` says what the test under "Proof" did in this pipeline: `passed`, `failed` or `not_run`. Leave it out when the job does not look at tests.
 - When there is no film, write only a reason a person can act on: `{"version": 1, "note": "The preview did not start within 10 minutes."}`.
 - Paths are relative to `change-proof/`. Films are `.webm` or `.mp4`, pictures `.png`, `.jpg` or `.webp`. Ploeg refuses the whole report when a path leaves the directory.
+
+### A row that no page shows
+
+An API, an import or a background job has no page to film. Its test can prove it. Let the job read the test report of its own pipeline, for example JUnit XML handed on as an artifact:
+
+- `passed` only when a test of exactly that name ran and passed. When several tests have the name, all of them have to.
+- `failed` when it ran and did not pass.
+- `not_run` when it was skipped, or when no test has the name. Say in `note` which it was.
+- Never match a name that only looks like it. Leave `result` at `not_tried`: that field is about the browser, and nobody looked.
+
+A report of tests alone is enough. Let the job then run without a preview, under the same name.
 
 ## 4. Name the job to Ploeg
 
@@ -104,7 +116,7 @@ This covers every GitLab repository Ploeg works in. One that has no job of this 
 
 1. Let Ploeg finish one Work Item in the repository. After its reviewers approved and CI passed, the job starts and the Work Item stays `active`.
 2. When the job is done, the Work Item is `awaiting_review`.
-3. Read its delivery facts, `GET /api/v1/operator/work-items/{id}/facts`. `changeProof.state` is `made`, and `changeProof.criteria` has a `result` for each criterion the job tried.
+3. Read its delivery facts, `GET /api/v1/operator/work-items/{id}/facts`. `changeProof.state` is `made`, and `changeProof.criteria` has a `result` for each criterion the job tried, and a `test` where it looked at the test.
 
 | What you see | Cause | Fix |
 | --- | --- | --- |

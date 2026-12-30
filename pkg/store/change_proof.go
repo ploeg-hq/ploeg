@@ -137,13 +137,14 @@ type FactsChangeProof struct {
 
 // FactsProvenOutcome is one acceptance criterion with its proof.
 type FactsProvenOutcome struct {
-	DoneWhen string             `json:"doneWhen"`
-	Proof    string             `json:"proof,omitempty"`
-	Where    string             `json:"where,omitempty"`
-	Result   changeproof.Result `json:"result,omitempty"`
-	Note     string             `json:"note,omitempty"`
-	Seconds  *float64           `json:"seconds,omitempty"`
-	Picture  string             `json:"picture,omitempty"`
+	DoneWhen string                 `json:"doneWhen"`
+	Proof    string                 `json:"proof,omitempty"`
+	Where    string                 `json:"where,omitempty"`
+	Result   changeproof.Result     `json:"result,omitempty"`
+	Test     changeproof.TestResult `json:"test,omitempty"`
+	Note     string                 `json:"note,omitempty"`
+	Seconds  *float64               `json:"seconds,omitempty"`
+	Picture  string                 `json:"picture,omitempty"`
 }
 
 func (p ChangeProof) facts() *FactsChangeProof {
@@ -158,7 +159,7 @@ func (p ChangeProof) facts() *FactsChangeProof {
 		MadeUp: p.Proof.MadeUp, Note: p.Proof.Note, Film: named(changeproof.FilmName), Before: named(changeproof.BeforeName),
 		After: named(changeproof.AfterName)}
 	for i, c := range p.Proof.Criteria {
-		f.Criteria = append(f.Criteria, FactsProvenOutcome{DoneWhen: c.DoneWhen, Proof: c.Proof, Where: c.Where, Result: c.Result,
+		f.Criteria = append(f.Criteria, FactsProvenOutcome{DoneWhen: c.DoneWhen, Proof: c.Proof, Where: c.Where, Result: c.Result, Test: c.Test,
 			Note: c.Note, Seconds: c.Seconds, Picture: named(changeproof.PictureName(i + 1))})
 	}
 	return &f
