@@ -98,11 +98,13 @@ func (s *Store) OperatorBriefing(ctx context.Context, runID int64, teams []strin
 // read as of its claim.
 type ReplayInputs struct {
 	// Role is the Role of the briefed Run.
-	Role     string
-	Reports  []RunReport
-	Reviews  []ReviewNote
-	Restart  *RestartBrief
-	Settled  []SettledPullRequest
+	Role    string
+	Reports []RunReport
+	Reviews []ReviewNote
+	Restart *RestartBrief
+	Settled []SettledPullRequest
+	// Reading is the pull request somebody else opened that the Shift reads.
+	Reading  *PullRequestSnapshot
 	CatchUps []CatchUpBrief
 	Operator []OperatorNote
 }
@@ -142,6 +144,9 @@ func (s *Store) BriefingReplayInputs(ctx context.Context, rec BriefingRecord) (R
 			in.Restart = &brief
 		}
 		if in.Settled, err = s.SettledBeforeShift(ctx, rec.ShiftID); err != nil {
+			return in, err
+		}
+		if in.Reading, err = s.PullRequestSnapshotOfShift(ctx, rec.ShiftID); err != nil {
 			return in, err
 		}
 		if in.CatchUps, err = s.PriorRoundCatchUps(ctx, rec.ShiftID, rec.Round, at); err != nil {

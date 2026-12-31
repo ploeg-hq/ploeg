@@ -88,9 +88,9 @@ func settledBriefing(settled []store.SettledPullRequest) harness.Finding {
 
 // shiftBriefing assembles a Shift Run's findings briefing from what the
 // Shift recorded: the restart and earlier pull requests first, then earlier Rounds'
-// findings, the reviews, and what changed on the board while earlier Runs
-// worked (ADR-0124). The newest writing Run's account of its change stands
-// ahead of its findings.
+// findings, the reviews, the review threads on a pull request somebody else
+// opened, and what changed on the board while earlier Runs worked (ADR-0124).
+// The newest writing Run's account of its change stands ahead of its findings.
 // Prior Rounds only: Runs in one Round never observe each other (ADR-0010).
 // The claim and the replay both build it here, so they agree.
 func shiftBriefing(in store.ReplayInputs, round int) []harness.Finding {
@@ -118,6 +118,9 @@ func shiftBriefing(in store.ReplayInputs, round int) []harness.Finding {
 		}
 	}
 	out = append(out, reviewBriefing(in.Reviews)...)
+	if in.Reading != nil {
+		out = append(out, threadsBriefing(*in.Reading, round)...)
+	}
 	for _, c := range in.CatchUps {
 		out = append(out, boardview.NextRoundFinding(c.Role, c.Round, c.Changes))
 	}

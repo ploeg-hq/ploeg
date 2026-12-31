@@ -589,7 +589,7 @@ func (e *Engine) close(ctx context.Context, si store.ShiftInfo, closeReason, hum
 	}
 	e.Log.Info("shift closed", "shift", si.ID, "work_item", si.WorkItemID,
 		"team", si.Team, "reason", closeReason, "item_state", string(settled))
-	if closeReason == reasonCredentialLeak {
+	if closeReason == reasonCredentialLeak && !si.ReadsOnly() {
 		e.closeLeakedPullRequests(ctx, si, reports)
 	}
 	// After the state is durable, never before: a tracker outage must not be
@@ -689,6 +689,14 @@ func settleState(si store.ShiftInfo, closeReason string, synthesized bool, repor
 	}
 	if next == work.StateAwaitingReview && checksHoldBackReview(reports) {
 		next = work.StateNeedsHuman
+	}
+	if si.Silent {
+		switch closeReason {
+		case reasonApproved, reasonPlanExhausted:
+			return work.StateDone
+		case reasonReviewFailed:
+			return work.StateNeedsHuman
+		}
 	}
 	return next
 }

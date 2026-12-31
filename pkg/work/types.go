@@ -309,7 +309,10 @@ type WorkItem struct {
 	SourcePR int `json:"sourcePr,omitempty"`
 	// OwnWork is set while a person does this Work Item themselves (ADR-0227):
 	// a Shift on it only reads their pull request, SourcePR on SourceBranch.
-	OwnWork   bool      `json:"ownWork,omitempty"`
+	OwnWork bool `json:"ownWork,omitempty"`
+	// Silent keeps what a Shift on this Work Item finds in Ploeg: nothing is
+	// posted on its pull request (ADR-0237).
+	Silent    bool      `json:"-"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	// TrackerCreatedAt is when the tracker says the item was created, read

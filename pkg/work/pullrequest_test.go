@@ -74,3 +74,10 @@ func TestPullRequestBrief_CutsALongDescriptionAndDefaultsTheInstructions(t *test
 		t.Error("a route without instructions gets the default")
 	}
 }
+
+func TestPullRequestBrief_SaysThatASilentReadingIsPostedNowhere(t *testing.T) {
+	_, description := PullRequestBrief(PullRequestSubject{Repo: "acme/app", Number: 7, Author: "noor", Silent: true})
+	if !strings.Contains(description, "posts nothing on the pull request") || strings.Contains(description, "as a comment on the pull request") {
+		t.Errorf("description = %s", description)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // OriginPullRequest marks a Work Item that reads a pull request someone else
@@ -34,8 +35,16 @@ type PullRequestReads struct {
 	// running at once. Zero means DefaultMaxOpenPullRequestReads.
 	MaxOpen int `json:"maxOpen,omitempty" yaml:"maxOpen"`
 	// MaxReviewsPerPullRequest caps how many Shifts one pull request may
-	// get as its title changes. Zero means DefaultMaxReviewsPerPullRequest.
+	// get as it changes. Zero means DefaultMaxReviewsPerPullRequest.
 	MaxReviewsPerPullRequest int `json:"maxReviewsPerPullRequest,omitempty" yaml:"maxReviewsPerPullRequest"`
+	// QuietFor waits with a reading until nothing happened on the pull
+	// request for this long and the checks on its head finished, and reads
+	// again after a new head or a review thread of somebody else (ADR-0237).
+	// Zero reads at once, and again when the title changed.
+	QuietFor time.Duration `json:"quietFor,omitempty" yaml:"quietFor"`
+	// Silent keeps the readings in Ploeg: nothing is posted on the pull
+	// request and the Work Item asks nobody for anything (ADR-0237).
+	Silent bool `json:"silent,omitempty" yaml:"silent"`
 }
 
 // DefaultMaxOpenPullRequestReads bounds the readings of one target that may
@@ -123,6 +132,8 @@ type PullRequestSubject struct {
 	BaseBranch string
 	// Instructions are the route's words on what the reader delivers.
 	Instructions string
+	// Silent is set when Ploeg posts nothing on the pull request.
+	Silent bool
 }
 
 // MaxPullRequestBodyBytes bounds how much of the pull request description the
@@ -148,7 +159,11 @@ func PullRequestBrief(s PullRequestSubject) (title, description string) {
 	if s.HeadBranch != "" || s.BaseBranch != "" {
 		fmt.Fprintf(&b, "It merges branch %s into %s.\n", s.HeadBranch, s.BaseBranch)
 	}
-	b.WriteString("\nRead it and deliver what the instructions below ask for. Ploeg posts your findings as a comment on the pull request, where the person who merges it reads them; nobody reads your session. Nothing you write changes the pull request itself.\n\n## Instructions\n\n")
+	reaches := "Ploeg posts your findings as a comment on the pull request, where the person who merges it reads them"
+	if s.Silent {
+		reaches = "Ploeg keeps your findings and posts nothing on the pull request; the people who run this Team read them in Ploeg"
+	}
+	b.WriteString("\nRead it and deliver what the instructions below ask for. " + reaches + "; nobody reads your session. Nothing you write changes the pull request itself.\n\n## Instructions\n\n")
 	instructions := strings.TrimSpace(s.Instructions)
 	if instructions == "" {
 		instructions = DefaultPullRequestReadInstructions

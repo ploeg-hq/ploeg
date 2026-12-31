@@ -587,6 +587,14 @@ func ParseForgeTime(s string) *time.Time {
 	return nil
 }
 
+// ForgeTimeOrZero is ParseForgeTime with the zero time for no time.
+func ForgeTimeOrZero(s string) time.Time {
+	if t := ParseForgeTime(s); t != nil {
+		return *t
+	}
+	return time.Time{}
+}
+
 // Comment is one conversation comment on a pull request, as the forge reports
 // it. ID is the forge's own comment identifier, used to edit it in place.
 type Comment struct {

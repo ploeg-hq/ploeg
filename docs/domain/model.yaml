@@ -429,7 +429,8 @@ terms:
     definition: >
       A Work Item of origin pull_request: Ploeg's record that a Team reads
       one pull request someone else opened and reports on it there (Ploeg
-      ADR-0109). A registered Work Target routes the pull requests of listed
+      ADR-0109). A route on a Work Target, or on a repository registered at
+      runtime (Ploeg ADR-0237), brings the pull requests of listed
       authors to a Team with an instruction in the operator's words; Ploeg
       itself knows nothing about the authors or the subject. Its Shift runs
       only the Team's reading Roles on the pull request's own branch, never a
@@ -437,9 +438,12 @@ terms:
       request, its Verdict opens no fix Round, and the follow-up work it
       proposes becomes Follow-Ups under the Team's created-work limits. One
       per pull request, bound to it in Ploeg's own record; read again when the
-      pull request's title changes, up to a cap. It waits as awaiting_review
-      until the pull request merges or closes, or parks as needs_human when
-      the reader says a merge would break the repository.
+      pull request's title changes, or on a route that waits for quiet when it
+      has a new head or a review thread of somebody else, up to a cap. The
+      reader judges the review threads that stand on the pull request. It
+      waits as awaiting_review until the pull request merges or closes, or
+      parks as needs_human when the reader says a merge would break the
+      repository. A silent one posts nothing and ends as done.
     context: Dispatch
     see_also: [Work Item, Follow-Up, Verdict, Work Target, Forge Event]
 

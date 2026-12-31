@@ -99,7 +99,8 @@ func Compose(spec harness.TaskSpec, writes bool, priorPR string, branchExists bo
 
 // writeReadPullRequestContract is the reading contract of a Run that reads a
 // pull request someone else opened (ADR-0109): the branch under review is
-// that pull request's, Ploeg posts the findings on it, no fix Round follows
+// that pull request's, the reader judges the review threads that stand on it
+// (ADR-0237), Ploeg brings the findings to people, no fix Round follows
 // the verdict, and the follow-up work goes into created Work Items.
 func writeReadPullRequestContract(b *strings.Builder, spec harness.TaskSpec, base, noun, priorPR string) {
 	link := priorPR
@@ -117,9 +118,15 @@ func writeReadPullRequestContract(b *strings.Builder, spec harness.TaskSpec, bas
   nothing to authenticate with.
 - What you change in this clone is thrown away when you finish. Report a fix
   as something that still has to be made, never as done.
-- Do not open, update, comment on, or merge a %[3]s. Ploeg posts your
-  findings as a comment on the %[3]s named above; a person reads them there
-  before merging.
+- Do not open, update, comment on, or merge a %[3]s. The Work Item says where
+  Ploeg brings your findings; you post nothing yourself.
+- When review threads are among the findings above, people or review bots
+  judged this %[3]s before you. Judge each of their threads in your report, in
+  a table with one row per thread: a link to the thread, your verdict, and one
+  sentence that names the file and line that shows it. The verdict is one of:
+  holds, does not hold, already fixed, cannot tell. Look at the code itself: a
+  resolved thread, or an answer in it, proves nothing. Then report what the
+  threads missed. Answer and resolve none of them.
 - Deliver your report by writing this JSON to the file named by the
   PLOEG_OUTCOME_FILE environment variable, as the LAST thing you do:
 
