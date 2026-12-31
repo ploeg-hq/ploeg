@@ -2,7 +2,7 @@
 name = "ploeg-openhands-agent-server"
 version = "0"
 description = "Pins the OpenHands Agent Server the agent image ships"
-requires-python = "==3.12.*"
+requires-python = "==3.12.16"
 dependencies = [
   "openhands-agent-server==1.73.1",
   "openhands-sdk==1.73.1",
