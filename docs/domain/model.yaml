@@ -430,7 +430,7 @@ terms:
       A Work Item of origin pull_request: Ploeg's record that a Team reads
       one pull request someone else opened and reports on it there (Ploeg
       ADR-0109). A route on a Work Target, or on a repository registered at
-      runtime (Ploeg ADR-0234), brings the pull requests of listed
+      runtime (Ploeg ADR-0237), brings the pull requests of listed
       authors to a Team with an instruction in the operator's words; Ploeg
       itself knows nothing about the authors or the subject. Its Shift runs
       only the Team's reading Roles on the pull request's own branch, never a

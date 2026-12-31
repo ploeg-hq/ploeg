@@ -21,7 +21,7 @@ import (
 const pullRequestSnapshotTimeout = 15 * time.Second
 
 // pullRequestSnapshot returns what the readers of a Shift are given of the pull
-// request somebody else opened (ADR-0234). The first claim of the Shift reads
+// request somebody else opened (ADR-0237). The first claim of the Shift reads
 // it from the forge and keeps it. A forge that does not answer stops no Run.
 func (s *Server) pullRequestSnapshot(ctx context.Context, run *store.ClaimedRun) (*store.PullRequestSnapshot, error) {
 	if run.Item.Origin != work.OriginPullRequest || run.ShiftID == 0 || run.Item.Target == nil {

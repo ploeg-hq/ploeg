@@ -309,7 +309,7 @@ const keepCustomersOutOfTheChange = `  Where the change under review holds such 
 // writeReadPullRequestContract is the reading contract of a Run that reads a
 // pull request someone else opened (ADR-0109): the branch under review is
 // that pull request's, the reader judges the review threads that stand on it
-// (ADR-0234), Ploeg brings the findings to people, no fix Round follows
+// (ADR-0237), Ploeg brings the findings to people, no fix Round follows
 // the verdict, and the follow-up work goes into created Work Items.
 func writeReadPullRequestContract(b *strings.Builder, spec harness.TaskSpec, base, noun, priorPR string) {
 	link := priorPR

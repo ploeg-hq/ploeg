@@ -19,7 +19,7 @@ import (
 // timer; Consider takes one pull request a forge webhook named. Both lead to
 // the same Work Item, once per pull request, and again when its title
 // changed, or for a route with QuietFor when the pull request moved on
-// (ADR-0234).
+// (ADR-0237).
 type PullRequestReadWatch struct {
 	Store *store.Store
 	// Forges is keyed like Engine.Forges: by forge instance id, and by

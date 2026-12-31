@@ -10,7 +10,7 @@ import (
 
 // ReviewThreads reads the discussions of a merge request that somebody can
 // resolve, from GET /projects/:id/merge_requests/:iid/discussions page by
-// page (ADR-0234). GitLab lists the oldest first. A comment outside a thread,
+// page (ADR-0237). GitLab lists the oldest first. A comment outside a thread,
 // and what GitLab itself notes, is left out.
 func (p *Provider) ReviewThreads(ctx context.Context, repo string, mr int) ([]provider.ReviewThread, error) {
 	base, err := p.mergeRequestBase(repo, mr)

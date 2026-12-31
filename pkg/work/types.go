@@ -311,7 +311,7 @@ type WorkItem struct {
 	// a Shift on it only reads their pull request, SourcePR on SourceBranch.
 	OwnWork bool `json:"ownWork,omitempty"`
 	// Silent keeps what a Shift on this Work Item finds in Ploeg: nothing is
-	// posted on its pull request (ADR-0234).
+	// posted on its pull request (ADR-0237).
 	Silent    bool      `json:"-"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`

@@ -1005,7 +1005,7 @@ type ShiftInfo struct {
 	// OwnWork marks a Shift that reads the pull request of a person who does
 	// the Work Item themselves: it runs only reading Roles (ADR-0227).
 	OwnWork bool
-	// Silent marks a Shift whose findings stay in Ploeg (ADR-0234).
+	// Silent marks a Shift whose findings stay in Ploeg (ADR-0237).
 	Silent bool
 }
 

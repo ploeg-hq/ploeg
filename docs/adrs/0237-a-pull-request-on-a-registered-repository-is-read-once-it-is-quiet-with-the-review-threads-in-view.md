@@ -103,7 +103,7 @@ Chosen option: "**the same route under `targetRegistration.readPullRequests`, wi
 
 ## More Information
 
-* Migration `pkg/store/migrations/0131_pull_request_readings.sql`. Configuration in [the configuration reference](../reference/configuration.md) (`config`), operating it in [Read pull requests others open](../how-to/read-pull-requests-others-open.md).
+* Migration `pkg/store/migrations/0133_pull_request_readings.sql`. Configuration in [the configuration reference](../reference/configuration.md) (`config`), operating it in [Read pull requests others open](../how-to/read-pull-requests-others-open.md).
 * 2026-12-30: the owner chose the route in the configuration file, the wait of ten minutes with at most three readings, the table in the reader's own report, and a silent start.
 * Checked on 2026-12-30 on 60 open merge requests of one GitLab project: in none was a person's or a bot's comment newer than the merge request's `updated_at`. Only GitLab's own notes were, such as a mention in another merge request.
 * Related: [ADR-0010](0010-shift-owns-the-item-lease-owns-the-branch.md), [ADR-0011](0011-the-pull-request-is-the-blackboard.md), [ADR-0213](0213-an-installation-names-the-repositories-no-runtime-target-may-work-in.md).

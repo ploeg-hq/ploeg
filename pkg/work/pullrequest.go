@@ -39,11 +39,11 @@ type PullRequestReads struct {
 	MaxReviewsPerPullRequest int `json:"maxReviewsPerPullRequest,omitempty" yaml:"maxReviewsPerPullRequest"`
 	// QuietFor waits with a reading until nothing happened on the pull
 	// request for this long and the checks on its head finished, and reads
-	// again after a new head or a review thread of somebody else (ADR-0234).
+	// again after a new head or a review thread of somebody else (ADR-0237).
 	// Zero reads at once, and again when the title changed.
 	QuietFor time.Duration `json:"quietFor,omitempty" yaml:"quietFor"`
 	// Silent keeps the readings in Ploeg: nothing is posted on the pull
-	// request and the Work Item asks nobody for anything (ADR-0234).
+	// request and the Work Item asks nobody for anything (ADR-0237).
 	Silent bool `json:"silent,omitempty" yaml:"silent"`
 }
 

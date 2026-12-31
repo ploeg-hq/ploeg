@@ -1,4 +1,4 @@
--- ADR-0234: a reading of somebody else's pull request can stay in Ploeg, and
+-- ADR-0237: a reading of somebody else's pull request can stay in Ploeg, and
 -- each Shift keeps the head and the review threads its reader was given.
 ALTER TABLE work_items ADD COLUMN silent BOOLEAN NOT NULL DEFAULT false;
 

@@ -209,7 +209,7 @@ func (s *Service) ActiveRuntimeTargets() map[string]work.Target {
 
 // PullRequestReads returns the routes of targetRegistration.readPullRequests
 // whose repository an active runtime target works in now, in configuration
-// order (ADR-0234). A target that is shadowed, invalid or removed has none.
+// order (ADR-0237). A target that is shadowed, invalid or removed has none.
 func (s *Service) PullRequestReads() []work.PullRequestReadRoute {
 	if !s.Config.Accepting() || len(s.Config.ReadPullRequests) == 0 {
 		return nil

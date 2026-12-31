@@ -32,7 +32,7 @@ const ForgeCIBudget = 52 << 10
 
 // ReviewThreadsRole heads the review threads that stand on a pull request
 // somebody else opened, and ReviewThreadsBudget caps them beside
-// FindingsBudget: its reader has to judge every one of them (ADR-0234).
+// FindingsBudget: its reader has to judge every one of them (ADR-0237).
 const (
 	ReviewThreadsRole   = "review threads"
 	ReviewThreadsBudget = 24 << 10

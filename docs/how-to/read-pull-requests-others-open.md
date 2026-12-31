@@ -8,7 +8,7 @@ verified_by: "Read pkg/config/config.go, pkg/config/target_registration.go, pkg/
 
 # Read pull requests others open
 
-Use this when pull requests nobody in Ploeg wrote should get a Team's report on the pull request itself: a dependency bot's updates, a designer's or a client's pull requests, anything a person merges after reading what a reader found. The decisions behind it are in [ADR-0109](../adrs/0109-a-pull-request-someone-else-opened-is-read-by-a-team-on-the-pull-request.md) and, for the pull requests of people, [ADR-0234](../adrs/0234-a-pull-request-on-a-registered-repository-is-read-once-it-is-quiet-with-the-review-threads-in-view.md). The worked example is a Team that explains Renovate's dependency updates. For pull requests of people, and for a repository that was registered at runtime, read [step 3](#3-read-the-pull-requests-of-people) as well.
+Use this when pull requests nobody in Ploeg wrote should get a Team's report on the pull request itself: a dependency bot's updates, a designer's or a client's pull requests, anything a person merges after reading what a reader found. The decisions behind it are in [ADR-0109](../adrs/0109-a-pull-request-someone-else-opened-is-read-by-a-team-on-the-pull-request.md) and, for the pull requests of people, [ADR-0237](../adrs/0237-a-pull-request-on-a-registered-repository-is-read-once-it-is-quiet-with-the-review-threads-in-view.md). The worked example is a Team that explains Renovate's dependency updates. For pull requests of people, and for a repository that was registered at runtime, read [step 3](#3-read-the-pull-requests-of-people) as well.
 
 ## What happens
 

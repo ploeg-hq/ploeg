@@ -58,7 +58,7 @@ func (t ReviewThread) Author() string {
 }
 
 // ReviewThreadReader is implemented by a ForgeProvider that can read the
-// review threads on a pull request with their text (ADR-0234), resolved ones
+// review threads on a pull request with their text (ADR-0237), resolved ones
 // included, oldest first. A comment nobody can resolve is no thread.
 type ReviewThreadReader interface {
 	ReviewThreads(ctx context.Context, repo string, pr int) ([]ReviewThread, error)

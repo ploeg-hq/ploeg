@@ -38,7 +38,7 @@ type TargetRegistration struct {
 	StepUp *connection.StepUp `yaml:"stepUp"`
 	// ReadPullRequests routes the open pull requests of listed authors on a
 	// repository registered at runtime to a Team that reads them, as
-	// targets.<key>.readPullRequests does for a static target (ADR-0234).
+	// targets.<key>.readPullRequests does for a static target (ADR-0237).
 	ReadPullRequests []RegisteredPullRequestReads `yaml:"readPullRequests"`
 }
 
