@@ -48,6 +48,9 @@ func (e *Engine) showChange(ctx context.Context, si store.ShiftInfo, reports []s
 		if err != nil {
 			e.Log.Warn("change proof: the pull request's description is unreadable", "shift", si.ID, "repo", g.repo, "pr", g.pr, "err", err)
 		}
+		if len(described.Criteria) == 0 {
+			described.Criteria = reportedCriteria(reports)
+		}
 		proof = store.ChangeProof{ShiftID: si.ID, WorkItemID: si.WorkItemID, Forge: e.forgeID(g.target), Repo: g.repo, PullRequest: g.pr,
 			HeadSHA: facts.HeadSHA, State: store.ChangeProofDescribed, Proof: described}
 	}
@@ -64,6 +67,23 @@ func (e *Engine) showChange(ctx context.Context, si store.ShiftInfo, reports []s
 	}
 	e.Log.Debug("change proof: holding the shift", "shift", si.ID, "work_item", si.WorkItemID, "head", proof.HeadSHA, "job", proof.JobURL)
 	return true, e.Store.MarkCIHeld(ctx, si.ID, proof.HeadSHA, si.Round)
+}
+
+// reportedCriteria is what the newest writing Run named as proof in its report
+// (ADR-0234). The table in the description goes first: it is the repository's
+// own, and its CI job looks for the same words.
+func reportedCriteria(reports []store.RunReport) []changeproof.Criterion {
+	for _, r := range slices.Backward(reports) {
+		if !r.Writes || r.Shadow || len(r.DoneWhen) == 0 {
+			continue
+		}
+		rows := make([]changeproof.Criterion, len(r.DoneWhen))
+		for i, d := range r.DoneWhen {
+			rows[i] = changeproof.Criterion{DoneWhen: d.Criterion, Proof: d.Proof, Where: d.Where}
+		}
+		return rows
+	}
+	return nil
 }
 
 func describedProof(ctx context.Context, g gatedPullRequest) (changeproof.Proof, error) {

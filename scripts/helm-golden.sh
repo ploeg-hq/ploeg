@@ -157,6 +157,7 @@ for case in "ops/helm/ploeg/ci/reject-reader-without-read-token-values.yaml:read
 	"ops/helm/ploeg/ci/reject-credential-gateway-worker-dispatched-claude-environment-values.yaml:team pewter: harness claude-environment cannot run with executor.credentialGateway.enabled unless harness.claudeEnvironment.carrier is client or routine" \
 	"ops/helm/ploeg/ci/reject-credential-gateway-client-without-orchestrator-values.yaml:team pewter: harness.claudeEnvironment.carrier client with executor.credentialGateway.enabled needs claudeRunner.enabled with claudeRunner.mode orchestrator" \
 	"ops/helm/ploeg/ci/reject-credential-gateway-routine-without-orchestrator-values.yaml:team pewter: harness.claudeEnvironment.carrier routine with executor.credentialGateway.enabled needs claudeRunner.enabled with claudeRunner.mode orchestrator" \
+	"ops/helm/ploeg/ci/reject-grafana-operator-without-instance-values.yaml:at '/monitoring/grafanaDashboards/instanceSelector': minProperties: got 0, want 1" \
 	"ops/helm/ploeg/ci/reject-own-computer-without-gateway-values.yaml:executor.ownComputer.teams needs executor.credentialGateway.enabled" \
 	"ops/helm/ploeg/ci/reject-own-computer-without-ingress-values.yaml:executor.ownComputer.teams needs executor.ownComputer.ingressFrom" \
 	"ops/helm/ploeg/ci/reject-own-computer-unknown-team-values.yaml:executor.ownComputer.teams names team lead, which executor.teams does not have" \

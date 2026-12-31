@@ -101,6 +101,11 @@ func startSweepLoops(ctx context.Context, loops *backgroundLoops, log *slog.Logg
 		})
 	})
 	loops.Go(func() {
+		passLoop(ctx, &server.Loops, "tool_calls", toolCallsEvery, func(ctx context.Context) {
+			toolCallsPass(ctx, log, st)
+		})
+	})
+	loops.Go(func() {
 		orphanSweep(ctx, log, st, sweeper)
 		forgeOrphanSweep(ctx, log, st, forgeSweeper)
 		passLoop(ctx, &server.Loops, "orphans", orphanSweepEvery, func(ctx context.Context) {
@@ -110,6 +115,17 @@ func startSweepLoops(ctx context.Context, loops *backgroundLoops, log *slog.Logg
 			managedCorrectionSweep(ctx, log, server)
 		})
 	})
+}
+
+const (
+	toolCallsEvery   = 20 * time.Second
+	toolCallsPerPass = 100
+)
+
+func toolCallsPass(ctx context.Context, log *slog.Logger, st *store.Store) {
+	if _, err := st.ReadToolCalls(ctx, toolCallsPerPass); err != nil && ctx.Err() == nil {
+		log.Warn("tool calls not read from every transcript; the next pass tries again", "err", err)
+	}
 }
 
 func passLoop(ctx context.Context, timings *httpapi.LoopDurations, name string, every time.Duration, pass func(context.Context)) {

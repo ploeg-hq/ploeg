@@ -8,15 +8,7 @@ import (
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 )
 
-// OrientationMinutes and OrientationToolCalls bound how long a writing Run
-// is told to orient before it writes its plan (ADR-0133). They are guidance:
-// exceeding them stops nothing.
-const (
-	OrientationMinutes   = 10
-	OrientationToolCalls = 30
-)
-
-func writeYourRun(b *strings.Builder, spec harness.TaskSpec, writes bool) {
+func writeYourRun(b *strings.Builder, spec harness.TaskSpec) {
 	l := spec.Limits
 	var lines []string
 	if t := timeLine(l); t != "" {
@@ -30,11 +22,6 @@ func writeYourRun(b *strings.Builder, spec harness.TaskSpec, writes bool) {
 		lines = append(lines, fmt.Sprintf("Round %d of at most %d in this Shift.", l.Round, l.MaxRounds))
 	case l.Round > 0:
 		lines = append(lines, fmt.Sprintf("Round %d of this Shift.", l.Round))
-	}
-	if writes {
-		lines = append(lines,
-			fmt.Sprintf("Orient for at most about %d minutes or %d tool calls: read what the Work Item needs, not the whole repository. Then write a short numbered plan (in your plan or todo tool if you have one), then edit.", OrientationMinutes, OrientationToolCalls),
-			fmt.Sprintf("Commit after each completed plan step and push it to %[1]s, so a retry continues from your work instead of starting over. If %[1]s already exists on the forge, an earlier attempt pushed it: continue from it.", spec.Branch))
 	}
 	if len(lines) == 0 {
 		return

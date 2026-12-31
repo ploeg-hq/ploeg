@@ -64,7 +64,13 @@ type Adapter struct {
 	reasoning EarlierReasoning
 
 	startTimeout, pollEvery, yieldGrace, termGrace, settle time.Duration
+
+	findPort func() (int, error)
 }
+
+// portAttempts is how often the server gets another port when somebody else
+// took the one that was free.
+const portAttempts = 3
 
 // New returns the harness; an empty bin is DefaultBin.
 func New(bin string, reasoning EarlierReasoning) *Adapter {
@@ -75,6 +81,7 @@ func New(bin string, reasoning EarlierReasoning) *Adapter {
 		bin: bin, reasoning: reasoning,
 		startTimeout: 3 * time.Minute, pollEvery: 500 * time.Millisecond,
 		yieldGrace: time.Minute, termGrace: 10 * time.Second, settle: 15 * time.Second,
+		findPort: freePort,
 	}
 }
 
@@ -92,6 +99,7 @@ type session struct {
 	lastMessage string
 	toolCalls   int64
 	toolsByKind map[string]int64
+	begun       map[string]time.Time
 	failure     *event
 	usage       conversation
 	// rested is the status the running turn came to rest in, "" while it goes
@@ -130,7 +138,7 @@ func (a *Adapter) Run(ctx context.Context, spec harness.TaskSpec, env harness.Ru
 	}
 	defer server.stop(a.termGrace)
 
-	s := &session{toolsByKind: map[string]int64{}}
+	s := &session{toolsByKind: map[string]int64{}, begun: map[string]time.Time{}}
 	end := a.converse(ctx, spec, env, server, s, outcomePath, log)
 	if s.id != "" {
 		usageCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -184,10 +192,19 @@ func (a *Adapter) launch(ctx context.Context, spec harness.TaskSpec, env harness
 	if err := writeGuard(modules); err != nil {
 		return nil, err
 	}
-	port, err := freePort()
-	if err != nil {
-		return nil, fmt.Errorf("find a port for the Agent Server: %w", err)
+	for attempt := 1; ; attempt++ {
+		port, err := a.findPort()
+		if err != nil {
+			return nil, fmt.Errorf("find a port for the Agent Server: %w", err)
+		}
+		p, err := a.launchOn(ctx, port, env, outcomePath, state, modules, tail)
+		if attempt == portAttempts || !errors.Is(err, errServerExited) || !portTaken(port) {
+			return p, err
+		}
 	}
+}
+
+func (a *Adapter) launchOn(ctx context.Context, port int, env harness.RunEnv, outcomePath, state, modules string, tail io.Writer) (*serverProcess, error) {
 	key, err := sessionKey()
 	if err != nil {
 		return nil, err
@@ -531,6 +548,18 @@ func freePort() (int, error) {
 	}
 	defer ln.Close()
 	return ln.Addr().(*net.TCPAddr).Port, nil
+}
+
+// portTaken reports whether somebody listens on a port that was free. A server
+// cannot be handed an open socket, so another process can take its port
+// between freePort and the moment it listens.
+func portTaken(port int) bool {
+	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		return true
+	}
+	_ = ln.Close()
+	return false
 }
 
 func sessionKey() (string, error) {

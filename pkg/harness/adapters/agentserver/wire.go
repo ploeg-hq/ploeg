@@ -3,6 +3,7 @@ package agentserver
 import (
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
 )
@@ -168,11 +169,9 @@ type event struct {
 	ToolName         string          `json:"tool_name"`
 	ToolCallID       string          `json:"tool_call_id"`
 	Action           json.RawMessage `json:"action"`
-	Observation      struct {
-		Content []text `json:"content"`
-		IsError bool   `json:"is_error"`
-	} `json:"observation"`
-	LLMMessage struct {
+	Observation      observation     `json:"observation"`
+	Timestamp        string          `json:"timestamp"`
+	LLMMessage       struct {
 		Role             string `json:"role"`
 		Content          []text `json:"content"`
 		ReasoningContent string `json:"reasoning_content"`
@@ -181,6 +180,34 @@ type event struct {
 	RejectionReason string          `json:"rejection_reason"`
 	Code            string          `json:"code"`
 	Detail          string          `json:"detail"`
+}
+
+// observation is what a tool returned. ExitCode is a command's.
+type observation struct {
+	Content  []text `json:"content"`
+	IsError  bool   `json:"is_error"`
+	ExitCode *int   `json:"exit_code"`
+}
+
+// stillRunning is the exit code the server gives a command it stopped waiting
+// for.
+const stillRunning = -1
+
+func (o observation) ended() *int {
+	if o.ExitCode == nil || *o.ExitCode == stillRunning {
+		return nil
+	}
+	return o.ExitCode
+}
+
+// at is when the event happened by the server's clock, which writes local time
+// without a zone, or zero when it does not say.
+func (e event) at() time.Time {
+	at, err := time.ParseInLocation("2006-01-02T15:04:05.999999999", e.Timestamp, time.Local)
+	if err != nil {
+		return time.Time{}
+	}
+	return at
 }
 
 // status is what an execution_status event says, "" for any other event.

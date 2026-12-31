@@ -143,14 +143,14 @@ or update a pull request, or write that file:
 - Commit your work on the branch you are on; every commit still ends with the
   trailers above. Do not push, and do not open or update a pull request.
 - After you finish, the runner pushes your commits to %[1]s and, if none is
-  open, opens the pull request with base %[2]s, titled with the Work Item's
-  title and the description you give it below.
+  open, opens the pull request with base %[2]s and the title and description
+  you give it below.
 - End with a final message that is only the JSON you would have written to
   PLOEG_OUTCOME_FILE, and nothing else.
-- When you committed work, add one field to that JSON, "description": the
-  whole pull request description the rules above ask for, as markdown, with
-  its Problem and Solution sections, its table and every line they tell you to
-  put in it. The runner uses it only when it opens the pull request.
+- When you committed work, add two fields to that JSON, "title" and
+  "description": those of the pull request, in the form and the language the
+  repository wants, with every line the rules above tell you to put in them.
+  The runner uses them only when it opens the pull request.
 `, spec.Branch, base)
 }
 

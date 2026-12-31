@@ -103,7 +103,7 @@ ASKPASS
   if [ -z "$pull_request" ]; then
     local body
     body=$(description "$reference")
-    pull_request=$(jq -n --arg head "$branch" --arg base "$base" --arg title "$title" --arg body "$body" \
+    pull_request=$(jq -n --arg head "$branch" --arg base "$base" --arg title "$(written_title "$title")" --arg body "$body" \
       '{head: $head, base: $base, title: $title, body: $body}' |
       curl -fsS --max-time 20 -X POST -H @"$clean/forge-auth" -H 'Content-Type: application/json' \
         --data-binary @- "$api/pulls" | jq -r '.html_url // empty') || pull_request=""
@@ -142,10 +142,20 @@ deliver_through_gateway() {
   log "pushed ${head:0:12} to $branch through the credential gateway"
 
   case "$dialect" in
-  forgejo) open_forgejo_pull_request "${PLOEG_URL%/}/api/v1/repos/$repository" "$branch" "$base" "$title" "$(description "$reference")" ;;
-  gitlab) open_gitlab_merge_request "${PLOEG_URL%/}/api/v4/projects/$(jq -rn --arg r "$repository" '$r | @uri')" "$branch" "$base" "$title" "$(description "$reference")" ;;
+  forgejo) open_forgejo_pull_request "${PLOEG_URL%/}/api/v1/repos/$repository" "$branch" "$base" "$(written_title "$title")" "$(description "$reference")" ;;
+  gitlab) open_gitlab_merge_request "${PLOEG_URL%/}/api/v4/projects/$(jq -rn --arg r "$repository" '$r | @uri')" "$branch" "$base" "$(written_title "$title")" "$(description "$reference")" ;;
   *) log "pull requests on $dialect are not opened by this hook" ;;
   esac
+}
+
+# written_title is the pull request title the session wrote as its repository
+# wants it, or the Work Item's title when it wrote none.
+written_title() {
+  jq -rn --arg m "$final_message" --arg fallback "$1" '
+    (first($m | capture("(?s)(?<j>\\{.*\\})").j | fromjson?) // null) as $o |
+    (if ($o | type) == "object" and ($o.title | type) == "string" then $o.title else "" end) |
+    gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ") | .[:250] |
+    if . == "" then $fallback else . end'
 }
 
 # description is the pull request description the session wrote, or its problem

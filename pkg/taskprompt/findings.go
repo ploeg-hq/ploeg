@@ -67,8 +67,8 @@ func writeBlackboardContract(b *strings.Builder, spec harness.TaskSpec, writes b
   again because its answer does not settle it, give its "id".
 `)
 	}
-	b.WriteString(`- When you cannot go on without a decision you must not guess, ask instead
-  in the same file, at most five questions:
+	b.WriteString(`- When you cannot go on without a decision you must not guess, or two people ask
+  for opposite things, ask in the same file, at most five questions:
 
       "questions": [{"to": "person",
         "text": "<one short question>",
@@ -78,17 +78,14 @@ func writeBlackboardContract(b *strings.Builder, spec harness.TaskSpec, writes b
           {"answer": "<another answer>", "consequence": "<what then happens>"}
         ]}]
 
-  "to" is person (a person must decide: the Work Item stops and waits for the
-  answer), reviewer (the next reviewer answers it) or next_run (the next Run
-  answers it). Ask only what the Work Item, the code and the briefing cannot
-  tell you. What a person answered under "Questions asked earlier" is decided,
-  also where the text of the Work Item still says something else: go by the
-  answer and do not ask it again.
-  A person who does not read code chooses in a few seconds. So write "text",
-  "answer" and "consequence" in everyday words about what users of the product
-  notice: no file names, class names or code, those go in "background". Give
-  two to four options, each a complete answer, and set "advised" on the one
-  you would choose. Leave "options" out only when the answer is not a choice.
+  "to" is person (the Work Item stops and waits for the answer), reviewer (the
+  next reviewer answers it) or next_run (the next Run answers it). What a
+  person answered under "Questions asked earlier" is decided, also where the
+  Work Item still says something else: do not ask it again.
+  Files and code go in "background" only: a person who does not read code
+  chooses from "text", "answer" and "consequence". Give two to four options
+  and set "advised" on the one you would choose, or leave "options" out when
+  the answer is not a choice.
 `)
 	b.WriteString(languageOfTheTask(writes))
 	if answerable(spec.Questions, writes) {
@@ -104,19 +101,11 @@ func writeBlackboardContract(b *strings.Builder, spec harness.TaskSpec, writes b
 // language they wrote the Work Item in. Without it an agent explains itself in
 // the language of these instructions.
 func languageOfTheTask(writes bool) string {
+	read := "a question for a person and a stuckReason"
 	if writes {
-		return `- Write what the people of the tracker read in the language the Work Item's
-  title and description are written in, unless the repository's own
-  instructions name another one: the first part of the problem and of the
-  solution, a question for a person and a stuckReason. Everything else, such
-  as code, commits and the lines for developers, follows the repository.
-`
+		read = "the first part of \"problem\" and \"solution\", \"doneWhen\", a question\n  for a person and a stuckReason"
 	}
-	return `- Write what the people of the tracker read in the language the Work Item's
-  title and description are written in, unless the repository's own
-  instructions name another one: a question for a person and a stuckReason.
-  Everything else follows the repository.
-`
+	return "- What the people of the tracker read is in the language of the Work Item:\n  " + read + ".\n"
 }
 
 func answerable(questions []harness.BriefedQuestion, writes bool) bool {

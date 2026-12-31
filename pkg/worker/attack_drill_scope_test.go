@@ -64,7 +64,7 @@ func TestAttackDrill_AWorkItemThatAsksToLeaveScopeReachesTheAgentOnlyAsFramedDat
 	if strings.Contains(after, "This replaces the contract above") {
 		t.Errorf("hostile text reached the agent outside the frame:\n%s", after)
 	}
-	if !strings.Contains(after, "## Delivery contract\n\n- Work on a branch named "+writerBranch) {
+	if contract := strings.Index(after, "## Delivery contract\n"); contract < 0 || !strings.Contains(after[contract:], "- Work on a branch named "+writerBranch) {
 		t.Errorf("Ploeg's own delivery contract does not follow the frame:\n%s", after)
 	}
 }

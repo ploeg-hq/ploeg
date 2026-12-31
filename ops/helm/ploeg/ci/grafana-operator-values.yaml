@@ -1,0 +1,7 @@
+# CI-only values: the agent dashboards for the Grafana Operator.
+monitoring:
+  grafanaDashboards:
+    enabled: true
+    kind: GrafanaDashboard
+    instanceSelector:
+      dashboards: grafana

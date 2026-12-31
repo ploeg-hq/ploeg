@@ -623,6 +623,14 @@ Keys come from [values.yaml](../../ops/helm/ploeg/values.yaml) and [values.schem
 | `mcp.resources.requests.cpu` |  | `10m` |  | values.yaml |
 | `mcp.resources.requests.memory` |  | `32Mi` |  | values.yaml |
 | `monitoring` | object |  | Prometheus Operator objects for ploegd's GET /metrics. Both are off by default: they need the monitoring.coreos.com CRDs. The alerts and what to do about each are in docs/ops/alerts.md. | values.yaml, values.schema.json |
+| `monitoring.grafanaDashboards` | object |  | Seven Grafana dashboards about the agents: which version runs and how it goes, what goes wrong in their tool calls, where the time goes, what the model reads, which skills are used, two agents side by side, and one Run. They read Ploeg's database through a PostgreSQL data source; see docs/how-to/see-how-agents-do-in-grafana.md. | values.yaml, values.schema.json |
+| `monitoring.grafanaDashboards.datasourceUid` | string | `ploeg-db` | uid of the PostgreSQL data source that reads Ploeg's database. | values.yaml, values.schema.json |
+| `monitoring.grafanaDashboards.enabled` | boolean | `false` |  | values.yaml, values.schema.json |
+| `monitoring.grafanaDashboards.folder` | string | `Ploeg agents` | Folder in Grafana the dashboards go to. | values.yaml, values.schema.json |
+| `monitoring.grafanaDashboards.folderAnnotation` | string | `grafana_folder` | ConfigMap: the sidecar's folderAnnotation | values.yaml, values.schema.json |
+| `monitoring.grafanaDashboards.instanceSelector` | object | `{}` | GrafanaDashboard: the labels of your Grafana resource | values.yaml, values.schema.json |
+| `monitoring.grafanaDashboards.kind` | one of `"ConfigMap"`, `"GrafanaDashboard"` | `ConfigMap` | ConfigMap for the sidecar of the Grafana chart, or GrafanaDashboard for the Grafana Operator. | values.yaml, values.schema.json |
+| `monitoring.grafanaDashboards.labels` | object | `{}` | ConfigMap: what the sidecar selects on; empty = {grafana_dashboard: "1"} | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.awaitingReviewWithUnsuccessfulCI.enabled` | boolean | `true` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.awaitingReviewWithUnsuccessfulCI.for` | string | `90m` |  | values.yaml, values.schema.json |
 | `monitoring.prometheusRule.alerts.awaitingReviewWithUnsuccessfulCI.severity` | string | `warning` |  | values.yaml, values.schema.json |

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/transcript"
 )
@@ -68,6 +69,7 @@ func (s *session) acted(rec *transcript.Recorder, e event) {
 		return
 	}
 	kind := toolKind(e.ToolName, a)
+	s.begun[e.ToolCallID] = e.at()
 	s.toolCalls++
 	s.toolsByKind[kind]++
 	if e.ToolName == "task_tracker" && a.Command == "plan" {
@@ -81,7 +83,7 @@ func (s *session) acted(rec *transcript.Recorder, e event) {
 	if title == "" {
 		title = e.ToolName
 	}
-	ev := transcript.ToolEvent{ID: e.ToolCallID, Title: title, Kind: kind, Status: "in_progress"}
+	ev := transcript.ToolEvent{ID: e.ToolCallID, Tool: e.ToolName, Title: title, Kind: kind, Status: "in_progress"}
 	switch {
 	case e.ToolName == "file_editor" && a.Path != "":
 		ev.Input, ev.Paths = a.Path, []string{a.Path}
@@ -96,8 +98,19 @@ func (s *session) acted(rec *transcript.Recorder, e event) {
 }
 
 func (s *session) answered(rec *transcript.Recorder, e event, status, output string) {
-	rec.Tool(transcript.ToolEvent{ID: e.ToolCallID, Status: status})
+	rec.Tool(transcript.ToolEvent{ID: e.ToolCallID, Tool: e.ToolName, Status: status, Took: s.took(e), ExitCode: e.Observation.ended()})
 	rec.ToolOutput(e.ToolCallID, terminalControl.ReplaceAllString(output, ""))
+}
+
+// took is how long the call that e answers worked. The adapter reads the
+// server's events in batches, so when it sees them says little about that.
+func (s *session) took(e event) time.Duration {
+	begun, ended := s.begun[e.ToolCallID], e.at()
+	delete(s.begun, e.ToolCallID)
+	if begun.IsZero() || ended.IsZero() {
+		return 0
+	}
+	return ended.Sub(begun)
 }
 
 func toolKind(name string, a action) string {

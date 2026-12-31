@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/harness"
-	"github.com/ploeg-hq/ploeg/pkg/harness/skills"
 	"github.com/ploeg-hq/ploeg/pkg/llmbroker"
 	"github.com/ploeg-hq/ploeg/pkg/work"
 )
@@ -160,20 +159,21 @@ func TestRunSupportSectionTellsWritersAndReadersWhatToRun(t *testing.T) {
 		t.Error("an empty sandbox produced a section")
 	}
 	tcs := []Toolchain{{Name: "go", Path: []string{"/opt/ploeg/toolchains/go/usr/local/go/bin"}}}
-	writer := runSupportSection([]string{"/h/.agents/skills/ploeg-verify-before-handoff/SKILL.md"}, tcs, []string{"go test ./..."}, true)
+	writer := runSupportSection([]string{"/h/.agents/skills/house-style/SKILL.md"}, tcs, []string{"go test ./..."}, true)
 	for _, want := range []string{
-		"/h/.agents/skills/ploeg-verify-before-handoff/SKILL.md",
+		"Skills your Team chose for this work",
+		"/h/.agents/skills/house-style/SKILL.md",
 		"Toolchain go is on PATH (/opt/ploeg/toolchains/go/usr/local/go/bin)",
 		"$PLOEG_VERIFY_SCRIPT",
 		"      go test ./...\n",
-		"Run it before every push",
+		"Ploeg runs the same checks after you finish",
 	} {
 		if !strings.Contains(writer, want) {
 			t.Errorf("writer section lacks %q:\n%s", want, writer)
 		}
 	}
 	reader := runSupportSection(nil, nil, []string{"go test ./..."}, false)
-	if !strings.Contains(reader, "before you decide your verdict") || strings.Contains(reader, "before every push") {
+	if !strings.Contains(reader, "      go test ./...\n") || strings.Contains(reader, "after you finish") {
 		t.Errorf("reader section:\n%s", reader)
 	}
 }
@@ -262,7 +262,7 @@ func runWithSandboxOn(t *testing.T, forge *writerForge, claimed *ClaimResponse, 
 	return w.execute(context.Background(), claimed, "agent/vik-7", "trace", "", "")
 }
 
-func TestAWritingRunGetsSkillsAToolchainAndIsVerifiedAfterwards(t *testing.T) {
+func TestAWritingRunGetsAToolchainNoSkillOfPloegAndIsVerifiedAfterwards(t *testing.T) {
 	adapter := &verifyingAdapter{t: t, outcome: work.OutcomePROpened, delivers: true, scriptMustPass: true}
 	tc := fakeToolchain(t)
 	report := runWithSandbox(t,
@@ -270,15 +270,12 @@ func TestAWritingRunGetsSkillsAToolchainAndIsVerifiedAfterwards(t *testing.T) {
 		adapter, Config{Toolchains: []Toolchain{tc}, VerifyCommands: []string{"checkfmt", "echo second"}, SkillDirs: []string{".claude/skills"}})
 
 	home, _ := lookupEnv(adapter.env.BaseEnv, "HOME")
-	for _, dir := range []string{skills.CanonicalDir, ".claude/skills"} {
-		if _, err := os.Stat(filepath.Join(home, dir, skills.VerifyBeforeHandoff, "SKILL.md")); err != nil {
-			t.Errorf("verify skill missing from %s: %v", dir, err)
+	for _, dir := range []string{canonicalSkillDir, ".claude/skills"} {
+		if entries, _ := os.ReadDir(filepath.Join(home, dir)); len(entries) != 0 {
+			t.Errorf("Ploeg put skills of its own in %s: %v", dir, entries)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(home, skills.CanonicalDir, skills.ReviewAgainstWorkItem)); err == nil {
-		t.Error("a writer was given the review skill")
-	}
-	if dir, _ := lookupEnv(adapter.env.BaseEnv, skillsDirectoryEnv); dir != filepath.Join(home, skills.CanonicalDir) {
+	if dir, _ := lookupEnv(adapter.env.BaseEnv, skillsDirectoryEnv); dir != filepath.Join(home, canonicalSkillDir) {
 		t.Errorf("%s = %q", skillsDirectoryEnv, dir)
 	}
 	if path, _ := lookupEnv(adapter.env.BaseEnv, "PATH"); !strings.HasPrefix(path, tc.Path[0]+":") {
@@ -290,7 +287,7 @@ func TestAWritingRunGetsSkillsAToolchainAndIsVerifiedAfterwards(t *testing.T) {
 	if !strings.Contains(string(adapter.script), "all 2 checks passed") {
 		t.Errorf("verify script output inside the harness:\n%s", adapter.script)
 	}
-	for _, want := range []string{"## What Ploeg provides in this sandbox", skills.VerifyBeforeHandoff + "/SKILL.md", "      checkfmt\n"} {
+	for _, want := range []string{"## What Ploeg provides in this sandbox", "      checkfmt\n"} {
 		if !strings.Contains(adapter.env.Prompt, want) {
 			t.Errorf("prompt lacks %q", want)
 		}
@@ -352,19 +349,17 @@ func TestARunThatOpensNoPullRequestIsNotVerified(t *testing.T) {
 	}
 }
 
-func TestAReadingRunGetsBothSkillsAndIsNotVerifiedByTheWorker(t *testing.T) {
+func TestAReadingRunGetsNoSkillOfPloegAndIsNotVerifiedByTheWorker(t *testing.T) {
 	adapter := &verifyingAdapter{t: t, outcome: work.OutcomePROpened}
 	report := runWithSandbox(t,
 		&ClaimResponse{RunToken: "rt", Role: "reviewer", PreAuthor: true, WorkItem: work.WorkItem{ID: "1", ExternalID: "7", Title: "t"}},
 		adapter, Config{ForgeTokenAccess: ForgeTokenReadOnly, VerifyCommands: []string{"true"}})
 	home, _ := lookupEnv(adapter.env.BaseEnv, "HOME")
-	for _, name := range []string{skills.ReviewAgainstWorkItem, skills.VerifyBeforeHandoff} {
-		if _, err := os.Stat(filepath.Join(home, skills.CanonicalDir, name, "SKILL.md")); err != nil {
-			t.Errorf("reader lacks %s: %v", name, err)
-		}
+	if entries, _ := os.ReadDir(filepath.Join(home, canonicalSkillDir)); len(entries) != 0 {
+		t.Errorf("Ploeg gave the reader skills of its own: %v", entries)
 	}
-	if !strings.Contains(adapter.env.Prompt, "before you decide your verdict") {
-		t.Error("reader prompt does not ask for the checks before the verdict")
+	if !strings.Contains(adapter.env.Prompt, "$PLOEG_VERIFY_SCRIPT") {
+		t.Error("the reader is not told of the configured checks")
 	}
 	if strings.Contains(report.Findings, verificationHeading) {
 		t.Error("the worker verified a reading Run")
@@ -377,7 +372,7 @@ func TestAPlannerGetsNoSkillsAndNoVerification(t *testing.T) {
 		&ClaimResponse{RunToken: "rt", Role: "planner", Planner: true, WorkItem: work.WorkItem{ID: "1", ExternalID: "7", Title: "t"}},
 		adapter, Config{ForgeTokenAccess: ForgeTokenReadOnly, VerifyCommands: []string{"true"}})
 	home, _ := lookupEnv(adapter.env.BaseEnv, "HOME")
-	if entries, _ := os.ReadDir(filepath.Join(home, skills.CanonicalDir)); len(entries) != 0 {
+	if entries, _ := os.ReadDir(filepath.Join(home, canonicalSkillDir)); len(entries) != 0 {
 		t.Errorf("planner got skills: %v", entries)
 	}
 	if _, ok := lookupEnv(adapter.env.BaseEnv, verifyScriptEnv); ok {

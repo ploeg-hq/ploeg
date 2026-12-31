@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -67,10 +68,11 @@ func (f *fakeServer) turn() {
 		f.add("ActionEvent", map[string]any{
 			"reasoning_content": "I should look first", "thought": []any{map[string]any{"type": "text", "text": "Looking"}},
 			"tool_name": "terminal", "tool_call_id": "c1", "summary": "List files", "action": map[string]any{"command": "ls"},
+			"timestamp": "2026-12-30T12:00:00.250000",
 		})
 		f.add("ObservationEvent", map[string]any{
-			"tool_name": "terminal", "tool_call_id": "c1",
-			"observation": map[string]any{"content": []any{map[string]any{"type": "text", "text": "\x1b[?2004lREADME.md"}}},
+			"tool_name": "terminal", "tool_call_id": "c1", "timestamp": "2026-12-30T12:00:04.750000",
+			"observation": map[string]any{"exit_code": 2, "content": []any{map[string]any{"type": "text", "text": "\x1b[?2004lREADME.md"}}},
 		})
 		for range 2 * eventsPerPage {
 			f.add("ConversationStateUpdateEvent", map[string]any{"key": "stats", "value": map[string]any{}})
@@ -231,6 +233,11 @@ type fakeRun struct {
 
 func runFake(t *testing.T, scenario string, reasoning EarlierReasoning, change func(context.CancelFunc, *harness.RunEnv)) fakeRun {
 	t.Helper()
+	return runFakeOn(t, freePort, scenario, reasoning, change)
+}
+
+func runFakeOn(t *testing.T, findPort func() (int, error), scenario string, reasoning EarlierReasoning, change func(context.CancelFunc, *harness.RunEnv)) fakeRun {
+	t.Helper()
 	var run fakeRun
 	scratch, requests := t.TempDir(), filepath.Join(t.TempDir(), "requests")
 	var mu sync.Mutex
@@ -253,6 +260,7 @@ func runFake(t *testing.T, scenario string, reasoning EarlierReasoning, change f
 		change(cancel, &env)
 	}
 	a := New(os.Args[0], reasoning)
+	a.findPort = findPort
 	a.pollEvery, a.settle, a.yieldGrace, a.termGrace = 10*time.Millisecond, 200*time.Millisecond, 200*time.Millisecond, time.Second
 	run.report, run.err = a.Run(ctx, harness.TaskSpec{TraceID: "ploeg-1", Branch: "b"}, env)
 	recorder.Close(t.Context())
@@ -278,6 +286,10 @@ func TestRun_AFinishedConversationIsRecordedAndLeavesTheForgeToDecide(t *testing
 		if !strings.Contains(string(b), want) {
 			t.Errorf("the transcript lacks %q: %s", want, b)
 		}
+	}
+	calls := transcript.Calls(run.entries)
+	if len(calls) != 1 || calls[0].FinishedAt.Sub(calls[0].StartedAt) != 4500*time.Millisecond || calls[0].Failure() != "nonzero_exit" || calls[0].Tool != "terminal" {
+		t.Errorf("a command of 4.5s that ended with 2 is recorded as %+v", calls)
 	}
 	if strings.Contains(string(b), "2004l") {
 		t.Errorf("the transcript kept a terminal control sequence: %s", b)
@@ -332,6 +344,32 @@ func TestRun_HowAConversationEndsDecidesTheOutcome(t *testing.T) {
 				t.Errorf("got %+v, want %+v", run.report, want)
 			}
 		})
+	}
+}
+
+func TestRun_AServerWhosePortSomebodyTookGetsAnotherOne(t *testing.T) {
+	other, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	asked := 0
+	run := runFakeOn(t, func() (int, error) {
+		if asked++; asked == 1 {
+			return other.Addr().(*net.TCPAddr).Port, nil
+		}
+		return freePort()
+	}, "works", ReasoningSent, nil)
+	if run.err != nil || asked != 2 {
+		t.Errorf("asked for %d ports, got %+v, %v; want a second port and a finished conversation", asked, run.report, run.err)
+	}
+}
+
+func TestRun_AServerThatNeverStartsIsNotStartedAgain(t *testing.T) {
+	asked := 0
+	run := runFakeOn(t, func() (int, error) { asked++; return freePort() }, "never-ready", ReasoningSent, nil)
+	if run.err == nil || asked != 1 {
+		t.Errorf("asked for %d ports, err = %v; want one start", asked, run.err)
 	}
 }
 

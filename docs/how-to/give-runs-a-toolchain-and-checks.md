@@ -104,11 +104,11 @@ This limit also keeps CI code that an agent wrote away from your other projects.
 
 ## Keep pull requests on top of their base
 
-A Work Item reaches review only when its pull request contained its base branch at the hand-off ([ADR-0146](../adrs/0146-a-writing-run-rebases-onto-its-base-branch-and-passes-its-repositorys-fast-check-before-review.md)). Every writer is told to rebase onto the base before its last push and to resolve conflicts itself. After it exits, the worker reads the pull request's head and base on the forge:
+A Work Item reaches review only when its pull request contained its base branch at the hand-off ([ADR-0146](../adrs/0146-a-writing-run-rebases-onto-its-base-branch-and-passes-its-repositorys-fast-check-before-review.md)). Every writer is told that its branch has to merge into the base without a conflict. How it gets there, with a rebase or a merge, is for the repository's `AGENTS.md` to say ([ADR-0234](../adrs/0234-ploeg-tells-an-agent-only-what-it-cannot-know-and-the-repository-decides-what-the-work-looks-like.md)). After it exits, the worker reads the pull request's head and base on the forge:
 
 - The head already contains the base: nothing changes.
 - The base moved and the rebase is clean: the worker rebases, runs the repository's fast check on the rebased tree, and pushes with a lease on the head it read. The summary ends with `[rebased onto <base>]`.
-- The branch holds a merge in which somebody resolved a conflict, as a forge's **Resolve conflicts** button makes one: a rebase would leave that merge out and lose the resolution. The writer is told to merge the base instead, and the worker merges it too. The summary ends with `[merged <base> into it]`.
+- The branch holds a merge in which somebody resolved a conflict, as a forge's **Resolve conflicts** button makes one: a rebase would leave that merge out and lose the resolution. The writer is told never to rebase that branch, and the worker merges the base instead. The summary ends with `[merged <base> into it]`.
 - The rebase conflicts and a merge does not, because a later commit of the branch undid what conflicts: the worker merges the base, as the forge would. The summary ends with `[merged <base> into it]`.
 - The merge conflicts too: the worker pushes nothing, the Run ends `stuck` naming the conflicting paths, and the Work Item goes to `needs_human`.
 - The fast check fails on the result: the worker pushes nothing, and the Run ends `stuck` naming the failing command.
@@ -132,7 +132,7 @@ teams:
 
 ## What the agent gets
 
-Every writing and reading Run gets Ploeg's own skills under its `HOME`: `ploeg-verify-before-handoff`, and for readers `ploeg-review-against-work-item`. The environment variable `PLOEG_SKILLS_DIR` names their directory, `PLOEG_VERIFY_SCRIPT` names a script that runs the `verify` lines, `PLOEG_FAST_CHECK_SCRIPT` names one that runs a writer's repository fast check, and the prompt lists the skills, the toolchains and the checks. Planners get none of them.
+Ploeg adds no skills of its own: how to verify and how to review is for the repository to say ([ADR-0234](../adrs/0234-ploeg-tells-an-agent-only-what-it-cannot-know-and-the-repository-decides-what-the-work-looks-like.md)). In a writing and a reading Run the environment variable `PLOEG_VERIFY_SCRIPT` names a script that runs the `verify` lines, `PLOEG_FAST_CHECK_SCRIPT` names one that runs a writer's repository fast check, and the prompt lists the toolchains, the checks and the skills your registry gives the Team. Planners get none of them.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |

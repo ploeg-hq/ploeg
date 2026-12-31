@@ -48,7 +48,7 @@ The exposition is written by hand in the Prometheus text format (`version=0.0.4`
 | `ploeg_provider_api_rate_limited_total` | `provider` | Calls the tracker or forge answered with 429. A counter |
 | `ploeg_provider_api_retries_total` | `provider` | Calls sent again after a 429, or a 503 with `Retry-After`. A counter |
 | `ploeg_provider_api_throttled_total` | `provider`, `outcome` | Calls held by the client-side rate limit: `delayed` waited for a slot, `refused` failed because the wait was longer than 5 s or than the call's deadline. A counter |
-| `ploeg_sweep_pass_last_duration_seconds` | `loop` | How long the last finished pass of each background sweep loop took: `expiry`, `credentials`, `shifts` or `orphans` |
+| `ploeg_sweep_pass_last_duration_seconds` | `loop` | How long the last finished pass of each background sweep loop took: `expiry`, `credentials`, `shifts`, `tool_calls` or `orphans` |
 | `ploeg_sweep_pass_duration_seconds_total` | `loop` | Time spent in finished passes of each sweep loop. A counter |
 | `ploeg_sweep_passes_total` | `loop` | Finished passes of each sweep loop. A counter |
 
@@ -56,7 +56,7 @@ Run progress means a Run of the Shift starting or finishing, or a checkpoint on 
 
 The `ploeg_db_pool_*` series are the exception to the database-computed rule: they are the pool counters of the ploegd process that answers the scrape, read without database I/O, never cached, and reset when ploegd restarts. A steadily rising `ploeg_db_pool_empty_acquires_total` means requests wait for a connection: the pool is too small for the load, or a connection is held too long. No alert reads them yet. The `ploeg_provider_api_*` series are process counters too, kept by [apilimit](../../pkg/apilimit/apilimit.go). A rising `ploeg_provider_api_rate_limited_total` means a tracker or forge is refusing Ploeg's calls; a rising `refused` outcome means the client-side limit is shedding calls that the next sweep retries.
 
-The `ploeg_sweep_*` series are in-process too, kept by the ploegd that answers the scrape and reset when it restarts. A loop appears after its first finished pass. A pass that never finishes does not show in its duration, so watch `ploeg_sweep_passes_total{loop="expiry"}` stop rising as well. The four loops are described in [the architecture](../architecture.md#4-claims-interruption-and-recovery).
+The `ploeg_sweep_*` series are in-process too, kept by the ploegd that answers the scrape and reset when it restarts. A loop appears after its first finished pass. A pass that never finishes does not show in its duration, so watch `ploeg_sweep_passes_total{loop="expiry"}` stop rising as well. The five loops are described in [the architecture](../architecture.md#4-claims-interruption-and-recovery).
 
 `/metrics` has no authentication, the same as `/readyz`. It exposes team names and aggregate spend. It exposes no tokens, Work Item titles or per-Run data. If the ploegd port is reachable from outside the cluster, block the path at that ingress.
 

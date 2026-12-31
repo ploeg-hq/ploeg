@@ -1309,6 +1309,9 @@ type RunReport struct {
 	// CommentAnswers are a writing Run's answers to the comments people left
 	// on the pull request, by the forge's id of the comment (ADR-0219).
 	CommentAnswers []harness.CommentAnswer
+	// DoneWhen is a writing Run's proof per thing the Work Item asked
+	// (ADR-0234).
+	DoneWhen []harness.DoneWhen
 }
 
 // CurrentEvidenceVersion is the evidence_version ReportOutcome stores: the
@@ -1337,7 +1340,7 @@ func (r RunReport) Name() string {
 
 const runReportColumns = `id, role, COALESCE(harness, ''), COALESCE(harness_profile, ''), round, writes, shadow, COALESCE(outcome, ''), summary, findings, links, verdict, verification,
 		       COALESCE(failure_reason, ''), COALESCE(evidence_version, 0), delivery, finding_items, finding_answers,
-		       COALESCE(stuck_reason, ''), problem, solution, comment_answers, ` + handsOver + `, ` + handedOver
+		       COALESCE(stuck_reason, ''), problem, solution, comment_answers, done_when, ` + handsOver + `, ` + handedOver
 
 // A stuck Run with a later Run of its Role in the same Round was handed over:
 // nothing else opens a Round again for a Role that reported.
@@ -1354,9 +1357,9 @@ func collectRunReports(rows pgx.Rows) ([]RunReport, error) {
 	var out []RunReport
 	for rows.Next() {
 		var r RunReport
-		var verification, delivery, items, answers, commentAnswers []byte
+		var verification, delivery, items, answers, commentAnswers, doneWhen []byte
 		if err := rows.Scan(&r.RunID, &r.Role, &r.Harness, &r.Profile, &r.Round, &r.Writes, &r.Shadow, &r.Outcome, &r.Summary, &r.Findings, &r.Links, &r.Verdict, &verification,
-			&r.FailureReason, &r.EvidenceVersion, &delivery, &items, &answers, &r.StuckReason, &r.Problem, &r.Solution, &commentAnswers,
+			&r.FailureReason, &r.EvidenceVersion, &delivery, &items, &answers, &r.StuckReason, &r.Problem, &r.Solution, &commentAnswers, &doneWhen,
 			&r.HandsOver, &r.HandedOver); err != nil {
 			return nil, err
 		}
@@ -1373,6 +1376,11 @@ func collectRunReports(rows pgx.Rows) ([]RunReport, error) {
 		if commentAnswers != nil {
 			if err := json.Unmarshal(commentAnswers, &r.CommentAnswers); err != nil {
 				return nil, fmt.Errorf("decode run comment answers: %w", err)
+			}
+		}
+		if doneWhen != nil {
+			if err := json.Unmarshal(doneWhen, &r.DoneWhen); err != nil {
+				return nil, fmt.Errorf("decode run done when: %w", err)
 			}
 		}
 		if delivery != nil {

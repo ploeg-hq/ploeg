@@ -562,6 +562,35 @@ func (s *Store) ExpireOperatorExecutions(ctx context.Context) ([]OperatorExecuti
 	return append(executions, unstarted...), tx.Commit(ctx)
 }
 
+// endAbandonedExecution ends the Operator Execution of a Work Item its consumer
+// left behind, so an operator can withdraw the item without the consumer. An
+// execution is left behind once it failed or was cancelled, or when nobody
+// renewed it in time. One that is still renewed returns ErrOperatorOwned.
+func endAbandonedExecution(ctx context.Context, tx pgx.Tx, workItemID int64, actor string) error {
+	var id, state string
+	var revision int64
+	var renewed bool
+	err := tx.QueryRow(ctx, `SELECT id, state, revision, expires_at >= now() FROM operator_executions WHERE work_item_id=$1 FOR UPDATE`, workItemID).Scan(&id, &state, &revision, &renewed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if state == "failed" || state == "cancelled" {
+		return nil
+	}
+	if renewed {
+		return ErrOperatorOwned
+	}
+	revision++
+	if _, err := tx.Exec(ctx, `UPDATE operator_executions SET state='cancelled',stop_confirmed=true,revision=$2,updated_at=now() WHERE id=$1`, id, revision); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO operator_execution_events(execution_id,revision,actor,kind,detail) VALUES($1,$2,$3,'execution.abandoned','{"state":"cancelled","stopConfirmed":true}')`, id, revision, actor)
+	return err
+}
+
 func cancelUnstartedExecutions(ctx context.Context, tx pgx.Tx) ([]OperatorExecution, error) {
 	rows, err := tx.Query(ctx, executionSelect+`WHERE e.state='admitted' AND e.expires_at<now() ORDER BY e.expires_at,e.id LIMIT 100 FOR UPDATE OF e SKIP LOCKED`)
 	if err != nil {

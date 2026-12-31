@@ -178,18 +178,6 @@ Work Item or the knowledge pack.
 `)
 }
 
-// writeLastingLessonRule sends a lesson that outlives the work to the
-// repository, where the pull request's reviewer decides on it (ADR-0212).
-func writeLastingLessonRule(b *strings.Builder) {
-	b.WriteString(`A lesson that will hold for all later work on this repository, and that this
-Run proved, belongs in the repository: when it already has a place for it (a
-knowledge/ directory or its docs), add it there briefly in this Run's pull
-request, so its reviewer decides. Add nothing when no such place exists or the
-Work Item rules it out.
-
-`)
-}
-
 func writeNotesInvitation(b *strings.Builder) {
 	b.WriteString(`## What later Runs should know
 

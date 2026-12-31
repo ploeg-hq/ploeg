@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ploeg-hq/ploeg/pkg/store"
+	"github.com/ploeg-hq/ploeg/pkg/transcript"
 )
 
 // MaxResponseBytes is the largest operator response the client reads, the
@@ -377,4 +378,59 @@ func set(q url.Values, key, value string) {
 func numericID(id string) bool {
 	n, err := strconv.ParseInt(id, 10, 64)
 	return err == nil && n > 0 && strconv.FormatInt(n, 10) == id
+}
+
+// ToolCallPage is one page of a Run's tool calls.
+type ToolCallPage struct {
+	ToolCalls []store.OperatorToolCall `json:"toolCalls"`
+	NextAfter int64                    `json:"nextAfter"`
+	HasMore   bool                     `json:"hasMore"`
+	UpToDate  bool                     `json:"upToDate"`
+}
+
+// ToolCalls answers GET /runs/{id}/tool-calls.
+func (c *Client) ToolCalls(ctx context.Context, runID string, show store.ToolCallsShown, limit int) (ToolCallPage, error) {
+	var out ToolCallPage
+	if !numericID(runID) {
+		return out, &Error{Status: http.StatusBadRequest, Code: "invalid_request", Message: "Run id must be a positive integer."}
+	}
+	q := url.Values{"show": {string(show)}, "limit": {strconv.Itoa(limit)}}
+	return out, c.get(ctx, "runs/"+runID+"/tool-calls", q, &out)
+}
+
+// TranscriptPage is one page of a Run's transcript.
+type TranscriptPage struct {
+	Entries   []transcript.Entry `json:"entries"`
+	NextAfter int64              `json:"nextAfter"`
+	HasMore   bool               `json:"hasMore"`
+}
+
+// Transcript answers GET /runs/{id}/transcript after one sequence number.
+func (c *Client) Transcript(ctx context.Context, runID string, after int64, limit int) (TranscriptPage, error) {
+	var out TranscriptPage
+	if !numericID(runID) {
+		return out, &Error{Status: http.StatusBadRequest, Code: "invalid_request", Message: "Run id must be a positive integer."}
+	}
+	q := url.Values{"limit": {strconv.Itoa(limit)}}
+	if after > 0 {
+		q.Set("after", strconv.FormatInt(after, 10))
+	}
+	return out, c.get(ctx, "runs/"+runID+"/transcript", q, &out)
+}
+
+// Agents is GET /agents for one window.
+type Agents struct {
+	GeneratedAt time.Time                   `json:"generatedAt"`
+	Window      string                      `json:"window"`
+	Agents      []store.OperatorAgentHealth `json:"agents"`
+}
+
+// Agents answers GET /agents; an empty window means 7d, an empty team every
+// Team the consumer reads.
+func (c *Client) Agents(ctx context.Context, window, team string) (Agents, error) {
+	q := url.Values{}
+	set(q, "window", window)
+	set(q, "team", team)
+	var out Agents
+	return out, c.get(ctx, "agents", q, &out)
 }

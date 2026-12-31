@@ -12,6 +12,10 @@ was followed 4 times out of 10 when the model had to find it. The owner asked
 on 2026-10-11 for Ploeg's agents to load skills on demand, chosen from the Work
 Item and the context people added.
 
+Since [ADR-0234](../../../docs/adrs/0234-ploeg-tells-an-agent-only-what-it-cannot-know-and-the-repository-decides-what-the-work-looks-like.md)
+(2026-12-30) Ploeg has no embedded skills. Two of the three sources below remain,
+and the requirement "Role skills are always given" has nothing left to give.
+
 ## What Changes
 
 **Seam touched:** the harness (worker → coding agent), plus one additive

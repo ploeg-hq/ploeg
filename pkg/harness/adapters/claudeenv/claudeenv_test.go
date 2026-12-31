@@ -3,6 +3,7 @@ package claudeenv
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -248,11 +249,40 @@ func TestRun_ReportsThePromptStartBoundOnlyByTheRunsDeadline(t *testing.T) {
 	}
 }
 
-func TestSessionContractAsksForTheDescriptionTheRunnerOpensWith(t *testing.T) {
+func TestSessionContractAsksForTheTitleAndDescriptionTheRunnerOpensWith(t *testing.T) {
 	got := SessionContract(harness.TaskSpec{Branch: "agent/vik-7"}, "main")
-	for _, want := range []string{`"description"`, "its table and every line", "only when it opens the pull request"} {
+	for _, want := range []string{`"title"`, `"description"`, "the\n  repository wants", "only when it opens the pull request"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the session contract does not say %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestTheRunnersHookOpensThePullRequestWithTheTitleTheSessionWrote(t *testing.T) {
+	for _, tool := range []string{"bash", "jq", "sed"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not available", tool)
+		}
+	}
+	const ticket = "Fix the thing"
+	for message, want := range map[string]string{
+		`Done. {"solution": "x", "title": "fix(orders): keep the total"}`: "fix(orders): keep the total",
+		`{"title": "  two\n lines "}`:                                     "two lines",
+		`{"title": "` + strings.Repeat("a", 300) + `"}`:                   strings.Repeat("a", 250),
+		`{"title": "   "}`:          ticket,
+		`{"title": ["no", "text"]}`: ticket,
+		`{"solution": "x"}`:         ticket,
+		"no JSON at all":            ticket,
+	} {
+		cmd := exec.Command("bash", "-euo", "pipefail", "-c",
+			`eval "$(sed -n '/^written_title() {/,/^}/p' "$1")"; final_message=$2 written_title "$3"`,
+			"hook", "../../../../ops/claude-runner/post-session", message, ticket)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", message, err, out)
+		}
+		if got := strings.TrimSuffix(string(out), "\n"); got != want {
+			t.Errorf("title of %q = %q, want %q", message, got, want)
 		}
 	}
 }

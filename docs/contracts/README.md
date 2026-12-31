@@ -10,7 +10,7 @@ change either side and the test tells you.
 | [outcomereport.v1.schema.json](outcomereport.v1.schema.json) | Harness output and the body of `POST /api/v1/runs/{token}/outcome`. Stuck requires a reason (R4). The optional `createdWorkItems` carries the Work Items a Run proposes ([ADR-0031](../adrs/0031-runs-create-work-items-held-for-approval-within-limits.md)). The optional `verification` is the worker's own record of the checks it ran on a writing Run; the worker discards any value an agent sent. |
 | [checkpoint.v1.schema.json](checkpoint.v1.schema.json) | The durable progress record (shared by TaskSpec, OutcomeReport, and the checkpoint endpoint). |
 | [run-api.v1.schema.json](run-api.v1.schema.json) | All run-API message bodies (claim/renew/checkpoint/outcome/transcript), and the Run identity a declared plugin receives: its claims and the key set that verifies it ([ADR-0149](../adrs/0149-a-declared-plugin-may-receive-a-signed-run-identity-that-names-its-run-and-authorizes-nothing.md)). |
-| [operator-api.v1.schema.json](operator-api.v1.schema.json) | Authenticated, team-scoped read projections of teams, activity summaries, work items, shifts, runs, the Run list, a Run's transcript ([ADR-0090](../adrs/0090-a-runs-agent-session-is-kept-as-a-bounded-redacted-transcript.md)), checkpoints and snapshot audit pages; the delivery facts of a Work Item and the facts list, and the keyed pull request comment ([ADR-0079](../adrs/0079-run-cards-belong-to-the-consumer-and-ploeg-supplies-delivery-facts.md)); Asks and the Ask Allowance ([ADR-0082](../adrs/0082-an-ask-is-a-read-only-run-outside-the-shift-paid-from-a-periodic-allowance.md)); the Admission of a manual-origin Work Item ([ADR-0102](../adrs/0102-an-operator-consumer-admits-work-items-that-ploeg-worker-executes.md)); the claim of a client-carried Run by the person it acts for ([ADR-0112](../adrs/0112-a-claude-environment-run-uses-the-claude-login-of-the-person-it-acts-for.md)); taking, handing in and handing back a Run on a person's own computer ([ADR-0230](../adrs/0230-a-person-does-a-writing-run-on-their-own-computer-and-the-forge-decides-what-they-delivered.md)); the release and served contract versions ([ADR-0147](../adrs/0147-ploeg-serves-the-major-of-each-contract-and-keeps-its-consumers-two-newest-lines-working.md)). |
+| [operator-api.v1.schema.json](operator-api.v1.schema.json) | Authenticated, team-scoped read projections of teams, activity summaries, work items, shifts, runs, the Run list, a Run's transcript ([ADR-0090](../adrs/0090-a-runs-agent-session-is-kept-as-a-bounded-redacted-transcript.md)), its tool calls and how each agent did ([ADR-0235](../adrs/0235-ploeg-keeps-every-tool-call-of-a-run-without-its-text-and-says-why-a-failed-one-failed.md)), checkpoints and snapshot audit pages; the delivery facts of a Work Item and the facts list, and the keyed pull request comment ([ADR-0079](../adrs/0079-run-cards-belong-to-the-consumer-and-ploeg-supplies-delivery-facts.md)); Asks and the Ask Allowance ([ADR-0082](../adrs/0082-an-ask-is-a-read-only-run-outside-the-shift-paid-from-a-periodic-allowance.md)); the Admission of a manual-origin Work Item ([ADR-0102](../adrs/0102-an-operator-consumer-admits-work-items-that-ploeg-worker-executes.md)); the claim of a client-carried Run by the person it acts for ([ADR-0112](../adrs/0112-a-claude-environment-run-uses-the-claude-login-of-the-person-it-acts-for.md)); taking, handing in and handing back a Run on a person's own computer ([ADR-0230](../adrs/0230-a-person-does-a-writing-run-on-their-own-computer-and-the-forge-decides-what-they-delivered.md)); the release and served contract versions ([ADR-0147](../adrs/0147-ploeg-serves-the-major-of-each-contract-and-keeps-its-consumers-two-newest-lines-working.md)). |
 | [deploy-api.v1.schema.json](deploy-api.v1.schema.json) | `POST /api/v1/deploys`: a pipeline reports that a commit is live in an environment, with its own bearer token ([ADR-0047](../adrs/0047-ploeg-learns-where-a-merged-change-is-deployed-from-a-generic-deploy-endpoint.md), [how-to](../how-to/send-deploys-from-a-pipeline.md)). |
 | [change-proof.v1.schema.json](change-proof.v1.schema.json) | The report a repository's CI job leaves at `change-proof/report.json` so that Ploeg can show a person the change: a film, pictures and a result per acceptance criterion ([ADR-0217](../adrs/0217-ploeg-has-the-change-shown-after-ci-passed-and-before-a-person-is-asked-to-review.md), [how-to](../how-to/show-a-change-before-review.md)). |
 | [tracker-execution.md](tracker-execution.md), [v1 schema](tracker-execution.v1.schema.json) | Scoped source lookup and exclusive operator binding of an existing pristine tracker Work Item. |
@@ -186,8 +186,10 @@ The check does not compare enum values: a consumer must treat an unknown value a
   the optional, nullable `changeProof` of the facts carries what shows the
   newest pull request head: `state` (`described`, `making`, `made` or
   `missing`, with `reason`), and `criteria` in the writer's own words, each
-  with the `result` the repository's CI job found. `film`, `before`, `after`
-  and a criterion's `picture` are names, not addresses. `GET
+  with the `result` the repository's CI job found, and optionally `test`
+  (`passed`, `failed` or `not_run`): what the test it names did in the same
+  pipeline. `film`, `before`, `after` and a criterion's `picture` are names,
+  not addresses. `GET
   /api/v1/operator/work-items/{id}/change-proof/{commit}/{file}` hands on the
   file with that name from the forge, and answers 502 when the forge no longer
   has it. An older Ploeg leaves `changeProof` out and answers 404.
@@ -203,6 +205,13 @@ The check does not compare enum values: a consumer must treat an unknown value a
   2 MiB, and `complete` once the Run ended. Of a command's output longer than
   4 KiB an entry holds the start and the end, with a line between them that
   says so. An older Ploeg answers 404.
+- Since [ADR-0235](../adrs/0235-ploeg-keeps-every-tool-call-of-a-run-without-its-text-and-says-why-a-failed-one-failed.md)
+  a `tool_call` entry carries `tool`, `exitCode` and `tookMs` when the Harness
+  says them, and a `tool_output` entry `size` when `text` holds only a part.
+  `GET /api/v1/operator/runs/{id}/tool-calls?show=all|failed|skills&after=<seq>&limit=<1..500>`
+  (`toolCallsResponse`) answers a Run's tool calls without their text, and `GET
+  /api/v1/operator/agents?window=24h|7d|30d&team=` (`agentsResponse`) how each
+  agent did. Neither needs `readContent`. An older Ploeg answers 404.
 - Since [ADR-0093](../adrs/0093-the-working-state-is-active-and-budget-kept-back-is-a-hold.md)
   the working Work Item state is `active`, budget kept back for started work
   is a Hold, and every cost status draws from one Cost Status value set. This
@@ -470,7 +479,6 @@ A Run's detail, a Work Item's detail and its facts may also carry
 ```json
 {
   "skills": [
-    {"name": "ploeg-verify-before-handoff", "source": "ploeg", "digest": "sha256:..."},
     {"name": "house-style", "source": "registry", "from": "house", "digest": "sha256:..."},
     {"name": "modules", "source": "repository", "from": ".agents/skills", "digest": "sha256:..."}
   ],
@@ -576,7 +584,11 @@ permission, `X-Ploeg-Actor` and team scope. The live Shift closes with reason
 `withdrawn_by_operator`, pending Runs are cancelled, running Runs are finished
 and their model keys blocked, and the Work Item becomes `withdrawn`. A
 repeated call returns `withdrawn: false`. An item bound to an Operator
-Execution returns 409; cancel the execution instead.
+Execution returns 409 `operator_owned` while its consumer keeps that execution
+alive; cancel the execution instead. Once the item waits on a person
+(`needs_human`) and its execution failed, or nobody renewed it in time, cancel
+withdraws it with reason `withdrawn_session_ended` and ends the execution, so
+work is never stuck behind a consumer that is gone.
 
 A stopped Work Item (`needs_human`, `awaiting_review` or `stale`) that a
 tracker holds is left alone: closing its task settles it. One that no tracker
@@ -685,6 +697,14 @@ and Ploeg posts it in the thread of that comment
 An answer to any other comment is left out, a later Round of the Shift edits its
 answer, and a reader's answers are dropped. Without `commentIds`, which is every
 forge but GitLab, nothing is asked and nothing is posted.
+
+A writing Run lists its proof in `doneWhen`, at most 30 rows: the `criterion`,
+the `proof` (a test's name or a measurement) and `where` a person sees it, each
+at most 600 characters
+([ADR-0234](../adrs/0234-ploeg-tells-an-agent-only-what-it-cannot-know-and-the-repository-decides-what-the-work-looks-like.md)).
+They become the criteria of the change proof when the pull request's description
+holds no "Done when" table. A longer text is cut, a row without a criterion is
+left out, and a reader's rows are dropped.
 
 A question can carry `options`, two to four answers with the `consequence` of
 each and at most one marked `advised`, so that a person chooses instead of
