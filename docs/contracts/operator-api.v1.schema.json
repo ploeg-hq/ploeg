@@ -2320,6 +2320,11 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@+-]{0,127}$",
           "description": "The model alias every Run of the Work Item should call (ADR-0103). At least one Role's managed inference policy must list it; each Role that lists it calls it, the others their default model. Absent = each Role's default model. Part of the fingerprint."
+        },
+        "comparedWith": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,18}$",
+          "description": "The id of the Work Item this one is another version of (ADR-0215): a change of the same Team on the same repository and base branch, else 422 comparison_refused. The Runs of compared Work Items are not told about each other as active work. Naming any version joins the same comparison. Part of the fingerprint."
         }
       }
     },

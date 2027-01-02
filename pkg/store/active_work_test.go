@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"testing"
@@ -105,5 +106,89 @@ func TestDependenciesAreReplacedAndNameTheirWorkItem(t *testing.T) {
 	var audits int
 	if err := testStore.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE work_item_id = $1 AND action = 'work_item.dependencies_seen'`, blocked).Scan(&audits); err != nil || audits != 2 {
 		t.Fatalf("audits = %d, %v", audits, err)
+	}
+}
+
+func TestComparedWorkItemsAreLeftOutOfEachOthersActiveWork(t *testing.T) {
+	ctx := context.Background()
+	resetTables(t)
+	target := work.Target{Forge: "forgejo", Owner: "webgrip", Repo: "ploeg", BaseBranch: "main"}
+	first, _, err := testStore.IngestAssigned(ctx, work.WorkItem{Provider: "vikunja", ExternalID: "first", Team: "silver", Title: "first", Target: &target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := func(request, comparedWith string) (int64, error) {
+		admitted, err := testStore.AdmitOperatorWorkItem(ctx, "console", "alice", AdmitOperatorWorkItem{RequestID: request, Team: "silver", Target: "ploeg",
+			Title: request, Description: "The same task.", ComparedWith: comparedWith}, target, 1)
+		return admitted.WorkItemID, err
+	}
+	second, err := version("second", fmt.Sprint(first))
+	if err != nil {
+		t.Fatal(err)
+	}
+	third, err := version("third", fmt.Sprint(second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := version("other", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int64{first, second, third, other} {
+		if _, err := testStore.OpenShift(ctx, id, "silver", fmt.Sprintf("agent/%d", id), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sees := func(id int64) []string {
+		active, err := testStore.ActiveWork(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids := []string{}
+		for _, shift := range active {
+			ids = append(ids, shift.WorkItemID)
+		}
+		return ids
+	}
+	for _, id := range []int64{first, second, third} {
+		if got := sees(id); !reflect.DeepEqual(got, []string{fmt.Sprint(other)}) {
+			t.Fatalf("version %d sees %v; want only the other task", id, got)
+		}
+	}
+	if got := sees(other); !reflect.DeepEqual(got, []string{fmt.Sprint(first), fmt.Sprint(second), fmt.Sprint(third)}) {
+		t.Fatalf("the other task sees %v; want every version", got)
+	}
+}
+
+func TestComparedWorkItemsShareTeamAndRepository(t *testing.T) {
+	ctx := context.Background()
+	resetTables(t)
+	target := work.Target{Forge: "forgejo", Owner: "webgrip", Repo: "ploeg", BaseBranch: "main"}
+	first, _, err := testStore.IngestAssigned(ctx, work.WorkItem{Provider: "vikunja", ExternalID: "first", Team: "silver", Title: "first", Target: &target})
+	if err != nil {
+		t.Fatal(err)
+	}
+	elsewhere, otherBranch := target, target
+	elsewhere.Repo, otherBranch.BaseBranch = "app", "next"
+	for name, c := range map[string]struct {
+		team, comparedWith string
+		target             work.Target
+	}{
+		"another team":       {"bronze", fmt.Sprint(first), target},
+		"another repository": {"silver", fmt.Sprint(first), elsewhere},
+		"another branch":     {"silver", fmt.Sprint(first), otherBranch},
+		"no such Work Item":  {"silver", fmt.Sprint(first + 1000), target},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := testStore.AdmitOperatorWorkItem(ctx, "console", "alice", AdmitOperatorWorkItem{RequestID: "refused", Team: c.team, Target: "ploeg",
+				Title: "x", Description: "y", ComparedWith: c.comparedWith}, c.target, 1)
+			if !errors.Is(err, ErrComparisonRefused) {
+				t.Fatalf("err = %v; want ErrComparisonRefused", err)
+			}
+		})
+	}
+	var admitted int
+	if err := testStore.pool.QueryRow(ctx, `SELECT count(*) FROM work_items WHERE provider = 'manual'`).Scan(&admitted); err != nil || admitted != 0 {
+		t.Fatalf("admitted = %d, %v; want none", admitted, err)
 	}
 }

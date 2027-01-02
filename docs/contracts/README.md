@@ -704,6 +704,15 @@ stores the requested Harness if its Role admits it and the requested model
 if its Role's policy lists it, else the Role's default for each. The
 response's `roles` lists what each Role's Runs store.
 
+`comparedWith` names the Work Item this one is another version of, so a
+consumer can let several Harnesses do the same task
+([ADR-0215](../adrs/0215-compared-work-items-are-not-told-about-each-other.md)).
+It takes the id of a change Work Item of the same Team on the same
+repository and base branch, a tracker's included, and answers 422
+`comparison_refused` for anything else. The versions are left out of each
+other's active work; each keeps its own Shift, budget and pull request. It
+is part of the fingerprint.
+
 Execution requests additionally require `X-Ploeg-Actor`, the stable session
 owner identity asserted by the authenticated consumer.
 

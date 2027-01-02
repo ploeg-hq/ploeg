@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"github.com/jackc/pgx/v5"
 
@@ -12,6 +13,11 @@ import (
 // ErrRequestConflict reports that a consumer reused a request identity with
 // another payload or actor, or one that already names an Operator Execution.
 var ErrRequestConflict = errors.New("admission request conflicts with an earlier request")
+
+// ErrComparisonRefused reports that an Admission named a Work Item it cannot
+// be another version of: none with that id, or one of another Team,
+// repository, base branch or kind.
+var ErrComparisonRefused = errors.New("admission names no Work Item it can be compared with")
 
 // OperatorWorkAdmissionRouteRule is the route rule pinned on a Work Item an
 // Operator Consumer admitted.
@@ -34,6 +40,9 @@ type AdmitOperatorWorkItem struct {
 	// work.KindChange. A prepare_repository Admission carries no title or
 	// description: Ploeg sets both.
 	Kind work.Kind `json:"kind,omitempty"`
+	// ComparedWith is the id of the Work Item this one is another version of
+	// (ADR-0215); empty for work that is compared with nothing.
+	ComparedWith string `json:"comparedWith,omitempty"`
 }
 
 // OperatorWorkAdmission is an admitted Work Item as its consumer reads it.
@@ -100,14 +109,18 @@ func (s *Store) AdmitOperatorWorkItem(ctx context.Context, consumer, actor strin
 			return OperatorWorkAdmission{}, err
 		}
 	}
+	comparison, err := comparisonOf(ctx, tx, input, target)
+	if err != nil {
+		return OperatorWorkAdmission{}, err
+	}
 	person, proof, act := ActingPersonProof(ctx, actor)
 	err = tx.QueryRow(ctx, `INSERT INTO work_items(provider,external_id,revision,team,state,origin,title,description,
-		target_forge,target_owner,target_repo,target_base_branch,route_rule,budget_usd,harness_requested,model_requested,acts_for,acts_for_proof,acts_for_act,kind)
-	VALUES('manual',$1,$2,$3,'queued','operator',$4,$5,$6,$7,$8,$9,$10,$11,NULLIF($12,''),NULLIF($13,''),$14,$15,$16,$17)
+		target_forge,target_owner,target_repo,target_base_branch,route_rule,budget_usd,harness_requested,model_requested,acts_for,acts_for_proof,acts_for_act,kind,compared_with)
+	VALUES('manual',$1,$2,$3,'queued','operator',$4,$5,$6,$7,$8,$9,$10,$11,NULLIF($12,''),NULLIF($13,''),$14,$15,$16,$17,$18)
 	ON CONFLICT (provider,external_id) DO NOTHING RETURNING id`,
 		key, fingerprint, input.Team, input.Title, input.Description,
 		target.Forge, target.Owner, target.Repo, target.BaseBranch, OperatorWorkAdmissionRouteRule, budgetUSD, input.Harness, input.Model,
-		person, proof, act, string(kind)).Scan(&itemID)
+		person, proof, act, string(kind), comparison).Scan(&itemID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return OperatorWorkAdmission{}, ErrRequestConflict
 	}
@@ -131,6 +144,9 @@ func (s *Store) AdmitOperatorWorkItem(ctx context.Context, consumer, actor strin
 	if kind != work.KindChange {
 		details["kind"] = string(kind)
 	}
+	if comparison != nil {
+		details["compared_with"] = *comparison
+	}
 	if err = audit(ctx, tx, "operator:"+consumer+":"+actor, "operator.work_item.admitted", &itemID, details); err != nil {
 		return OperatorWorkAdmission{}, err
 	}
@@ -140,6 +156,28 @@ func (s *Store) AdmitOperatorWorkItem(ctx context.Context, consumer, actor strin
 	admitted, err := s.AdmittedWorkItem(ctx, itemID)
 	admitted.Created = true
 	return admitted, err
+}
+
+// comparisonOf is the first Work Item of the comparison an Admission joins,
+// or nil when it joins none. Every version is recorded against that first
+// one, whichever version the Admission named.
+func comparisonOf(ctx context.Context, tx pgx.Tx, in AdmitOperatorWorkItem, target work.Target) (*int64, error) {
+	if in.ComparedWith == "" {
+		return nil, nil
+	}
+	named, err := strconv.ParseInt(in.ComparedWith, 10, 64)
+	if err != nil {
+		return nil, ErrComparisonRefused
+	}
+	var first int64
+	err = tx.QueryRow(ctx, `SELECT COALESCE(compared_with, id) FROM work_items
+		WHERE id = $1 AND team = $2 AND kind = $3 AND target_forge = $4
+		  AND lower(target_owner) = lower($5) AND lower(target_repo) = lower($6) AND target_base_branch = $7`,
+		named, in.Team, string(work.KindChange), target.Forge, target.Owner, target.Repo, target.BaseBranch).Scan(&first)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrComparisonRefused
+	}
+	return &first, err
 }
 
 // AdmittedWorkItem reads an admitted Work Item's state, allotment and most

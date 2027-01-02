@@ -19,6 +19,7 @@ const maxAdmissionDescription = 110000
 
 var (
 	admissionHarness = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}(/[a-z0-9][a-z0-9._-]{0,63})?$`)
+	admissionItem    = regexp.MustCompile(`^[1-9][0-9]{0,18}$`)
 	admissionModel   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@+-]{0,127}$`)
 )
 
@@ -36,7 +37,7 @@ func (s *Server) handleAdmitWorkItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validAdmission(input) {
-		operatorError(w, 400, "invalid_admission", "Supply a requestId, team, registered target key, a title of 1 to 200 characters, a description of 1 to 110000 characters, an optional positive budgetUsd, an optional harness key and an optional model alias. A kind of prepare_repository takes no title or description.")
+		operatorError(w, 400, "invalid_admission", "Supply a requestId, team, registered target key, a title of 1 to 200 characters, a description of 1 to 110000 characters, an optional positive budgetUsd, an optional harness key, an optional model alias and, for a change, the id of the Work Item it is compared with. A kind of prepare_repository takes no title or description.")
 		return
 	}
 	prepare := input.Kind == work.KindPrepareRepository
@@ -95,6 +96,9 @@ func (s *Server) handleAdmitWorkItem(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrRequestConflict):
 		operatorError(w, 409, "request_conflict", "This requestId already admitted other work. Use a new requestId for new work.")
 		return
+	case errors.Is(err, store.ErrComparisonRefused):
+		operatorError(w, 422, "comparison_refused", "comparedWith names no change Work Item of this Team on the same repository and base branch.")
+		return
 	case errors.As(err, &inProgress):
 		refusePrepareInProgress(w, inProgress)
 		return
@@ -138,6 +142,9 @@ func validAdmission(in store.AdmitOperatorWorkItem) bool {
 			return false
 		}
 	case strings.TrimSpace(in.Title) == "" || len(in.Title) > 200 || strings.TrimSpace(in.Description) == "" || len(in.Description) > maxAdmissionDescription:
+		return false
+	}
+	if in.ComparedWith != "" && (kind != work.KindChange || !admissionItem.MatchString(in.ComparedWith)) {
 		return false
 	}
 	if in.BudgetUSD != nil && (math.IsNaN(*in.BudgetUSD) || math.IsInf(*in.BudgetUSD, 0) || *in.BudgetUSD <= 0) {

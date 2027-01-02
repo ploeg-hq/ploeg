@@ -70,12 +70,14 @@ func (s *Store) WorkItemPaths(ctx context.Context, workItemID int64) (WorkPaths,
 
 // ActiveWork lists the live Shifts of other Work Items whose Work Target is
 // the same repository as workItemID's, oldest first, with where each works
-// (ADR-0123). A Work Item without a Work Target has no such Shifts.
+// (ADR-0123). A Work Item without a Work Target has no such Shifts, and the
+// Work Items one is compared with are left out, so neither Run reads what the
+// other is doing (ADR-0215).
 func (s *Store) ActiveWork(ctx context.Context, workItemID int64) ([]ActiveShift, error) {
 	rows, err := s.pool.Query(ctx, `SELECT w.id::text, w.provider, w.external_id, left(w.title, 512), sh.team, sh.id::text, left(sh.branch, 1024), sh.opened_at,
 		`+workPathsSQL+`
 		JOIN work_items me ON me.id = $1 AND me.target_repo <> ''
-		WHERE w.id <> me.id AND sh.id IS NOT NULL
+		WHERE COALESCE(w.compared_with, w.id) <> COALESCE(me.compared_with, me.id) AND sh.id IS NOT NULL
 		  AND w.target_forge = me.target_forge AND lower(w.target_owner) = lower(me.target_owner) AND lower(w.target_repo) = lower(me.target_repo)
 		ORDER BY sh.opened_at, sh.id LIMIT $2`, workItemID, maxActiveShifts)
 	if err != nil {

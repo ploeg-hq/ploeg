@@ -560,3 +560,35 @@ func TestOperatorWorkAdmissionRequestMatchesThePublishedSchema(t *testing.T) {
 		t.Fatalf("schema properties %v differ from Go fields %v", published, fields)
 	}
 }
+
+func TestAdmissionComparedWithAnotherVersion(t *testing.T) {
+	f := newAdmissionFixture(t)
+	_, first := f.admit(t, admissionBody("version-1"), 201)
+	second := admissionBody("version-2")
+	second["comparedWith"] = strconv.FormatInt(first, 10)
+	_, id := f.admit(t, second, 201)
+	if replay, again := f.admit(t, second, 200); again != id || !replay.Replayed {
+		t.Fatalf("replay = %+v, Work Item %d; want %d", replay, again, id)
+	}
+	changed := admissionBody("version-2")
+	if w := operatorExecutionRequest(f.server, "POST", admissionPath, f.token, "alice", changed); w.Code != 409 {
+		t.Fatalf("a replay without comparedWith: %d %s, want 409", w.Code, w.Body)
+	}
+	for name, c := range map[string]struct {
+		comparedWith string
+		status       int
+		code         string
+	}{
+		"missing Work Item": {"999999", 422, "comparison_refused"},
+		"not an id":         {"first", 400, "invalid_admission"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := admissionBody("refused")
+			body["comparedWith"] = c.comparedWith
+			w := operatorExecutionRequest(f.server, "POST", admissionPath, f.token, "alice", body)
+			if w.Code != c.status || !strings.Contains(w.Body.String(), c.code) {
+				t.Fatalf("%d %s, want %d %s", w.Code, w.Body, c.status, c.code)
+			}
+		})
+	}
+}
